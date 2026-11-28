@@ -40,7 +40,8 @@
              "Max Point", in the focus area row's boxes (not bold), for 3 s after leaving it (OverlayEngine's LastAreaHoldMs), then hidden. Hidden
              rather than collapsed, so nothing beside or under it moves. Level with the bottoms of the big boxes -->
         <StackPanel x:Name="LastAreaPanel" Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Bottom" Visibility="Hidden">
-            <StackPanel Width="72">
+            <!-- As wide as Exit: a gap like "+12.34 s" was cut off at 72 -->
+            <StackPanel Width="109">
                 <TextBlock x:Name="LastTimeHeading" Style="{StaticResource Heading}" />
                 <TextBox x:Name="LastTimeBox" Style="{StaticResource Box}" />
             </StackPanel>

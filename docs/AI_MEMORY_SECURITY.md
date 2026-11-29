@@ -28,6 +28,8 @@ users/                      shared root, customer data, holds no memories itself
     racingcoach             owned by 43
 ```
 
+**Shared racing knowledge.** `racing-knowledge` (Shared Racing Knowledge, kind `global`, seeded approved in `DEFAULT_NAMESPACES`) is the one namespace every driver's answers draw on beside their own space: `retrieveForUser` adds every enabled, approved global. It is not customer data and has no owner, so anything put there is seen by every customer's coaches: never anything about one person. Approval is seeded only when the namespace is first made; turning it off in the Memory Manager (Namespaces, Approved as global) stops sharing at once and stays off.
+
 **Four independent checks** keep one user's memories away from another:
 
 1. **Ownership decides, not grants** (`resolveNamespaces` in `rules.ts`). An owned namespace is reachable only by a caller acting as that exact user (`actingUserId`). No grant covers it: not an Admin's implicit "all", not a key's grant on `users/`. An Admin can open one only by naming it, and that is written to the audit log (`namespace.userAccess`). Two users' spaces can never be combined in one request (`mixesUsers`), and a user's space never mixes with shared namespaces other than approved globals (`mixesCustomerData`).

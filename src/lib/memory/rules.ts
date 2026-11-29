@@ -92,7 +92,8 @@ export function defaultExpiry(category: { retentionRule: RetentionRule; retentio
 export const NAMESPACE_KINDS = ['personal', 'application', 'project', 'admin', 'organization', 'global', 'experiment'] as const;
 export type NamespaceKind = (typeof NAMESPACE_KINDS)[number];
 
-export type NamespaceSeed = { path: string; name: string; kind: NamespaceKind; description: string; customer?: boolean };
+// globalApproved: a global namespace approved when first made (only then: an Admin's later change of it stays)
+export type NamespaceSeed = { path: string; name: string; kind: NamespaceKind; description: string; customer?: boolean; globalApproved?: boolean };
 
 // Paths are lowercase slugs joined by '/'; a namespace's parent is the path without its last part
 export const DEFAULT_NAMESPACES: readonly NamespaceSeed[] = [
@@ -117,6 +118,15 @@ export const DEFAULT_NAMESPACES: readonly NamespaceSeed[] = [
   { path: 'ai-lab/experiments', name: 'Experiments', kind: 'experiment', description: '' },
   { path: 'ai-lab/model-evaluations', name: 'Model Evaluations', kind: 'experiment', description: '' },
   { path: 'ai-lab/fine-tuning', name: 'Fine-Tuning', kind: 'experiment', description: '' },
+  // Racing knowledge every driver's coaches may use (docs/AI_MEMORY_SECURITY.md, The coaches): approved global, so
+  // coachMemory adds it to each driver's own memories. Shared with every customer, so never anything personal
+  {
+    path: 'racing-knowledge',
+    name: 'Shared Racing Knowledge',
+    kind: 'global',
+    description: 'Racing knowledge every driver’s coaches use, in every driver’s answers. Never anything about one person.',
+    globalApproved: true,
+  },
   // Each end user's own spaces live under here (users/u<id>/<application>, made on first use, see userNamespacePath)
   { path: 'users', name: 'Users', kind: 'application', description: 'Each customer’s own memory, one space per user and application', customer: true },
 ];

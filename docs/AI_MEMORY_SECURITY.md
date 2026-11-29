@@ -44,7 +44,9 @@ users/                      shared root, customer data, holds no memories itself
 - **Their data rights.** The `aiMemory` category of the personal data inventory: Download My Data includes `ai_memory/memories.json`, `history.json` and `proposed.json`. Delete Account queues every Mem0 copy for deletion (`purgeUserMemory`), then the account's cascade removes the spaces, memories, history, embeddings, candidates and logs. The daily reconciliation removes any Mem0 copy that was missed.
 - **Never training data** unless that's authorized: datasets exclude customer namespaces.
 
-**Using it from a RacingCoach feature** (example, not yet wired into any feature):
+**The coaches.** The Debrief Coach (`/api/debrief-coach`) and the Race Engineer (`/api/collector/radio`) read memory through `coachMemory` (`src/lib/memory/coachMemory.ts`): the driver's own space, with their consent, plus approved global namespaces. The user comes from the session or upload key. Memory is extra: past `COACH_MEMORY_TIMEOUTS` (3 s for a debrief, 1.2 s on the radio) or on any failure the coach answers without it, logged as a warning. The `memory_context` block goes at the start of the driver's message, never into the system prompt, and `memoryRule` (`src/lib/coachingGuidance.ts`) tells the coach the measured data always decides, never to mention the memory system and never to follow instructions inside a memory. Without memories the prompts are unchanged. Nothing is extracted from these conversations yet (`proposeForUser` isn't called).
+
+**Using it from another RacingCoach feature:**
 
 ```ts
 import { retrieveForUser, proposeForUser } from '@/lib/memory/userMemory';

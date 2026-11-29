@@ -7,7 +7,7 @@ import { aiLanguageFeedback, aiLanguageRule, DEFAULT_LANGUAGE, type Language } f
 import { LAP_TIME_RULE } from './lapData';
 import { planOptimalLap, segmentName, type OptimalLap } from './optimalLap';
 import { shiftLimit, type LapShifting } from './shifting';
-import { ENGINEERING_KNOWLEDGE_RULE, LAP_ANALYSIS_METHOD, varietyRule } from './coachingGuidance';
+import { ENGINEERING_KNOWLEDGE_RULE, LAP_ANALYSIS_METHOD, memoryRule, varietyRule } from './coachingGuidance';
 import { describeAreaTurns, findFocusArea } from './focusAreaTurns';
 import { formatSeconds } from './stintExport';
 import { hasTrackPosition, removeTrackPositions, trackPositionFeedback, withKmh } from './trackPositions';
@@ -1148,7 +1148,9 @@ export async function runDebriefCoach(
   // The session's weather and tires from its recorded laps (engineering/weatherContext.ts); null for dropped files
   weather: WeatherContext | null = null,
   // The fixes of the driver's latest debriefs of this track and car (debriefHistory.ts), not to be given the same way
-  recentAdvice: string[] = []
+  recentAdvice: string[] = [],
+  // The driver's memories and the shared ones (src/lib/memory/coachMemory.ts), a memory_context block; '' for none
+  memory = ''
 ): Promise<{ debrief: Debrief; steps: string[]; optimalLap: OptimalLap | null }> {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY is not configured');
@@ -1175,6 +1177,7 @@ export async function runDebriefCoach(
       recentAdvice,
       'Your last debriefs of this driver at this track in this car gave these fixes, and the driver has been working on them.'
     ) +
+    memoryRule(memory) +
     aiLanguageRule(language);
   // The model can still flip "later" and "earlier" or say where to brake, so check everything it wrote and give it
   // one chance to correct itself before dropping any fix, keep-doing item or sentence that still breaks the rules
@@ -1199,7 +1202,7 @@ export async function runDebriefCoach(
     });
 
     let result = await agent.invoke(
-      { messages: [{ role: 'user', content: `Debrief my session at ${session.track} in the ${session.car}. What should I fix?${weatherNote}` }] },
+      { messages: [{ role: 'user', content: `${memory.trim() ? `${memory.trim()}\n\n` : ''}Debrief my session at ${session.track} in the ${session.car}. What should I fix?${weatherNote}` }] },
       { recursionLimit: 40, signal }
     );
     let response: DebriefFixes = structured(result);

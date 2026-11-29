@@ -548,6 +548,25 @@ describe('Memory Service with a database', { skip }, () => {
     }
   });
 
+  test('coach memory: a coach gets only this driver’s memories, and nothing without consent or in time', async () => {
+    const coach = await import(new URL('../src/lib/memory/coachMemory.ts', import.meta.url).href);
+    const mk = async (email) => Number((await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('C', $1, 'x', 'User') RETURNING id`, [email]))[0].id);
+    const a = await mk('coach-a@example.test');
+    const b = await mk('coach-b@example.test');
+    await q(`UPDATE racingcoach."Users" SET ai_memory_opt_in_at = now() WHERE id = $1`, [a]);
+    const spaceA = await store.ensureUserNamespace(a, 'racingcoach');
+    const spaceB = await store.ensureUserNamespace(b, 'racingcoach');
+    await store.createMemory({ content: 'My goal is a clean trail brake into the hairpin at Spa.', namespaceId: spaceA.id, categoryId: cat.semantic, ownerUserId: a }, { userId: a });
+    await store.createMemory({ content: 'I like blunt, short coaching about the hairpin at Spa.', namespaceId: spaceB.id, categoryId: cat.semantic, ownerUserId: b }, { userId: b });
+    await drain();
+    const forA = await coach.coachMemory(a, 'hairpin at Spa trail brake', 5000);
+    assert.match(forA, /<memory_context>/);
+    assert.match(forA, /clean trail brake/);
+    assert.doesNotMatch(forA, /blunt, short coaching/, 'never another driver’s');
+    assert.equal(await coach.coachMemory(b, 'hairpin at Spa', 5000), '', 'no AI Memory consent, no memories');
+    assert.equal(await coach.coachMemory(a, 'hairpin at Spa', 0), '', 'past the time limit the coach answers without memory');
+  });
+
   test('My Memories: a user lists, adds, changes and deletes only their own', async () => {
     const mine = await import(new URL('../src/lib/memory/myMemories.ts', import.meta.url).href);
     const consent = await import(new URL('../src/lib/memory/consent.ts', import.meta.url).href);

@@ -11,7 +11,7 @@ import { driverInstructionsRule } from './inCarCoach';
 import { LAP_TIME_RULE } from './lapData';
 import type { EngineerSnapshot, FieldCar, NumberedRaceEvent } from './liveRacing';
 import { sessionFlag } from './raceFlags';
-import { ENGINEERING_KNOWLEDGE_RULE, LIVE_COACHING_METHOD, repeatsAny, VARIETY_FEEDBACK, varietyRule } from './coachingGuidance';
+import { ENGINEERING_KNOWLEDGE_RULE, LIVE_COACHING_METHOD, memoryRule, repeatsAny, VARIETY_FEEDBACK, varietyRule } from './coachingGuidance';
 import { formatSeconds } from './stintExport';
 import { tireWarmupFact } from './tireWarmup';
 import { TRACK_POSITION_RULE } from './trackPositions';
@@ -308,6 +308,8 @@ export async function raceEngineerReply(input: {
   notKnownInGarage?: string;
   // The track conditions and fitted tires (weatherContext.ts's weatherContextFromLive); undefined when not known
   weather?: WeatherContext | null;
+  // The driver's memories and the shared ones (src/lib/memory/coachMemory.ts), a memory_context block; '' for none
+  memory?: string;
 }): Promise<{ reply: string | null; steps: string[]; setupQuestion: boolean; strategyQuestion: boolean }> {
   if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is not configured');
   const units = input.units ?? DEFAULT_UNITS;
@@ -350,6 +352,7 @@ export async function raceEngineerReply(input: {
           'new number or what has changed, in new words.'
       ) +
       driverInstructionsRule(input.instructions) +
+      memoryRule(input.memory ?? '') +
       aiLanguageRule(input.language ?? DEFAULT_LANGUAGE),
     responseFormat: replySchema,
   });
@@ -357,6 +360,7 @@ export async function raceEngineerReply(input: {
   // The conversation so far: the radio of the last few minutes, without what was just said (it's last in the list)
   const radio = (input.snapshot?.radio ?? []).slice(0, -1).slice(-6);
   const content = [
+    ...(input.memory?.trim() ? [input.memory.trim(), ''] : []),
     'Live facts:',
     ...engineerFacts(input.snapshot, units),
     ...(input.weather !== undefined ? ['', 'Track conditions and tires:', ...weatherFacts(input.weather, units === 'metric' ? 'metric' : 'standard')] : []),

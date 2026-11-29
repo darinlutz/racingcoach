@@ -3,6 +3,7 @@ import { aiErrorResponse } from '@/lib/aiErrors';
 import { carRpmLimit } from '@/lib/carData';
 import { debriefSessionSchema, runDebriefCoach } from '@/lib/debriefCoach';
 import { readRecentDebriefAdvice, saveDebrief } from '@/lib/debriefHistory';
+import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
 import { getCurrentUser } from '@/lib/session';
 import { apiText, getLanguage } from '@/lib/i18n/server';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
@@ -83,12 +84,22 @@ export async function POST(request: Request) {
           )
         : null;
     // What the driver's last debriefs of this track and car said, so this one doesn't say it the same way again
-    const recentAdvice = await readRecentDebriefAdvice(user.id, parsed.data.track, parsed.data.car).catch((error) => {
-      console.error('Failed to read recent debriefs:', error);
-      return [];
-    });
+    // and what the Memory Service has for this driver (their own memories, with AI Memory on, and the shared ones);
+    // '' when there's none or it's slow
+    const [recentAdvice, memory] = await Promise.all([
+      readRecentDebriefAdvice(user.id, parsed.data.track, parsed.data.car).catch((error) => {
+        console.error('Failed to read recent debriefs:', error);
+        return [];
+      }),
+      coachMemory(
+        user.id,
+        `Session debrief at ${parsed.data.track} in the ${parsed.data.car}, focus areas ${parsed.data.areas.map((area) => area.name).join(', ')}. ` +
+          'The driver’s goals, what they are working on and how they like to be coached.',
+        COACH_MEMORY_TIMEOUTS.debrief
+      ),
+    ]);
     const { debrief, steps, optimalLap } = await limit.track(() =>
-      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice)
+      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice, memory)
     );
 
     // Kept for signed-in users (e.g. for the Discord bot's /coach debrief). Saving is extra, so a failure

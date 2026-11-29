@@ -64,3 +64,34 @@ export function ownMemoryView(m: { id: string; content: string; categoryKey: str
     expiresAt: m.expiresAt,
   };
 }
+
+// Memories suggested from Driver Radio (src/app/api/collector/radio/route.ts): the Memory Service's extraction reads
+// what the driver said and proposes candidates in their own space, which wait for the driver to Keep or Discard them
+// in My Memories; nothing is used until they do. Short calls ("box box", "copy") can't hold anything worth keeping,
+// so only messages of minWords or more are read, and at most perUserPerHour a driver (ABUSE_LIMITS.radioMemoryPerUser)
+export const RADIO_MEMORY = { minWords: 4 } as const;
+export const RADIO_MEMORY_APPLICATION = 'racingcoach';
+
+export function radioWorthReading(text: string): boolean {
+  return text.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= RADIO_MEMORY.minWords;
+}
+
+// A suggestion as the card shows it: the text, the kind and when, nothing about the extraction itself
+export type OwnSuggestionView = { id: string; content: string; kind: OwnMemoryKind | 'other'; createdAt: string; replaces: string | null };
+
+export function ownSuggestionView(c: { id: string; content: string; categoryKey: string; createdAt: string; operation: string; target: { content: string } | null }): OwnSuggestionView {
+  return {
+    id: c.id,
+    content: c.content,
+    kind: isOwnKind(c.categoryKey) ? c.categoryKey : 'other',
+    createdAt: c.createdAt,
+    replaces: c.operation === 'update' && c.target ? c.target.content : null,
+  };
+}
+
+// Whether a pending candidate is one the user may decide: in their own space, never a secret, and when it changes a
+// memory, one of theirs
+export function ownsSuggestion(c: { namespaceId: string; sensitivity: string; operation: string; target: unknown }, spaceId: string, targetInSpace: boolean): boolean {
+  if (c.namespaceId !== spaceId || c.sensitivity === 'secret') return false;
+  return c.operation !== 'update' || !c.target || targetInSpace;
+}

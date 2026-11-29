@@ -7,6 +7,7 @@ import { DEFAULT_LANGUAGE } from '@/lib/i18n/languages';
 import { getDictionary } from '@/lib/i18n/server';
 import { readEngineerSnapshot, recordDriverRadio } from '@/lib/liveRacing';
 import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
+import { suggestFromRadio } from '@/lib/memory/myMemories';
 import { raceEngineerReply } from '@/lib/raceEngineer';
 import { raceStrategistReply } from '@/lib/raceStrategist';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
@@ -76,6 +77,8 @@ export async function POST(request: Request) {
     const said = await transcribeRadio(audio, user.preferredLanguage ?? DEFAULT_LANGUAGE);
     const shared = said ? recordDriverRadio(user.id, said) !== null : false;
     limit = null;
+    // Memories the driver might keep (My Memories' suggestions); queued, never waited on
+    if (said) void suggestFromRadio(user.id, said);
 
     const params = new URL(request.url).searchParams;
     if (!said || params.get('engineer') !== '1') return NextResponse.json({ text: said, shared });

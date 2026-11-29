@@ -1,18 +1,20 @@
 'use client';
 
-import { Pencil, Trash2 } from 'lucide-react';
+import { Check, Pencil, Radio, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { fmt } from '@/lib/i18n/languages';
-import { OWN_MEMORY_KINDS, OWN_MEMORY_LIMITS, type OwnMemoryKind, type OwnMemoryView } from '@/lib/memory/myMemoriesRules';
+import { OWN_MEMORY_KINDS, OWN_MEMORY_LIMITS, type OwnMemoryKind, type OwnMemoryView, type OwnSuggestionView } from '@/lib/memory/myMemoriesRules';
 
 // My Memories, inside the Account page's AI Memory card while it's on: the signed-in user's own memories, listed,
 // added, changed and deleted through /api/account/ai-memory/memories. Shared memories aren't listed (they aren't
-// about the user); the card says they exist.
+// about the user); the card says they exist. Above them, memories suggested from the driver's Driver Radio wait for
+// Keep or Discard (/api/account/ai-memory/suggestions/[id]); nothing suggested is used until it's kept.
 export default function MyMemories() {
   const { t, locale } = useLanguage();
   const m = t.aiMemory;
   const [memories, setMemories] = useState<OwnMemoryView[] | null>(null);
+  const [suggestions, setSuggestions] = useState<OwnSuggestionView[]>([]);
   const [limit, setLimit] = useState<number>(OWN_MEMORY_LIMITS.perUser);
   const [content, setContent] = useState('');
   const [kind, setKind] = useState<OwnMemoryKind>('preference');
@@ -24,12 +26,12 @@ export default function MyMemories() {
   const errorText = useCallback((data: { error?: unknown }) => (typeof data.error === 'string' ? data.error : m.memoryErrors.failed), [m]);
 
   // The user's memories, or an error message
-  const fetchList = useCallback(async (): Promise<{ memories: OwnMemoryView[]; limit?: number } | { error: string }> => {
+  const fetchList = useCallback(async (): Promise<{ memories: OwnMemoryView[]; suggestions: OwnSuggestionView[]; limit?: number } | { error: string }> => {
     try {
       const response = await fetch('/api/account/ai-memory/memories', { cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return { error: errorText(data) };
-      return { memories: data.memories ?? [], limit: typeof data.limit === 'number' ? data.limit : undefined };
+      return { memories: data.memories ?? [], suggestions: data.suggestions ?? [], limit: typeof data.limit === 'number' ? data.limit : undefined };
     } catch {
       return { error: m.memoryErrors.failed };
     }
@@ -42,6 +44,7 @@ export default function MyMemories() {
       return;
     }
     setMemories(result.memories);
+    setSuggestions(result.suggestions);
     if (result.limit !== undefined) setLimit(result.limit);
   }, []);
 
@@ -96,6 +99,15 @@ export default function MyMemories() {
     await load();
   }
 
+  async function decide(id: string, decision: 'keep' | 'discard') {
+    if (!(await send(`/api/account/ai-memory/suggestions/${id}`, 'PUT', { decision }))) {
+      await load();
+      return;
+    }
+    setSuggestions((list) => list.filter((x) => x.id !== id));
+    if (decision === 'keep') await load();
+  }
+
   async function remove(id: string) {
     if (!window.confirm(m.mine.confirmDelete)) return;
     if (!(await send(`/api/account/ai-memory/memories/${id}`, 'DELETE'))) return;
@@ -132,6 +144,52 @@ export default function MyMemories() {
       </div>
       <p className="text-sm text-muted-foreground mb-1">{m.mine.intro}</p>
       <p className="text-xs text-muted-foreground mb-3">{m.mine.shared}</p>
+
+      {suggestions.length > 0 && (
+        <div className="mb-4 rounded border border-amber-500/40 p-3" aria-labelledby="my-memories-suggested">
+          <h4 id="my-memories-suggested" className="text-sm font-medium text-foreground flex items-center gap-2">
+            <Radio className="h-4 w-4 text-amber-400" aria-hidden />
+            {m.mine.suggested}
+          </h4>
+          <p className="text-xs text-muted-foreground mb-2">{m.mine.suggestedIntro}</p>
+          <ul className="space-y-2">
+            {suggestions.map((s) => (
+              <li key={s.id} className="flex gap-3">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-foreground whitespace-pre-wrap break-words">{s.content}</p>
+                  <p className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-x-3">
+                    <span>{kindName(s.kind)}</span>
+                    <span>{date(s.createdAt)}</span>
+                    {s.replaces && <span>{fmt(m.mine.replaces, { text: s.replaces })}</span>}
+                  </p>
+                </div>
+                <div className="flex items-start gap-1 shrink-0">
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 px-2 py-1 rounded bg-primary text-primary-foreground text-xs disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => void decide(s.id, 'keep')}
+                    data-track="my-memories-keep"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden />
+                    {m.mine.keep}
+                  </button>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 px-2 py-1 rounded border border-border text-xs text-foreground disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => void decide(s.id, 'discard')}
+                    data-track="my-memories-discard"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                    {m.mine.discard}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {memories === null ? (
         <p className="text-sm text-muted-foreground">{m.mine.loading}</p>

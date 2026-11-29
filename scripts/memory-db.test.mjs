@@ -646,6 +646,75 @@ describe('Memory Service with a database', { skip }, () => {
     assert.deepEqual((await mine.listOwnMemories(b)).memories.map((m) => m.id), [other.memory.id], 'the other user is untouched');
   });
 
+  test('Driver Radio suggestions: proposed into the driver’s space, kept or discarded only by them', async () => {
+    const mine = await import(new URL('../src/lib/memory/myMemories.ts', import.meta.url).href);
+    const mk = async (email) => Number((await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('C', $1, 'x', 'User') RETURNING id`, [email]))[0].id);
+    const a = await mk('radio-a@example.test');
+    const b = await mk('radio-b@example.test');
+    const code = async (promise) => promise.then(() => 'ok', (e) => (e instanceof mine.OwnMemoryError ? e.code : e));
+    const jobs = async (u) => (await q(`SELECT count(*)::int AS n FROM ai_memory."MemoryJobs" WHERE type = 'extract' AND user_id = $1`, [u]))[0].n;
+    // suggestFromRadio starts the worker itself (kickJobs), so wait for a job already running, then for the queue
+    const settle = async () => {
+      for (let i = 0; i < 200; i++) {
+        await drain();
+        const open = await q(`SELECT 1 FROM ai_memory."MemoryJobs" WHERE type = 'extract' AND user_id = ANY($1::int[]) AND status IN ('Pending', 'Running')`, [[a, b]]);
+        if (!open.length) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error('extraction did not finish');
+    };
+    const before = await store.getConfig();
+    await store.saveConfig({ system: { customerCaptureEnabled: true } }, adminActor());
+    try {
+      // Not opted in: nothing is even queued
+      await mine.suggestFromRadio(a, 'I always lock the fronts into the hairpin at Spa.');
+      assert.equal(await jobs(a), 0);
+      await q(`UPDATE racingcoach."Users" SET ai_memory_opt_in_at = now() WHERE id = ANY($1::int[])`, [[a, b]]);
+      // Too short to read
+      await mine.suggestFromRadio(a, 'Box box');
+      assert.equal(await jobs(a), 0);
+      fakeExtract = [{ content: 'Locks the front tires braking into the hairpin at Spa.', category: 'goal', importance: 6, confidence: 0.8, speaker: 'user', evidence: 'I always lock the fronts', operation: 'add', rationale: 'stated' }];
+      await mine.suggestFromRadio(a, 'I always lock the fronts into the hairpin at Spa.');
+      assert.equal(await jobs(a), 1);
+      await settle();
+      const listA = await mine.listOwnMemories(a);
+      assert.equal(listA.suggestions.length, 1, 'waiting for the driver');
+      assert.equal(listA.memories.length, 0, 'not a memory until kept');
+      const [suggestion] = listA.suggestions;
+      assert.equal(suggestion.content, 'Locks the front tires braking into the hairpin at Spa.');
+      assert.equal((await mine.listOwnMemories(b)).suggestions.length, 0, 'never another driver’s');
+      // Not in the Admin's queue: it lists only the namespaces the Admin reaches without naming a user's space
+      const adminQueue = await decisions.listCandidates({ status: 'Pending', namespaceIds: (await api.namespacesFor({ ...adminCaller(), actor: adminActor() }, null)).map((n) => n.id) });
+      assert.ok(!adminQueue.items.some((c) => c.id === suggestion.id));
+      // Another driver can't decide it, nor can it be used before it's kept
+      assert.equal(await code(mine.keepOwnSuggestion(b, suggestion.id)), 'notFound');
+      assert.equal(await code(mine.discardOwnSuggestion(b, suggestion.id)), 'notFound');
+      // Keep: now one of their memories
+      const kept = await mine.keepOwnSuggestion(a, suggestion.id);
+      assert.equal(kept.content, suggestion.content);
+      const after = await mine.listOwnMemories(a);
+      assert.deepEqual(after.memories.map((m) => m.id), [kept.id]);
+      assert.equal(after.suggestions.length, 0);
+      assert.equal(await code(mine.keepOwnSuggestion(a, suggestion.id)), 'notFound', 'decided once');
+      // Discard
+      fakeExtract = [{ content: 'Prefers to hear the gap to the car behind every lap.', category: 'preference', importance: 5, confidence: 0.8, speaker: 'user', evidence: 'tell me the gap behind', operation: 'add', rationale: 'stated' }];
+      await mine.suggestFromRadio(a, 'Tell me the gap to the car behind every single lap please.');
+      await settle();
+      const [second] = (await mine.listOwnMemories(a)).suggestions;
+      await mine.discardOwnSuggestion(a, second.id);
+      assert.equal((await mine.listOwnMemories(a)).suggestions.length, 0);
+      assert.equal((await q(`SELECT status FROM ai_memory."MemoryCandidates" WHERE id = $1`, [second.id]))[0].status, 'Rejected');
+      // Capture off: nothing new is queued
+      await store.saveConfig({ system: { customerCaptureEnabled: false } }, adminActor());
+      const queued = await jobs(a);
+      await mine.suggestFromRadio(a, 'My goal is to get under two eighteen at Spa this week.');
+      assert.equal(await jobs(a), queued);
+    } finally {
+      fakeExtract = [];
+      await store.saveConfig({ system: { customerCaptureEnabled: before.system.customerCaptureEnabled } }, adminActor());
+    }
+  });
+
   test('account deletion removes the person’s memories, history and embeddings', async () => {
     const [u] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('Temp', 'mem-temp@example.test', 'x', 'User') RETURNING id`);
     const { memory } = await store.createMemory({ content: 'A memory owned by a user who will be deleted.', namespaceId: ns.personal, categoryId: cat.semantic, ownerUserId: Number(u.id) }, { userId: Number(u.id) });

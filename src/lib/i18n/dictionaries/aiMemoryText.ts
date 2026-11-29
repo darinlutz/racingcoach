@@ -6,7 +6,7 @@ export const aiMemoryEn = {
     'Let the AI features remember things you tell them, such as your goals, the cars and tracks you are working on and how you like to be coached, so later answers can use them.',
   points: [
     'Your memories are used only in answers to you, never for other users.',
-    'A RacingCoach administrator may review a proposed memory before it is used. Passwords, keys and other secrets are never saved.',
+    'Memories suggested from what you say on Driver Radio wait for you to keep or discard them. Passwords, keys and other secrets are never saved.',
     'Memories are processed by AI models on a computer RacingCoach runs.',
   ],
   toggle: 'Remember what I tell the AI',
@@ -37,6 +37,11 @@ export const aiMemoryEn = {
     inactive: 'Not used',
     until: 'Until {date}',
     duplicate: 'That’s already remembered.',
+    suggested: 'Suggested from Driver Radio',
+    suggestedIntro: 'Things you said on Driver Radio that the coaches could remember. Nothing here is used until you keep it.',
+    keep: 'Keep',
+    discard: 'Discard',
+    replaces: 'Replaces: {text}',
     chars: '{count}/{max}',
   },
   kinds: {

@@ -7,7 +7,7 @@ export const aiMemoryDe: AiMemoryText = {
     'Lass die KI-Funktionen sich merken, was du ihnen erzählst, etwa deine Ziele, die Autos und Strecken, an denen du arbeitest, und wie du gecoacht werden möchtest, damit spätere Antworten darauf aufbauen können.',
   points: [
     'Deine Erinnerungen werden nur in Antworten an dich verwendet, nie für andere Nutzer.',
-    'Ein RacingCoach-Administrator kann eine vorgeschlagene Erinnerung prüfen, bevor sie verwendet wird. Passwörter, Schlüssel und andere Geheimnisse werden nie gespeichert.',
+    'Erinnerungen, die aus dem vorgeschlagen werden, was du im Fahrerfunk sagst, warten darauf, dass du sie behältst oder verwirfst. Passwörter, Schlüssel und andere Geheimnisse werden nie gespeichert.',
     'Erinnerungen werden von KI-Modellen auf einem Computer verarbeitet, den RacingCoach betreibt.',
   ],
   toggle: 'Merken, was ich der KI erzähle',
@@ -38,6 +38,11 @@ export const aiMemoryDe: AiMemoryText = {
     inactive: 'Nicht verwendet',
     until: 'Bis {date}',
     duplicate: 'Das ist bereits gespeichert.',
+    suggested: 'Vorschläge aus dem Fahrerfunk',
+    suggestedIntro: 'Was du im Fahrerfunk gesagt hast und sich die Coaches merken könnten. Nichts davon wird verwendet, bevor du es behältst.',
+    keep: 'Behalten',
+    discard: 'Verwerfen',
+    replaces: 'Ersetzt: {text}',
     chars: '{count}/{max}',
   },
   kinds: {

@@ -1,0 +1,177 @@
+{
+  "car_id": "indy-car",
+  "car_name": "Indy Car",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "honda indycar 2015",
+    "author": "Dave Love SketchFab (https://sketchfab.com/Tyler_Dave)",
+    "license": "CC-BY-4.0",
+    "url": "https://sketchfab.com/3d-models/honda-indycar-2015-e2ca214bc5e943cb8277807f68acb5ad"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          638,
+          817
+        ],
+        "front_contact_patch": [
+          638,
+          953
+        ],
+        "front_tyre_radius": 136,
+        "rear_wheel_center": [
+          1972.5,
+          795
+        ],
+        "rear_contact_patch": [
+          1972.5,
+          952
+        ],
+        "rear_tyre_radius": 157,
+        "groundY": 952.5
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1760.5,
+          817
+        ],
+        "front_contact_patch": [
+          1760.5,
+          953
+        ],
+        "front_tyre_radius": 136,
+        "rear_wheel_center": [
+          426,
+          796
+        ],
+        "rear_contact_patch": [
+          426,
+          953
+        ],
+        "rear_tyre_radius": 157,
+        "groundY": 953
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          986.4,
+          373.2
+        ],
+        "front_right_wheel_center": [
+          1413.6,
+          373.2
+        ],
+        "rear_left_wheel_center": [
+          986.4,
+          1151.4
+        ],
+        "rear_right_wheel_center": [
+          1413.6,
+          1151.4
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          312.8,
+          991.6
+        ],
+        "front_right_contact_patch": [
+          312.8,
+          1321
+        ],
+        "front_left_wheel_center": [
+          2087.2,
+          991.6
+        ],
+        "front_left_contact_patch": [
+          2087.2,
+          1321
+        ],
+        "groundY": 1321
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          312.8,
+          937.7
+        ],
+        "rear_left_contact_patch": [
+          312.8,
+          1318
+        ],
+        "rear_right_wheel_center": [
+          2087.2,
+          937.7
+        ],
+        "rear_right_contact_patch": [
+          2087.2,
+          1318
+        ],
+        "groundY": 1318
+      }
+    }
+  }
+}

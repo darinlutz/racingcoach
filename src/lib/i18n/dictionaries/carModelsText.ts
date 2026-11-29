@@ -148,8 +148,8 @@ export const carModelsEn = {
   },
   problems: {
     car: 'Choose a car.',
-    sharedCars: 'Choose at most 20 other cars, by Car Data id.',
-    carKeys: 'Give between 1 and 10 iRacing car paths.',
+    sharedCars: 'Choose at most 64 other cars, by Car Data id.',
+    carKeys: 'Give between 1 and 64 iRacing car paths.',
     carKey: '“{key}” isn’t an iRacing car path (lowercase letters, digits, _ . and -).',
     tooLong: 'The {field} text is too long.',
     normalization: 'The orientation and scale aren’t valid: up and forward must be different axes, and the scale above 0.',

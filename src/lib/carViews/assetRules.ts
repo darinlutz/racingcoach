@@ -17,7 +17,7 @@ export type AssetStatus = (typeof ASSET_STATUSES)[number];
 export const ASSET_ACTIONS = ['submit', 'approve', 'reject', 'activate', 'deactivate'] as const;
 export type AssetAction = (typeof ASSET_ACTIONS)[number];
 
-export const ASSET_LIMITS = { carKeys: 10, sharedCars: 20, sources: 4000, license: 1000, notes: 4000 } as const;
+export const ASSET_LIMITS = { carKeys: 64, sharedCars: 64, sources: 4000, license: 1000, notes: 4000 } as const;
 
 // The other Car Data cars a version is shared with (its drawings or 3D model used for them too): distinct positive
 // ids, never the version's own car, at most ASSET_LIMITS.sharedCars. Drivers' pages still find a version only by its

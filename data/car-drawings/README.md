@@ -22,3 +22,8 @@ VALIDATION-NOTES.md for sources, licences, scaling and known limitations.
 - mclaren-720s-gt3-evo/ — McLaren 720S GT3 Evo (wheelbase 2670 mm)
 - mercedes-amg-gt3-evo-2020/ — Mercedes-AMG GT3 Evo (2020) (wheelbase 2630 mm)
 - porsche-911-gt3-r-992/ — Porsche 911 GT3 R (992) (wheelbase 2507 mm)
+
+Traced sets from darinlutz/five-more-fast-cars (scripts/importTracedCarDrawings.mjs; not to scale):
+- toyota-gr86/, mazda-mx5-cup/, nascar-camaro-zl1-next-gen/, mercedes-amg-f1/, ferrari-296-gt3/
+- ford-riley-daytona-prototype/, porsche-919-hybrid/, porsche-963-gtp/, hpd-arx-03b/
+- Class drawings, each shared by a group of cars: stock-car/ (CC BY-NC 4.0), indy-car/, off-road-truck/, rally-cross/, late-model/, winged-sprint/

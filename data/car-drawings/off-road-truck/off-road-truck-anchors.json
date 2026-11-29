@@ -1,0 +1,177 @@
+{
+  "car_id": "off-road-truck",
+  "car_name": "Off-Road Truck",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "Toyota T100 28 Race",
+    "author": "zairiq-zairiq-123-pixar-cars-bfdi (https://sketchfab.com/zairiqzairiqpixarcarsbfdi)",
+    "license": "CC-BY-4.0",
+    "url": "https://sketchfab.com/3d-models/toyota-t100-28-race-3af2785be6574b5fa9ed9ef842371557"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          454,
+          965
+        ],
+        "front_contact_patch": [
+          454,
+          1139
+        ],
+        "front_tyre_radius": 174,
+        "rear_wheel_center": [
+          1786,
+          958
+        ],
+        "rear_contact_patch": [
+          1786,
+          1139
+        ],
+        "rear_tyre_radius": 181,
+        "groundY": 1139
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1944.5,
+          965
+        ],
+        "front_contact_patch": [
+          1944.5,
+          1139
+        ],
+        "front_tyre_radius": 174,
+        "rear_wheel_center": [
+          612,
+          958
+        ],
+        "rear_contact_patch": [
+          612,
+          1139
+        ],
+        "rear_tyre_radius": 181,
+        "groundY": 1139
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          1010.4,
+          264.3
+        ],
+        "front_right_wheel_center": [
+          1389.6,
+          264.3
+        ],
+        "rear_left_wheel_center": [
+          1010.4,
+          1042.2
+        ],
+        "rear_right_wheel_center": [
+          1389.6,
+          1042.2
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          720.8,
+          1091.2
+        ],
+        "front_right_contact_patch": [
+          720.8,
+          1348
+        ],
+        "front_left_wheel_center": [
+          1679.2,
+          1091.2
+        ],
+        "front_left_contact_patch": [
+          1679.2,
+          1348
+        ],
+        "groundY": 1348
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          723.2,
+          1082.2
+        ],
+        "rear_left_contact_patch": [
+          723.2,
+          1348
+        ],
+        "rear_right_wheel_center": [
+          1676.8,
+          1082.2
+        ],
+        "rear_right_contact_patch": [
+          1676.8,
+          1348
+        ],
+        "groundY": 1348
+      }
+    }
+  }
+}

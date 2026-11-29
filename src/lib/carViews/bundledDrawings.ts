@@ -60,6 +60,16 @@ export const BUNDLED_DRAWINGS: BundledDrawing[] = [
   { id: 'porsche-919-hybrid', carName: 'Porsche 919 LMP1',carKeys: ['porsche919'], folder: 'porsche-919-hybrid', prefix: 'porsche-919-hybrid', commit: '9c60a5a', project: 'darinlutz/five-more-fast-cars' },
   { id: 'porsche-963-gtp', carName: 'Porsche 963 GTP', carKeys: ['porsche963gtp'], folder: 'porsche-963-gtp', prefix: 'porsche-963-gtp', commit: '9c60a5a', project: 'darinlutz/five-more-fast-cars' },
   { id: 'hpd-arx-03b', carName: 'HPD ARX-01c', carKeys: ['hpdarx01c'], folder: 'hpd-arx-03b', prefix: 'hpd-arx-03b', commit: '9c60a5a', project: 'darinlutz/five-more-fast-cars' },
+  // Six class drawings added there on 2026-11-29 (commit c1e34b9), each shared by a group of cars (the owner's
+  // carDrawingsMappings.xlsx; the Admin page's Also used by holds the rest of each group). The car named here is the one
+  // that owns the version. The stock car is a 1990s Chevrolet Lumina model under CC BY-NC 4.0, NonCommercial like the
+  // Toyota and Mazda above
+  { id: 'stock-car', carName: 'NASCAR Gen 4 Cup', carKeys: ['stockcars2 chevy gen4cup'], folder: 'stock-car', prefix: 'stock-car', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
+  { id: 'indy-car', carName: 'Dallara DW12', carKeys: ['dallaradw12'], folder: 'indy-car', prefix: 'indy-car', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
+  { id: 'off-road-truck', carName: 'Lucas Oil Off Road Pro 2 Truck', carKeys: ['protrucks pro2truck'], folder: 'off-road-truck', prefix: 'off-road-truck', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
+  { id: 'rally-cross', carName: 'Ford Fiesta RS WRC', carKeys: ['fordfiestarswrc'], folder: 'rally-cross', prefix: 'rally-cross', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
+  { id: 'late-model', carName: 'Super Late Model', carKeys: ['superlatemodel'], folder: 'late-model', prefix: 'late-model', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
+  { id: 'winged-sprint', carName: 'World of Outlaws 410 Sprint Car', carKeys: ['dirtsprint winged 410'], folder: 'winged-sprint', prefix: 'winged-sprint', commit: 'c1e34b9', project: 'darinlutz/five-more-fast-cars' },
 ];
 
 const root = () => path.join(process.cwd(), 'data', 'car-drawings');

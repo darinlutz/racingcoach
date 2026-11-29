@@ -146,8 +146,8 @@ export const carModelsIt: CarModelsText = {
   },
   problems: {
     car: 'Scegli una vettura.',
-    sharedCars: 'Scegli al massimo 20 altre vetture, per id nei dati delle vetture.',
-    carKeys: 'Indica da 1 a 10 percorsi vettura di iRacing.',
+    sharedCars: 'Scegli al massimo 64 altre vetture, per id nei dati delle vetture.',
+    carKeys: 'Indica da 1 a 64 percorsi vettura di iRacing.',
     carKey: '“{key}” non è un percorso vettura di iRacing (lettere minuscole, cifre, _ . e -).',
     tooLong: 'Il testo di {field} è troppo lungo.',
     normalization: 'Orientamento e scala non sono validi: alto e avanti devono essere assi diversi, e la scala maggiore di 0.',

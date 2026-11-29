@@ -146,8 +146,8 @@ export const carModelsDe: CarModelsText = {
   },
   problems: {
     car: 'Wähle ein Auto.',
-    sharedCars: 'Wähle höchstens 20 andere Autos, nach ihrer ID in den Fahrzeugdaten.',
-    carKeys: 'Gib 1 bis 10 iRacing-Fahrzeugpfade an.',
+    sharedCars: 'Wähle höchstens 64 andere Autos, nach ihrer ID in den Fahrzeugdaten.',
+    carKeys: 'Gib 1 bis 64 iRacing-Fahrzeugpfade an.',
     carKey: '„{key}“ ist kein iRacing-Fahrzeugpfad (Kleinbuchstaben, Ziffern, _ . und -).',
     tooLong: 'Der Text für {field} ist zu lang.',
     normalization: 'Ausrichtung und Maßstab sind ungültig: Oben und vorn müssen verschiedene Achsen sein, und der Maßstab muss über 0 liegen.',

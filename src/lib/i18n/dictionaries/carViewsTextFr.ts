@@ -49,8 +49,8 @@ export const carViewsFr: CarViewsText = {
   },
   problems: {
     car: 'Choisissez une voiture.',
-    sharedCars: 'Choisissez au plus 20 autres voitures, par leur identifiant dans les données des voitures.',
-    carKeys: 'Indiquez entre 1 et 10 chemins de voiture iRacing.',
+    sharedCars: 'Choisissez au plus 64 autres voitures, par leur identifiant dans les données des voitures.',
+    carKeys: 'Indiquez entre 1 et 64 chemins de voiture iRacing.',
     carKey: '« {key} » n’est pas un chemin de voiture iRacing (minuscules, chiffres, _ . et -).',
     noViews: 'Ajoutez le dessin d’au moins une vue.',
     unknownView: 'Il n’y a pas de vue appelée « {view} ».',

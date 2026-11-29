@@ -146,8 +146,8 @@ export const carModelsFr: CarModelsText = {
   },
   problems: {
     car: 'Choisissez une voiture.',
-    sharedCars: 'Choisissez au plus 20 autres voitures, par leur identifiant dans les données des voitures.',
-    carKeys: 'Indiquez entre 1 et 10 chemins de voiture iRacing.',
+    sharedCars: 'Choisissez au plus 64 autres voitures, par leur identifiant dans les données des voitures.',
+    carKeys: 'Indiquez entre 1 et 64 chemins de voiture iRacing.',
     carKey: '« {key} » n’est pas un chemin de voiture iRacing (minuscules, chiffres, _ . et -).',
     tooLong: 'Le texte de {field} est trop long.',
     normalization: 'L’orientation et l’échelle ne sont pas valides : le haut et l’avant doivent être des axes différents, et l’échelle supérieure à 0.',

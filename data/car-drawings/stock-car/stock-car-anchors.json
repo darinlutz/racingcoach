@@ -1,0 +1,177 @@
+{
+  "car_id": "stock-car",
+  "car_name": "Stock Car",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "Chevrolet Lumina NASCAR Mello Yello",
+    "author": "Mateusz Woliński (https://sketchfab.com/jeandiz)",
+    "license": "CC-BY-NC-4.0",
+    "url": "https://sketchfab.com/3d-models/chevrolet-lumina-nascar-mello-yello-53a74508ad1f47ac913c70f35161a576"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          513,
+          854
+        ],
+        "front_contact_patch": [
+          513,
+          1022
+        ],
+        "front_tyre_radius": 168,
+        "rear_wheel_center": [
+          1755.5,
+          855
+        ],
+        "rear_contact_patch": [
+          1755.5,
+          1022
+        ],
+        "rear_tyre_radius": 167,
+        "groundY": 1022
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1885.5,
+          854
+        ],
+        "front_contact_patch": [
+          1885.5,
+          1022
+        ],
+        "front_tyre_radius": 168,
+        "rear_wheel_center": [
+          643,
+          855
+        ],
+        "rear_contact_patch": [
+          643,
+          1022
+        ],
+        "rear_tyre_radius": 167,
+        "groundY": 1022
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          1019.8,
+          315.2
+        ],
+        "front_right_wheel_center": [
+          1380.2,
+          315.2
+        ],
+        "rear_left_wheel_center": [
+          1019.8,
+          1029.6
+        ],
+        "rear_right_wheel_center": [
+          1380.2,
+          1029.6
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          590.8,
+          1010.4
+        ],
+        "front_right_contact_patch": [
+          590.8,
+          1337
+        ],
+        "front_left_wheel_center": [
+          1809.2,
+          1010.4
+        ],
+        "front_left_contact_patch": [
+          1809.2,
+          1337
+        ],
+        "groundY": 1337
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          590.8,
+          1012.4
+        ],
+        "rear_left_contact_patch": [
+          590.8,
+          1337
+        ],
+        "rear_right_wheel_center": [
+          1809.2,
+          1012.4
+        ],
+        "rear_right_contact_patch": [
+          1809.2,
+          1337
+        ],
+        "groundY": 1337
+      }
+    }
+  }
+}

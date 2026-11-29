@@ -38,6 +38,12 @@ describe('the repository’s car drawings', () => {
         ['porsche-919-hybrid', [...CAR_VIEWS]],
         ['porsche-963-gtp', [...CAR_VIEWS]],
         ['hpd-arx-03b', [...CAR_VIEWS]],
+        ['stock-car', [...CAR_VIEWS]],
+        ['indy-car', [...CAR_VIEWS]],
+        ['off-road-truck', [...CAR_VIEWS]],
+        ['rally-cross', [...CAR_VIEWS]],
+        ['late-model', [...CAR_VIEWS]],
+        ['winged-sprint', [...CAR_VIEWS]],
       ]
     );
     for (const s of sets) assert.match(s.license, /^CC-BY-(NC-|NC-SA-)?4\.0$/);
@@ -79,7 +85,8 @@ describe('the repository’s car drawings', () => {
         const tire = (view, corner) =>
           (draft.views[view].anchors.groundY - draft.views[view].anchors.wheelCenters[corner].y) * draft.views[view].viewBox.height;
         assert.ok(Math.abs(tire('left-side', 'LF') - tire('right-side', 'RF')) < 4, `${set.id}: front tires`);
-        assert.ok(Math.abs(tire('left-side', 'LR') - tire('right-side', 'RR')) < 4, `${set.id}: rear tires`);
+        // A sprint car's right rear is much bigger than its left rear (stagger), so only its fronts match
+        if (set.id !== 'winged-sprint') assert.ok(Math.abs(tire('left-side', 'LR') - tire('right-side', 'RR')) < 4, `${set.id}: rear tires`);
         assert.match(draft.views['left-side'].inner, /<g id="wheels" data-layer="wheels"[^>]*>\s*<path/);
       }
       // Front and rear: the car's left on the screen's right from the front, on the left from behind

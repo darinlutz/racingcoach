@@ -49,8 +49,8 @@ export const carViewsDe: CarViewsText = {
   },
   problems: {
     car: 'Wähle ein Auto.',
-    sharedCars: 'Wähle höchstens 20 andere Autos, nach ihrer ID in den Fahrzeugdaten.',
-    carKeys: 'Gib 1 bis 10 iRacing-Fahrzeugpfade an.',
+    sharedCars: 'Wähle höchstens 64 andere Autos, nach ihrer ID in den Fahrzeugdaten.',
+    carKeys: 'Gib 1 bis 64 iRacing-Fahrzeugpfade an.',
     carKey: '„{key}“ ist kein iRacing-Fahrzeugpfad (Kleinbuchstaben, Ziffern, _ . und -).',
     noViews: 'Füge die Zeichnung mindestens einer Ansicht hinzu.',
     unknownView: 'Es gibt keine Ansicht namens „{view}“.',

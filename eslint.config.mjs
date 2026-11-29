@@ -5,6 +5,16 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // TelemetryEngine.js is a SimHub script, not a module: its top-level functions are called by name from SimHub
+  // formulas and the collector's OverlayEngine (Jint), with SimHub's fixed arguments, so ESLint can't see them used.
+  // Unused locals are still reported.
+  {
+    files: ["scripts/TelemetryEngine.js"],
+    languageOptions: { sourceType: "script", parserOptions: { sourceType: "script" } },
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["warn", { vars: "local", args: "none" }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

@@ -50,6 +50,17 @@ const CARS = [
   { source: 'lmp1', folder: 'porsche-919-hybrid', prefix: 'porsche-919-hybrid', halfTrack: 0.4, turned: true, name: 'Porsche 919 Hybrid' },
   { source: 'lmp2', folder: 'porsche-963-gtp', prefix: 'porsche-963-gtp', halfTrack: 0.4, turned: true, name: 'Porsche 963 GTP' },
   { source: 'spec-racer', folder: 'hpd-arx-03b', prefix: 'hpd-arx-03b', halfTrack: 0.4, turned: true, name: 'HPD ARX-03B' },
+  // Six class drawings added there on 2026-11-29 (commit c1e34b9), each shared by a group of cars (the owner's
+  // carDrawingsMappings.xlsx): folders named after the groups, the stock car's source being nascar-stock-car. Five are
+  // turned like the batch above. The late model's sides and top already face this site's way, but its front and rear
+  // files are each other's (its "front" shows the rear spoiler), so swapped: the two are exchanged
+  { source: 'nascar-stock-car', folder: 'stock-car', prefix: 'stock-car', halfTrack: 0.39, turned: true, name: 'Stock Car' },
+  { source: 'indy-car', folder: 'indy-car', prefix: 'indy-car', halfTrack: 0.4, turned: true, name: 'Indy Car' },
+  { source: 'off-road-truck', folder: 'off-road-truck', prefix: 'off-road-truck', halfTrack: 0.4, turned: true, name: 'Off-Road Truck' },
+  { source: 'rally-cross', folder: 'rally-cross', prefix: 'rally-cross', halfTrack: 0.38, turned: true, name: 'Rallycross Car' },
+  { source: 'late-model', folder: 'late-model', prefix: 'late-model', halfTrack: 0.39, swapped: true, name: 'Late Model' },
+  // stagger: a sprint car's right rear tire is much bigger than its left rear, so each side keeps its own rear tire
+  { source: 'winged-sprint', folder: 'winged-sprint', prefix: 'winged-sprint', halfTrack: 0.4, turned: true, stagger: true, name: 'Winged Sprint Car' },
 ];
 
 // ---- Reading the traced paths ----
@@ -304,7 +315,10 @@ for (const car of CARS.filter((c) => !ONLY || ONLY.has(c.folder))) {
   const anchorsIn = JSON.parse(fs.readFileSync(path.join(SOURCE, `${car.source}-anchors.json`), 'utf8'));
   const views = { ...anchorsIn.views };
   // The source view each view is read from (car.turned: the sides swapped), and the top's box turned with it
-  const sourceView = (view) => (car.turned && view === 'left-side' ? 'right-side' : car.turned && view === 'right-side' ? 'left-side' : view);
+  // car.swapped: the front and rear files exchanged
+  const swap = { ...(car.turned ? { 'left-side': 'right-side', 'right-side': 'left-side' } : {}), ...(car.swapped ? { front: 'rear', rear: 'front' } : {}) };
+  const sourceView = (view) => swap[view] ?? view;
+  if (car.swapped) [views.front, views.rear] = [anchorsIn.views.rear, anchorsIn.views.front];
   if (car.turned) {
     [views['left-side'], views['right-side']] = [anchorsIn.views['right-side'], anchorsIn.views['left-side']];
     const b = anchorsIn.views.top.bbox;
@@ -322,7 +336,8 @@ for (const car of CARS.filter((c) => !ONLY || ONLY.has(c.folder))) {
   // A source ground line can sit a little below the tires (a low splitter or diffuser line), which makes that side's
   // tires too big. Both sides are drawn at one scale, so each axle's tire radius (its wheel centre to the ground) is
   // the smaller of the two sides'
-  for (const axle of ['front', 'rear']) {
+  // (car.stagger: the rear axle's tires really differ, so its sides keep their own)
+  for (const axle of car.stagger ? ['front'] : ['front', 'rear']) {
     const r = Math.min(left[axle].r, right[axle].r);
     for (const w of [left[axle], right[axle]]) w.r = r;
   }
@@ -432,7 +447,7 @@ for (const car of CARS.filter((c) => !ONLY || ONLY.has(c.folder))) {
       2
     ) + '\n'
   );
-  report.push({ car: car.folder, turned: !!car.turned, left, right, counts, credit, license });
+  report.push({ car: car.folder, turned: !!car.turned, swapped: !!car.swapped, left, right, counts, credit, license });
   // With DEBUG_DIR set, the side views with the measured wheels drawn over them, to check by eye
   if (process.env.DEBUG_DIR) {
     for (const [view, pair] of [['left-side', [left.front, left.rear]], ['right-side', [right.front, right.rear]]]) {
@@ -460,6 +475,12 @@ for (const r of report) {
     ...(r.turned
       ? [
           "The source renders face the other way from this site's conventions: its left-side file (nose at screen-right) is used as the right side and its right-side file as the left side, and its top view (nose at the bottom) is turned 180 degrees. Prototypes are close to symmetric, but check the sides' details before activating.",
+          '',
+        ]
+      : []),
+    ...(r.swapped
+      ? [
+          "The source's front and rear files are each other's (its front file shows the rear spoiler), so its rear file is used as the front view and its front file as the rear view.",
           '',
         ]
       : []),

@@ -1,0 +1,177 @@
+{
+  "car_id": "winged-sprint",
+  "car_name": "Winged Sprint Car",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "Sprint_car_chasis",
+    "author": "Dakta.Grower.Nzl (https://sketchfab.com/Dakta.Grower.Nzl)",
+    "license": "CC-BY-4.0",
+    "url": "https://sketchfab.com/3d-models/sprint-car-chasis-b5750b35fe5448e9a06d078522d3c5a3"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          426,
+          1193
+        ],
+        "front_contact_patch": [
+          426,
+          1346
+        ],
+        "front_tyre_radius": 153,
+        "rear_wheel_center": [
+          1678,
+          1180
+        ],
+        "rear_contact_patch": [
+          1678,
+          1346
+        ],
+        "rear_tyre_radius": 166,
+        "groundY": 1346
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1911,
+          1193
+        ],
+        "front_contact_patch": [
+          1911,
+          1346
+        ],
+        "front_tyre_radius": 153,
+        "rear_wheel_center": [
+          757,
+          1130
+        ],
+        "rear_contact_patch": [
+          757,
+          1347
+        ],
+        "rear_tyre_radius": 217,
+        "groundY": 1346.5
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          905.6,
+          171.4
+        ],
+        "front_right_wheel_center": [
+          1494.4,
+          171.4
+        ],
+        "rear_left_wheel_center": [
+          905.6,
+          1025.6
+        ],
+        "rear_right_wheel_center": [
+          1494.4,
+          1025.6
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          768.8,
+          1193.1
+        ],
+        "front_right_contact_patch": [
+          768.8,
+          1346
+        ],
+        "front_left_wheel_center": [
+          1631.2,
+          1193.1
+        ],
+        "front_left_contact_patch": [
+          1631.2,
+          1346
+        ],
+        "groundY": 1346
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          768.8,
+          1180.1
+        ],
+        "rear_left_contact_patch": [
+          768.8,
+          1346
+        ],
+        "rear_right_wheel_center": [
+          1631.2,
+          1180.1
+        ],
+        "rear_right_contact_patch": [
+          1631.2,
+          1346
+        ],
+        "groundY": 1346
+      }
+    }
+  }
+}

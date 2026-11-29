@@ -1,0 +1,177 @@
+{
+  "car_id": "late-model",
+  "car_name": "Late Model",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "Late model Stock Car",
+    "author": "damiandelange2014 (https://sketchfab.com/damiandelange2014)",
+    "license": "CC-BY-4.0",
+    "url": "https://sketchfab.com/3d-models/late-model-stock-car-9ec83315f04c4d219fcb5baf4b373486"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          573,
+          812
+        ],
+        "front_contact_patch": [
+          573,
+          960
+        ],
+        "front_tyre_radius": 148,
+        "rear_wheel_center": [
+          1722.5,
+          810
+        ],
+        "rear_contact_patch": [
+          1722.5,
+          959
+        ],
+        "rear_tyre_radius": 149,
+        "groundY": 959.5
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1826,
+          811
+        ],
+        "front_contact_patch": [
+          1826,
+          959
+        ],
+        "front_tyre_radius": 148,
+        "rear_wheel_center": [
+          676,
+          811
+        ],
+        "rear_contact_patch": [
+          676,
+          960
+        ],
+        "rear_tyre_radius": 149,
+        "groundY": 959.5
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          1001.9,
+          332.8
+        ],
+        "front_right_wheel_center": [
+          1398.1,
+          332.8
+        ],
+        "rear_left_wheel_center": [
+          1001.9,
+          1002.9
+        ],
+        "rear_right_wheel_center": [
+          1398.1,
+          1002.9
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          359.9,
+          979.1
+        ],
+        "front_right_contact_patch": [
+          359.9,
+          1345
+        ],
+        "front_left_wheel_center": [
+          2040.1,
+          979.1
+        ],
+        "front_left_contact_patch": [
+          2040.1,
+          1345
+        ],
+        "groundY": 1345
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          359.9,
+          976.7
+        ],
+        "rear_left_contact_patch": [
+          359.9,
+          1345
+        ],
+        "rear_right_wheel_center": [
+          2040.1,
+          976.7
+        ],
+        "rear_right_contact_patch": [
+          2040.1,
+          1345
+        ],
+        "groundY": 1345
+      }
+    }
+  }
+}

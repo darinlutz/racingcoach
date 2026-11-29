@@ -256,7 +256,7 @@ describe('asset rules', () => {
     assert.deepEqual(validateDraft({ ...good, sharedCarIds: [8, 9, 8, 7] }).draft.sharedCarIds, [8, 9]);
     assert.ok(validateDraft({ ...good, sharedCarIds: [8, 'x'] }).problems.some((p) => p.code === 'sharedCars'));
     assert.ok(validateDraft({ ...good, sharedCarIds: [0] }).problems.some((p) => p.code === 'sharedCars'));
-    assert.equal(parseSharedCarIds(Array.from({ length: 21 }, (_, i) => i + 1), null), null);
+    assert.equal(parseSharedCarIds(Array.from({ length: 65 }, (_, i) => i + 1), null), null);
     assert.deepEqual(parseSharedCarIds('3, 4,', 3), [4]);
     assert.deepEqual(parseSharedCarIds(undefined, 3), []);
   });

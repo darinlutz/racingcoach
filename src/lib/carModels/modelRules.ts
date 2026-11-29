@@ -17,7 +17,7 @@ export type ModelStatus = (typeof MODEL_STATUSES)[number];
 export const MODEL_ACTIONS = ['submit', 'approve', 'reject', 'activate', 'deactivate'] as const;
 export type ModelAction = (typeof MODEL_ACTIONS)[number];
 
-export const MODEL_LIMITS = { carKeys: 10, source: 4000, license: 1000, attribution: 1000, notes: 4000, fileName: 200 } as const;
+export const MODEL_LIMITS = { carKeys: 64, source: 4000, license: 1000, attribution: 1000, notes: 4000, fileName: 200 } as const;
 
 // The camera presets of every viewer, and which one a model opens with
 export const CAMERA_VIEWS = ['frontThreeQuarter', 'rearThreeQuarter', 'front', 'rear', 'left', 'right', 'top'] as const;

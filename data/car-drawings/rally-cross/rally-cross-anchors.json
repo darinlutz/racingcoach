@@ -1,0 +1,177 @@
+{
+  "car_id": "rally-cross",
+  "car_name": "Rallycross Car",
+  "status": "draft",
+  "projection": "orthographic",
+  "units": "px of a 2400x1400 render (not to scale; each view fitted to its canvas)",
+  "source": {
+    "title": "suzuki sx-4 s-cross jy rally",
+    "author": "amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2)",
+    "license": "CC-BY-4.0",
+    "url": "https://sketchfab.com/3d-models/suzuki-sx-4-s-cross-jy-rally-2fb1093518994576a4a6606b1c67be96"
+  },
+  "scaling": "Traced (potrace) from 2400x1400 renders of the model; each view scaled to fit its canvas",
+  "views": {
+    "left-side": {
+      "orientation": {
+        "frontDirection": "screen-left",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          876,
+          900
+        ],
+        "front_contact_patch": [
+          876,
+          1055
+        ],
+        "front_tyre_radius": 155,
+        "rear_wheel_center": [
+          1976,
+          899
+        ],
+        "rear_contact_patch": [
+          1976,
+          1055
+        ],
+        "rear_tyre_radius": 156,
+        "groundY": 1055
+      }
+    },
+    "right-side": {
+      "orientation": {
+        "frontDirection": "screen-right",
+        "up": "vehicle up"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_wheel_center": [
+          1523,
+          900
+        ],
+        "front_contact_patch": [
+          1523,
+          1055
+        ],
+        "front_tyre_radius": 155,
+        "rear_wheel_center": [
+          422,
+          899
+        ],
+        "rear_contact_patch": [
+          422,
+          1055
+        ],
+        "rear_tyre_radius": 156,
+        "groundY": 1055
+      }
+    },
+    "top": {
+      "orientation": {
+        "frontDirection": "screen-up",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_left_wheel_center": [
+          1013.8,
+          510.7
+        ],
+        "front_right_wheel_center": [
+          1386.2,
+          510.7
+        ],
+        "rear_left_wheel_center": [
+          1013.8,
+          1153.6
+        ],
+        "rear_right_wheel_center": [
+          1386.2,
+          1153.6
+        ]
+      }
+    },
+    "front": {
+      "orientation": {
+        "viewedFrom": "ahead of the car",
+        "vehicleLeft": "screen-right",
+        "vehicleRight": "screen-left"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "front_right_wheel_center": [
+          619.4,
+          1065.5
+        ],
+        "front_right_contact_patch": [
+          619.4,
+          1348
+        ],
+        "front_left_wheel_center": [
+          1780.6,
+          1065.5
+        ],
+        "front_left_contact_patch": [
+          1780.6,
+          1348
+        ],
+        "groundY": 1348
+      }
+    },
+    "rear": {
+      "orientation": {
+        "viewedFrom": "behind the car",
+        "vehicleLeft": "screen-left",
+        "vehicleRight": "screen-right"
+      },
+      "viewBox": [
+        0,
+        0,
+        2400,
+        1400
+      ],
+      "anchors": {
+        "rear_left_wheel_center": [
+          619.4,
+          1063.7
+        ],
+        "rear_left_contact_patch": [
+          619.4,
+          1348
+        ],
+        "rear_right_wheel_center": [
+          1780.6,
+          1063.7
+        ],
+        "rear_right_contact_patch": [
+          1780.6,
+          1348
+        ],
+        "groundY": 1348
+      }
+    }
+  }
+}

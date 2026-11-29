@@ -51,8 +51,8 @@ export const carViewsEn = {
   },
   problems: {
     car: 'Choose a car.',
-    sharedCars: 'Choose at most 20 other cars, by Car Data id.',
-    carKeys: 'Give between 1 and 10 iRacing car paths.',
+    sharedCars: 'Choose at most 64 other cars, by Car Data id.',
+    carKeys: 'Give between 1 and 64 iRacing car paths.',
     carKey: '“{key}” isn’t an iRacing car path (lowercase letters, digits, _ . and -).',
     noViews: 'Add at least one view’s drawing.',
     unknownView: 'There’s no view called “{view}”.',

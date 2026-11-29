@@ -567,6 +567,58 @@ describe('Memory Service with a database', { skip }, () => {
     assert.equal(await coach.coachMemory(a, 'hairpin at Spa', 0), '', 'past the time limit the coach answers without memory');
   });
 
+  test('My Memories: a user lists, adds, changes and deletes only their own', async () => {
+    const mine = await import(new URL('../src/lib/memory/myMemories.ts', import.meta.url).href);
+    const consent = await import(new URL('../src/lib/memory/consent.ts', import.meta.url).href);
+    const mk = async (email) => Number((await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('C', $1, 'x', 'User') RETURNING id`, [email]))[0].id);
+    const a = await mk('mine-a@example.test');
+    const b = await mk('mine-b@example.test');
+    const code = async (promise) => promise.then(() => 'ok', (e) => (e instanceof mine.OwnMemoryError ? e.code : e));
+    // Without consent nothing is listed or written
+    assert.equal(await code(mine.listOwnMemories(a)), 'notOptedIn');
+    assert.equal(await code(mine.addOwnMemory(a, { content: 'I race GT3.', kind: 'semantic' })), 'notOptedIn');
+    await consent.setMemoryConsent(a, true, { userId: a, system: 'test' });
+    await consent.setMemoryConsent(b, true, { userId: b, system: 'test' });
+    // Customer capture is off (the default), yet a user may still write their own
+    assert.equal((await store.getConfig()).system.customerCaptureEnabled, false);
+    const added = await mine.addOwnMemory(a, { content: 'I am working on trail braking into slow corners.', kind: 'goal' });
+    assert.equal(added.duplicate, false);
+    assert.equal(added.memory.kind, 'goal');
+    assert.equal(added.memory.status, 'active');
+    assert.equal((await mine.addOwnMemory(a, { content: 'I am working on trail braking into slow corners.', kind: 'goal' })).duplicate, true);
+    const row = (await q(`SELECT m.user_id, n.path FROM ai_memory."Memories" m JOIN ai_memory."MemoryNamespaces" n ON n.id = m.namespace_id WHERE m.id = $1`, [added.memory.id]))[0];
+    assert.deepEqual({ userId: row.user_id, path: row.path }, { userId: a, path: `users/u${a}/racingcoach` });
+    const other = await mine.addOwnMemory(b, { content: 'Prefer short, direct coaching.', kind: 'preference' });
+    // Each sees only their own, never a shared memory
+    assert.deepEqual((await mine.listOwnMemories(a)).memories.map((m) => m.id), [added.memory.id]);
+    assert.deepEqual((await mine.listOwnMemories(b)).memories.map((m) => m.id), [other.memory.id]);
+    // Another user's memory, or a shared one, is not found for them
+    assert.equal(await code(mine.changeOwnMemory(a, other.memory.id, { content: 'Hijacked.', kind: 'goal' }, other.memory.version)), 'notFound');
+    assert.equal(await code(mine.deleteOwnMemory(a, other.memory.id)), 'notFound');
+    const shared = (await q(`SELECT m.id FROM ai_memory."Memories" m JOIN ai_memory."MemoryNamespaces" n ON n.id = m.namespace_id WHERE n.owner_user_id IS NULL AND m.status <> 'Deleted' LIMIT 1`))[0];
+    if (shared) assert.equal(await code(mine.deleteOwnMemory(a, shared.id)), 'notFound');
+    assert.equal((await q(`SELECT content FROM ai_memory."Memories" WHERE id = $1`, [other.memory.id]))[0].content, 'Prefer short, direct coaching.');
+    // Secrets are refused; a stale version is a conflict
+    assert.equal(await code(mine.addOwnMemory(a, { content: 'My key is sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD', kind: 'semantic' })), 'secret');
+    const changed = await mine.changeOwnMemory(a, added.memory.id, { content: 'I am working on trail braking into hairpins.', kind: 'goal' }, added.memory.version);
+    assert.equal(changed.content, 'I am working on trail braking into hairpins.');
+    assert.equal(await code(mine.changeOwnMemory(a, added.memory.id, { content: 'Again.', kind: 'goal' }, added.memory.version)), 'conflict');
+    // Memory switched off site-wide: no new ones, but listing and deleting still work
+    const before = await store.getConfig();
+    await store.saveConfig({ system: { enabled: false } }, adminActor());
+    try {
+      assert.equal(await code(mine.addOwnMemory(a, { content: 'While off.', kind: 'semantic' })), 'memoryOff');
+      assert.equal((await mine.listOwnMemories(a)).memories.length, 1);
+      await mine.deleteOwnMemory(a, added.memory.id);
+    } finally {
+      await store.saveConfig({ system: { enabled: before.system.enabled } }, adminActor());
+    }
+    assert.equal((await q(`SELECT count(*)::int AS n FROM ai_memory."Memories" WHERE id = $1`, [added.memory.id]))[0].n, 0, 'deleted permanently');
+    assert.ok((await q(`SELECT 1 FROM ai_memory."MemoryDeletions" WHERE memory_id = $1`, [added.memory.id])).length, 'tombstoned');
+    assert.equal(await code(mine.deleteOwnMemory(a, added.memory.id)), 'notFound');
+    assert.deepEqual((await mine.listOwnMemories(b)).memories.map((m) => m.id), [other.memory.id], 'the other user is untouched');
+  });
+
   test('account deletion removes the person’s memories, history and embeddings', async () => {
     const [u] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('Temp', 'mem-temp@example.test', 'x', 'User') RETURNING id`);
     const { memory } = await store.createMemory({ content: 'A memory owned by a user who will be deleted.', namespaceId: ns.personal, categoryId: cat.semantic, ownerUserId: Number(u.id) }, { userId: Number(u.id) });

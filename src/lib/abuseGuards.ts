@@ -26,6 +26,8 @@ export const ABUSE_LIMITS = {
   resetPerIp: { max: 10, windowMs: HOUR },
   // Email address confirmation links resent per account an hour (signing up sends the first)
   verifyEmailPerUser: { max: 3, windowMs: HOUR },
+  // My Memories (the Account page's AI Memory card): memories a user adds or changes an hour; each queues an embedding
+  ownMemoryWritesPerUser: { max: 60, windowMs: HOUR },
   // The telemetry collector's uploads per account (upload key): normally a lap every minute or so plus its re-upload
   // with track positions after the stint, and a log batch every 15 s; a played-back .ibt can send a session at once.
   // Well above that, so only a runaway or abusive collector meets them (it retries a 429 later)

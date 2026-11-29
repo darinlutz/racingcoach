@@ -451,9 +451,9 @@ async function seedDefaults(): Promise<void> {
   for (const n of DEFAULT_NAMESPACES) {
     const parent = parentPath(n.path);
     await query(
-      `INSERT INTO ai_memory."MemoryNamespaces" (path, name, kind, description, is_customer_data, parent_id)
-       VALUES ($1, $2, $3, $4, $5, (SELECT id FROM ai_memory."MemoryNamespaces" WHERE path = $6)) ON CONFLICT (path) DO NOTHING`,
-      [n.path, n.name, n.kind, n.description, n.customer === true, parent]
+      `INSERT INTO ai_memory."MemoryNamespaces" (path, name, kind, description, is_customer_data, global_approved, parent_id)
+       VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM ai_memory."MemoryNamespaces" WHERE path = $7)) ON CONFLICT (path) DO NOTHING`,
+      [n.path, n.name, n.kind, n.description, n.customer === true, n.kind === 'global' && n.globalApproved === true, parent]
     );
   }
 }

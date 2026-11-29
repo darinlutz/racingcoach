@@ -484,7 +484,7 @@ describe('Memory Service with a database', { skip }, () => {
     const all = await api.namespacesFor({ ...adminCaller(), actor: adminActor() }, null);
     assert.ok(!all.some((n) => n.ownerUserId));
     const named = await api.namespacesFor({ ...adminCaller(), actor: adminActor() }, [`users/u${c1}`]);
-    assert.deepEqual(named.map((n) => n.path).sort(), [`users/u${c1}`, `users/u${c1}/test-users`]);
+    assert.deepEqual(named.filter((n) => n.kind !== 'global').map((n) => n.path).sort(), [`users/u${c1}`, `users/u${c1}/test-users`], 'the space named, plus only approved globals');
     assert.ok((await q(`SELECT 1 FROM ai_memory."MemoryAuditLog" WHERE action = 'namespace.userAccess' AND target = $1`, [String(c1)])).length);
     // users/ is reserved
     await assert.rejects(store.createNamespace({ path: 'users/u777', name: 'x', kind: 'personal' }, adminActor()), store.InputError);
@@ -546,6 +546,33 @@ describe('Memory Service with a database', { skip }, () => {
     } finally {
       await store.saveConfig({ ...(await store.getConfig()), system: { ...before.system } }, adminActor());
     }
+  });
+
+  test('shared racing knowledge: seeded approved, and in every opted-in driver’s answers beside their own', async () => {
+    const userMemory = await import(new URL('../src/lib/memory/userMemory.ts', import.meta.url).href);
+    const [shared] = await q(`SELECT id, kind, global_approved, is_customer_data, owner_user_id FROM ai_memory."MemoryNamespaces" WHERE path = 'racing-knowledge'`);
+    assert.deepEqual({ kind: shared.kind, approved: shared.global_approved, customer: shared.is_customer_data, owner: shared.owner_user_id }, { kind: 'global', approved: true, customer: false, owner: null });
+    const { memory: fact } = await store.createMemory({ content: 'Cold tires need a gentler first brake application into the opening corner.', namespaceId: shared.id, categoryId: cat.semantic }, adminActor());
+    const mk = async (email) => Number((await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('C', $1, 'x', 'User') RETURNING id`, [email]))[0].id);
+    const a = await mk('shared-a@example.test');
+    const b = await mk('shared-b@example.test');
+    await q(`UPDATE racingcoach."Users" SET ai_memory_opt_in_at = now() WHERE id = ANY($1::int[])`, [[a, b]]);
+    const spaceA = await store.ensureUserNamespace(a, 'racingcoach');
+    const { memory: own } = await store.createMemory({ content: 'My cold tires always catch me out on the first brake application.', namespaceId: spaceA.id, categoryId: cat.semantic, ownerUserId: a }, { userId: a });
+    await drain();
+    const forA = await userMemory.retrieveForUser(a, 'cold tires first brake application');
+    assert.ok(forA.memoryIds.includes(fact.id) && forA.memoryIds.includes(own.id), 'their own and the shared one');
+    const forB = await userMemory.retrieveForUser(b, 'cold tires first brake application');
+    assert.ok(forB.memoryIds.includes(fact.id), 'every driver gets the shared one');
+    assert.ok(!forB.memoryIds.includes(own.id), 'never another driver’s');
+    // An Admin's later choice stays: seeding again doesn't re-approve it
+    await store.updateNamespace(shared.id, { globalApproved: false }, adminActor());
+    const schema = await import(new URL('../src/lib/memory/schema.ts', import.meta.url).href);
+    globalThis.memorySchema = undefined; // run the schema and seeding again, as a server start does
+    await schema.ensureMemorySchema();
+    assert.equal((await q(`SELECT global_approved FROM ai_memory."MemoryNamespaces" WHERE id = $1`, [shared.id]))[0].global_approved, false);
+    assert.ok(!(await userMemory.retrieveForUser(b, 'cold tires first brake application')).memoryIds.includes(fact.id), 'unapproved, no longer shared');
+    await store.updateNamespace(shared.id, { globalApproved: true }, adminActor());
   });
 
   test('coach memory: a coach gets only this driver’s memories, and nothing without consent or in time', async () => {

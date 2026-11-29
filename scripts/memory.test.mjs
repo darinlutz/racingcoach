@@ -104,6 +104,13 @@ describe('operating modes', () => {
 });
 
 describe('namespaces', () => {
+  test('the shared racing knowledge is the only seeded global, approved and never customer data', () => {
+    const globals = DEFAULT_NAMESPACES.filter((n) => n.kind === 'global');
+    assert.deepEqual(globals.map((n) => n.path), ['racing-knowledge']);
+    assert.equal(globals[0].globalApproved, true);
+    assert.notEqual(globals[0].customer, true);
+    assert.ok(DEFAULT_NAMESPACES.every((n) => n.kind === 'global' || !n.globalApproved), 'only a global may be approved');
+  });
   const rows = DEFAULT_NAMESPACES.map((n, i) => ({ id: `id-${i}`, path: n.path, kind: n.kind, isCustomerData: false, globalApproved: false, enabled: true }));
   const byPath = (p) => rows.find((r) => r.path === p);
   test('a grant covers a namespace and its children only', () => {

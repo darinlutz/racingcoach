@@ -11,7 +11,9 @@ public sealed class SetupCaptureTests
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "scripts", "fixtures", "setups", "bmwm4gt3-fixed-carsetup.yaml")))
             dir = dir.Parent;
         Assert.NotNull(dir);
-        return File.ReadAllText(Path.Combine(dir!.FullName, "scripts", "fixtures", "setups", "bmwm4gt3-fixed-carsetup.yaml"));
+        // As LF whatever the checkout's line endings (git turns it CRLF on Windows), so the tests choose the line endings.
+        return File.ReadAllText(Path.Combine(dir!.FullName, "scripts", "fixtures", "setups", "bmwm4gt3-fixed-carsetup.yaml"))
+            .ReplaceLineEndings("\n");
     }
 
     [Fact]

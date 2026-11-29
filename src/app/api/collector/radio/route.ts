@@ -6,6 +6,7 @@ import { looksLikeWav, MAX_RADIO_BYTES, transcribeRadio } from '@/lib/driverRadi
 import { DEFAULT_LANGUAGE } from '@/lib/i18n/languages';
 import { getDictionary } from '@/lib/i18n/server';
 import { readEngineerSnapshot, recordDriverRadio } from '@/lib/liveRacing';
+import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
 import { raceEngineerReply } from '@/lib/raceEngineer';
 import { raceStrategistReply } from '@/lib/raceStrategist';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
@@ -107,12 +108,15 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
   try {
     limit = await aiRateLimit(request, 'raceEngineer', user);
     if (limit.response) return { reply: null, engineer: 'rateLimited' };
-    const [instructions, measured] = await Promise.all([
+    const car = snapshot?.update.car ?? null;
+    const [instructions, measured, memory] = await Promise.all([
       getInCarCoachInstructions(user.id),
       measureCollectorSession(user.id, lapIds).catch((error) => {
         console.error('Race Engineer: failed to measure the session’s laps:', error);
         return null;
       }),
+      // The driver's memories and the shared ones, with a short limit as the driver is waiting on the radio
+      coachMemory(user.id, car ? `${said} (${car})` : said, COACH_MEMORY_TIMEOUTS.live),
     ]);
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
@@ -125,6 +129,7 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
         notKnownInGarage: getDictionary(language).coachSpeech.inGarage,
         units: user.units ?? DEFAULT_UNITS,
         weather,
+        memory,
       })
     );
     if (setupQuestion) return await setupAnswer(request, user, said, lapIds, snapshot, instructions);

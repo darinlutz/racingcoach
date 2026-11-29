@@ -3,11 +3,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+import MyMemories from '@/components/MyMemories';
 import { fmt } from '@/lib/i18n/languages';
 
 // The Account page's AI Memory card: the user's consent to the Memory Service remembering what they tell the AI
 // (src/lib/memory/consent.ts), off until they turn it on. Turning it off asks first, as it deletes what was remembered.
-// adminPreview: shown to an Admin while customer capture is still off in the Memory Manager.
+// adminPreview: shown to an Admin while customer capture is still off in the Memory Manager. While it's on, My
+// Memories (src/components/MyMemories.tsx) lists the user's own memories under the switch.
 export default function AiMemoryCard({ optedInAt, adminPreview }: { optedInAt: string | null; adminPreview: boolean }) {
   const { t, locale } = useLanguage();
   const m = t.aiMemory;
@@ -65,6 +67,7 @@ export default function AiMemoryCard({ optedInAt, adminPreview }: { optedInAt: s
       </p>
       {message && <p className={`text-sm mt-2 ${message.error ? 'text-red-400' : 'text-foreground'}`}>{message.text}</p>}
       {adminPreview && <p className="text-xs text-amber-400 mt-2">{m.adminPreview}</p>}
+      {since !== null && !saving && <MyMemories />}
       <Link href="/privacy#ai-memory" className="inline-block text-sm text-primary hover:underline mt-3">
         {m.privacyLink}
       </Link>

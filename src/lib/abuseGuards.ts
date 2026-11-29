@@ -28,6 +28,9 @@ export const ABUSE_LIMITS = {
   verifyEmailPerUser: { max: 3, windowMs: HOUR },
   // My Memories (the Account page's AI Memory card): memories a user adds or changes an hour; each queues an embedding
   ownMemoryWritesPerUser: { max: 60, windowMs: HOUR },
+  // Driver Radio messages read for memories a driver might want to keep (src/lib/memory/myMemoriesRules.ts), per
+  // driver an hour; each is a job for the local extraction model, and the Memory Service caps the day for everyone
+  radioMemoryPerUser: { max: 12, windowMs: HOUR },
   // The telemetry collector's uploads per account (upload key): normally a lap every minute or so plus its re-upload
   // with track positions after the stint, and a log batch every 15 s; a played-back .ibt can send a session at once.
   // Well above that, so only a runaway or abusive collector meets them (it retries a 429 later)

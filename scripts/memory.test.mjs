@@ -425,3 +425,29 @@ describe('My Memories (a user’s own, from the Account page)', async () => {
     assert.deepEqual(Object.keys(ownMemoryView({ ...base, status: 'Active' })).sort(), ['content', 'createdAt', 'expiresAt', 'id', 'kind', 'status', 'updatedAt', 'version']);
   });
 });
+
+describe('My Memories: suggestions from Driver Radio', async () => {
+  const { ownsSuggestion, ownSuggestionView, radioWorthReading } = await import('../src/lib/memory/myMemoriesRules.ts');
+
+  test('short radio calls are not read for memories', () => {
+    assert.equal(radioWorthReading('Box box'), false);
+    assert.equal(radioWorthReading('copy that, thanks'), false);
+    assert.equal(radioWorthReading('I always lock the fronts into the hairpin'), true);
+    assert.equal(radioWorthReading('Je bloque toujours les roues avant'), true, 'any language');
+    assert.equal(radioWorthReading('1 2 3 4 5'), false, 'numbers alone are not words');
+  });
+
+  test('only a suggestion in the user’s own space, never a secret, and an update only of their own memory', () => {
+    const c = { namespaceId: 'space-42', sensitivity: 'none', operation: 'add', target: null };
+    assert.equal(ownsSuggestion(c, 'space-42', false), true);
+    assert.equal(ownsSuggestion({ ...c, namespaceId: 'space-43' }, 'space-42', false), false);
+    assert.equal(ownsSuggestion({ ...c, sensitivity: 'secret' }, 'space-42', false), false);
+    assert.equal(ownsSuggestion({ ...c, operation: 'update', target: { id: 'm' } }, 'space-42', false), false);
+    assert.equal(ownsSuggestion({ ...c, operation: 'update', target: { id: 'm' } }, 'space-42', true), true);
+  });
+
+  test('the card sees the text, kind and what it replaces, nothing about the extraction', () => {
+    const v = ownSuggestionView({ id: 'c', content: 'Struggles at the hairpin', categoryKey: 'goal', createdAt: 'x', operation: 'update', target: { content: 'old' }, evidence: 'secret', rationale: 'r' });
+    assert.deepEqual(v, { id: 'c', content: 'Struggles at the hairpin', kind: 'goal', createdAt: 'x', replaces: 'old' });
+  });
+});

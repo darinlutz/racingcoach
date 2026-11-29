@@ -7,7 +7,7 @@ export const aiMemoryIt: AiMemoryText = {
     'Lascia che le funzioni di IA ricordino ciò che racconti loro, come i tuoi obiettivi, le auto e i circuiti su cui stai lavorando e come preferisci essere allenato, così le risposte successive potranno usarlo.',
   points: [
     'I tuoi ricordi vengono usati solo nelle risposte a te, mai per altri utenti.',
-    'Un amministratore di RacingCoach può esaminare un ricordo proposto prima che venga usato. Password, chiavi e altri segreti non vengono mai salvati.',
+    'I ricordi suggeriti da ciò che dici alla radio del pilota aspettano che tu li tenga o li scarti. Password, chiavi e altri segreti non vengono mai salvati.',
     'I ricordi vengono elaborati da modelli di IA su un computer gestito da RacingCoach.',
   ],
   toggle: 'Ricorda ciò che dico all’IA',
@@ -38,6 +38,11 @@ export const aiMemoryIt: AiMemoryText = {
     inactive: 'Non usato',
     until: 'Fino al {date}',
     duplicate: 'È già ricordato.',
+    suggested: 'Suggerimenti dalla radio del pilota',
+    suggestedIntro: 'Cose che hai detto alla radio del pilota e che i coach potrebbero ricordare. Niente di tutto questo viene usato finché non lo tieni.',
+    keep: 'Tieni',
+    discard: 'Scarta',
+    replaces: 'Sostituisce: {text}',
     chars: '{count}/{max}',
   },
   kinds: {

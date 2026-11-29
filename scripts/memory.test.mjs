@@ -392,3 +392,36 @@ describe('fine-tuning datasets', () => {
     assert.equal(splitOf('g1', 'seed', { train: 80, valid: 10, test: 10 }), splitOf('g1', 'seed', { train: 80, valid: 10, test: 10 }));
   });
 });
+
+describe('My Memories (a user’s own, from the Account page)', async () => {
+  const { OWN_MEMORY_KINDS, OWN_MEMORY_LIMITS, ownMemoryView, ownsMemory, parseOwnMemory } = await import('../src/lib/memory/myMemoriesRules.ts');
+
+  test('every kind a user can pick is a real category', () => {
+    for (const kind of OWN_MEMORY_KINDS) assert.ok(DEFAULT_CATEGORIES.some((c) => c.key === kind), kind);
+  });
+
+  test('what a user typed is checked', () => {
+    assert.deepEqual(parseOwnMemory({ content: '  I race GT3 on Tuesdays.\r\n', kind: 'semantic' }), { ok: true, input: { content: 'I race GT3 on Tuesdays.', kind: 'semantic' } });
+    assert.deepEqual(parseOwnMemory({ content: '   ', kind: 'goal' }), { ok: false, reason: 'badContent' });
+    assert.deepEqual(parseOwnMemory({ content: 42, kind: 'goal' }), { ok: false, reason: 'badContent' });
+    assert.deepEqual(parseOwnMemory({ content: 'x'.repeat(OWN_MEMORY_LIMITS.content + 1), kind: 'goal' }), { ok: false, reason: 'tooLong' });
+    assert.equal(parseOwnMemory({ content: 'x'.repeat(OWN_MEMORY_LIMITS.content), kind: 'goal' }).ok, true);
+    assert.deepEqual(parseOwnMemory({ content: 'Remember this', kind: 'instruction' }), { ok: false, reason: 'badKind' }, 'a kind users can’t pick');
+  });
+
+  test('a memory is the user’s only in their own space and with them as owner', () => {
+    assert.equal(ownsMemory({ namespaceId: 'space-42', userId: 42 }, 42, 'space-42'), true);
+    assert.equal(ownsMemory({ namespaceId: 'space-43', userId: 43 }, 42, 'space-42'), false);
+    assert.equal(ownsMemory({ namespaceId: 'space-42', userId: 43 }, 42, 'space-42'), false);
+    assert.equal(ownsMemory({ namespaceId: 'global', userId: null }, 42, 'space-42'), false, 'a shared memory');
+  });
+
+  test('the card shows a plain status and no internals', () => {
+    const base = { id: 'a', content: 'c', categoryKey: 'goal', isActive: true, version: 2, createdAt: 'x', updatedAt: 'y', expiresAt: null };
+    assert.equal(ownMemoryView({ ...base, status: 'Active' }).status, 'active');
+    assert.equal(ownMemoryView({ ...base, status: 'Pending', isActive: false }).status, 'pending');
+    assert.equal(ownMemoryView({ ...base, status: 'Archived', isActive: false }).status, 'inactive');
+    assert.equal(ownMemoryView({ ...base, status: 'Active', categoryKey: 'technical' }).kind, 'other');
+    assert.deepEqual(Object.keys(ownMemoryView({ ...base, status: 'Active' })).sort(), ['content', 'createdAt', 'expiresAt', 'id', 'kind', 'status', 'updatedAt', 'version']);
+  });
+});

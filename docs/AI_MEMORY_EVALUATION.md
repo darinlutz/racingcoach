@@ -29,7 +29,7 @@ The database suite replaces Ollama with a deterministic bag-of-words embedder an
 | 13 | Ollama offline: keyword retrieval, deferred extraction, then completes | db + live | pass |
 | 14 | Mem0 offline: native provider | db + live | pass |
 | 15 | Evaluation run with stored metrics | db | pass |
-| 16 | Open WebUI migration | code path exercised (compare/preview/import); **with your native memories: not run** |
+| 16 | Open WebUI migration | removed (2026-11-29): Open WebUI's own memory isn't used |
 | 17 | Security: non-Admins, bad keys, other namespaces, secrets, injection, stale jobs | db + HTTP | pass (a non-Admin's session gets 404; verified on the dev server) |
 
 ## The Evaluation Lab

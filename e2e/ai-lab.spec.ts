@@ -44,7 +44,7 @@ test('a User gets a 404 for the AI Lab and every one of its routes', async ({ br
   }
   expect((await page.request.post('/api/admin/ai-lab/playground', { data: { target: { provider: 'Cloud', model: 'gpt-4o-mini' }, prompt: 'x' } })).status()).toBe(404);
   expect((await page.request.post('/api/admin/ai-lab/models', { data: { action: 'delete', name: 'qwen3:8b', confirm: 'qwen3:8b' } })).status()).toBe(404);
-  expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'memories.list' } })).status()).toBe(404);
+  expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'models.list' } })).status()).toBe(404);
   expect((await page.request.put('/api/admin/ai-lab/settings', { data: { dailyCloudBudgetUsd: 50 } })).status()).toBe(404);
   await context.close();
 });

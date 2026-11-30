@@ -54,7 +54,6 @@ export const validConfigId = (value: unknown): value is string => typeof value =
 export const LAB_TEXT_LIMITS = {
   prompt: 20_000,
   system: 8_000,
-  memory: 4_000,
   name: 120,
   description: 1_000,
 } as const;

@@ -41,7 +41,6 @@ Base URL: `https://racingcoach.app/api/memory/v1`. The machine-readable descript
 | GET / POST | `/jobs` | admin | `runNow, retry, cancel, pauseExtraction, resumeExtraction, sync, reconcile, cleanup, rebuildIndex, reembedAll, startMigration, switchModel` |
 | GET / POST | `/providers` | admin | status; `testEmbedding, testModel, testMem0, testNative, resetBreakers` |
 | POST | `/import` | admin | `{ action: preview|commit }` |
-| GET / POST | `/openwebui` | admin | compare native memories; ask both |
 | GET / POST | `/exports`, GET `/exports/{id}` | admin | create and download (72 h, maker only) |
 | GET / POST | `/evaluation` | admin | `addCase, deleteCase, run` |
 | POST | `/fine-tuning` | admin | dataset preview or export |

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { Box, btn, bytes, CategorySelect, Field, input, memApi, NamespaceSelect, Notice, Pill, primary, Section, Toggle, useErrorText, useMemApi, useReference, when } from './memoryUi';
 
-// Import (a dry-run preview, then the rows picked), the Open WebUI migration (compare, preview, ask both),
+// Import (a dry-run preview, then the rows picked),
 // exports kept 72 hours for their maker, and the fine-tuning dataset preparation
 
 type PreviewRow = { line: number; title: string | null; content: string; verdict: string; namespaceId: string | null; categoryId: string | null; importance: number | null; confidence: number | null; expiresAt: string | null; pinned: boolean; locked: boolean; externalId: string | null; createdAt: string | null; similar: { title: string; similarity: number } | null; sensitive: boolean };
@@ -21,12 +21,9 @@ export default function MmImportExport() {
   const [text, setText] = useState('');
   const [nsId, setNsId] = useState('');
   const [catId, setCatId] = useState('');
-  const [preview, setPreview] = useState<(Preview & { source: 'file' | 'openWebui' }) | null>(null);
+  const [preview, setPreview] = useState<(Preview & { source: 'file' }) | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [message, setMessage] = useState<{ tone: 'ok' | 'error' | 'warn'; text: string } | null>(null);
-  const [compare, setCompare] = useState<{ native: number; migrated: number } | null>(null);
-  const [ask, setAsk] = useState('');
-  const [both, setBoth] = useState<{ central: { id: string; content: string; score: number }[]; native: { results?: { content: string; distance: number | null }[]; error?: string } } | null>(null);
   const [exp, setExp] = useState({ format: 'json' as 'json' | 'jsonl' | 'csv', approvedOnly: true, includeHistory: false, namespaceId: '' });
   const [ft, setFt] = useState({ name: 'memories', format: 'chat', train: 80, valid: 10, test: 10, seed: 'clarivex', system: 'You are a helpful assistant for the Clarivex team.', minImportance: 5, namespace: '' });
   const [ftResult, setFtResult] = useState<{ stats: { examples: number; eligible: number; splits: Record<string, number>; excluded: Record<string, number>; contamination: { groupsAcrossSplits: string[]; duplicateAnswersAcrossSplits: number } }; preview: { split: string; chat: { messages: { role: string; content: string }[] } }[]; id: string | null } | null>(null);
@@ -34,10 +31,10 @@ export default function MmImportExport() {
   const cat = catId || categories.find((c) => c.key === 'semantic')?.id || '';
   const fail = (e: unknown) => setMessage({ tone: 'error', text: errorText(e) });
 
-  const runPreview = async (source: 'file' | 'openWebui') => {
+  const runPreview = async (source: 'file') => {
     setMessage(null);
     try {
-      const r = await memApi<Preview>('/import', { body: { action: 'preview', format, text: source === 'file' ? text : undefined, source: source === 'openWebui' ? 'openWebui' : undefined, mapping: { defaultNamespaceId: ns, defaultCategoryId: cat } } });
+      const r = await memApi<Preview>('/import', { body: { action: 'preview', format, text, mapping: { defaultNamespaceId: ns, defaultCategoryId: cat } } });
       setPreview({ ...r, source });
       setPicked(new Set(r.rows.flatMap((x, i) => (x.verdict === 'new' ? [i] : []))));
       if (!r.semantic) setMessage({ tone: 'warn', text: ie.noSemantic });
@@ -89,25 +86,6 @@ export default function MmImportExport() {
         </div>
         <Field label={ie.paste}><textarea className={`${input} min-h-20 font-mono text-xs`} value={text} onChange={(e) => setText(e.target.value)} /></Field>
         <button type="button" className={primary} disabled={!text.trim()} onClick={() => void runPreview('file')}>{ie.preview}</button>
-      </Box>
-
-      <Box title={ie.owuiTitle}>
-        <p className="text-sm text-muted-foreground">{ie.owuiIntro}</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={btn} onClick={() => void memApi<{ native: number; migrated: number }>('/openwebui').then(setCompare, fail)}>{ie.compare}</button>
-          <button type="button" className={primary} onClick={() => void runPreview('openWebui')}>{ie.loadNative}</button>
-        </div>
-        {compare && <p className="text-sm text-foreground">{fmt(ie.compareResult, compare)}</p>}
-        <div className="flex gap-2 items-end">
-          <Field label={ie.compareQuery}><input className={input} value={ask} onChange={(e) => setAsk(e.target.value)} /></Field>
-          <button type="button" className={btn} disabled={!ask.trim()} onClick={() => void memApi<typeof both>('/openwebui', { body: { query: ask } }).then(setBoth, fail)}>{ie.compareQuery}</button>
-        </div>
-        {both && (
-          <div className="grid md:grid-cols-2 gap-3 text-sm">
-            <div><div className="font-semibold">{ie.centralResults}</div><ul className="list-disc pl-5">{both.central.map((c) => <li key={c.id}>{c.content} <span className="text-xs text-muted-foreground">{number(c.score, { maximumFractionDigits: 3 })}</span></li>)}</ul></div>
-            <div><div className="font-semibold">{ie.nativeResults}</div>{both.native.error ? <p className="text-muted-foreground">{both.native.error}</p> : <ul className="list-disc pl-5">{(both.native.results ?? []).map((c, i) => <li key={i}>{c.content}</li>)}</ul>}</div>
-          </div>
-        )}
       </Box>
 
       {preview && (

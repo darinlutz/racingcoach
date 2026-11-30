@@ -5,7 +5,6 @@ import { useLanguage } from '@/components/LanguageProvider';
 import AiLabConfigs from './AiLabConfigs';
 import AiLabFineTuning from './AiLabFineTuning';
 import AiLabKnowledge from './AiLabKnowledge';
-import AiLabMemory from './AiLabMemory';
 import MemoryManager from './memory/MemoryManager';
 import AiLabModels from './AiLabModels';
 import AiLabOpenWebui from './AiLabOpenWebui';
@@ -18,7 +17,7 @@ import { useLabOverview } from './aiLabUi';
 // (Server Mode, Inference Monitoring, Test Console), passed in from the page unchanged. One status poll is shared
 // by every tab (useLabOverview).
 
-const TABS = ['overview', 'openWebui', 'models', 'playground', 'memory', 'memoryManager', 'knowledge', 'configs', 'fineTuning', 'production', 'runPython'] as const;
+const TABS = ['overview', 'openWebui', 'models', 'playground', 'memoryManager', 'knowledge', 'configs', 'fineTuning', 'production', 'runPython'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AiLabWorkspace({ production, runPython }: { production: ReactNode; runPython: ReactNode }) {
@@ -76,7 +75,6 @@ export default function AiLabWorkspace({ production, runPython }: { production: 
         />
       )}
       {tab === 'playground' && <AiLabPlayground data={overview.data} initialModel={testModel} />}
-      {tab === 'memory' && <AiLabMemory data={overview.data} />}
       {tab === 'memoryManager' && <MemoryManager />}
       {tab === 'knowledge' && <AiLabKnowledge data={overview.data} />}
       {tab === 'configs' && <AiLabConfigs data={overview.data} />}

@@ -6,7 +6,7 @@ import { detectSensitive, LIMITS, normalizeContent } from './rules';
 
 // ---- Import parsing ----
 
-export const IMPORT_FORMATS = ['json', 'jsonl', 'csv', 'openWebui'] as const;
+export const IMPORT_FORMATS = ['json', 'jsonl', 'csv'] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 export const MAX_IMPORT_ROWS = 2000;
 

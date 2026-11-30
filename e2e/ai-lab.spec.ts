@@ -97,8 +97,8 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
   await page.getByRole('button', { name: 'Save prompt' }).click();
   await expect(page.getByText(promptName)).toBeVisible();
 
-  await tabs.getByRole('tab', { name: 'Memory', exact: true }).click();
-  await expect(page.getByText('Memory is not training', { exact: false })).toBeVisible();
+  // Open WebUI's own memory isn't used: no Memory tab, only the Memory Manager
+  await expect(tabs.getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0);
 
   // Memory Manager (the Memory Service): its sections, real counts, and Ollama/Mem0 shown as unavailable
   await tabs.getByRole('tab', { name: 'Memory Manager' }).click();

@@ -13,6 +13,7 @@ import {
 } from '@/lib/broadcastSettings';
 import { engineBed, linkSpeech } from '@/lib/engineBed';
 import { ELEVENLABS_PROVIDER, engineBedConfig, SPEECH_PROVIDER_HEADER } from '@/lib/engineBedConfig';
+import { fetchVoiceSample } from '@/lib/voiceSample';
 
 const selectClass =
   'w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors';
@@ -92,11 +93,12 @@ export default function BroadcastSettingsPanel({
     setPreviewNote('');
     try {
       const params = new URLSearchParams({ announcer: 'lead', voice: previewVoice, language });
-      const response = await fetch(`/api/account/race-announcers/sample?${params}`);
-      if (!response.ok) throw new Error(b.engine.previewFailed);
-      const elevenLabs = response.headers.get(SPEECH_PROVIDER_HEADER) === ELEVENLABS_PROVIDER;
+      // A refusal says why (e.g. the AI limit reached), not just that the preview failed
+      const result = await fetchVoiceSample(`/api/account/race-announcers/sample?${params}`, b.engine.previewFailed);
+      if (!result.ok) throw new Error(result.message);
+      const elevenLabs = result.response.headers.get(SPEECH_PROVIDER_HEADER) === ELEVENLABS_PROVIDER;
       if (!elevenLabs) setPreviewNote(b.engine.previewNotElevenLabs);
-      const url = URL.createObjectURL(await response.blob());
+      const url = URL.createObjectURL(result.blob);
       const audio = new Audio(url);
       audio.volume = lineVolume(settings, 'lead');
       previewAudio.current = audio;

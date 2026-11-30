@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
+import { useVoiceSample } from '@/components/useVoiceSample';
 import { elevenLabsVoiceLabel } from '@/lib/elevenLabsVoiceRules';
 import type { Dictionary } from '@/lib/i18n/dictionaries/en';
 
@@ -41,9 +42,9 @@ export default function CoachVoicePicker({
   const listed = Object.entries(voices);
   const [picked, setVoice] = useState(initial);
   const voice = listed.some(([name]) => name === picked) ? picked : listed[0][0];
-  const [loading, setLoading] = useState(false);
+  const sample = useVoiceSample();
+  const loading = sample.loading;
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
 
   // Saves the voice; a failed save puts the old one back
   const save = async (body: { voice: string }, saved: string, undo: () => void) => {
@@ -73,20 +74,13 @@ export default function CoachVoicePicker({
     save({ voice: next }, c.voiceSaved, () => setVoice(previous));
   };
 
-  const listen = () => {
-    audio.current?.pause();
-    const sample = new Audio(
-      `/api/account/coach-voice/sample?voice=${encodeURIComponent(voice)}&accent=${encodeURIComponent(accent)}&units=${units}&language=${language}`
-    );
-    audio.current = sample;
-    setLoading(true);
+  const listen = async () => {
     setMessage(null);
-    sample.onplaying = () => setLoading(false);
-    sample.onerror = () => {
-      setLoading(false);
-      setMessage({ ok: false, text: t.api.failedCoachVoiceSample });
-    };
-    sample.play().catch(() => setLoading(false));
+    const failed = await sample.play(
+      `/api/account/coach-voice/sample?voice=${encodeURIComponent(voice)}&accent=${encodeURIComponent(accent)}&units=${units}&language=${language}`,
+      t.api.failedCoachVoiceSample
+    );
+    if (failed) setMessage({ ok: false, text: failed });
   };
 
   return (

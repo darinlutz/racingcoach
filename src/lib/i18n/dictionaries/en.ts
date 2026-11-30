@@ -2921,6 +2921,7 @@ export const en = {
       raceCoaching: 'Discord bot race coaching',
       collectorLogReview: 'Collector log review',
       speech: 'Coach voice (speech)',
+      voiceSample: 'Account: voice samples (Listen buttons)',
       racecarAnalysis: 'Racecar Analysis',
       raceAnnouncer: 'Live Racing: Race Announcers',
       raceAnnouncerRoutine: 'Live Racing: Race Announcers (routine moments)',

@@ -2909,6 +2909,7 @@ export const de: Dictionary = {
       raceCoaching: 'Renncoaching des Discord-Bots',
       collectorLogReview: 'Prüfung der Collector-Protokolle',
       speech: 'Coach-Stimme (Sprache)',
+      voiceSample: 'Konto: Stimmproben (Anhören-Schaltflächen)',
       racecarAnalysis: 'Rennwagenanalyse',
       raceAnnouncer: 'Live Racing: Rennkommentatoren',
       raceAnnouncerRoutine: 'Live Racing: Rennkommentatoren (Routinemomente)',

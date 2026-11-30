@@ -361,9 +361,6 @@ describe('import and export', () => {
     const csv = parseImport('csv', 'content,category,importance\nUses R2,project,7\n');
     assert.equal(csv.rows[0].category, 'project');
     assert.equal(csv.rows[0].importance, 7);
-    const owui = parseImport('openWebui', JSON.stringify([{ id: 'abc', content: 'Native memory', created_at: 1763000000 }]));
-    assert.equal(owui.rows[0].externalId, 'abc');
-    assert.ok(owui.rows[0].createdAt.startsWith('2025'));
   });
   test('CSV export neutralizes formulas', () => {
     const out = serialize('csv', [{ content: '=HYPERLINK("http://x")' }], {});

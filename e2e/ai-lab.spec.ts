@@ -44,7 +44,7 @@ test('a User gets a 404 for the AI Lab and every one of its routes', async ({ br
   }
   expect((await page.request.post('/api/admin/ai-lab/playground', { data: { target: { provider: 'Cloud', model: 'gpt-4o-mini' }, prompt: 'x' } })).status()).toBe(404);
   expect((await page.request.post('/api/admin/ai-lab/models', { data: { action: 'delete', name: 'qwen3:8b', confirm: 'qwen3:8b' } })).status()).toBe(404);
-  expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'memories.list' } })).status()).toBe(404);
+  expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'models.list' } })).status()).toBe(404);
   expect((await page.request.put('/api/admin/ai-lab/settings', { data: { dailyCloudBudgetUsd: 50 } })).status()).toBe(404);
   await context.close();
 });
@@ -97,8 +97,8 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
   await page.getByRole('button', { name: 'Save prompt' }).click();
   await expect(page.getByText(promptName)).toBeVisible();
 
-  await tabs.getByRole('tab', { name: 'Memory', exact: true }).click();
-  await expect(page.getByText('Memory is not training', { exact: false })).toBeVisible();
+  // Open WebUI's own memory isn't used: no Memory tab, only the Memory Manager
+  await expect(tabs.getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0);
 
   // Memory Manager (the Memory Service): its sections, real counts, and Ollama/Mem0 shown as unavailable
   await tabs.getByRole('tab', { name: 'Memory Manager' }).click();

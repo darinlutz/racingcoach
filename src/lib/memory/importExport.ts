@@ -1,5 +1,4 @@
 import { query } from '@/lib/db';
-import { labJson, labServer } from '@/lib/aiLab/gatewayClient';
 import { ollamaGenerateJson } from './localServices';
 import {
   answerOverlap,
@@ -23,7 +22,7 @@ import { audit, contentHash, createMemory, getConfig, listCategories, listMemori
 import { similarMemories } from './retrieval';
 import { OfflineError } from './localServices';
 
-// Import, export, Open WebUI migration, evaluation runs and fine-tuning datasets (docs/AI_MEMORY_OPERATIONS.md,
+// Import, export, evaluation runs and fine-tuning datasets (docs/AI_MEMORY_OPERATIONS.md,
 // docs/AI_MEMORY_OPEN_WEBUI.md, docs/AI_MEMORY_EVALUATION.md). Imports are previewed (a dry run that changes
 // nothing), then the Admin commits the rows they picked; tombstoned text never comes back. Exports are files kept in
 // the database for 72 hours, downloaded only by whoever made them.
@@ -81,7 +80,6 @@ export type CommitRow = Pick<ImportRow, 'title' | 'content' | 'importance' | 'co
 
 export async function runImportJob(payload: Record<string, unknown>, userId: number | null): Promise<{ created: number; duplicates: number; refused: { index: number; reason: string }[] }> {
   const rows = (Array.isArray(payload.rows) ? payload.rows : []) as CommitRow[];
-  const source = payload.source === 'openWebui' ? 'openWebuiMigration' : 'import';
   const actor: Actor = { userId, system: `import:${String(payload.importId ?? '')}` };
   const out = { created: 0, duplicates: 0, refused: [] as { index: number; reason: string }[] };
   for (let i = 0; i < rows.length; i++) {
@@ -98,9 +96,9 @@ export async function runImportJob(payload: Record<string, unknown>, userId: num
           expiresAt: r.expiresAt ?? undefined,
           isPinned: r.pinned,
           isLocked: r.locked,
-          sourceType: source,
-          sourceApplication: source === 'openWebuiMigration' ? 'open-webui' : 'import',
-          sourceReference: r.externalId ? `${source === 'openWebuiMigration' ? 'owui' : 'ext'}:${r.externalId}` : null,
+          sourceType: 'import',
+          sourceApplication: 'import',
+          sourceReference: r.externalId ? `ext:${r.externalId}` : null,
           metadata: r.createdAt ? { originalCreatedAt: r.createdAt } : {},
         },
         actor,
@@ -112,7 +110,7 @@ export async function runImportJob(payload: Record<string, unknown>, userId: num
       out.refused.push({ index: i, reason: error instanceof TombstonedError ? 'previouslyDeleted' : error instanceof SecretContentError ? 'secret' : error instanceof Error ? error.message.slice(0, 100) : 'failed' });
     }
   }
-  await audit(actor, `import.${source}`, String(payload.importId ?? ''), 'ok', { created: out.created, duplicates: out.duplicates, refused: out.refused.length });
+  await audit(actor, 'import.import', String(payload.importId ?? ''), 'ok', { created: out.created, duplicates: out.duplicates, refused: out.refused.length });
   return out;
 }
 
@@ -181,28 +179,6 @@ export async function listExports(userId: number) {
     [userId]
   );
   return rows.map((r) => ({ id: r.id, kind: r.kind, format: r.format, fileName: r.file_name, stats: r.stats, createdAt: r.created_at.toISOString(), expiresAt: r.expires_at.toISOString(), bytes: Number(r.bytes) }));
-}
-
-// ---- Open WebUI migration ----
-
-// The owner's native Open WebUI memories, read through the gateway (never changed here: native memory stays as it
-// is until the Admin turns it off themselves, docs/AI_MEMORY_OPEN_WEBUI.md)
-export async function readOpenWebuiMemories(): Promise<{ id: string; content: string; createdAt: number | null; updatedAt: number | null }[]> {
-  const server = await labServer();
-  const r = await labJson(server, 'GET /lab/webui/memories');
-  if (r.status !== 200) throw new OfflineError('ollama', String(r.body.error ?? `http${r.status}`), 'Open WebUI memories could not be read');
-  const list = (r.body.memories ?? []) as { id: string; content: string; updatedAt?: number | null; createdAt?: number | null }[];
-  return list.map((m) => ({ id: String(m.id), content: String(m.content ?? ''), createdAt: m.createdAt ?? null, updatedAt: m.updatedAt ?? null }));
-}
-
-// Side by side: each native memory, and whether the centralized store has the same text
-export async function compareOpenWebui(): Promise<{ native: number; migrated: number; missing: { id: string; content: string }[] }> {
-  const native = await readOpenWebuiMemories();
-  const hashes = native.map((m) => contentHash(m.content));
-  const found = await query<{ content_hash: string }>(`SELECT content_hash FROM ai_memory."Memories" WHERE content_hash = ANY($1) AND status NOT IN ('Deleted', 'Rejected')`, [hashes]);
-  const have = new Set(found.map((f) => f.content_hash));
-  const missing = native.filter((_, i) => !have.has(hashes[i])).map((m) => ({ id: m.id, content: m.content }));
-  return { native: native.length, migrated: native.length - missing.length, missing };
 }
 
 // ---- Evaluation ----

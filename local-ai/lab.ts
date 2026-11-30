@@ -459,46 +459,8 @@ export function createLab(config: LabConfig, production: { active: () => number;
 
   // ---- Open WebUI ----
 
-  const memory = (m: Json) => ({ id: m.id, content: m.content, type: m.type ?? null, createdAt: m.created_at ?? null, updatedAt: m.updated_at ?? null });
-
   async function webuiRoute(method: string, path: string, request: Json) {
     switch (`${method} ${path}`) {
-      case 'GET /lab/webui/memories': {
-        const r = await webui('/api/v1/memories/');
-        return r.ok ? { ...r, body: { memories: ((r.body as unknown as Json[]) ?? []).map(memory) } } : r;
-      }
-      case 'POST /lab/webui/memories': {
-        const content = typeof request.content === 'string' ? request.content.trim() : '';
-        if (!content || content.length > LAB_TEXT_LIMITS.memory) return { status: 400, ok: false, body: { error: 'badContent' } };
-        const r = await webui('/api/v1/memories/add', { body: { content } });
-        return r.ok ? { ...r, body: { memory: memory(r.body) } } : r;
-      }
-      case 'POST /lab/webui/memories/update': {
-        const content = typeof request.content === 'string' ? request.content.trim() : '';
-        if (!validWebuiId(request.id) || !content || content.length > LAB_TEXT_LIMITS.memory) return { status: 400, ok: false, body: { error: 'badContent' } };
-        const r = await webui(`/api/v1/memories/${request.id}/update`, { body: { content } });
-        return r.ok ? { ...r, body: { memory: memory(r.body) } } : r;
-      }
-      case 'POST /lab/webui/memories/delete': {
-        if (!validWebuiId(request.id)) return { status: 400, ok: false, body: { error: 'badId' } };
-        const r = await webui(`/api/v1/memories/${request.id}`, { method: 'DELETE' });
-        return r.ok ? { ...r, body: { deleted: r.body === (true as unknown) } } : r;
-      }
-      case 'POST /lab/webui/memories/query': {
-        const content = typeof request.content === 'string' ? request.content.trim() : '';
-        const k = Math.min(10, Math.max(1, Math.round(Number(request.k) || 3)));
-        if (!content || content.length > LAB_TEXT_LIMITS.prompt) return { status: 400, ok: false, body: { error: 'badContent' } };
-        const r = await webui('/api/v1/memories/query', { body: { content, k } });
-        // Open WebUI answers "No memories found" with 404 when there are none
-        if (r.status === 404) return { status: 200, ok: true, body: { results: [] } };
-        if (!r.ok) return r;
-        // A vector search result: { ids: [[...]], documents: [[...]], distances: [[...]] }
-        const first = (key: string) => (((r.body as Json)[key] as unknown[][] | undefined)?.[0] ?? []) as unknown[];
-        const ids = first('ids');
-        const documents = first('documents');
-        const distances = first('distances');
-        return { status: 200, ok: true, body: { results: ids.map((id, i) => ({ id, content: documents[i] ?? null, distance: typeof distances[i] === 'number' ? distances[i] : null })) } };
-      }
       case 'GET /lab/webui/knowledge': {
         const r = await webui('/api/v1/knowledge/?page=1');
         if (!r.ok) return r;

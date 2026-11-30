@@ -61,10 +61,7 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
   const [prompt, setPrompt] = useState('');
   const [params, setParams] = useState<Partial<Record<LabParam, number>>>({});
   const [stream, setStream] = useState(true);
-  // Off by default so a benchmark measures the models on the prompt alone
-  const [useMemories, setUseMemories] = useState(false);
-  const [usedMemories, setUsedMemories] = useState<string[] | null>(null);
-  // The system prompt the last run actually sent (memories included), saved with its results
+  // The system prompt the last run actually sent, saved with its results
   const [ranSystem, setRanSystem] = useState<string | null>(null);
   const [adding, setAdding] = useState('');
   const [saved, setSaved] = useState<Saved>({ prompts: [], benchmarks: [] });
@@ -136,7 +133,7 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
     const defaults = c.config ? c.config.params : c.provider === 'Local' ? (data?.settings.modelParams[c.model] ?? {}) : {};
     return { ...defaults, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)) };
   };
-  // A configuration's system prompt comes first, then what's typed here (and any memories)
+  // A configuration's system prompt comes first, then what's typed here
   const systemFor = (c: Column, typed: string, passages: Passage[] = []) =>
     [c.config?.system.trim() ? c.config.system : '', typed.trim() ? typed : '', passages.length ? knowledgeBlock(passages) : ''].filter(Boolean).join('\n\n');
 
@@ -153,31 +150,8 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
     }
   };
 
-  // With Use my Open WebUI memories on, the memories Open WebUI's search finds for the prompt are put in every model's
-  // system prompt, the way the Memory tab's Test retrieval does (Open WebUI adds them itself only in its own chats).
-  // The playground calls the models directly, so without this they see only what's typed here.
-  const effectiveSystem = async (): Promise<string | null> => {
-    setUsedMemories(null);
-    if (!useMemories) return system;
-    try {
-      const { results } = await labApi<{ results: { content: string | null }[] }>('/api/admin/ai-lab/webui', {
-        body: { action: 'memories.query', content: prompt, k: 3 },
-      });
-      const found = results.map((r) => r.content).filter((c): c is string => !!c);
-      setUsedMemories(found);
-      if (!found.length) return system;
-      const facts = `Facts the user asked you to remember:\n${found.map((f) => `- ${f}`).join('\n')}`;
-      return system.trim() ? `${system}\n\n${facts}` : facts;
-    } catch (e) {
-      setProblem(errorText(e, l.errors, l.common.failed));
-      return null;
-    }
-  };
-
   const runAll = async () => {
     setProblem(null);
-    const system = await effectiveSystem();
-    if (system === null) return;
     setRanSystem(system);
     await Promise.all(
       columns.map(async (c) => {
@@ -337,27 +311,6 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
             <input type="checkbox" checked={stream} onChange={(e) => setStream(e.target.checked)} />
             {p.streaming}
           </label>
-          <label className="mt-1 flex items-center gap-2 text-sm text-foreground">
-            <input type="checkbox" checked={useMemories} disabled={!gw?.openWebui.apiKey} onChange={(e) => setUseMemories(e.target.checked)} />
-            {p.useMemories}
-          </label>
-          <p className="text-xs text-muted-foreground">{p.useMemoriesHelp}</p>
-          {usedMemories !== null && (
-            <div className="mt-1 text-xs text-muted-foreground">
-              {usedMemories.length === 0 ? (
-                p.noMemoriesFound
-              ) : (
-                <>
-                  <p>{p.memoriesUsed}</p>
-                  <ul className="list-disc pl-5">
-                    {usedMemories.map((f, i) => (
-                      <li key={i} data-no-track>{f}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          )}
         </div>
 
         <div className="flex flex-wrap gap-2">

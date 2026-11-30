@@ -23,14 +23,13 @@ docker ps --format '{{.Names}} {{.Image}}' | grep open-webui   # tested with v0.
 curl -s http://127.0.0.1:8787/health                # the gateway answers (401 is fine: it's signed)
 ```
 
-### 2. Back up Open WebUI and export its memories
+### 2. Back up Open WebUI
 
 ```bash
 cd ~/Desktop/Clarivex/racingcoach
 local-ai/openwebui/backup.sh                         # the existing volume backup
 ```
 
-Then in the Memory Manager: **Import and Export > Open WebUI migration > Compare** (reads them through the gateway, changes nothing). Keep the backup until the migration is verified.
 
 ### 3. Models
 
@@ -73,7 +72,7 @@ Restart: `launchctl kickstart -k gui/$(id -u)/app.racingcoach.local-ai`. AI Lab 
 
 ### 6. Open WebUI integration
 
-Follow [AI_MEMORY_OPEN_WEBUI.md](AI_MEMORY_OPEN_WEBUI.md): create an API client key, paste the filter, set its valves, test, migrate, and only then turn native memory off.
+Follow [AI_MEMORY_OPEN_WEBUI.md](AI_MEMORY_OPEN_WEBUI.md): create an API client key, paste the filter, set its valves, test, and keep Open WebUI's own memory off.
 
 ### 7. Test
 

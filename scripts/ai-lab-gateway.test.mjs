@@ -136,11 +136,6 @@ before(async () => {
     if (req.url === '/health') return json(res, 200, { status: true });
     if (req.url === '/api/version') return json(res, 200, { version: '0.13.4' });
     if (req.headers.authorization !== `Bearer ${WEBUI_KEY}`) return json(res, 401, { detail: 'Not authenticated' });
-    if (req.url === '/api/v1/memories/') return json(res, 200, [{ id: 'mem-1', user_id: 'u', content: 'I drive the Porsche 992 Cup', type: 'context', created_at: 1, updated_at: 2 }]);
-    if (req.url === '/api/v1/memories/add') return json(res, 200, { id: 'mem-2', user_id: 'u', content: JSON.parse(body).content, created_at: 3, updated_at: 3 });
-    if (req.url === '/api/v1/memories/query') return json(res, 200, { ids: [['mem-1']], documents: [['I drive the Porsche 992 Cup']], distances: [[0.21]] });
-    if (req.url === '/api/v1/memories/mem-1/update') return json(res, 200, { id: 'mem-1', user_id: 'u', content: JSON.parse(body).content, created_at: 1, updated_at: 4 });
-    if (req.url === '/api/v1/memories/mem-1' && req.method === 'DELETE') return json(res, 200, true);
     if (req.url === '/api/v1/knowledge/?page=1') return json(res, 200, { items: [{ id: 'kb-1', name: 'Race engineering', description: 'Vehicle dynamics', files: [{}, {}], updated_at: 5 }], total: 1 });
     if (req.url === '/api/v1/knowledge/create') return json(res, 200, { id: 'kb-2' });
     if (req.url === '/api/v1/models/list?page=1') return json(res, 200, { items: [{ id: 'racingcoach-race-engineer', name: 'RacingCoach Race Engineer', base_model_id: 'qwen3:8b', meta: { description: 'x', racingcoachKind: 'configuration', knowledge: [{ id: 'kb-1' }] }, params: { system: 'You are' }, is_active: true }] });
@@ -346,27 +341,6 @@ describe('generation', () => {
 });
 
 describe('Open WebUI', () => {
-  test('memories: list, add, query, update, delete with the Mac\'s API key', async () => {
-    const list = await call(labUrl, 'GET', '/lab/webui/memories');
-    assert.equal(list.body.memories[0].content, 'I drive the Porsche 992 Cup');
-    const added = await call(labUrl, 'POST', '/lab/webui/memories', { content: 'My target lap at Spa is 2:18', extra: 'ignored' });
-    assert.equal(added.body.memory.id, 'mem-2');
-    assert.deepEqual(webuiCalls.at(-1).body, { content: 'My target lap at Spa is 2:18' });
-    assert.equal(webuiCalls.at(-1).auth, `Bearer ${WEBUI_KEY}`);
-    const found = await call(labUrl, 'POST', '/lab/webui/memories/query', { content: 'What car?', k: 50 });
-    assert.deepEqual(found.body.results, [{ id: 'mem-1', content: 'I drive the Porsche 992 Cup', distance: 0.21 }]);
-    assert.equal(webuiCalls.at(-1).body.k, 10);
-    assert.equal((await call(labUrl, 'POST', '/lab/webui/memories/update', { id: 'mem-1', content: 'Porsche 992 GT3 R' })).body.memory.content, 'Porsche 992 GT3 R');
-    assert.equal((await call(labUrl, 'POST', '/lab/webui/memories/delete', { id: 'mem-1' })).body.deleted, true);
-  });
-
-  test('IDs that could change the path are refused', async () => {
-    const before = webuiCalls.length;
-    assert.equal((await call(labUrl, 'POST', '/lab/webui/memories/delete', { id: '../models/delete' })).status, 400);
-    assert.equal((await call(labUrl, 'POST', '/lab/webui/memories/update', { id: 'a/b', content: 'x' })).status, 400);
-    assert.equal(webuiCalls.length, before);
-  });
-
   test('knowledge bases and model configurations', async () => {
     const kb = await call(labUrl, 'GET', '/lab/webui/knowledge');
     assert.deepEqual(kb.body.knowledge[0], { id: 'kb-1', name: 'Race engineering', description: 'Vehicle dynamics', files: 2, updatedAt: 5 });

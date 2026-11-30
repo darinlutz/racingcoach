@@ -25,17 +25,9 @@ Valves (Admin): `api_url`, `api_key`, `retrieval_namespaces`, `default_namespace
 
 Verified against the real filter code and a local server on 2026-11-24 (qwen3:8b and gpt-oss:20b requests): injection, single injection on re-runs, unknown user refused, tasks skipped, idempotent extraction, candidate queued. Steps 2–6 inside your Open WebUI are yours to run.
 
-## Migrating native memories
+## Open WebUI's own memory
 
-Native memory stays untouched until you've verified the migration.
-
-1. Back up: `local-ai/openwebui/backup.sh`.
-2. Memory Manager > Import and Export > **Open WebUI migration > Compare**: how many native memories are already in the central store.
-3. **Preview native memories**: a dry run (new, duplicate, possible duplicate, previously deleted, contains a secret). Choose the default namespace and category, pick the rows, **Import**. Imported memories are Active, source `openWebuiMigration`, with the native ID in `sourceReference`.
-4. **Ask both** with a few real questions: central and native results side by side.
-5. When they agree, turn native memory off: Open WebUI > Settings > Personalization > **Memory** off (each user), and leave the Admin "Memories" feature off for new chats. The filter's status line warns while both are on ("Open WebUI's own memory is also on"), since the model would otherwise get two memory blocks.
-
-**Rollback**: switch native memory back on (its data was never changed), turn the Clarivex Memory filter off, and if you want, delete the imported memories (Library filter by source application `open-webui` > select > Delete).
+Keep it off: Open WebUI > Settings > Personalization > **Memory** off (each user), and the Admin "Memories" feature off (`ENABLE_MEMORIES: "false"` in the compose file). The filter's status line warns while both are on ("Open WebUI's own memory is also on"), since the model would otherwise get two memory blocks. RacingCoach no longer reads Open WebUI's native memories (the one-off migration tool was removed on 2026-11-29); memories imported by it keep source `openWebuiMigration` and source application `open-webui`.
 
 ## Troubleshooting
 

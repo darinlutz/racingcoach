@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { voiceOptionLabel, type CoachVoiceDetails } from '@/components/CoachVoicePicker';
 import { useLanguage } from '@/components/LanguageProvider';
+import { useVoiceSample } from '@/components/useVoiceSample';
 
 const selectClass =
   'min-w-0 flex-1 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors';
@@ -29,8 +30,8 @@ function EngineerVoice({
   const listed = Object.entries(voices);
   const [picked, setVoice] = useState(initial);
   const voice = listed.some(([name]) => name === picked) ? picked : listed[0][0];
-  const [loading, setLoading] = useState(false);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const sample = useVoiceSample();
+  const loading = sample.loading;
 
   const choose = async (next: string) => {
     const previous = voice;
@@ -51,20 +52,13 @@ function EngineerVoice({
     }
   };
 
-  const listen = () => {
-    audio.current?.pause();
-    const sample = new Audio(
-      `/api/account/engineer-voices/sample?speaker=${speaker}&voice=${encodeURIComponent(voice)}&language=${language}`
-    );
-    audio.current = sample;
-    setLoading(true);
+  const listen = async () => {
     onMessage(null);
-    sample.onplaying = () => setLoading(false);
-    sample.onerror = () => {
-      setLoading(false);
-      onMessage({ ok: false, text: t.api.failedCoachVoiceSample });
-    };
-    sample.play().catch(() => setLoading(false));
+    const failed = await sample.play(
+      `/api/account/engineer-voices/sample?speaker=${speaker}&voice=${encodeURIComponent(voice)}&language=${language}`,
+      t.api.failedCoachVoiceSample
+    );
+    if (failed) onMessage({ ok: false, text: failed });
   };
 
   const id = `engineer-voice-${speaker}`;

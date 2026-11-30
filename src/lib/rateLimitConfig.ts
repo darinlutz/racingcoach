@@ -15,6 +15,9 @@ export const RATE_LIMITED_FEATURES = [
   'inCarCoachPlan',
   'inCarCoachCallouts',
   'speech',
+  // The Account page's Listen and Preview buttons: one sample of a voice, counted against the level's limit, not the
+  // live broadcast limit, so a member who can't use the live features can still hear the voices offered to them
+  'voiceSample',
   'racecarAnalysis',
   'raceAnnouncer',
   'driverRadio',
@@ -176,6 +179,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     inCarCoachPlan: 1,
     inCarCoachCallouts: 1,
     racecarAnalysis: 1,
+    // A voice sample on the Account page (text to speech of a fixed sentence)
+    voiceSample: 1,
     // The live features count against the live limit, by live.weights; these aren't used
     speech: 0,
     raceAnnouncer: 0,
@@ -188,7 +193,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     // Driver Radio's Race Strategist: pit strategy and fuel the Race Engineer hands over to it
     raceStrategist: 1,
   },
-  // Bronze only has the collector's spoken debrief and messages, the Listen buttons and other drivers' radio; the
+  // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
+  // voiceSample, against the level's limit); the
   // Race Announcers, Hold to Talk and Driver Radio are Silver and above (canUseVoiceAi). An hour's race with both
   // announcers in Full Broadcast can be several hundred lines
   live: {

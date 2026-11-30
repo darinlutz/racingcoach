@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     }
     // French and Italian's ElevenLabs voices are for Gold members and Admins: anyone else hears the default Chirp voice
     const voice = allowedVoice(picked, user.preferredLanguage, user);
-    limit = await aiRateLimit(request, 'speech', user);
+    limit = await aiRateLimit(request, 'voiceSample', user);
     if (limit.response) return limit.response;
     const { spanishAccent } = await getCoachVoice(user.id);
     const words = getDictionary(user.preferredLanguage).engineerVoices;

@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import BroadcastSettingsPanel from '@/components/BroadcastSettings';
 import { voiceOptionLabel, type CoachVoiceDetails } from '@/components/CoachVoicePicker';
 import { useLanguage } from '@/components/LanguageProvider';
+import { useVoiceSample } from '@/components/useVoiceSample';
 import type { BroadcastSettings } from '@/lib/broadcastSettings';
 
 const selectClass =
@@ -48,8 +49,8 @@ function AnnouncerVoice({
   const listed = Object.entries(voices);
   const [picked, setVoice] = useState(initial);
   const voice = listed.some(([name]) => name === picked) ? picked : listed[0][0];
-  const [loading, setLoading] = useState(false);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const sample = useVoiceSample();
+  const loading = sample.loading;
 
   const choose = async (next: string) => {
     const previous = voice;
@@ -71,20 +72,13 @@ function AnnouncerVoice({
     }
   };
 
-  const listen = () => {
-    audio.current?.pause();
-    const sample = new Audio(
-      `/api/account/race-announcers/sample?announcer=${announcer}&voice=${encodeURIComponent(voice)}&language=${language}`
-    );
-    audio.current = sample;
-    setLoading(true);
+  const listen = async () => {
     onMessage(null);
-    sample.onplaying = () => setLoading(false);
-    sample.onerror = () => {
-      setLoading(false);
-      onMessage({ ok: false, text: t.api.failedCoachVoiceSample });
-    };
-    sample.play().catch(() => setLoading(false));
+    const failed = await sample.play(
+      `/api/account/race-announcers/sample?announcer=${announcer}&voice=${encodeURIComponent(voice)}&language=${language}`,
+      t.api.failedCoachVoiceSample
+    );
+    if (failed) onMessage({ ok: false, text: failed });
   };
 
   const id = `announcer-voice-${announcer}`;

@@ -2880,6 +2880,7 @@ export const es: Dictionary = {
       raceCoaching: 'Coaching de carreras del bot de Discord',
       collectorLogReview: 'Revisión de registros del colector',
       speech: 'Voz del coach (habla)',
+      voiceSample: 'Cuenta: muestras de voz (botones Escuchar)',
       racecarAnalysis: 'Análisis de autos de carrera',
       raceAnnouncer: 'Carreras en vivo: narradores de carrera',
       raceAnnouncerRoutine: 'Carreras en vivo: narradores de carrera (momentos de rutina)',

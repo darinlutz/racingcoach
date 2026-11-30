@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     }
     const accent = params.get('accent');
     const spanishAccent = isSpanishAccent(accent) ? accent : DEFAULT_SPANISH_ACCENT;
-    limit = await aiRateLimit(request, 'speech', user);
+    limit = await aiRateLimit(request, 'voiceSample', user);
     if (limit.response) return limit.response;
     // Distances in the user's Preferred Units: about 20 feet (6 meters) later, near 1230 feet (375 meters)
     const dictionary = getDictionary(user.preferredLanguage);

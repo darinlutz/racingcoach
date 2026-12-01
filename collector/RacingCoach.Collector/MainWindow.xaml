@@ -97,6 +97,30 @@
             <Setter Property="BorderBrush" Value="{StaticResource BlueBrush}" />
         </Style>
 
+        <!-- An on/off switch: a track with a knob that slides right and turns red when on -->
+        <Style x:Key="Switch" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="SwitchTrack" Width="36" Height="20" CornerRadius="10" Padding="2"
+                                Background="{StaticResource GreyBrush}" BorderBrush="Transparent" BorderThickness="1">
+                            <Ellipse x:Name="Knob" Width="14" Height="14" Fill="White" HorizontalAlignment="Left" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="Background" Value="{StaticResource PrimaryBrush}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{StaticResource FgBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- A dropdown in the window's colors (WPF's own draws a light box whatever its Background) -->
         <Style x:Key="ComboToggle" TargetType="ToggleButton">
             <Setter Property="Focusable" Value="False" />
@@ -628,6 +652,17 @@
                 <Border Style="{StaticResource Card}" Padding="16,14">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
+                            <!-- Track map / Circle: the lap drawn as a circle instead (TrackMapView.Circle), as on the website's
+                                 Live Racing page; the track map by default, saved in collector.json -->
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"
+                                        local:Loc.ToolTip="main.mapViewTip">
+                                <TextBlock x:Name="TrackMapViewText" local:Loc.Key="main.trackMapView" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{StaticResource FgBrush}" />
+                                <ToggleButton x:Name="CircleSwitch" Style="{StaticResource Switch}" Margin="8,0" VerticalAlignment="Center"
+                                              Checked="CircleSwitch_Changed" Unchecked="CircleSwitch_Changed" />
+                                <TextBlock x:Name="CircleViewText" local:Loc.Key="main.circleView" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
                             <TextBlock x:Name="MapKindText" DockPanel.Dock="Right" Style="{StaticResource Muted}" VerticalAlignment="Center" />
                             <TextBlock x:Name="MapTrackText" Style="{StaticResource Value}" FontSize="17" Text="—" />
                         </DockPanel>

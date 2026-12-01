@@ -8,6 +8,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import TvEventFeed from '@/components/TvEventFeed';
 import TvInputs from '@/components/TvInputs';
 import TvLeaderboard from '@/components/TvLeaderboard';
+import MapViewSwitch from '@/components/MapViewSwitch';
 import TvMap from '@/components/TvMap';
 import TvObsPanel from '@/components/TvObsPanel';
 import TvLiveVideoDiagnostics from '@/components/TvLiveVideoDiagnostics';
@@ -36,6 +37,7 @@ import { isNewerSnapshot, type DirectorSnapshot } from '@/lib/videoDirector';
 // round it (TvMap; the whole width when there's no stream), and under them the driver's inputs (TvInputs). Along the
 // bottom the controls, worked with the remote's D-pad and Select: Start Broadcast (the TV's browser only plays sound
 // after a button press, so commentary waits for it), Test sound, commentary and each announcer on or off, volume, mute,
+// the Track map / Circle switch (MapViewSwitch, the map's panel showing the lap as a circle, LiveTrackMap's circle),
 // next driver, full screen where the browser allows it, and Settings (the map's satellite imagery, screen edges,
 // unpair), which the remote's Back closes. The choices are kept in the browser. While the broadcast runs the screen is
 // kept awake (Wake Lock) where the browser allows it. The Broadcast Director (src/lib/videoDirector.ts) cuts the map's
@@ -51,6 +53,7 @@ const KEYS = {
   volume: 'tv.volume',
   muted: 'tv.muted',
   satellite: 'tv.satellite',
+  circle: 'tv.circleMap',
   videoSound: 'tv.videoSound',
 } as const;
 const DEFAULT_VOLUME = 80;
@@ -164,6 +167,8 @@ export default function TvBroadcast({
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [muted, setMuted] = useState(false);
   const [satellite, setSatellite] = useState(true);
+  // The Circle view in place of the track map (off by default)
+  const [circleMap, setCircleMap] = useState(false);
   const [videoSound, setVideoSound] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [fullScreenSupported, setFullScreenSupported] = useState(false);
@@ -183,6 +188,7 @@ export default function TvBroadcast({
     if (Number.isFinite(savedVolume)) setVolume(Math.min(Math.max(Math.round(savedVolume), 0), 100));
     setMuted(readStored(KEYS.muted) === '1');
     setSatellite(readStored(KEYS.satellite) !== '0');
+    setCircleMap(readStored(KEYS.circle) === '1');
     setVideoSound(readStored(KEYS.videoSound) !== '0');
     const doc = document as FullscreenDocument;
     setFullScreenSupported(!!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled));
@@ -544,6 +550,7 @@ export default function TvBroadcast({
                       cars={focus.mapCars}
                       receivedAt={state.receivedAt}
                       satellite={satellite}
+                      circle={circleMap}
                     />
                   </BroadcastVideoSwitcher>
                 )}
@@ -609,6 +616,14 @@ export default function TvBroadcast({
             {muted ? <VolumeX size={28} aria-hidden /> : <Volume2 size={28} aria-hidden />}
             {muted ? t.tv.unmute : t.tv.mute}
           </button>
+          <MapViewSwitch
+            tv
+            circle={circleMap}
+            onChange={(on) => toggle(KEYS.circle, on, setCircleMap)}
+            label={t.liveRacing.mapView}
+            trackMapLabel={t.liveRacing.trackMapView}
+            circleLabel={t.liveRacing.circleView}
+          />
           <div className="flex-1" />
           {(state?.drivers.length ?? 0) > 1 && (
             <button type="button" data-tv-focus onClick={nextDriver} className={buttonClass}>

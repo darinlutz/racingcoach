@@ -9,7 +9,9 @@ namespace RacingCoach.Collector;
 /// (the one the car is in brighter), the start/finish line, and the car as a dot at its live LapDistPct. Under an
 /// exact outline, the satellite imagery (SatelliteTiles), as see-through as ImageryOpacity says, like the website's
 /// Live Racing page. The window sets Map and CarPct every frame while the tab is showing; it redraws only when they
-/// change, or a tile arrives.
+/// change, or a tile arrives. With Circle (the tab's Track map / Circle switch, like the website's), the lap is drawn
+/// as a circle instead, start/finish at the top and clockwise, its thirds colored as sectors 1-3 (red, blue, yellow,
+/// as the website's SECTOR_COLORS) with the focus areas over them, and no imagery.
 /// </summary>
 internal sealed class TrackMapView : FrameworkElement
 {
@@ -26,6 +28,12 @@ internal sealed class TrackMapView : FrameworkElement
     private static readonly Typeface LabelFace = new("Segoe UI");
     private static readonly Brush AttributionText = FrozenBrush("#CCFFFFFF");
     private static readonly Brush AttributionBackground = FrozenBrush("#73000000");
+    // The Circle view: the room its focus areas' names need outside the ring, its sectors and focus areas
+    private const double CircleLabelRoom = 34;
+    private static readonly Pen[] Sectors = [SectorPen("#D9EF4444"), SectorPen("#D93B82F6"), SectorPen("#D9EAB308")];
+    private static readonly Pen CircleArea = FrozenPen("#CCF3F4F6", 5);
+    private static readonly Pen CircleCurrentArea = FrozenPen("#FFFFFF", 8);
+    private static readonly Brush CurrentLabel = FrozenBrush("#F3F4F6");
 
     private TrackMap? _map;
     private double? _carPct;
@@ -36,6 +44,7 @@ internal sealed class TrackMapView : FrameworkElement
     private double _perMeter, _leftMeters, _topMeters;
     private SatelliteTiles? _imagery;
     private double _imageryOpacity;
+    private bool _circle;
 
     public TrackMapView() => ClipToBounds = true;
 
@@ -71,6 +80,20 @@ internal sealed class TrackMapView : FrameworkElement
 
     private void OnImageryChanged() => Dispatcher.BeginInvoke(InvalidateVisual);
 
+    /// <summary>Draw the lap as a circle in place of the track's shape.</summary>
+    public bool Circle
+    {
+        get => _circle;
+        set
+        {
+            if (_circle == value)
+                return;
+            _circle = value;
+            _pixels = null;
+            InvalidateVisual();
+        }
+    }
+
     public TrackMap? Map
     {
         get => _map;
@@ -103,29 +126,53 @@ internal sealed class TrackMapView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (_map is not { Points.Count: > 2 } map || ActualWidth < 2 * Inset || ActualHeight < 2 * Inset)
+        if (ActualWidth < 2 * Inset || ActualHeight < 2 * Inset)
             return;
-        var pixels = Pixels(map);
+        // The Circle view needs no outline, only the focus areas when there are some
+        var map = _map is { Points.Count: > 2 } m ? m : null;
+        if (map is null && !_circle)
+            return;
+        var pixels = _circle ? CirclePixels() : Pixels(map!);
         var n = pixels.Length;
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var center = new Point(ActualWidth / 2, ActualHeight / 2);
 
-        if (map.Mercator is { } mercator && _imageryOpacity > 0 && _imagery?.Available is { } settings)
+        if (!_circle && map!.Mercator is { } mercator && _imageryOpacity > 0 && _imagery?.Available is { } settings)
             DrawImagery(dc, mercator, settings, dpi);
 
         var outline = Geometry(pixels, 0, n);
         dc.DrawGeometry(null, Casing, outline);
-        dc.DrawGeometry(null, map.Exact ? Track : ApproximateTrack, outline);
+        if (_circle)
+            for (var i = 0; i < Sectors.Length; i++)
+            {
+                var from = i * n / Sectors.Length;
+                dc.DrawGeometry(null, Sectors[i], Geometry(pixels, from, (i + 1) * n / Sectors.Length - from));
+            }
+        else
+            dc.DrawGeometry(null, map!.Exact ? Track : ApproximateTrack, outline);
 
         var current = _carPct is { } carPct ? AreaAt(carPct) : null;
-        foreach (var area in map.Areas)
+        foreach (var area in map?.Areas ?? [])
         {
             var from = (int)Math.Floor(area.Start * n);
             var to = (int)Math.Ceiling((area.End < area.Start ? area.End + 1 : area.End) * n);
-            dc.DrawGeometry(null, area == current ? CurrentArea : Area, Geometry(pixels, from, to - from));
+            var pen = _circle ? area == current ? CircleCurrentArea : CircleArea : area == current ? CurrentArea : Area;
+            dc.DrawGeometry(null, pen, Geometry(pixels, from, to - from));
             var middle = pixels[((from + to) / 2 % n + n) % n];
             var text = new FormattedText(area.Name, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, LabelFace, 11,
-                area == current ? Dot : Label, dpi);
-            dc.DrawText(text, new Point(middle.X + 10, middle.Y - text.Height - 4));
+                area == current ? _circle ? CurrentLabel : Dot : Label, dpi);
+            if (_circle)
+            {
+                // Outside the ring, away from the middle
+                var outward = middle - center;
+                if (outward.Length > 0)
+                    outward.Normalize();
+                var at = middle + outward * 14;
+                var x = Math.Abs(outward.X) < 0.15 ? at.X - text.Width / 2 : outward.X > 0 ? at.X : at.X - text.Width;
+                dc.DrawText(text, new Point(x, at.Y - text.Height / 2 + outward.Y * text.Height / 2));
+            }
+            else
+                dc.DrawText(text, new Point(middle.X + 10, middle.Y - text.Height - 4));
         }
 
         // Across the track at its first point
@@ -133,12 +180,29 @@ internal sealed class TrackMapView : FrameworkElement
         if (direction.Length > 0)
         {
             direction.Normalize();
-            var across = new Vector(-direction.Y, direction.X) * 11;
+            var across = new Vector(-direction.Y, direction.X) * (_circle ? 14 : 11);
             dc.DrawLine(StartFinish, pixels[0] - across, pixels[0] + across);
         }
 
         if (_carPct is { } pct)
             dc.DrawEllipse(Dot, DotOutline, PointAt(pixels, pct), 8, 8);
+    }
+
+    // The Circle view's lap in the control's pixels: start/finish at the top, clockwise, room left for the labels
+    private Point[] CirclePixels()
+    {
+        var size = new Size(ActualWidth, ActualHeight);
+        if (_pixels is not null && _pixelsFor == size)
+            return _pixels;
+        var radius = Math.Max(Math.Min(size.Width, size.Height) / 2 - Inset - CircleLabelRoom, 10);
+        var (cx, cy) = (size.Width / 2, size.Height / 2);
+        const int count = 500;
+        _pixels = Enumerable.Range(0, count)
+            .Select(i => 2 * Math.PI * i / count)
+            .Select(a => new Point(cx + radius * Math.Sin(a), cy - radius * Math.Cos(a)))
+            .ToArray();
+        _pixelsFor = size;
+        return _pixels;
     }
 
     // The tiles covering the whole control, at the zoom its size on screen needs, placed by the outline's meters (the
@@ -221,6 +285,13 @@ internal sealed class TrackMapView : FrameworkElement
         var pen = new Pen(FrozenBrush(color), thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         if (dashed)
             pen.DashStyle = new DashStyle([0.5, 2.5], 0);
+        pen.Freeze();
+        return pen;
+    }
+
+    private static Pen SectorPen(string color)
+    {
+        var pen = new Pen(FrozenBrush(color), 10) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round };
         pen.Freeze();
         return pen;
     }

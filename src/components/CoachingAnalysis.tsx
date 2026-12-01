@@ -22,7 +22,7 @@ const TAB_ROWS: Tab[][] = [
 ];
 
 // The My Sessions page's tabs (src/app/racing/page.tsx, which only shows them to signed-in users). lapSummary: the
-// user may use Lap Compare's Provide summary (canUseLapSummary: not Bronze members)
+// user may use Lap Compare's Provide summary (canUseLapSummary)
 export default function CoachingAnalysis({ lapSummary }: { lapSummary: boolean }) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<Tab>('debrief');

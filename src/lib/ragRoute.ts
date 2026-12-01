@@ -14,27 +14,9 @@ import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
 import { aiLanguageRule } from './i18n/languages';
 import { apiText, getLanguage } from './i18n/server';
 import { getUnits } from './unitsServer';
-
-const LLM_TYPES = ['openai', 'ollama'];
-const EMBEDDING_TYPES = ['openai', 'chroma', 'nomic'];
-
-export const isLlmType = (value: unknown): value is string => LLM_TYPES.includes(value as string);
-export const isEmbeddingType = (value: unknown): value is string =>
-  EMBEDDING_TYPES.includes(value as string);
-
-// The Ollama LLM and Nomic embedding options talk to a local Ollama server,
-// which doesn't exist on hosted deployments, so the UI asks whether one is
-// reachable before offering them. extra is added to the answer.
-export async function ollamaAvailabilityResponse(extra: Record<string, unknown> = {}) {
-  try {
-    const response = await fetch('http://localhost:11434/api/tags', {
-      signal: AbortSignal.timeout(1500),
-    });
-    return NextResponse.json({ ...extra, ollamaAvailable: response.ok });
-  } catch {
-    return NextResponse.json({ ...extra, ollamaAvailable: false });
-  }
-}
+import { configuredEmbeddingModel } from './engineering/embeddings';
+import { JSON_BODY_LIMIT, readJsonLimited } from './requestBody';
+import { cleanAnswer } from './answerMarkup';
 
 // Runs a Python script in src/ with a JSON payload on its stdin (the --stdin argument says so; an argument can't
 // be over 128 KB on Linux, and the payload can carry every car) and resolves with the JSON object it prints.
@@ -93,43 +75,39 @@ export function runPythonJson<T extends { error?: string }>(
   });
 }
 
-// Builds the GET/POST handlers for a RAG tab backed by a Python script in
-// src/ that reads a JSON payload from stdin and prints a JSON result. feature is
-// what the Admin page's Rate Limiting counts its calls as. While the Admin page's Enable AI Features is off, every
-// POST gets 403 { code: 'aiFeaturesDisabled' }. Visitors who aren't signed in get 401. With notForBronze, Bronze
-// members (other than Admins) get 403 { code: 'membershipRequired', showPricing } before any AI call, which opens the page's
-// MembershipRequiredDialog. With modelFeature, the 'openai' LLM option asks the script for its prompt only
-// ({ promptOnly: true } answers { system, prompt, references }) and sends it to that feature's model from the Admin
-// page's AI Model Control (chatModel), whose tokens are added to the call's AiUsage row; GET also answers the
-// caller's model as model. The Ollama option still runs entirely in the script. payload adds to what the script is
-// sent, e.g. data from the database.
+// Builds the GET/POST handlers for a RAG tab backed by a Python script in src/ that reads a JSON payload from stdin
+// and builds the prompt ({ promptOnly: true } answers { system, prompt, references }). The answer is written by
+// modelFeature's model from the Admin page's AI Model Control (chatModel, so the Local AI Server Mode's routing
+// applies too, and its tokens are added to the call's AiUsage row), and the rows are ranked with the Admin page's
+// embedding model (Race Engineering Knowledge's, configuredEmbeddingModel); the page has no model choice of its own.
+// feature is what the Admin page's Rate Limiting counts its calls as. While Enable AI Features is off, every POST gets
+// 403 { code: 'aiFeaturesDisabled' }. Visitors who aren't signed in get 401. With notForBronze, Bronze members (other
+// than Admins) get 403 { code: 'membershipRequired', showPricing } before any AI call, which opens the page's
+// MembershipRequiredDialog. GET answers the caller's model as model. payload adds to what the script is sent, e.g.
+// data from the database.
 export function createRagRoute(
   scriptFile: string,
   feature: RateLimitedFeature,
-  timeoutMs = 60000,
+  timeoutMs: number,
   {
     notForBronze = false,
     modelFeature,
     payload,
-  }: { notForBronze?: boolean; modelFeature?: AiFeature; payload?: () => Promise<Record<string, unknown>> } = {}
+  }: { notForBronze?: boolean; modelFeature: AiFeature; payload?: () => Promise<Record<string, unknown>> }
 ) {
   async function GET() {
-    if (!modelFeature) return ollamaAvailabilityResponse();
     const user = await getCurrentUser();
     const model = await withAiUsage(null, aiModelCategoryOf(user), () => getAiModel(modelFeature));
-    return ollamaAvailabilityResponse({ model });
+    return NextResponse.json({ model });
   }
 
   async function POST(request: Request) {
-    const body = await request.json().catch(() => ({}));
-    const query = typeof body.query === 'string' ? body.query.trim() : '';
+    const body = await readJsonLimited(request, JSON_BODY_LIMIT).catch(() => ({}));
+    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 4000) : '';
 
     if (!query) {
       return NextResponse.json({ error: 'Missing query' }, { status: 400 });
     }
-
-    const llmType = isLlmType(body.llmType) ? body.llmType : 'openai';
-    const embeddingType = isEmbeddingType(body.embeddingType) ? body.embeddingType : 'openai';
 
     const user = await getCurrentUser();
     if (!(await getEnableAiFeatures())) {
@@ -148,11 +126,9 @@ export function createRagRoute(
     if (limit.response) return limit.response;
 
     try {
-      const promptOnly = Boolean(modelFeature) && llmType === 'openai';
       const language = await getLanguage(user);
       const extra = (await payload?.()) ?? {};
       const result = await runPythonJson<{
-        response?: string;
         system?: string;
         prompt?: string;
         references?: string[];
@@ -161,32 +137,40 @@ export function createRagRoute(
         scriptFile,
         // units: the user's Preferred Units, for scripts that show measurements (racecar_analysis_rag.py);
         // languageRule: added to the system prompt so the answer is in the user's Preferred Language
-        { ...extra, query, llmType, embeddingType, units: await getUnits(user), promptOnly, languageRule: aiLanguageRule(language) },
+        {
+          ...extra,
+          query,
+          embeddingModel: configuredEmbeddingModel(),
+          units: await getUnits(user),
+          promptOnly: true,
+          languageRule: aiLanguageRule(language),
+        },
         timeoutMs
       );
 
-      if (promptOnly && modelFeature && result.system && result.prompt) {
-        const { system, prompt } = result;
-        const check = await languageCheck(language, namesIn(extra));
-        result.response = await limit.track(async () => {
-          const model = await chatModel(modelFeature, 0);
-          const messages = [new SystemMessage(system), new HumanMessage(prompt)];
-          const reply = await model.invoke(messages);
-          // A user of another language gets one rewrite of an answer with English words in it (src/lib/answerChecks.ts)
-          return checkedAnswer(
-            reply.text.trim(),
-            async (feedback) => (await model.invoke([...messages, reply, new HumanMessage(feedback)])).text.trim(),
-            check
-          ).catch(() => reply.text.trim());
-        });
-      }
-
-      if (!result.response) {
+      if (!result.system || !result.prompt) {
         await limit.refund();
-        return NextResponse.json({ error: 'Script returned no response' }, { status: 500 });
+        return NextResponse.json({ error: 'Script returned no prompt' }, { status: 500 });
+      }
+      const { system, prompt } = result;
+      const check = await languageCheck(language, namesIn(extra));
+      const response = await limit.track(async () => {
+        const model = await chatModel(modelFeature, 0);
+        const messages = [new SystemMessage(system), new HumanMessage(prompt)];
+        const reply = await model.invoke(messages);
+        // A user of another language gets one rewrite of an answer with English words in it (src/lib/answerChecks.ts)
+        return checkedAnswer(
+          reply.text.trim(),
+          async (feedback) => (await model.invoke([...messages, reply, new HumanMessage(feedback)])).text.trim(),
+          check
+        ).catch(() => reply.text.trim());
+      });
+
+      if (!response) {
+        return NextResponse.json({ error: 'The model returned no answer' }, { status: 500 });
       }
 
-      return NextResponse.json({ response: result.response, references: result.references ?? [] });
+      return NextResponse.json({ response: cleanAnswer(response), references: result.references ?? [] });
     } catch (error) {
       await limit.refund();
       if (isAiOutOfCredits(error)) {

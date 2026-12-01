@@ -51,9 +51,10 @@ export const canUseGoldVoices = (user: { membershipLevel: string; role: string }
 // Admins; a Silver member's strategy question gets a fixed line from the Race Engineer instead (coachSpeech.strategistGoldOnly)
 export const canUseRaceStrategist = canUseGoldVoices;
 
-// Lap Compare's Provide summary (the AI Lap Summary, /api/lap-summary) is for the same members; Bronze members see the
-// checkbox disabled, with a tooltip saying why
-export const canUseLapSummary = canUseInCarCoach;
+// Lap Compare's Provide summary (the AI Lap Summary, /api/lap-summary) is for every signed-in member, Bronze included
+// (it counts against their AI limit like any AI call). Kept as a rule so a level can be left out again: anyone it
+// refuses sees the checkbox disabled, with a tooltip saying why, and the route answers 403 membershipRequired
+export const canUseLapSummary = (user: { membershipLevel: string; role: string }) => Boolean(user);
 
 // How many of the newest stints (sessions) Debrief Coach's recorded laps list shows: 8 for Bronze, 20 for Silver,
 // 50 for Gold members, Coaches and Admins (the most anyone sees)

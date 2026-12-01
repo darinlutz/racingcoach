@@ -1,20 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import AnalysisAnswer from '@/components/AnalysisAnswer';
 import { useLanguage } from '@/components/LanguageProvider';
 import MembershipRequiredDialog from '@/components/MembershipRequiredDialog';
 import { reportRateLimit } from '@/lib/rateLimitClient';
-
-const LLM_OPTIONS = [
-  { value: 'openai', label: 'OpenAI (gpt-4o-mini)', needsOllama: false },
-  { value: 'ollama', label: 'Ollama (llama3.2)', needsOllama: true },
-];
-
-const EMBEDDING_OPTIONS = [
-  { value: 'openai', label: 'OpenAI Embeddings', needsOllama: false },
-  { value: 'chroma', label: 'Chroma Default', needsOllama: false },
-  { value: 'nomic', label: 'Nomic Embed Text (Ollama)', needsOllama: true },
-];
 
 interface SpaceFactQueryProps {
   endpoint: string;
@@ -22,6 +12,8 @@ interface SpaceFactQueryProps {
   placeholder?: string;
 }
 
+// Racecar Analysis's question box. The route picks the models (the Admin page's AI Model Control and embedding
+// model), so there's no model choice here; the answer is laid out like Debrief Coach's (AnalysisAnswer)
 export default function SpaceFactQuery({
   endpoint,
   queryLabel,
@@ -29,36 +21,14 @@ export default function SpaceFactQuery({
 }: SpaceFactQueryProps) {
   const { t: dictionary } = useLanguage();
   const t = dictionary.qa;
-  const [ollamaAvailable, setOllamaAvailable] = useState(false);
-  // The model the 'openai' option uses (the Admin page's AI Model Control), when the route says
-  const [cloudModel, setCloudModel] = useState<string | null>(null);
-  const [llmType, setLlmType] = useState('openai');
-  const [embeddingType, setEmbeddingType] = useState('openai');
   const [query, setQuery] = useState('');
   const [response, setResponse] = useState('');
   const [references, setReferences] = useState<string[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [message, setMessage] = useState('');
-  // Set when the route refused a Bronze member (createRagRoute's notForBronze): whether to offer the Pricing page
+  // Set when the route refused the member (createRagRoute's notForBronze, not used by Racecar Analysis now): whether
+  // to offer the Pricing page
   const [membershipRequired, setMembershipRequired] = useState<{ showPricing: boolean } | null>(null);
-
-  // Ollama options only appear when the server can reach a local Ollama.
-  useEffect(() => {
-    fetch(endpoint)
-      .then((res) => res.json())
-      .then((data) => {
-        setOllamaAvailable(Boolean(data.ollamaAvailable));
-        setCloudModel(typeof data.model === 'string' ? data.model : null);
-      })
-      .catch(() => setOllamaAvailable(false));
-  }, [endpoint]);
-
-  const llmOptions = LLM_OPTIONS.filter((option) => ollamaAvailable || !option.needsOllama).map((option) =>
-    option.value === 'openai' && cloudModel ? { ...option, label: cloudModel } : option
-  );
-  const embeddingOptions = EMBEDDING_OPTIONS.filter(
-    (option) => ollamaAvailable || !option.needsOllama
-  );
 
   const handleAsk = async () => {
     if (!query.trim()) return;
@@ -72,7 +42,7 @@ export default function SpaceFactQuery({
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ query, llmType, embeddingType }),
+        body: JSON.stringify({ query }),
       });
 
       const data = await res.json();
@@ -104,48 +74,6 @@ export default function SpaceFactQuery({
         showPricing={membershipRequired?.showPricing ?? false}
         onClose={() => setMembershipRequired(null)}
       />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-        <fieldset>
-          <legend className="block text-sm font-medium text-foreground mb-2">{t.llmModel}</legend>
-          <div className="space-y-2">
-            {llmOptions.map((option) => (
-              <label key={option.value} className="flex items-center gap-2 text-foreground text-sm">
-                <input
-                  type="radio"
-                  name="space-fact-llm"
-                  value={option.value}
-                  checked={llmType === option.value}
-                  onChange={() => setLlmType(option.value)}
-                  disabled={status === 'loading'}
-                  className="accent-primary"
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend className="block text-sm font-medium text-foreground mb-2">{t.embeddingModel}</legend>
-          <div className="space-y-2">
-            {embeddingOptions.map((option) => (
-              <label key={option.value} className="flex items-center gap-2 text-foreground text-sm">
-                <input
-                  type="radio"
-                  name="space-fact-embedding"
-                  value={option.value}
-                  checked={embeddingType === option.value}
-                  onChange={() => setEmbeddingType(option.value)}
-                  disabled={status === 'loading'}
-                  className="accent-primary"
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      </div>
-
       <label htmlFor="space-fact-query" className="block text-sm font-medium text-foreground mb-2">
         {queryLabel ?? t.spaceLabel}
       </label>
@@ -183,9 +111,7 @@ export default function SpaceFactQuery({
       {response && (
         <div className="mt-6">
           <h3 className="text-sm font-medium text-foreground mb-2">{t.response}</h3>
-          <div className="p-4 rounded-lg bg-card border border-border text-foreground whitespace-pre-wrap leading-relaxed">
-            {response}
-          </div>
+          <AnalysisAnswer text={response} />
         </div>
       )}
 

@@ -33,10 +33,15 @@ internal sealed record SetupCaptureData(
 /// setup loaded, a garage or in-car change (CarSetup.UpdateCount goes up), iRacing's inspection result, or the
 /// session. The same setup isn't sent twice. Only the newest capture waits to be sent: one that couldn't be sent is
 /// replaced by the next, as only what's loaded now matters. Nothing is kept on disk.
+/// A capture is sent only once it has held still for SettleDelay: its values (OnRawSessionInfoUpdate) and the setup's
+/// name (OnSessionInfoUpdate) arrive separately, so loading another setup could otherwise pair the new setup's values
+/// with the old one's name for a moment, and that mix was saved as a new revision of the old setup (a Corvette's
+/// reducedCamberTo3 got the fixed setup's camber that way, 2 s before the name caught up).
 /// </summary>
 internal sealed class SetupCaptureTracker(Action<string> log)
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
+    internal static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(4);
 
     private readonly object _lock = new();
     private readonly SemaphoreSlim _sending = new(1, 1);
@@ -168,6 +173,13 @@ internal sealed class SetupCaptureTracker(Action<string> log)
                 var api = _api;
                 if (capture is null || api is null)
                     return;
+                // Not until it has held still: a newer capture meanwhile replaces it and starts the wait again
+                var wait = capture.ObservedAt + SettleDelay - DateTimeOffset.UtcNow;
+                if (wait > TimeSpan.Zero)
+                {
+                    await Task.Delay(wait, ct);
+                    continue;
+                }
                 var (outcome, message) = await api.UploadSetupAsync(capture, ct);
                 lock (_lock)
                 {

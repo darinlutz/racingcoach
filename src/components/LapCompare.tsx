@@ -961,6 +961,10 @@ export default function LapCompare({
             {analyzing ? t.analyzing : t.analyze}
           </button>
 
+          {/* Like Debrief Coach's: from pressing Analyze Laps until the table (and the summary, when asked for) is in.
+              Measuring the laps takes a second or two; the AI summary much longer */}
+          <ThinkingProgress active={analyzing} expectedMs={lapSummary && provideSummary ? 20000 : 3000} />
+
           {/* Bronze members can't ask for the summary: the box stays off and disabled, and its tooltip says why. The
               title is on the label, as browsers show no tooltip over a disabled input */}
           <label
@@ -1034,9 +1038,7 @@ export default function LapCompare({
             text={analysis}
             placeholder={!baseLap || !compareLap ? t.summaryPlaceholderNoLaps : t.summaryPlaceholder}
             pending={analyzing && analysis === t.writing}
-          >
-            <ThinkingProgress active={analyzing && analysis === t.writing} expectedMs={15000} className="mt-3" />
-          </SummaryPanel>
+          />
         )}
 
         {traces.length > 0 && (

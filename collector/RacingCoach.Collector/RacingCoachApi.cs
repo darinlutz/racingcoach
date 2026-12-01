@@ -482,6 +482,9 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
             lap.Incidents,
             lap.PitRoad,
             lap.OffTrack,
+            // From 1.107.0: the lap left pit road (Pit (out) on the website) and the flags shown during it
+            lap.PitOut,
+            flags = lap.Flags ?? [],
             lap.RecordedAt,
             lap.Conditions,
         };

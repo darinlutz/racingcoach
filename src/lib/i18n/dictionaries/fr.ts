@@ -1198,6 +1198,7 @@ export const fr: Dictionary = {
     compareLap: 'Comparer le tour {lap}',
     downloadLap: 'Télécharger le tour {lap}',
     lapN: 'Tour {lap}',
+    pitOut: 'Stands (sortie)',
     pitRoad: 'voie des stands',
     offTrack: 'hors piste',
     loadingLap: 'chargement…',

@@ -1209,6 +1209,7 @@ export const pt: Dictionary = {
     compareLap: 'Comparar a volta {lap}',
     downloadLap: 'Baixar a volta {lap}',
     lapN: 'Volta {lap}',
+    pitOut: 'Pit (saída)',
     pitRoad: 'pit lane',
     offTrack: 'fora da pista',
     loadingLap: 'carregando…',

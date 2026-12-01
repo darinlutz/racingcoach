@@ -1198,6 +1198,7 @@ export const it: Dictionary = {
     compareLap: 'Confronta il giro {lap}',
     downloadLap: 'Scarica il giro {lap}',
     lapN: 'Giro {lap}',
+    pitOut: 'Box (uscita)',
     pitRoad: 'corsia box',
     offTrack: 'fuori pista',
     loadingLap: 'caricamento…',

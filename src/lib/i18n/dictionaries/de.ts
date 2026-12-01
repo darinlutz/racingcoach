@@ -1228,6 +1228,7 @@ export const de: Dictionary = {
     compareLap: 'Runde {lap} vergleichen',
     downloadLap: 'Runde {lap} herunterladen',
     lapN: 'Runde {lap}',
+    pitOut: 'Box (raus)',
     pitRoad: 'Boxengasse',
     offTrack: 'neben der Strecke',
     loadingLap: 'wird geladen…',

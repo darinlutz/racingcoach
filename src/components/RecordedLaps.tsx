@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import DriverMultiSelect, { type DriverPick } from '@/components/DriverMultiSelect';
+import RaceFlag from '@/components/RaceFlag';
 import { useLanguage } from '@/components/LanguageProvider';
 import SessionConditions from '@/components/SessionConditions';
 import SetTargetLapDialog, { type SetTargetLapStep } from '@/components/SetTargetLapDialog';
 import type { CollectorLapSummary, LapOwner } from '@/lib/collectorLaps';
+import { LAP_FLAGS } from '@/lib/raceFlags';
 import {
   formatLapTime,
   sameTrackName,
@@ -28,7 +30,8 @@ type Session = { key: string; sameAs: string; laps: CollectorLapSummary[] };
 // sessions have no iRacing IDs, so back-to-back ones are told apart only this way
 const restartsLaps = (lap: CollectorLapSummary, previous: CollectorLapSummary) =>
   lap.lapNumber < previous.lapNumber ||
-  (lap.lapNumber === previous.lapNumber && lap.lapTimeSeconds !== previous.lapTimeSeconds);
+  // the out lap can carry the number of the lap after it
+  (lap.lapNumber === previous.lapNumber && lap.lapTimeSeconds !== previous.lapTimeSeconds && !previous.pitOut);
 
 // Laps recorded by the RacingCoach collector, grouped into sessions (stints), newest first. Within a session the
 // laps are in the order they were driven.
@@ -446,7 +449,9 @@ export default function RecordedLaps({
       <div className="max-h-[36rem] overflow-y-auto space-y-2 pr-1">
       {sessions.map((session, index) => {
         const first = session.laps[0];
-        const best = Math.min(...session.laps.map((lap) => lap.lapTimeSeconds));
+        // An out lap starts in the pit stall, so it isn't a lap time to beat (unless it's all there is)
+        const timed = session.laps.filter((lap) => !lap.pitOut);
+        const best = Math.min(...(timed.length > 0 ? timed : session.laps).map((lap) => lap.lapTimeSeconds));
         const pickedCount = session.laps.filter((lap) => selected.has(lap.id)).length;
         const targetCount = session.laps.filter((lap) => targetPicks.has(lap.id)).length;
         // Compare can pair laps from different sessions; it's enabled in each session holding one of them
@@ -598,11 +603,18 @@ export default function RecordedLaps({
                         {formatLapTime(secondsToLapTime(lap.lapTimeSeconds))}
                       </span>
                       <span className="flex flex-wrap gap-1 text-xs">
-                        {lap.pitRoad && <span className="px-1.5 rounded bg-secondary text-muted-foreground">{t.pitRoad}</span>}
+                        {lap.pitOut ? (
+                          <span className="px-1.5 rounded bg-sky-500/15 text-sky-300">{t.pitOut}</span>
+                        ) : (
+                          lap.pitRoad && <span className="px-1.5 rounded bg-secondary text-muted-foreground">{t.pitRoad}</span>
+                        )}
                         {lap.offTrack && <span className="px-1.5 rounded bg-yellow-500/15 text-yellow-200">{t.offTrack}</span>}
                         {lap.incidents > 0 && (
                           <span className="px-1.5 rounded bg-primary/15 text-red-300">{lap.incidents}x</span>
                         )}
+                        {LAP_FLAGS.filter((flag) => lap.flags.includes(flag)).map((flag) => (
+                          <RaceFlag key={flag} flag={flag} label={dictionary.liveRacing.flags[flag]} className="h-4 w-5 self-center" />
+                        ))}
                         {loading.has(lap.id) && <span className="text-muted-foreground">{t.loadingLap}</span>}
                       </span>
                     </label>

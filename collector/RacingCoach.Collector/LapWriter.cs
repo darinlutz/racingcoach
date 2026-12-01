@@ -204,6 +204,8 @@ internal sealed class LapWriter : IAsyncDisposable
             Incidents = lap.Incidents,
             PitRoad = lap.OnPitRoad,
             OffTrack = lap.OffTrack,
+            PitOut = lap.PitOut,
+            Flags = lap.Flags,
             RecordedAt = PlaybackStartedAt is { } started && lap.Samples.LastSessionTime is { } sessionTime
                 ? started + TimeSpan.FromSeconds(sessionTime)
                 : DateTimeOffset.Now,
@@ -230,7 +232,9 @@ internal sealed class LapWriter : IAsyncDisposable
         Report(folder, manifest, newLap: true);
 
         var notes = new List<string>();
-        if (lap.OnPitRoad) notes.Add("pit road");
+        if (lap.OutLap) notes.Add("out lap");
+        else if (lap.OnPitRoad) notes.Add("pit road");
+        if (lap.Flags is { Count: > 0 } flags) notes.Add($"{string.Join(", ", flags)} flag");
         if (lap.OffTrack) notes.Add("off track");
         if (lap.Incidents > 0) notes.Add($"{lap.Incidents}x incidents");
         if (lap.MissingSamples > 0) notes.Add($"{lap.MissingSamples} missing samples");

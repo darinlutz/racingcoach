@@ -126,6 +126,23 @@ describe('lap telemetry ingestion and reads', { skip }, () => {
     assert.equal((await laps.readOwnLapCsvBytes(userId, result.id)).toString('utf8'), csv);
   });
 
+  test('a lap keeps whether it left pit road and the flags shown during it', async () => {
+    const userId = await makeUser();
+    const outLap = details({ lapNumber: 0, pitRoad: true, pitOut: true, flags: ['green', 'checkered'] });
+    assert.deepEqual(laps.collectorLapSchema.parse(outLap).flags, ['green', 'checkered']);
+    assert.throws(() => laps.collectorLapSchema.parse(details({ flags: ['purple'] })));
+    const older = details({ lapNumber: 1 }); // a collector before 1.107.0 sends neither
+    await upload(userId, outLap);
+    await upload(userId, older);
+
+    const listed = await laps.listCollectorLaps({ id: userId, role: 'User' }, [userId]);
+    const byNumber = Object.fromEntries(listed.map((lap) => [lap.lapNumber, lap]));
+    assert.equal(byNumber[0].pitOut, true);
+    assert.deepEqual(byNumber[0].flags, ['green', 'checkered']);
+    assert.equal(byNumber[1].pitOut, false);
+    assert.deepEqual(byNumber[1].flags, []);
+  });
+
   test('a duplicate upload is answered without uploading anything', async () => {
     const userId = await makeUser();
     const lap = details();

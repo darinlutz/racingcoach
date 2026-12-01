@@ -702,6 +702,10 @@ export function ensureUserSchema(): Promise<void> {
       // The weather at the end of the lap and the session's track usage (LapConditions in src/lib/collectorLaps.ts),
       // shown with each session in Debrief Coach's recorded laps; NULL for laps from collectors before 1.40.0
       await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS conditions JSONB');
+      // The lap left pit road (Pit (out) in the recorded laps) and the flags iRacing showed during it
+      // (LAP_FLAGS in src/lib/raceFlags.ts); false and NULL for laps from collectors before 1.107.0
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS pit_out BOOLEAN NOT NULL DEFAULT false');
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS flags TEXT[]');
       // Track lengths used to be in their own table; they're iRacing's, in "Tracks".track_length_feet, now
       await dropTrackLengthsTable(client);
       await client.query(

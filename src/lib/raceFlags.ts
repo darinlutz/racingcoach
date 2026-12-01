@@ -51,6 +51,11 @@ export type FlagKind =
   | 'repair'
   | 'disqualify';
 
+// The flags a recorded lap keeps (the collector's LapFlags, from 1.107.0): the ones iRacing showed during the lap,
+// shown in this order beside it in Debrief Coach's recorded laps
+export const LAP_FLAGS = ['green', 'white', 'checkered', 'black'] as const satisfies readonly FlagKind[];
+export type LapFlag = (typeof LAP_FLAGS)[number];
+
 // What's said under the session's flag, e.g. "One lap to green", "Last lap"
 export type FlagNote = 'lastLap' | 'oneLapToGreen' | 'tenToGo' | 'fiveToGo' | 'halfway' | 'getReady' | 'go' | SessionStateName;
 

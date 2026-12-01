@@ -1237,6 +1237,7 @@ export const en = {
     compareLap: 'Compare lap {lap}',
     downloadLap: 'Download lap {lap}',
     lapN: 'Lap {lap}',
+    pitOut: 'Pit (out)',
     pitRoad: 'pit road',
     offTrack: 'off track',
     loadingLap: 'loading…',

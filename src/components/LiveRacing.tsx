@@ -12,6 +12,7 @@ import LiveLeaderboard, { type LeaderboardDriver, runningOrder } from '@/compone
 import LiveSessionBanner from '@/components/LiveSessionBanner';
 import LiveSessionStatus from '@/components/LiveSessionStatus';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
+import MapViewSwitch from '@/components/MapViewSwitch';
 import LiveOBSPlayer, { type PlayerMetrics } from '@/components/LiveOBSPlayer';
 import { useDelayedDrivers, useLiveRacingVideo } from '@/components/useLiveRacingVideo';
 import { effectiveDelay } from '@/lib/liveVideo/broadcastTimeline';
@@ -34,7 +35,8 @@ import { METERS_PER_FOOT, SPEED_UNIT, speedFromMetersPerSecond } from '@/lib/uni
 // session and weather (LiveSessionBanner), then in three columns (while it's raining or a watched driver there is on
 // wet tires, the map switches to the weather radar, WeatherRadar, for 10 seconds of every minute). On the left the
 // session's lap and time remaining over a leaderboard of every car in it (from collectors that send the field); in
-// the middle the map, with a dot per car, and under it each watched driver's lap details; on the right one driver's
+// the middle the map, with a dot per car (or, with the Track map / Circle switch under it, MapViewSwitch, the lap as a
+// circle, LiveTrackMap's circle, kept in the browser), and under it each watched driver's lap details; on the right one driver's
 // (the user, until they pick another in the list) Driver Inputs and incidents, the Lead and Color Announcer checkboxes (the Race
 // Announcers commentate on what happens in that driver's session, POST /api/live/announcer, in the voices picked on
 // the Account page; shown while the Admin page's Enable AI Features is on, announcers; both on until turned off, and
@@ -57,6 +59,8 @@ const RADIO_KEY = 'liveRacing.playRadio';
 // The satellite imagery's opacity under the maps (0-100), kept in the browser
 const IMAGERY_KEY = 'liveRacing.satelliteOpacity';
 const DEFAULT_IMAGERY_OPACITY = 60;
+// The Track map / Circle switch, kept in the browser (the track map by default)
+const CIRCLE_KEY = 'liveRacing.circleMap';
 // The live video's view and Sync map to video, kept in the browser
 const VIDEO_VIEW_KEY = 'liveRacing.videoView';
 const VIDEO_SYNC_KEY = 'liveRacing.syncMapToVideo';
@@ -278,6 +282,7 @@ export default function LiveRacing({
   // started watching them), one at a time
   const [playRadio, setPlayRadio] = useState(true);
   const [imageryOpacity, setImageryOpacity] = useState(DEFAULT_IMAGERY_OPACITY);
+  const [circleMap, setCircleMap] = useState(false);
   const mapSettings = useMapSettings();
   const [radioError, setRadioError] = useState('');
   const radioHeard = useRef<{ driver: number; seq: number } | null>(null);
@@ -294,6 +299,7 @@ export default function LiveRacing({
       setPlayRadio(window.localStorage.getItem(RADIO_KEY) !== '0');
       const opacity = Number(window.localStorage.getItem(IMAGERY_KEY) ?? NaN);
       if (Number.isFinite(opacity)) setImageryOpacity(Math.min(Math.max(opacity, 0), 100));
+      setCircleMap(window.localStorage.getItem(CIRCLE_KEY) === '1');
     } catch {
       // storage blocked: announcers and radio on, the imagery at its default
     }
@@ -302,6 +308,14 @@ export default function LiveRacing({
     setImageryOpacity(opacity);
     try {
       window.localStorage.setItem(IMAGERY_KEY, String(opacity));
+    } catch {
+      // kept for this visit only
+    }
+  };
+  const changeCircleMap = (on: boolean) => {
+    setCircleMap(on);
+    try {
+      window.localStorage.setItem(CIRCLE_KEY, on ? '1' : '0');
     } catch {
       // kept for this visit only
     }
@@ -806,11 +820,22 @@ export default function LiveRacing({
                       startFinishLabel={t.liveRacing.startFinish}
                       lengthMeters={track?.lengthFeet ? track.lengthFeet * METERS_PER_FOOT : null}
                       imageryOpacity={imageryOpacity / 100}
+                      circle={circleMap}
+                      sectorLabel={t.liveRacing.sector}
                     />
                   </div>
                   </div>
-                  {track?.outline?.kind === 'latlon' && mapSettings?.available && trackView !== 'video' && (
-                    <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  {trackView !== 'video' && (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
+                      <MapViewSwitch
+                        circle={circleMap}
+                        onChange={changeCircleMap}
+                        label={t.liveRacing.mapView}
+                        trackMapLabel={t.liveRacing.trackMapView}
+                        circleLabel={t.liveRacing.circleView}
+                      />
+                  {!circleMap && track?.outline?.kind === 'latlon' && mapSettings?.available && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
                       {t.liveRacing.satellite}
                       <input
                         type="range"
@@ -825,7 +850,9 @@ export default function LiveRacing({
                       <span className="w-9 tabular-nums">{imageryOpacity}%</span>
                     </label>
                   )}
-                  {(!track?.outline || track.approximate) && (
+                    </div>
+                  )}
+                  {!circleMap && (!track?.outline || track.approximate) && (
                     <p className="mt-2 text-xs text-muted-foreground">{track?.outline ? t.liveRacing.approximateMap : t.liveRacing.noMap}</p>
                   )}
                 </div>

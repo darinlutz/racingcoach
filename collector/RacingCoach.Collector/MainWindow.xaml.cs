@@ -124,6 +124,7 @@ public partial class MainWindow : Window
         _satelliteSaved = Math.Clamp(CollectorSettings.Load().SatelliteOpacity, 0, 100);
         SatelliteSlider.Value = _satelliteSaved;
         TrackMap.ImageryOpacity = SatelliteSlider.Value / 100;
+        CircleSwitch.IsChecked = CollectorSettings.Load().CircleMap;
         _satelliteSave.Tick += (_, _) => SaveSatelliteOpacity();
         ListMicrophones();
         foreach (var (id, name) in CollectorEngine.PickableSimulators)
@@ -628,11 +629,11 @@ public partial class MainWindow : Window
         MapTrackText.Text = session is null ? "—" : session.TrackConfig is null ? session.Track : $"{session.Track} · {session.TrackConfig}";
         var map = live.Map;
         MapKindText.Text = map is null ? "" : map.Exact ? "" : T("main.approximateMap");
-        MapEmptyText.Text = map is not null ? ""
+        MapEmptyText.Text = map is not null || (TrackMap.Circle && session is not null) ? ""
             : session is null ? T("main.mapStart")
             : T("main.mapDrive");
-        SatelliteRow.Visibility = map is { Mercator: not null } && TrackMap.Imagery?.Available is not null ? Visibility.Visible : Visibility.Collapsed;
-        MapNoteText.Text = map is { Exact: false }
+        SatelliteRow.Visibility = !TrackMap.Circle && map is { Mercator: not null } && TrackMap.Imagery?.Available is not null ? Visibility.Visible : Visibility.Collapsed;
+        MapNoteText.Text = !TrackMap.Circle && map is { Exact: false }
             ? T("main.mapApproximateNote")
             : "";
 
@@ -692,6 +693,22 @@ public partial class MainWindow : Window
         _satelliteSave.Stop();
         if ((int)SatelliteSlider.Value != _satelliteSaved)
             _satelliteSave.Start();
+    }
+
+    // Track map / Circle: shows the choice and saves it, unless it's the saved one being loaded
+    private void CircleSwitch_Changed(object sender, RoutedEventArgs e)
+    {
+        var circle = CircleSwitch.IsChecked == true;
+        TrackMap.Circle = circle;
+        TrackMapViewText.Foreground = circle ? Muted : Fg;
+        CircleViewText.Foreground = circle ? Fg : Muted;
+        if (IsLoaded)
+            RefreshLiveRacing();
+        var settings = CollectorSettings.Load();
+        if (settings.CircleMap == circle)
+            return;
+        settings.CircleMap = circle;
+        settings.Save();
     }
 
     private void SaveSatelliteOpacity()

@@ -23,6 +23,7 @@ export default function TvMap({
   cars,
   receivedAt,
   satellite,
+  circle = false,
 }: {
   trackKey: string | null;
   // A watched driver on this track whose collector sent an approximate outline
@@ -31,6 +32,8 @@ export default function TvMap({
   // When this page received the picture the cars came with (performance.now())
   receivedAt: number;
   satellite: boolean;
+  // The Circle view in place of the track's shape
+  circle?: boolean;
 }) {
   const { t } = useLanguage();
   const [track, setTrack] = useState<{ key: string; track: MapTrack | null } | null>(null);
@@ -74,8 +77,10 @@ export default function TvMap({
         imageryOpacity={satellite ? SATELLITE_OPACITY : 0}
         maxFps={FPS}
         sharpen={false}
+        circle={circle}
+        sectorLabel={t.liveRacing.sector}
       />
-      {(!current?.outline || current.approximate) && (
+      {!circle && (!current?.outline || current.approximate) && (
         <p className="absolute bottom-2 left-3 rounded bg-black/60 px-3 py-1 text-[18px] text-[#c9d1dc]">
           {current?.outline ? t.tv.mapApproximate : t.tv.noMap}
         </p>

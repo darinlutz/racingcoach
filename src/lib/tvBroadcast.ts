@@ -1,4 +1,5 @@
 import { readLiveDrivers, readRaceEvents, type FieldCar, type InputSample, type LiveDriver, type RaceEvent } from './liveRacing';
+import { ME_COLOR, sessionCarColors, WATCHED_COLORS, watchedDriverColors } from './driverColors';
 import { fittedTire, fuelStatus, isWetSession, type FittedTire, type FuelStatus } from './liveCarStatus';
 import { weatherOutlook, type LiveWeather, type OutlookItem } from './liveWeather';
 import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
@@ -20,9 +21,10 @@ const TOP_ROWS_WHEN_SPLIT = 7;
 const TV_EVENTS = 6;
 // The followed driver's inputs sent with each picture: the last few seconds (the TV keeps a longer trace itself)
 const TV_INPUTS_S = 3;
-// The drivers' dot colors, as on the Live Racing page: the account's own red, the others in turn by account
-export const TV_ME_COLOR = '#DE3341';
-const TV_COLORS = ['#3B8BFF', '#2EB872', '#E3A82B', '#A855F7', '#14B8A6', '#F97316', '#EC4899', '#84CC16'];
+// The drivers' dot colors, as on the Live Racing page: the account's own red, the others in turn by account, and every
+// other car in the session its own (src/lib/driverColors.ts), the same on the leaderboard and the map
+export const TV_ME_COLOR = ME_COLOR;
+const TV_COLORS = WATCHED_COLORS;
 
 // A gap: the leader, laps down, or seconds
 export type TvGap = { leader: true } | { laps: number } | { seconds: number } | null;
@@ -50,6 +52,8 @@ export type TvRow = {
   // The car of the driver the TV follows; and the dot color of RacingCoach.app drivers the account watches
   isFocus: boolean;
   watchColor: string | null;
+  // The driver's color, on the leaderboard and the map
+  color: string;
   isMe: boolean;
   fastest: boolean;
 };
@@ -162,7 +166,11 @@ export function gapBetween(car: FieldCar, to: FieldCar | undefined, isRace: bool
   return { seconds: Math.max(0, car.bestLapTime! - to.bestLapTime!) };
 }
 
-function leaderboard(focused: LiveDriver, watched: Map<string, LiveDriver & { color: string }>): { rows: TvRow[]; multiClass: boolean } | null {
+function leaderboard(
+  focused: LiveDriver,
+  watched: Map<string, LiveDriver & { color: string }>,
+  carColors: Map<number, string>
+): { rows: TvRow[]; multiClass: boolean } | null {
   const field = focused.field;
   if (!field) return null;
   const isRace = focused.sessionType?.toLowerCase() === 'race';
@@ -194,6 +202,7 @@ function leaderboard(focused: LiveDriver, watched: Map<string, LiveDriver & { co
       iRating: d.iRating ?? null,
       isFocus: car.idx === field.myCarIdx,
       watchColor: watched.get(`${field.subSessionId}:${car.idx}`)?.color ?? null,
+      color: carColors.get(car.idx) ?? d.classColor ?? '#cbd5e1',
       isMe: !!watched.get(`${field.subSessionId}:${car.idx}`)?.isMe,
       fastest: fastest != null && car.bestLapTime === fastest,
     };
@@ -212,14 +221,19 @@ export function windowRows<T extends { isFocus: boolean }>(rows: T[]): T[] {
   return [...rows.slice(0, TOP_ROWS_WHEN_SPLIT), ...rows.slice(start, start + around)];
 }
 
-// Each driver's dot color, as the Live Racing page gives them
-function driverColors(drivers: LiveDriver[]): Map<number, string> {
-  const colors = new Map<number, string>();
-  let next = 0;
-  for (const d of [...drivers].sort((a, b) => a.userId - b.userId)) {
-    colors.set(d.userId, d.isMe ? TV_ME_COLOR : TV_COLORS[next++ % TV_COLORS.length]);
+// Each watched driver's dot color, as the Live Racing page gives them
+const driverColors = (drivers: LiveDriver[]): Map<number, string> => watchedDriverColors(drivers);
+
+// Every car's color in the followed driver's session: the watched drivers' cars keep theirs
+function fieldColors(focused: LiveDriver, watched: Map<string, LiveDriver & { color: string }>): Map<number, string> {
+  const field = focused.field;
+  if (!field) return new Map();
+  const ours = new Map<number, string>();
+  for (const car of field.cars) {
+    const w = watched.get(`${field.subSessionId}:${car.idx}`);
+    if (w) ours.set(car.idx, w.color);
   }
-  return colors;
+  return sessionCarColors(field.cars.filter((car) => car.details).map((car) => car.idx), ours);
 }
 
 const sameTrack = (a: LiveDriver, b: LiveDriver) =>
@@ -227,7 +241,7 @@ const sameTrack = (a: LiveDriver, b: LiveDriver) =>
 
 // The map's dots: every watched driver on the followed driver's track, then the other cars in the followed driver's
 // session (not the watched drivers' own, drawn already), as the Live Racing page draws them
-function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number, string>): TvMapCar[] {
+function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number, string>, carColors: Map<number, string>): TvMapCar[] {
   const here = drivers.filter((d) => sameTrack(d, focused));
   const cars: TvMapCar[] = here.map((d) => ({
     id: `driver:${d.userId}`,
@@ -252,7 +266,7 @@ function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number,
       cars.push({
         id: `car:${field.subSessionId}:${car.idx}`,
         label: car.details.number ?? '',
-        color: car.details.classColor ?? '#cbd5e1',
+        color: carColors.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
         pct: car.pct ?? null,
         speed: 0,
         rate: car.rate ?? 0,
@@ -307,7 +321,8 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
         .filter((d) => d.field?.myCarIdx != null)
         .map((d) => [`${d.field!.subSessionId}:${d.field!.myCarIdx}`, { ...d, color: colors.get(d.userId) ?? TV_COLORS[0] }])
     );
-    const board = leaderboard(focused, watched);
+    const carColors = fieldColors(focused, watched);
+    const board = leaderboard(focused, watched, carColors);
     const flag = sessionFlag(focused.sessionFlags, focused.sessionState);
     const found = focused.offline ? null : await readRaceEvents(viewer, focused.userId, 0);
     const sessionKey = [focused.field?.subSessionId ?? `u${focused.userId}`, focused.sessionType, focused.sessionName, focused.trackKey ?? focused.track].join('|');
@@ -370,7 +385,7 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
         .filter((e) => e.event.type !== 'battle' || e.event.phase === 'start' || e.event.phase === 'veryClose')
         .slice(-TV_EVENTS)
         .reverse(),
-      mapCars: mapCars(focused, drivers, colors),
+      mapCars: mapCars(focused, drivers, colors, carColors),
       inputs: recentInputs(focused.inputs),
       inputsAgeMs: focused.ageMs,
       director,

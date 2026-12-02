@@ -29,6 +29,7 @@ import { liveLimitPauseMs, reportRateLimit } from '@/lib/rateLimitClient';
 import { useMapSettings } from '@/lib/satelliteImagery';
 import { CommentaryQueue } from '@/lib/tvAudio';
 import type { TrackOutline } from '@/lib/trackOutlines';
+import { sessionCarColors, WATCHED_COLORS, watchedDriverColors } from '@/lib/driverColors';
 import { METERS_PER_FOOT, SPEED_UNIT, speedFromMetersPerSecond } from '@/lib/units';
 
 // The Live Racing page's tracks: each track someone the user may watch is driving, headed by each session's flag,
@@ -69,9 +70,8 @@ type Announcer = keyof typeof ANNOUNCER_KEYS;
 // A new clock offset this close to the last is noise (network timing), and the samples keep the old one
 const OFFSET_TOLERANCE_MS = 400;
 const OUTLINE_RETRY_MS = 60_000;
-// The user's own dot, then the others' in turn
-const ME_COLOR = '#DE3341';
-const COLORS = ['#3B8BFF', '#2EB872', '#E3A82B', '#A855F7', '#14B8A6', '#F97316', '#EC4899', '#84CC16'];
+// The user's own dot, then the others' in turn; every other car its own color (src/lib/driverColors.ts)
+const COLORS = WATCHED_COLORS;
 
 type LiveTrack = {
   name: string | null;
@@ -611,14 +611,7 @@ export default function LiveRacing({
   }, [focused, playRadio, t]);
 
   // Each car keeps its color while it's listed
-  const colors = useMemo(() => {
-    const map = new Map<number, string>();
-    let next = 0;
-    for (const d of [...(drivers ?? [])].sort((a, b) => a.userId - b.userId)) {
-      map.set(d.userId, d.isMe ? ME_COLOR : COLORS[next++ % COLORS.length]);
-    }
-    return map;
-  }, [drivers]);
+  const colors = useMemo(() => watchedDriverColors(drivers ?? []), [drivers]);
 
   // Ask for the maps of tracks that don't have one yet
   useEffect(() => {
@@ -687,15 +680,24 @@ export default function LiveRacing({
         const streamHere =
           liveStreams.find((s) => s.status === 'LIVE' && group.some((d) => d.userId === s.ownerId)) ?? liveStreams.find((s) => group.some((d) => d.userId === s.ownerId)) ?? null;
         const trackView: VideoView = streamHere ? view : 'map';
+        // Every car's color in each session, the same on the leaderboard and the map
+        const sessionColors = new Map(
+          sessions.map((session) => {
+            const ours = driversInSession(group, session);
+            const watched = new Map([...ours].map(([idx, d]) => [idx, colors.get(d.userId) ?? COLORS[0]]));
+            return [session.key, sessionCarColors(session.field.cars.filter((car) => car.details).map((car) => car.idx), watched)];
+          })
+        );
         // The other cars in their sessions, leaving out the watched drivers' own (drawn above)
         for (const session of sessions) {
           const ours = driversInSession(group, session);
+          const carColors = sessionColors.get(session.key);
           for (const car of session.field.cars) {
             if (ours.has(car.idx) || !car.details) continue;
             cars.push({
               id: `car:${session.key}:${car.idx}`,
               label: car.details.number ?? '',
-              color: car.details.classColor ?? '#cbd5e1',
+              color: carColors?.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
               pct: car.pct ?? null,
               speed: 0,
               rate: car.rate ?? 0,
@@ -751,7 +753,12 @@ export default function LiveRacing({
                           {[session.from.sessionType, fmt(t.liveRacing.cars, { n: session.field.cars.length })].filter(Boolean).join(' · ')}
                         </span>
                       </div>
-                      <LiveLeaderboard field={session.field} isRace={session.isRace} racingCoachDrivers={racingCoachDrivers} />
+                      <LiveLeaderboard
+                        field={session.field}
+                        isRace={session.isRace}
+                        racingCoachDrivers={racingCoachDrivers}
+                        carColors={sessionColors.get(session.key) ?? new Map()}
+                      />
                     </div>
                   );
                 })}

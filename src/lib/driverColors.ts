@@ -1,7 +1,7 @@
 // Each driver's color on Live Racing and TV Broadcast Mode, the same on the leaderboard and the track map, so the
 // cars can be told apart. The RacingCoach.app drivers the account watches keep their own colors (the account's own
-// red, the others in turn by account); every other car in the session gets a color of its own, by car index, from
-// DRIVER_PALETTE, never one a watched driver has. Past the palette, colors are made by the golden angle round the
+// red, the others in turn by account); every other car in the session gets a color of its own, by its place among
+// the session's cars, from DRIVER_PALETTE, never one a watched driver has. Past the palette, colors are made by the golden angle round the
 // hue wheel, so even a full field gets distinct ones. No imports, so the server and the browser both use it.
 
 export const ME_COLOR = '#DE3341';
@@ -44,19 +44,22 @@ export function watchedDriverColors(drivers: { userId: number; isMe: boolean }[]
   return colors;
 }
 
-// Every car's color in one session: the watched drivers' cars (by car index) keep theirs, and the others get the
-// palette's in order of car index, skipping any color already taken
+// Every car's color in one session: the watched drivers' cars (by car index) keep theirs, and each other car gets the
+// palette's color at its place among all the session's cars by car index, so every viewer, and the collector's own
+// Live Racing tab (DriverColors.cs, which must match), gives a car the same color whoever is watched. A color already
+// taken (never, with today's palette) gives way to one past the field's
 export function sessionCarColors(carIdxs: number[], watched: Map<number, string>): Map<number, string> {
   const colors = new Map<number, string>(watched);
   const taken = new Set([...watched.values()].map((c) => c.toUpperCase()));
-  let n = 0;
-  for (const idx of [...new Set(carIdxs)].sort((a, b) => a - b)) {
-    if (colors.has(idx)) continue;
-    let color = paletteColor(n++);
-    while (taken.has(color.toUpperCase())) color = paletteColor(n++);
+  const sorted = [...new Set(carIdxs)].sort((a, b) => a - b);
+  let extra = sorted.length;
+  sorted.forEach((idx, rank) => {
+    if (colors.has(idx)) return;
+    let color = paletteColor(rank);
+    while (taken.has(color.toUpperCase())) color = paletteColor(extra++);
     taken.add(color.toUpperCase());
     colors.set(idx, color);
-  }
+  });
   return colors;
 }
 

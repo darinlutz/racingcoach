@@ -619,7 +619,9 @@ public partial class MainWindow : Window
     private void OnLiveRacingFrame(object? sender, EventArgs e)
     {
         TrackMap.Map = _engine.Live.Map;
-        TrackMap.CarPct = _engine.TryGetLatest(out var d) && d.IsOnTrack == true && d.LapDistPct is { } pct and >= 0 ? pct : null;
+        var latest = _engine.TryGetLatest(out var d);
+        TrackMap.CarPct = latest && d.IsOnTrack == true && d.LapDistPct is { } pct and >= 0 ? pct : null;
+        TrackMap.FieldCars = latest ? _engine.Live.MapField(d) : [];
     }
 
     private void RefreshLiveRacing()

@@ -11,7 +11,9 @@ namespace RacingCoach.Collector;
 /// Live Racing page. The window sets Map and CarPct every frame while the tab is showing; it redraws only when they
 /// change, or a tile arrives. With Circle (the tab's Track map / Circle switch, like the website's), the lap is drawn
 /// as a circle instead, start/finish at the top and clockwise, its thirds colored as sectors 1-3 (red, blue, yellow,
-/// as the website's SECTOR_COLORS) with the focus areas over them, and no imagery.
+/// as the website's SECTOR_COLORS) with the focus areas over them, and no imagery. The session's other cars
+/// (FieldCars) go round it too, smaller, numbered, each in the color the website's Live Racing page and TV give that
+/// driver (DriverColors), and the driver's own car in red; in the Circle view every dot is CircleDotScale times larger.
 /// </summary>
 internal sealed class TrackMapView : FrameworkElement
 {
@@ -23,7 +25,14 @@ internal sealed class TrackMapView : FrameworkElement
     private static readonly Pen CurrentArea = FrozenPen("#DE3341", 7);
     private static readonly Pen StartFinish = FrozenPen("#F3F4F6", 3);
     private static readonly Pen DotOutline = FrozenPen("#FFFFFF", 2.5);
-    private static readonly Brush Dot = FrozenBrush("#DE3341");
+    private static readonly Brush Dot = FrozenBrush(DriverColors.MeColor);
+    private static readonly Pen FieldDotOutline = FrozenPen("#99000000", 1);
+    private static readonly Typeface NumberFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Dictionary<string, Brush> ColorBrushes = [];
+    // The dots' radii on the track map, and how much larger they are in the Circle view
+    private const double CarRadius = 8;
+    private const double FieldCarRadius = 6;
+    private const double CircleDotScale = 3;
     private static readonly Brush Label = FrozenBrush("#9A9CA3");
     private static readonly Typeface LabelFace = new("Segoe UI");
     private static readonly Brush AttributionText = FrozenBrush("#CCFFFFFF");
@@ -37,6 +46,7 @@ internal sealed class TrackMapView : FrameworkElement
 
     private TrackMap? _map;
     private double? _carPct;
+    private IReadOnlyList<MapFieldCar> _fieldCars = [];
     // The outline in the control's pixels, for the current map and size
     private Point[]? _pixels;
     private Size _pixelsFor;
@@ -120,6 +130,19 @@ internal sealed class TrackMapView : FrameworkElement
         }
     }
 
+    /// <summary>The session's other cars on the map.</summary>
+    public IReadOnlyList<MapFieldCar> FieldCars
+    {
+        get => _fieldCars;
+        set
+        {
+            if (_fieldCars.SequenceEqual(value))
+                return;
+            _fieldCars = value;
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>The focus area the car is in, or null.</summary>
     public TrackMapArea? AreaAt(double pct) =>
         _map?.Areas.FirstOrDefault(a => a.End >= a.Start ? pct >= a.Start && pct <= a.End : pct >= a.Start || pct <= a.End);
@@ -184,8 +207,42 @@ internal sealed class TrackMapView : FrameworkElement
             dc.DrawLine(StartFinish, pixels[0] - across, pixels[0] + across);
         }
 
+        var scale = _circle ? CircleDotScale : 1;
+        var fieldRadius = FieldCarRadius * scale;
+        foreach (var car in _fieldCars)
+        {
+            var at = PointAt(pixels, car.Pct);
+            if (car.Dim)
+                dc.PushOpacity(0.45);
+            dc.DrawEllipse(BrushOf(car.Color), FieldDotOutline, at, fieldRadius, fieldRadius);
+            if (car.Number.Length > 0)
+            {
+                var number = new FormattedText(car.Number, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumberFace,
+                    fieldRadius * 1.2, DriverColors.DarkTextOn(car.Color) ? Brushes.Black : Brushes.White, dpi);
+                dc.DrawText(number, new Point(at.X - number.Width / 2, at.Y - number.Height / 2));
+            }
+            if (car.Dim)
+                dc.Pop();
+        }
         if (_carPct is { } pct)
-            dc.DrawEllipse(Dot, DotOutline, PointAt(pixels, pct), 8, 8);
+            dc.DrawEllipse(Dot, DotOutline, PointAt(pixels, pct), CarRadius * scale, CarRadius * scale);
+    }
+
+    private static Brush BrushOf(string color)
+    {
+        if (!ColorBrushes.TryGetValue(color, out var brush))
+        {
+            try
+            {
+                brush = FrozenBrush(color);
+            }
+            catch (FormatException)
+            {
+                brush = Brushes.LightGray;
+            }
+            ColorBrushes[color] = brush;
+        }
+        return brush;
     }
 
     // The Circle view's lap in the control's pixels: start/finish at the top, clockwise, room left for the labels

@@ -20,13 +20,15 @@ api_key = os.getenv("OPENAI_API_KEY")
 
 
 class EmbeddingModel:
-    def __init__(self, model_type="openai"):
+    # model_name: the OpenAI embedding model; the website sends the Admin page's (configuredEmbeddingModel in
+    # src/lib/engineering/embeddings.ts, ENGINEERING_EMBEDDING_MODEL)
+    def __init__(self, model_type="openai", model_name="text-embedding-3-small"):
         self.model_type = model_type
         if model_type == "openai":
             self.client = OpenAI(api_key=api_key)
             self.embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
                 api_key=api_key,
-                model_name="text-embedding-3-small",
+                model_name=model_name,
             )
         elif model_type == "chroma":
             self.embedding_fn = embedding_functions.DefaultEmbeddingFunction()
@@ -275,7 +277,10 @@ SYSTEM_PROMPT = (
     "doesn't contain something you need, say so and, if you can, offer your best-informed general-knowledge view. "
     "Compare every row internally, but keep the answer focused: only quote the cars and tracks that matter to the "
     "question (usually the top few), not every row, and end with a short conclusion. "
-    "If a question has nothing to do with racecars or tracks, say you can only help with racing questions."
+    "If a question has nothing to do with racecars or tracks, say you can only help with racing questions.\n"
+    "Format the answer in plain Markdown: a few short sections, each starting with a '## ' heading, with bullet "
+    "lists ('- ') for the cars or tracks compared and **bold** for their names. Never use tables or HTML "
+    "(no <br> or other tags)."
 )
 
 
@@ -319,6 +324,8 @@ def run_query(payload: dict) -> dict:
     query = payload.get("query", "")
     llm_type = payload.get("llmType", "openai")
     embedding_type = payload.get("embeddingType", "openai")
+    # The Admin page's embedding model (the website always sends it)
+    embedding_model_name = payload.get("embeddingModel") or "text-embedding-3-small"
     # The user's Preferred Units: "standard" or "metric"
     units = payload.get("units", "standard")
     # promptOnly: answer the system prompt and the question's prompt instead of
@@ -332,7 +339,7 @@ def run_query(payload: dict) -> dict:
     # human-readable progress info for the interactive CLI mode below;
     # swallow it here so stdout carries nothing but the JSON result.
     with contextlib.redirect_stdout(io.StringIO()):
-        embedding_model = EmbeddingModel(embedding_type)
+        embedding_model = EmbeddingModel(embedding_type, embedding_model_name)
 
         documents, metadatas = load_documents(payload.get("cars", []), payload.get("tracks", []), units)
         collection = setup_chromadb(documents, metadatas, embedding_model)

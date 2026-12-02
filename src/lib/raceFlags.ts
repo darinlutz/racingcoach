@@ -51,7 +51,7 @@ export type FlagKind =
   | 'repair'
   | 'disqualify';
 
-// The flags a recorded lap keeps (the collector's LapFlags, from 1.107.0; blue from 1.108.0): the ones iRacing showed
+// The flags a recorded lap keeps (the collector's LapFlags, from 1.107.0; blue from 1.110.0): the ones iRacing showed
 // during the lap, shown in this order beside it in Debrief Coach's recorded laps
 export const LAP_FLAGS = ['green', 'white', 'checkered', 'blue', 'black'] as const satisfies readonly FlagKind[];
 export type LapFlag = (typeof LAP_FLAGS)[number];

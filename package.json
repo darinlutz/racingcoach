@@ -22,6 +22,7 @@
     "test:engine-bed": "node --test scripts/engine-bed.test.mjs",
     "test:live-video": "node --experimental-transform-types --no-warnings --test scripts/live-video.test.mjs",
     "test:video-director": "node --experimental-transform-types --no-warnings --test scripts/video-director.test.mjs",
+    "test:answer-markup": "node --experimental-transform-types --no-warnings --test scripts/answer-markup.test.mjs",
     "test:tire-temps": "node --experimental-transform-types --no-warnings --test scripts/tire-temps.test.mjs",
     "test:alignment": "node --experimental-transform-types --no-warnings --test scripts/alignment.test.mjs",
     "test:suspension": "node --experimental-transform-types --no-warnings --test scripts/suspension.test.mjs",

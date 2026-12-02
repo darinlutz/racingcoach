@@ -629,7 +629,7 @@ export default function RecordedLaps({
                         {loading.has(lap.id) && <span className="text-muted-foreground">{t.loadingLap}</span>}
                       </span>
                     </label>
-                    {/* A box per timing sector (collectors from 1.108.0), its time shown on hover */}
+                    {/* A box per timing sector (collectors from 1.110.0), its time shown on hover */}
                     {sectors[lapIndex].length > 0 && (
                       <span className="ml-auto flex items-center gap-1 pl-2" data-no-track>
                         {sectors[lapIndex].map((color, k) => {

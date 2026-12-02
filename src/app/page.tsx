@@ -83,8 +83,6 @@ export default async function Home() {
         </div>
       </section>
 
-      <CompatibleSimsSection t={t} />
-
       {/* In the car: the collector's Target Telemetry overlay and Brake Practice game.
           Screenshots are public/assets/home/<name>.webp, see HomeScreenshot */}
       <section className="site-container feature-section showcase-stack" id="overlay">
@@ -162,6 +160,8 @@ export default async function Home() {
       </section>
 
       <LanguagesSection t={t} enableAiFeatures={enableAiFeatures} />
+
+      <CompatibleSimsSection t={t} />
 
       <section className="toolkit site-container feature-section" id="toolkit">
         <div className="section-heading">

@@ -153,7 +153,11 @@ export default function RaceFlag({
       </g>
       {shape({
         fill: 'none',
-        stroke: flag === 'white' || flag === 'checkered' || flag === 'none' ? '#64748b' : 'rgba(0,0,0,0.35)',
+        // the light and dark flags get a grey edge, so a white flag shows in Light Mode and a black one in Dark Mode
+        stroke:
+          flag === 'white' || flag === 'checkered' || flag === 'none' || SOLID[flag] === '#111111'
+            ? '#64748b'
+            : 'rgba(0,0,0,0.35)',
         strokeWidth: 1.5,
         strokeLinejoin: 'round',
         strokeDasharray: flag === 'none' ? '6 4' : undefined,

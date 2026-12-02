@@ -1,5 +1,5 @@
 // The colors of the sector boxes beside each lap in Debrief Coach's recorded laps (no imports, so Node tests run it).
-// Each lap's sector times come from the collector (from 1.108.0); a sector the lap didn't drive in full is null.
+// Each lap's sector times come from the collector (from 1.110.0); a sector the lap didn't drive in full is null.
 //
 // - purple: the stint's fastest time in that sector (every lap that ties it)
 // - green: the first time in that sector in the stint, or faster than the lap before's

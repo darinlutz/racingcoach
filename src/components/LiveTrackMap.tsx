@@ -8,7 +8,9 @@ import type { TrackOutline } from '@/lib/trackOutlines';
 // live LapDistPct. Live telemetry has no track positions, so each car is placed on the outline by how far round the
 // lap it is. Between the page's updates (once a second) each dot keeps moving at the car's last speed, and eases
 // to where the next update puts it. An exact outline (Lat/Lon) is drawn over satellite imagery, the same sharpened
-// tiles as Lap Compare's maps, as see-through as imageryOpacity says.
+// tiles as Lap Compare's maps, as see-through as imageryOpacity says. With circle, the lap is drawn as a circle
+// instead (start/finish at the top, clockwise, no imagery): the cars go round it by the same LapDistPct, its thirds
+// colored as sectors 1-3 (SECTOR_COLORS) and the focus areas over them, labeled outside the ring.
 
 export type MapCar = {
   // Unique on the map, e.g. "driver:12" or "car:12345:7"
@@ -56,6 +58,17 @@ function planePoints(outline: TrackOutline): { points: [number, number][]; merca
   const k = METERS_PER_PIXEL_Z0 * Math.cos((lat0 * Math.PI) / 180);
   return { points: projected.map(([x, y]) => [(x - x0) * k, -(y - y0) * k]), mercator: { x0, y0, k } };
 }
+
+// The Circle view's lap: start/finish at the top, going round clockwise (north up, as planePoints' are)
+const CIRCLE_RADIUS = 1000;
+function circlePoints(): [number, number][] {
+  return Array.from({ length: 500 }, (_, i) => {
+    const a = (i / 500) * Math.PI * 2;
+    return [Math.sin(a) * CIRCLE_RADIUS, Math.cos(a) * CIRCLE_RADIUS];
+  });
+}
+// The Circle view's thirds of the lap, colored like a broadcast's sectors
+export const SECTOR_COLORS = ['#ef4444', '#3b82f6', '#eab308'] as const;
 
 // A stand-in oval for a track without an outline
 function placeholderPoints(): [number, number][] {
@@ -108,6 +121,8 @@ export default function LiveTrackMap({
   imageryOpacity,
   maxFps,
   sharpen = true,
+  circle = false,
+  sectorLabel,
 }: {
   outline: TrackOutline | null;
   areas: Area[];
@@ -121,22 +136,32 @@ export default function LiveTrackMap({
   maxFps?: number;
   // Sharpen the imagery (an SVG filter, costly to redraw on low-powered TVs)
   sharpen?: boolean;
+  // The Circle view in place of the track's shape
+  circle?: boolean;
+  // Each sector's name in the Circle view, e.g. "Sector {n}"
+  sectorLabel?: string;
 }) {
-  const { points, mercator } = useMemo(
+  const track = useMemo(
     () => (outline ? planePoints(outline) : { points: placeholderPoints(), mercator: null }),
     [outline]
   );
+  const ring = useMemo(() => circlePoints(), []);
+  const points = circle ? ring : track.points;
+  const mercator = circle ? null : track.mercator;
+  // Drawn solid: an outline, or the Circle view (which needs none)
+  const solid = !!outline || circle;
   const view = useMemo(() => {
     const xs = points.map((p) => p[0]);
     const ys = points.map((p) => -p[1]);
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const size = Math.max(maxX - minX, maxY - minY, 1);
-    const pad = size * 0.08;
+    // The Circle view's focus areas are labeled outside the ring
+    const pad = size * (circle ? 0.2 : 0.08);
     const [x, y, w, h] = [minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2];
     return { box: `${x} ${y} ${w} ${h}`, x, y, w, h, size };
-  }, [points]);
+  }, [points, circle]);
   const trackPath = useMemo(() => `${pathBetween(points, 0, 0.9999)} Z`, [points]);
-  const length = lengthMeters ?? (outline ? lapLength(points) : 0);
+  const length = lengthMeters ?? (outline ? lapLength(track.points) : 0);
 
   // Each car's shown position, eased towards its predicted one every frame
   const carsRef = useRef(cars);
@@ -243,27 +268,45 @@ export default function LiveTrackMap({
             </g>
           </>
         )}
-        <path d={trackPath} fill="none" className="stroke-border" strokeWidth={14} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
-          strokeDasharray={outline ? undefined : '2 10'} />
-        <path d={trackPath} fill="none" className="stroke-muted-foreground" strokeWidth={4} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
-          opacity={outline ? 0.9 : 0.3} strokeDasharray={outline ? undefined : '2 10'} />
-        {outline &&
+        {circle ? (
+          <>
+            <path d={trackPath} fill="none" className="stroke-border" strokeWidth={22} vectorEffect="non-scaling-stroke" />
+            {SECTOR_COLORS.map((color, i) => (
+              <path key={color} d={pathBetween(points, i / 3, (i + 1) / 3)} fill="none" stroke={color} strokeWidth={14}
+                vectorEffect="non-scaling-stroke" opacity={0.85}>
+                {sectorLabel && <title>{sectorLabel.replace('{n}', String(i + 1))}</title>}
+              </path>
+            ))}
+          </>
+        ) : (
+          <>
+            <path d={trackPath} fill="none" className="stroke-border" strokeWidth={14} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+              strokeDasharray={outline ? undefined : '2 10'} />
+            <path d={trackPath} fill="none" className="stroke-muted-foreground" strokeWidth={4} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+              opacity={outline ? 0.9 : 0.3} strokeDasharray={outline ? undefined : '2 10'} />
+          </>
+        )}
+        {solid &&
           areas.map((area) => {
             const [lx, ly] = pointAt(points, area.end < area.start ? ((area.start + area.end + 1) / 2) % 1 : (area.start + area.end) / 2);
+            // On the circle, outside the ring, away from the middle
+            const [tx, ty] = circle ? [lx * 1.09, ly * 1.09] : [lx, ly];
             return (
               <g key={`${area.name}-${area.start}`}>
-                <path d={pathBetween(points, area.start, area.end)} fill="none" className="stroke-primary" strokeWidth={4}
-                  strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={0.75}>
+                <path d={pathBetween(points, area.start, area.end)} fill="none" strokeWidth={circle ? 6 : 4}
+                  className={circle ? 'stroke-foreground' : 'stroke-primary'}
+                  strokeLinecap="round" vectorEffect="non-scaling-stroke" opacity={circle ? 0.9 : 0.75}>
                   <title>{area.name}</title>
                 </path>
-                <text x={lx} y={-ly} dx={s * 0.02} dy={-s * 0.02} fontSize={s * 0.026} className="fill-muted-foreground stroke-background"
-                  strokeWidth={s * 0.005} paintOrder="stroke">
+                <text x={tx} y={-ty} dx={circle ? 0 : s * 0.02} dy={circle ? s * 0.01 : -s * 0.02} fontSize={s * 0.026}
+                  textAnchor={circle ? (Math.abs(tx) < s * 0.05 ? 'middle' : tx > 0 ? 'start' : 'end') : undefined}
+                  className="fill-muted-foreground stroke-background" strokeWidth={s * 0.005} paintOrder="stroke">
                   {area.name}
                 </text>
               </g>
             );
           })}
-        {outline && (
+        {solid && (
           <line x1={sx - ax} y1={-(sy - ay)} x2={sx + ax} y2={-(sy + ay)} className="stroke-foreground" strokeWidth={3}
             vectorEffect="non-scaling-stroke">
             <title>{startFinishLabel}</title>

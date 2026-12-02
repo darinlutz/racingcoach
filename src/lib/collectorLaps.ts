@@ -67,7 +67,7 @@ export const collectorLapSchema = z.object({
   // and the flags iRacing showed during it
   pitOut: z.boolean().nullish(),
   flags: z.array(z.enum(LAP_FLAGS)).max(LAP_FLAGS.length).nullish(),
-  // From collectors from 1.108.0: each of the track's timing sectors' time in seconds, null for a sector the lap didn't
+  // From collectors from 1.110.0: each of the track's timing sectors' time in seconds, null for a sector the lap didn't
   // drive in full (the out lap's before it left the pit stall); none without the track's sectors
   sectorTimes: z.array(z.number().positive().max(3600).nullable()).min(1).max(20).nullish(),
   recordedAt: z.iso.datetime({ offset: true }),
@@ -271,7 +271,7 @@ export type CollectorLapSummary = {
   // false and [] for laps from collectors before 1.107.0
   pitOut: boolean;
   flags: LapFlag[];
-  // Each timing sector's time in seconds (null for one not driven in full); null for laps from collectors before 1.108.0
+  // Each timing sector's time in seconds (null for one not driven in full); null for laps from collectors before 1.110.0
   sectorTimes: (number | null)[] | null;
   recordedAt: string;
   // When the lap was completed, for its retention, and when it's deleted (lapRetentionRules.ts)

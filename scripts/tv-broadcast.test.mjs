@@ -1,5 +1,5 @@
 // TV Broadcast Mode's pure parts (docs/tv-broadcast.md): pairing codes, the remote's D-pad navigation and the
-// commentary queue. npm run test:tv
+// commentary queue, and each driver's color on the leaderboard and map. npm run test:tv
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +13,7 @@ import {
 } from '../src/lib/tvPairingCode.ts';
 import { isBackKey, isPlayPauseKey, keyDirection, nextFocus } from '../src/lib/tvRemote.ts';
 import { CommentaryQueue, MAX_LINE_WAIT_MS, toneWav } from '../src/lib/tvAudio.ts';
+import { ME_COLOR, paletteColor, sessionCarColors, textOn, watchedDriverColors } from '../src/lib/driverColors.ts';
 import { fittedTire, fuelStatus, isWetSession, paceLapTime, radarShowing, RADAR_EVERY_MS, RADAR_SHOW_MS } from '../src/lib/liveCarStatus.ts';
 
 const random = () => {
@@ -178,5 +179,30 @@ describe('tires, fuel and the weather radar', () => {
     assert.ok(!radarShowing(base + RADAR_SHOW_MS));
     assert.ok(!radarShowing(base + RADAR_EVERY_MS - 1));
     assert.ok(radarShowing(base + RADAR_EVERY_MS));
+  });
+});
+
+describe('driver colors', () => {
+  test('every car in a full field gets its own color, the watched drivers keeping theirs', () => {
+    const watched = watchedDriverColors([{ userId: 9, isMe: true }, { userId: 4, isMe: false }]);
+    assert.equal(watched.get(9), ME_COLOR);
+    const byCar = new Map([[3, watched.get(9)], [40, watched.get(4)]]);
+    const idxs = Array.from({ length: 64 }, (_, i) => i);
+    const colors = sessionCarColors(idxs, byCar);
+    assert.equal(colors.size, 64);
+    assert.equal(colors.get(3), ME_COLOR);
+    assert.equal(colors.get(40), watched.get(4));
+    assert.equal(new Set([...colors.values()].map((c) => c.toUpperCase())).size, 64);
+    for (const c of colors.values()) assert.match(c, /^#[0-9A-F]{6}$/i);
+  });
+  test('the same field gives the same colors', () => {
+    const a = sessionCarColors([5, 1, 9], new Map());
+    const b = sessionCarColors([9, 5, 1], new Map());
+    assert.deepEqual([...a.entries()].sort(), [...b.entries()].sort());
+    assert.equal(a.get(1), paletteColor(0));
+  });
+  test('numbers read on their dot', () => {
+    assert.equal(textOn('#FFD400'), 'black');
+    assert.equal(textOn('#1E3A8A'), 'white');
   });
 });

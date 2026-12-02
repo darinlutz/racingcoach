@@ -8,9 +8,10 @@ import { formatGap, formatLapTime } from '@/lib/liveRacingFormat';
 
 // Live Racing's leaderboard: every car in a driver's session (the field the collector sends, src/lib/liveRacing.ts)
 // in running order, with each car's gap to the leader and to the car ahead, its last and best laps, and whether it's
-// on pit road or off track. In a race the gaps are race time (iRacing's CarIdxF2Time, or laps when a car is a lap or
+// on pit road or off track. Every driver has their own color (src/lib/driverColors.ts), a dot before their name, the
+// same as their dot on the track map. In a race the gaps are race time (iRacing's CarIdxF2Time, or laps when a car is a lap or
 // more down); in practice and qualifying they're between best laps. RacingCoach.app drivers the user is watching are
-// shown with their name and dot color, the driver with the session's fastest lap with a purple stopwatch, and each
+// shown with their name in bold, the driver with the session's fastest lap with a purple stopwatch, and each
 // driver's country flag (their iRacing flair, src/lib/countryFlags.ts, drawn by flag-icons) and the logo of their car's
 // maker (src/lib/carBrands.ts; a plain car for makers without one) before their name. It sits
 // in a quarter of the page's width, so each car's lap, interval to the car ahead and iRating are in its row's tooltip.
@@ -33,11 +34,14 @@ export default function LiveLeaderboard({
   field,
   isRace,
   racingCoachDrivers,
+  carColors,
 }: {
   field: LiveField;
   isRace: boolean;
   // The RacingCoach.app drivers in this session the user is watching, by their car index
   racingCoachDrivers: Map<number, LeaderboardDriver>;
+  // Every car's color, by its car index
+  carColors: Map<number, string>;
 }) {
   const { t, fmt } = useLanguage();
   const order = runningOrder(field.cars.filter((car) => car.details));
@@ -120,7 +124,11 @@ export default function LiveLeaderboard({
                       <span className="shrink-0" style={{ width: 20, height: 15 }} aria-hidden />
                     )}
                     <CarLogo car={details.car} />
-                    {ours &&<span className="size-2 rounded-full shrink-0" style={{ backgroundColor: ours.color }} />}
+                    <span
+                      className={`size-2.5 rounded-full shrink-0 ${ours ? 'ring-2 ring-foreground/70' : ''}`}
+                      style={{ backgroundColor: ours?.color ?? carColors.get(car.idx) ?? details.classColor ?? '#cbd5e1' }}
+                      aria-hidden
+                    />
                     <span className={`truncate ${ours ? 'font-semibold text-foreground' : 'text-foreground'}`}>{details.name}</span>
                     {isFastest && (
                       <span className="shrink-0" role="img" aria-label={t.liveRacing.fastestLap} title={t.liveRacing.fastestLap}>

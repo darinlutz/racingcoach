@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { METERS_PER_PIXEL_Z0, project, SHARPEN_KERNEL, useMapSettings, viewTiles } from '@/lib/satelliteImagery';
+import { textOn } from '@/lib/driverColors';
 import type { TrackOutline } from '@/lib/trackOutlines';
 
 // A Live Racing map: the track's outline with its focus areas and start/finish line, and a dot for each car at its
@@ -10,7 +11,8 @@ import type { TrackOutline } from '@/lib/trackOutlines';
 // to where the next update puts it. An exact outline (Lat/Lon) is drawn over satellite imagery, the same sharpened
 // tiles as Lap Compare's maps, as see-through as imageryOpacity says. With circle, the lap is drawn as a circle
 // instead (start/finish at the top, clockwise, no imagery): the cars go round it by the same LapDistPct, its thirds
-// colored as sectors 1-3 (SECTOR_COLORS) and the focus areas over them, labeled outside the ring.
+// colored as sectors 1-3 (SECTOR_COLORS) and the focus areas over them, labeled outside the ring, with the cars' dots
+// CIRCLE_DOT_SCALE times larger. Each car's dot is in its driver's color (src/lib/driverColors.ts), as on the leaderboard.
 
 export type MapCar = {
   // Unique on the map, e.g. "driver:12" or "car:12345:7"
@@ -42,6 +44,8 @@ const MAX_PREDICT_S = 2;
 const EASE_RATE = 8;
 // Further than this off (share of the lap) it jumps instead, e.g. after a reset or a tow
 const SNAP_DISTANCE = 0.05;
+// How much bigger the cars' dots are in the Circle view than on the track map
+const CIRCLE_DOT_SCALE = 3;
 
 // Where a Lat/Lon outline's plane sits in Web Mercator: (x0, y0) in zoom-0 pixels at the plane's origin, and k
 // meters per zoom-0 pixel there, so the satellite tiles line up with it exactly
@@ -148,6 +152,8 @@ export default function LiveTrackMap({
   const ring = useMemo(() => circlePoints(), []);
   const points = circle ? ring : track.points;
   const mercator = circle ? null : track.mercator;
+  // The Circle view's dots are CIRCLE_DOT_SCALE times the track map's, so each driver's color is easy to see
+  const dotScale = circle ? CIRCLE_DOT_SCALE : 1;
   // Drawn solid: an outline, or the Circle view (which needs none)
   const solid = !!outline || circle;
   const view = useMemo(() => {
@@ -318,18 +324,19 @@ export default function LiveTrackMap({
             car.fieldCar ? (
               <g key={car.id} opacity={car.dim ? 0.45 : 1}>
                 {car.title && <title>{car.title}</title>}
-                <circle cx={x} cy={-y} r={s * 0.014} fill={car.color} stroke="black" strokeOpacity={0.6} strokeWidth={1}
+                <circle cx={x} cy={-y} r={s * 0.014 * dotScale} fill={car.color} stroke="black" strokeOpacity={0.6} strokeWidth={1}
                   vectorEffect="non-scaling-stroke" />
-                <text x={x} y={-y} dy={s * 0.0065} fontSize={s * 0.017} fontWeight={700} textAnchor="middle" fill="black">
+                <text x={x} y={-y} dy={s * 0.0065 * dotScale} fontSize={s * 0.017 * dotScale} fontWeight={700} textAnchor="middle"
+                  fill={textOn(car.color)}>
                   {car.label}
                 </text>
               </g>
             ) : (
               <g key={car.id} opacity={car.dim ? 0.6 : 1}>
                 {car.title && <title>{car.title}</title>}
-                <circle cx={x} cy={-y} r={s * (car.highlight ? 0.022 : 0.018)} fill={car.color} stroke="white" strokeWidth={2}
+                <circle cx={x} cy={-y} r={s * (car.highlight ? 0.022 : 0.018) * dotScale} fill={car.color} stroke="white" strokeWidth={2}
                   vectorEffect="non-scaling-stroke" />
-                <text x={x} y={-y} dx={s * 0.03} dy={s * 0.01} fontSize={s * 0.032} fontWeight={600} className="fill-foreground stroke-background"
+                <text x={x} y={-y} dx={s * ((car.highlight ? 0.022 : 0.018) * dotScale + 0.01)} dy={s * 0.01} fontSize={s * 0.032} fontWeight={600} className="fill-foreground stroke-background"
                   strokeWidth={s * 0.006} paintOrder="stroke">
                   {car.label}
                 </text>

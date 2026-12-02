@@ -32,6 +32,19 @@ const REQUIRED_COLUMNS = ['Speed', 'LapDistPct', 'Brake', 'Throttle'];
 
 // The lap's details, as the collector sends them next to the CSV: its session.json lap entry plus the
 // session's track, car, driver and iRacing IDs. clientLapId is the collector's own ID for the lap.
+// One tire's reading across its tread, left to right as iRacing names them (L, M, R: a left tire's L is its outside, a
+// right tire's its inside): carcass temperatures in °C and the tread remaining, 0-1
+const tireCornerSchema = z.object({
+  tempC: z.array(z.number().min(-60).max(400)).length(3),
+  wear: z.array(z.number().min(0).max(1)).length(3),
+});
+
+// The four tires as iRacing read them when the car stopped in its pit stall after the run's last lap (the collector's
+// PitStallTires; iRacing updates the tread and these temperatures only there)
+export const tireReadingSchema = z.object({ lf: tireCornerSchema, rf: tireCornerSchema, lr: tireCornerSchema, rr: tireCornerSchema });
+
+export type TireReading = z.infer<typeof tireReadingSchema>;
+
 export const collectorLapSchema = z.object({
   // Which simulator (simulators/capabilities.json) and the format of these details, with the adapter's version;
   // collectors before they sent them are iRacing's, format 1. trackKey is that simulator's own id for the track, and
@@ -70,6 +83,11 @@ export const collectorLapSchema = z.object({
   // From collectors from 1.110.0: each of the track's timing sectors' time in seconds, null for a sector the lap didn't
   // drive in full (the out lap's before it left the pit stall); none without the track's sectors
   sectorTimes: z.array(z.number().positive().max(3600).nullable()).min(1).max(20).nullish(),
+  // From collectors from 1.111.0: the car's setup (DriverSetupName) and whether the session's setup is fixed, and on the
+  // run's last lap the tires when the car stopped in its pit stall
+  setupName: z.string().trim().min(1).max(200).nullish(),
+  setupFixed: z.boolean().nullish(),
+  tires: tireReadingSchema.nullish(),
   recordedAt: z.iso.datetime({ offset: true }),
   // The weather at the end of the lap and the session's track usage; collectors before 1.40.0 don't send it
   conditions: z
@@ -273,6 +291,11 @@ export type CollectorLapSummary = {
   flags: LapFlag[];
   // Each timing sector's time in seconds (null for one not driven in full); null for laps from collectors before 1.110.0
   sectorTimes: (number | null)[] | null;
+  // The car's setup and whether the session's setup is fixed, and the tires when the car stopped in its pit stall after
+  // this lap (only a run's last lap has them); null for laps from collectors before 1.111.0
+  setupName: string | null;
+  setupFixed: boolean | null;
+  tires: TireReading | null;
   recordedAt: string;
   // When the lap was completed, for its retention, and when it's deleted (lapRetentionRules.ts)
   completedAt: string;
@@ -327,6 +350,9 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
     pit_out: boolean;
     flags: string[] | null;
     sector_times: (number | null)[] | null;
+    setup_name: string | null;
+    setup_fixed: boolean | null;
+    tire_reading: TireReading | null;
     recorded_at: Date;
     completed_at: Date;
     expires_at: Date;
@@ -334,7 +360,7 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
   }>(
     `SELECT l.id, l.client_lap_id, l.track, l.track_key, l.simulator, l.native_track_key, l.car, l.car_key, l.user_id, u.user_name, l.driver, l.iracing_session_id,
             l.iracing_subsession_id, l.session_num, l.session_type, l.lap_number, l.lap_time_seconds, l.sample_count,
-            l.missing_samples, l.incidents, l.pit_road, l.off_track, l.pit_out, l.flags, l.sector_times, l.recorded_at, l.completed_at,
+            l.missing_samples, l.incidents, l.pit_road, l.off_track, l.pit_out, l.flags, l.sector_times, l.setup_name, l.setup_fixed, l.tire_reading, l.recorded_at, l.completed_at,
             l.expires_at, l.conditions
      FROM racingcoach."CollectorLaps" l JOIN racingcoach."Users" u ON u.id = l.user_id
      WHERE ${visibleTo(1)} AND ($2::integer[] IS NULL OR l.user_id = ANY($2::integer[]))
@@ -368,6 +394,9 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
     pitOut: row.pit_out,
     flags: (row.flags ?? []).filter((flag): flag is LapFlag => (LAP_FLAGS as readonly string[]).includes(flag)),
     sectorTimes: row.sector_times,
+    setupName: row.setup_name,
+    setupFixed: row.setup_fixed,
+    tires: row.tire_reading,
     recordedAt: row.recorded_at.toISOString(),
     completedAt: row.completed_at.toISOString(),
     expiresAt: row.expires_at.toISOString(),
@@ -542,7 +571,11 @@ export async function saveCollectorLap(
   // A retry of a lap already stored, which this copy wouldn't replace, is answered before anything is uploaded
   const existing = await existingLap(userId, lap.clientLapId);
   if (existing && !existing.live) throw new LapExpiredError();
-  if (existing && (!hasPosition || existing.hasPosition)) return { id: existing.id, duplicate: true, replaced: false };
+  if (existing && (!hasPosition || existing.hasPosition)) {
+    // The tire readings can come with a later copy: the run ended while the first was on its way
+    if (lap.tires) await saveTireReading(userId, lap.clientLapId, lap.tires);
+    return { id: existing.id, duplicate: true, replaced: false };
+  }
 
   const sha256 = sha256Hex(csvGzip);
   const object = await storeLapObject(userId, lap, simulator, csvGzip, csvBytes, sha256);
@@ -558,10 +591,10 @@ export async function saveCollectorLap(
              off_track, recorded_at, csv_bytes, csv_gzip, has_position, track_key, conditions, completed_at, expires_at,
              simulator, native_track_key, payload_version, adapter_version, car_key,
              storage_provider, storage_status, storage_bucket, storage_key, stored_bytes, checksum_sha256, content_type,
-             compression, stored_at, verified_at, pit_out, flags, sector_times)
+             compression, stored_at, verified_at, pit_out, flags, sector_times, setup_name, setup_fixed, tire_reading)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
                   racingcoach.lap_expires_at($23, membership_level), $24, $25, $26, $27, $28,
-                  $29, $30, $31, $32, $33, $34, $35, $36, $37, NULL, $38, $39, $40
+                  $29, $30, $31, $32, $33, $34, $35, $36, $37, NULL, $38, $39, $40, $41, $42, $43
            FROM racingcoach."Users" WHERE id = $1
            RETURNING id`,
           [
@@ -598,6 +631,9 @@ export async function saveCollectorLap(
             lap.pitOut ?? false,
             lap.flags && lap.flags.length > 0 ? lap.flags : null,
             lap.sectorTimes && lap.sectorTimes.some((time) => time !== null) ? lap.sectorTimes : null,
+            lap.setupName ?? null,
+            lap.setupFixed ?? null,
+            lap.tires ? JSON.stringify(lap.tires) : null,
           ]
         );
         if (!rows[0]) throw new Error(`No user ${userId} to save a lap for`);
@@ -647,7 +683,22 @@ export async function saveCollectorLap(
   const stored = await existingLap(userId, lap.clientLapId);
   // Expired since its first upload (e.g. the level went down) and not deleted yet
   if (!stored?.live) throw new LapExpiredError();
+  if (lap.tires) await saveTireReading(userId, lap.clientLapId, lap.tires);
   return { id: stored.id, duplicate: true, replaced: false };
+}
+
+// Saves the tires as the car stopped in its pit stall after one of the user's laps (POST /api/collector/laps/tires, or a
+// lap uploaded again with them). The first reading stays: one stop ends one run. False when the user has no such lap
+// that's still kept
+export async function saveTireReading(userId: number, clientLapId: string, tires: TireReading): Promise<boolean> {
+  await ensureUserSchema();
+  const rows = await query<{ id: number }>(
+    `UPDATE racingcoach."CollectorLaps" SET tire_reading = COALESCE(tire_reading, $3::jsonb)
+     WHERE user_id = $1 AND client_lap_id = $2 AND expires_at > now()
+     RETURNING id`,
+    [userId, clientLapId, JSON.stringify(tires)]
+  );
+  return rows.length > 0;
 }
 
 async function existingLap(userId: number, clientLapId: string) {

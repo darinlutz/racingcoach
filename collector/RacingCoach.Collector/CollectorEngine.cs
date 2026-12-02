@@ -66,6 +66,8 @@ internal sealed class CollectorEngine
     private readonly CollectorOptions _options;
     private readonly Action<string, bool> _log;
     private readonly LapWriter _writer;
+    // The tires when the car stops in its pit stall, saved with the run's last lap
+    private readonly PitStallTires _pitStallTires;
     private readonly LapRecorder _recorder;
     private readonly IbtEnricher? _enricher;
     private readonly SessionDebrief _debrief;
@@ -163,6 +165,7 @@ internal sealed class CollectorEngine
             PlaybackStartedAt = options.IbtFile is null ? null : PlaybackStart(options.IbtFile),
         };
         _recorder = new LapRecorder(_writer.Enqueue, message => Log(message));
+        _pitStallTires = new PitStallTires((sessionNum, reading) => _writer.RecordTires(Session?.SubSessionId ?? 0, sessionNum, reading));
         _debrief = new SessionDebrief(() => Api, message => Log(message));
         _coach = new InCarCoach(() => Api, message => Log(message));
         _brakeBeeps = new BrakeBeeps(() => Api, message => Log(message));
@@ -362,6 +365,8 @@ internal sealed class CollectorEngine
         _uploader = api is null ? null : new LapUploader(api, (item, error) =>
         {
             _writer.RecordUploadResult(item, error);
+            if (item.TiresOnly)
+                return; // not a lap
             _debrief.OnUploaded(item, error);
             _coach.OnUploaded(item, error);
         }, message => Log(message));
@@ -822,7 +827,13 @@ internal sealed class CollectorEngine
                 CarKey: string.IsNullOrWhiteSpace(driver?.CarPath) ? null : driver.CarPath.Trim(),
                 TireTypes: tireTypes,
                 // The track's timing sectors, for each lap's sector times
-                SectorStarts: SectorTimes.Starts(session.SplitTimeInfo?.Sectors?.OrderBy(s => s.SectorNum).Select(s => (double)s.SectorStartPct)));
+                SectorStarts: SectorTimes.Starts(session.SplitTimeInfo?.Sectors?.OrderBy(s => s.SectorNum).Select(s => (double)s.SectorStartPct)),
+                // The setup the car has, for Session Debrief's stints
+                SetupName: string.IsNullOrWhiteSpace(session.DriverInfo?.DriverSetupName) ? null : session.DriverInfo.DriverSetupName.Trim(),
+                SetupFixed: weekend?.WeekendOptions?.IsFixedSetup is { } isFixed && isFixed != 0
+                    || string.Equals(session.DriverInfo?.DriverSetupLoadTypeName?.Trim(), "fixed", StringComparison.OrdinalIgnoreCase)
+                    ? true
+                    : weekend?.WeekendOptions?.IsFixedSetup is not null ? false : null);
 
             TrackKeys.Set(_recorder.Session.Track, weekend?.TrackName, weekend?.TrackLength, weekend?.TrackLatitude, weekend?.TrackLongitude); // before anything asks the site about the track
             _coach.SetTrack(_recorder.Session.Track);
@@ -853,6 +864,7 @@ internal sealed class CollectorEngine
         OnTelemetryUpdate = data =>
         {
             _recorder.OnSample(data);
+            _pitStallTires.OnSample(data);
             _races?.OnSample(data.SessionNum, data.SessionTime);
             OnLiveSample(data);
             var now = DateTime.UtcNow;

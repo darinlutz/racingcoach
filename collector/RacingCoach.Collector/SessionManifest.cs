@@ -73,6 +73,19 @@ internal sealed class ManifestLap
     /// <summary>Each timing sector's time in seconds, null for one the lap didn't drive all of. From 1.110.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<double?>? SectorTimes { get; set; }
+    /// <summary>The setup the car had (session info's DriverSetupName), and whether the session's setup is fixed
+    /// (WeekendOptions.IsFixedSetup, or the load type "fixed"). From 1.111.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SetupName { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SetupFixed { get; set; }
+    /// <summary>The tires as iRacing read them when the car next stopped in its pit stall after this lap: the end of
+    /// the run (PitStallTires). Only the stint's last lap has it. From 1.111.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TireReading? Tires { get; set; }
+    /// <summary>True once RacingCoach.app has Tires, with the lap's upload or on its own (POST /api/collector/laps/tires).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TiresUploaded { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     /// <summary>True once the CSV's Lat/Lon/Alt columns are filled in. Live laps get them after the session,
     /// from iRacing's .ibt file (IbtEnricher), and are then uploaded again.</summary>
@@ -95,6 +108,14 @@ internal sealed class ManifestLap
     /// <summary>A copy for another thread (every property is a value, a string or an immutable record).</summary>
     public ManifestLap Copy() => (ManifestLap)MemberwiseClone();
 }
+
+/// <summary>One tire's reading across its tread, left to right as iRacing names them (L, M, R: for a left tire L is the
+/// outside, for a right tire the inside): the carcass temperatures in °C (LFtempCL...) and the tread remaining, 0-1
+/// (LFwearL...). iRacing only updates both in the pit stall.</summary>
+internal sealed record TireCorner(IReadOnlyList<double> TempC, IReadOnlyList<double> Wear);
+
+/// <summary>All four tires' readings (TireCorner) when the car stopped in its pit stall.</summary>
+internal sealed record TireReading(TireCorner Lf, TireCorner Rf, TireCorner Lr, TireCorner Rr);
 
 /// <summary>A lap's weather, in iRacing's units: temperatures in °C, humidity 0-1, wind in m/s and radians (WindDir).
 /// TrackUsage is iRacing's words for the session's rubber, e.g. "moderate usage". From 1.94.0 also the rain

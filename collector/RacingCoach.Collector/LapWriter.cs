@@ -34,7 +34,8 @@ internal sealed class LapWriter : IAsyncDisposable
     // Everything the worker task does, in order: save a lap, or record how an upload went
     private abstract record Job;
     private sealed record SaveLap(CompletedLap Lap) : Job;
-    private sealed record RecordUpload(string Folder, Guid ClientLapId, bool HadPosition, string? Error) : Job;
+    private sealed record RecordUpload(string Folder, Guid ClientLapId, bool HadPosition, bool HadTires, bool TiresOnly, string? Error) : Job;
+    private sealed record SaveTires(int SubSessionId, int SessionNum, TireReading Reading) : Job;
     // AfterStint: a stint just ended, so its laps should find their .ibt file (logged if they don't)
     private sealed record AddPositions(int Attempt, bool AfterStint) : Job;
     private sealed record UseUploader(LapUploader? Uploader) : Job;
@@ -51,6 +52,11 @@ internal sealed class LapWriter : IAsyncDisposable
     private SessionContext? _folderSession;
     private string? _folder;
     private LapUploader? _uploader;
+    // The lap saved last, which the next pit stall reading belongs to (SaveTires), and whether it has one
+    private (string Folder, Guid Id, int SubSessionId, int SessionNum, int LapNumber, DateTime SavedAt, SessionInfo Info)? _lastSaved;
+    private bool _lastSavedHasTires;
+    // A reading belongs to a lap saved at most this long before it
+    private static readonly TimeSpan TiresAfterLap = TimeSpan.FromMinutes(30);
 
     /// <summary>enricher is null when laps shouldn't get track positions from .ibt files (e.g. playback).</summary>
     public LapWriter(string root, IbtEnricher? enricher, Action<string> log)
@@ -81,7 +87,12 @@ internal sealed class LapWriter : IAsyncDisposable
     /// arrives after DisposeAsync is lost, which is harmless: the lap is uploaded again next run and
     /// RacingCoach.app recognises it as a duplicate.</summary>
     public void RecordUploadResult(UploadItem item, string? error) =>
-        _queue.Writer.TryWrite(new RecordUpload(item.Folder, item.Lap.ClientLapId!.Value, item.Lap.HasPosition, error));
+        _queue.Writer.TryWrite(new RecordUpload(item.Folder, item.Lap.ClientLapId!.Value, item.Lap.HasPosition, item.Lap.Tires is not null, item.TiresOnly, error));
+
+    /// <summary>The tires as the car stopped in its pit stall (PitStallTires): saved with the run's last lap, the last
+    /// one saved in that session, and uploaded with it, or on their own when it's uploaded already.</summary>
+    public void RecordTires(int subSessionId, int sessionNum, TireReading reading) =>
+        _queue.Writer.TryWrite(new SaveTires(subSessionId, sessionNum, reading));
 
     /// <summary>Adds track positions to laps whose .ibt file iRacing has finished, e.g. after leaving the car.</summary>
     public void AddPositionsFromIbt()
@@ -140,6 +151,9 @@ internal sealed class LapWriter : IAsyncDisposable
                     case RecordUpload result:
                         RecordUploadResult(result);
                         break;
+                    case SaveTires tires:
+                        SaveTireReading(tires);
+                        break;
                     case AddPositions add:
                         AddPositionsFromIbt(add);
                         break;
@@ -162,6 +176,7 @@ internal sealed class LapWriter : IAsyncDisposable
                 {
                     SaveLap s => $"Could not save lap {s.Lap.LapNumber}: {e.Message}",
                     AddPositions => $"Could not add track positions from .ibt files: {e.Message}",
+                    SaveTires => $"Could not save the tire readings: {e.Message}",
                     UseUploader => $"Could not check earlier laps for uploading: {e.Message}",
                     DeleteUploaded => $"Could not delete uploaded lap files: {e.Message}",
                     _ => $"Could not record an upload in session.json: {e.Message}",
@@ -207,6 +222,8 @@ internal sealed class LapWriter : IAsyncDisposable
             PitOut = lap.PitOut,
             Flags = lap.Flags,
             SectorTimes = lap.SectorTimes,
+            SetupName = session.SetupName,
+            SetupFixed = session.SetupFixed,
             RecordedAt = PlaybackStartedAt is { } started && lap.Samples.LastSessionTime is { } sessionTime
                 ? started + TimeSpan.FromSeconds(sessionTime)
                 : DateTimeOffset.Now,
@@ -231,6 +248,8 @@ internal sealed class LapWriter : IAsyncDisposable
         manifest.Laps.Add(entry);
         manifest.Save(folder);
         Report(folder, manifest, newLap: true);
+        _lastSaved = (folder, entry.ClientLapId!.Value, session.SubSessionId, lap.SessionNum, lap.LapNumber, DateTime.UtcNow, InfoOf(manifest));
+        _lastSavedHasTires = false;
 
         var notes = new List<string>();
         if (lap.OutLap) notes.Add("out lap");
@@ -256,6 +275,22 @@ internal sealed class LapWriter : IAsyncDisposable
         var lap = manifest?.Laps.FirstOrDefault(l => l.ClientLapId == result.ClientLapId);
         if (manifest is null || lap is null)
             return;
+        if (result.TiresOnly)
+        {
+            if (result.Error is null && !lap.TiresUploaded)
+            {
+                lap.TiresUploaded = true;
+                manifest.Save(result.Folder);
+            }
+            return;
+        }
+        if (result.Error is null && lap.Tires is not null && !lap.TiresUploaded)
+        {
+            if (result.HadTires)
+                lap.TiresUploaded = true;
+            else // read while this upload was on its way
+                _uploader?.EnqueueTires(new UploadItem(result.Folder, InfoOf(manifest), lap.Copy(), Earlier: false, TiresOnly: true));
+        }
         // Sent before the lap got track positions; the copy with them is queued and records its own result
         if (lap.HasPosition && !result.HadPosition)
             return;
@@ -266,6 +301,35 @@ internal sealed class LapWriter : IAsyncDisposable
         Report(result.Folder, manifest, newLap: false);
         if (!RemoveIfFinished(result.Folder, manifest))
             manifest.Save(result.Folder);
+    }
+
+    // The run's last lap is the last one saved, in the same session, not long before; a lap already given a reading
+    // (an earlier stop) or none saved since leave it unread
+    private void SaveTireReading(SaveTires tires)
+    {
+        if (_lastSaved is not { } last || _lastSavedHasTires || last.SubSessionId != tires.SubSessionId
+            || last.SessionNum != tires.SessionNum || DateTime.UtcNow - last.SavedAt > TiresAfterLap)
+            return;
+        _lastSavedHasTires = true;
+        var manifest = SessionManifest.Load(last.Folder);
+        var lap = manifest?.Laps.FirstOrDefault(l => l.ClientLapId == last.Id);
+        if (manifest is null || lap is null)
+        {
+            // Its folder is finished with and gone (uploaded, nothing to wait for): send the reading on its own
+            var gone = new ManifestLap { ClientLapId = last.Id, LapNumber = last.LapNumber, SessionNum = last.SessionNum, Tires = tires.Reading, Uploaded = true };
+            _uploader?.EnqueueTires(new UploadItem(last.Folder, last.Info, gone, Earlier: false, TiresOnly: true));
+            _log($"Tire readings saved with lap {last.LapNumber}, the end of the run.");
+            return;
+        }
+        if (lap.Tires is not null)
+            return;
+        lap.Tires = tires.Reading;
+        manifest.Save(last.Folder);
+        Report(last.Folder, manifest, newLap: false);
+        _log($"Tire readings saved with lap {lap.LapNumber}, the end of the run.");
+        // Not uploaded yet: its upload carries them. Uploaded: they go on their own
+        if (lap.Uploaded)
+            _uploader?.EnqueueTires(new UploadItem(last.Folder, InfoOf(manifest), lap.Copy(), Earlier: false, TiresOnly: true));
     }
 
     private void AddPositionsFromIbt(AddPositions add)
@@ -313,6 +377,10 @@ internal sealed class LapWriter : IAsyncDisposable
             var manifest = SessionManifest.Load(folder);
             if (manifest is null)
                 continue;
+            // Tire readings whose lap uploaded without them, and that didn't upload on their own either
+            if (manifest.Track != UnknownTrack)
+                foreach (var lap in manifest.Laps.Where(l => l.Uploaded && l.Tires is not null && !l.TiresUploaded && l.ClientLapId is not null))
+                    _uploader!.EnqueueTires(new UploadItem(folder, InfoOf(manifest), lap, Earlier: true, TiresOnly: true));
             var pending = manifest.Laps
                 .Where(l => !l.Uploaded && !l.CsvDeleted && l.UploadError is not (UnknownTrackError or ExpiredError)
                     && l.RecordedAt >= DateTimeOffset.UtcNow - MaxLocalAge)

@@ -3,8 +3,9 @@ using System.Threading.Channels;
 namespace RacingCoach.Collector;
 
 /// <summary>A saved lap waiting to be uploaded. Earlier is true for laps from previous runs; WithPositions
-/// for a lap uploaded again because it now has track positions from the session's .ibt file.</summary>
-internal sealed record UploadItem(string Folder, SessionInfo Session, ManifestLap Lap, bool Earlier, bool WithPositions = false);
+/// for a lap uploaded again because it now has track positions from the session's .ibt file; TiresOnly for the tire
+/// readings of a lap RacingCoach.app already has (Lap.Tires), sent without the lap.</summary>
+internal sealed record UploadItem(string Folder, SessionInfo Session, ManifestLap Lap, bool Earlier, bool WithPositions = false, bool TiresOnly = false);
 
 /// <summary>
 /// Uploads saved laps to RacingCoach.app on its own background task, one at a time and in order.
@@ -52,6 +53,10 @@ internal sealed class LapUploader : IAsyncDisposable
         _queue.Writer.TryWrite(item);
     }
 
+    /// <summary>Queues a lap's tire readings on their own (TiresOnly), behind the laps queued before them, so the lap
+    /// is there first. Not counted in Pending, which counts laps.</summary>
+    public void EnqueueTires(UploadItem item) => _queue.Writer.TryWrite(item with { TiresOnly = true });
+
     public async ValueTask DisposeAsync()
     {
         _queue.Writer.TryComplete();
@@ -80,7 +85,9 @@ internal sealed class LapUploader : IAsyncDisposable
                 while (true)
                 {
                     var csvPath = Path.Combine(item.Folder, item.Lap.File);
-                    var (outcome, message) = await _api.UploadLapAsync(csvPath, item.Session, item.Lap, _stop.Token);
+                    var (outcome, message) = item.TiresOnly
+                        ? await _api.UploadTiresAsync(item.Lap.ClientLapId!.Value, item.Lap.Tires!, _stop.Token)
+                        : await _api.UploadLapAsync(csvPath, item.Session, item.Lap, _stop.Token);
 
                     if (outcome == UploadOutcome.RetryLater)
                     {
@@ -95,6 +102,16 @@ internal sealed class LapUploader : IAsyncDisposable
                     if (_offline)
                         _log($"{_api.SiteUrl} is reachable again.");
                     _offline = false;
+
+                    if (item.TiresOnly)
+                    {
+                        if (outcome == UploadOutcome.Unauthorized)
+                            _keyRejected = true;
+                        else if (outcome != UploadOutcome.Uploaded)
+                            _log($"RacingCoach.app did not take the tire readings of lap {item.Lap.LapNumber}: {message}.");
+                        _onFinished(item, outcome == UploadOutcome.Uploaded ? null : message);
+                        break;
+                    }
 
                     switch (outcome)
                     {

@@ -7,6 +7,7 @@ import RaceFlag from '@/components/RaceFlag';
 import { useLanguage } from '@/components/LanguageProvider';
 import SessionConditions from '@/components/SessionConditions';
 import SetTargetLapDialog, { type SetTargetLapStep } from '@/components/SetTargetLapDialog';
+import StintFuelTires from '@/components/StintFuelTires';
 import type { CollectorLapSummary, LapOwner } from '@/lib/collectorLaps';
 import { LAP_FLAGS } from '@/lib/raceFlags';
 import {
@@ -170,6 +171,8 @@ export default function RecordedLaps({
   const [retention, setRetention] = useState<{ level: string; days: number } | null>(null);
   // When the laps were loaded, to tell which are about to be deleted
   const [loadedAt, setLoadedAt] = useState(0);
+  // The stints (Session keys) whose Fuel & Tires are open
+  const [fuelTiresOpen, setFuelTiresOpen] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     // A slower answer for drivers picked earlier mustn't replace the ones picked last
@@ -473,12 +476,47 @@ export default function RecordedLaps({
         // When the session's first lap is deleted
         const firstExpiry = Math.min(...session.laps.map((lap) => Date.parse(lap.expiresAt)));
         const expiresSoon = firstExpiry - loadedAt < EXPIRY_WARNING_MS;
+        // The setup the stint was driven with: its last lap's (collectors from 1.111.0)
+        const setupLap = session.laps.findLast((lap) => lap.setupName !== null);
+        const showFuelTires = fuelTiresOpen.has(session.key);
         return (
           <details key={session.key} open={index === 0} className="bg-card border border-border rounded-lg">
             <summary className="cursor-pointer px-4 py-3 text-sm">
               <span className="font-semibold text-red-500">{first.driver} • </span>
               <span className="font-semibold text-foreground">{first.track}</span>
               <span className="text-muted-foreground"> • {first.car}</span>
+              {setupLap && (
+                <span className="text-muted-foreground">
+                  {' • '}
+                  {fmt(t.fuelTires.setup, { name: setupLap.setupName ?? '' })}
+                  {setupLap.setupFixed && (
+                    <span className="ml-1.5 rounded bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
+                      {t.fuelTires.fixed}
+                    </span>
+                  )}
+                </span>
+              )}
+              {/* Opens and closes the stint's Fuel & Tires; a press opens the stint too, and never toggles it */}
+              <button
+                type="button"
+                aria-expanded={showFuelTires}
+                data-track="fuel-tires"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const details = e.currentTarget.closest('details');
+                  if (details && !showFuelTires) details.open = true;
+                  setFuelTiresOpen((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(session.key)) next.delete(session.key);
+                    else next.add(session.key);
+                    return next;
+                  });
+                }}
+                className="ml-3 rounded-lg bg-orange-300 px-3 py-0.5 align-middle text-xs font-semibold text-orange-950 transition-colors hover:bg-orange-200"
+              >
+                {t.fuelTires.button}
+              </button>
               <span className="block text-xs text-muted-foreground">
                 {new Date(first.recordedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })} •{' '}
                 {dictionary.laps.sessionTypes[first.sessionType] ?? first.sessionType} •{' '}
@@ -492,6 +530,7 @@ export default function RecordedLaps({
             </summary>
 
             <div className="px-4 pb-3 space-y-2">
+              {showFuelTires && <StintFuelTires laps={session.laps} />}
               {!inTrackData && (
                 <p className="px-3 py-2 rounded-lg border text-xs bg-yellow-500/10 border-yellow-500/40 text-yellow-200">
                   {fmt(t.notInTrackData, { track: first.track })}

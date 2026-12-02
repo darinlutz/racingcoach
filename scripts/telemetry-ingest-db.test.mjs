@@ -158,6 +158,33 @@ describe('lap telemetry ingestion and reads', { skip }, () => {
     assert.equal(byNumber[3].sectorTimes, null);
   });
 
+  test('a lap keeps its setup, and the run end tire readings arrive with it or after it', async () => {
+    const userId = await makeUser();
+    const corner = (t) => ({ tempC: [t, t + 1, t + 2], wear: [0.9, 0.88, 0.87] });
+    const tires = { lf: corner(70), rf: corner(72), lr: corner(68), rr: corner(69) };
+    assert.throws(() => laps.collectorLapSchema.parse(details({ tires: { ...tires, lf: { tempC: [1, 2], wear: [1, 1, 1] } } })));
+    assert.throws(() => laps.collectorLapSchema.parse(details({ tires: { ...tires, rr: { tempC: [1, 2, 3], wear: [1, 1, 1.2] } } })));
+
+    await upload(userId, details({ lapNumber: 4, setupName: 'baseline.sto', setupFixed: false, tires }));
+    const later = details({ lapNumber: 5, setupName: 'fixed', setupFixed: true });
+    await upload(userId, later);
+    // The car stopped in its pit stall after the lap uploaded: the reading comes on its own, and the first one stays
+    assert.equal(await laps.saveTireReading(userId, later.clientLapId, tires), true);
+    assert.equal(await laps.saveTireReading(userId, later.clientLapId, { ...tires, lf: corner(99) }), true);
+    assert.equal(await laps.saveTireReading(userId, randomUUID(), tires), false);
+    await upload(userId, details({ lapNumber: 6 })); // a collector before 1.111.0 sends none
+
+    const listed = await laps.listCollectorLaps({ id: userId, role: 'User' }, [userId]);
+    const byNumber = Object.fromEntries(listed.map((l) => [l.lapNumber, l]));
+    assert.equal(byNumber[4].setupName, 'baseline.sto');
+    assert.equal(byNumber[4].setupFixed, false);
+    assert.deepEqual(byNumber[4].tires, tires);
+    assert.equal(byNumber[5].setupFixed, true);
+    assert.deepEqual(byNumber[5].tires.lf, corner(70));
+    assert.equal(byNumber[6].setupName, null);
+    assert.equal(byNumber[6].tires, null);
+  });
+
   test('a duplicate upload is answered without uploading anything', async () => {
     const userId = await makeUser();
     const lap = details();

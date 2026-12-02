@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DirectorContext } from './broadcastDirector';
 import { BroadcastTracker, type BroadcastEvent, type RaceMoments, type TrackerPitCar, type TrackerSnapshot } from './broadcastTracker';
 import { flagCodeForFlair } from './countryFlags';
+import { watchedDriverColors } from './driverColors';
 import { fittedTire, isWetSession, type FittedTire } from './liveCarStatus';
 import { query } from './db';
 import { WEATHER_SAMPLE_MS, TREND_MS, weatherSample, weatherTrend, type WeatherSample, type WeatherTrend } from './liveWeather';
@@ -794,6 +795,31 @@ export type LiveDriver = Omit<LiveUpdate, 'outline' | 'field' | 'inputs'> & {
 };
 
 // The live drivers this viewer may watch, each counted as watched by them, with the inputs of the driver inputsFor
+// Who each collector's driver may watch, kept a minute, as live updates come twice a second
+const watchableCache = new Map<number, { allowed: 'all' | Set<number>; until: number }>();
+
+// The other RacingCoach.app drivers in the driver's own session, by car index, in the colors the driver's own Live
+// Racing page gives them (watchedDriverColors over the drivers they may watch), for the collector's Live Racing tab
+// (DriverColors.cs). Unlike readLiveDrivers, it doesn't count the driver as watching anyone.
+export async function racingCoachCars(user: Pick<User, 'id' | 'role'>): Promise<{ idx: number; color: string }[]> {
+  const now = Date.now();
+  expire(now);
+  const mine = live.entries.get(user.id)?.field;
+  if (!mine || mine.subSessionId <= 0) return [];
+  let cached = watchableCache.get(user.id);
+  if (!cached || cached.until < now) {
+    cached = { allowed: await watchableDrivers(user), until: now + 60_000 };
+    watchableCache.set(user.id, cached);
+    for (const [id, c] of watchableCache) if (c.until < now) watchableCache.delete(id);
+  }
+  const allowed = cached.allowed;
+  const visible = [...live.entries.values()].filter((e) => e.userId === user.id || allowed === 'all' || allowed.has(e.userId));
+  const colors = watchedDriverColors(visible.map((e) => ({ userId: e.userId, isMe: e.userId === user.id })));
+  return visible
+    .filter((e) => e.userId !== user.id && e.field?.subSessionId === mine.subSessionId && e.field.myCarIdx != null && e.field.myCarIdx !== mine.myCarIdx)
+    .map((e) => ({ idx: e.field!.myCarIdx!, color: colors.get(e.userId)! }));
+}
+
 export async function readLiveDrivers(viewer: Pick<User, 'id' | 'role'>, inputsFor?: number | null): Promise<LiveDriver[]> {
   const now = Date.now();
   expire(now);

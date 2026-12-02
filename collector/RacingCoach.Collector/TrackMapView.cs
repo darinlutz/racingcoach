@@ -13,7 +13,8 @@ namespace RacingCoach.Collector;
 /// as a circle instead, start/finish at the top and clockwise, its thirds colored as sectors 1-3 (red, blue, yellow,
 /// as the website's SECTOR_COLORS) with the focus areas over them, and no imagery. The session's other cars
 /// (FieldCars) go round it too, smaller, numbered, each in the color the website's Live Racing page and TV give that
-/// driver (DriverColors), and the driver's own car in red; in the Circle view every dot is CircleDotScale times larger.
+/// driver (DriverColors; the other RacingCoach.app drivers in their own, a little larger with a white ring), and the
+/// driver's own car in red; in the Circle view every dot is CircleDotScale times larger.
 /// </summary>
 internal sealed class TrackMapView : FrameworkElement
 {
@@ -32,6 +33,8 @@ internal sealed class TrackMapView : FrameworkElement
     // The dots' radii on the track map, and how much larger they are in the Circle view
     private const double CarRadius = 8;
     private const double FieldCarRadius = 6;
+    private const double RacingCoachCarRadius = 7;
+    private static readonly Pen RacingCoachDotOutline = FrozenPen("#FFFFFF", 2);
     private const double CircleDotScale = 3;
     private static readonly Brush Label = FrozenBrush("#9A9CA3");
     private static readonly Typeface LabelFace = new("Segoe UI");
@@ -209,16 +212,18 @@ internal sealed class TrackMapView : FrameworkElement
 
         var scale = _circle ? CircleDotScale : 1;
         var fieldRadius = FieldCarRadius * scale;
-        foreach (var car in _fieldCars)
+        // The other RacingCoach.app drivers over the rest of the field, a little larger with a white ring
+        foreach (var car in _fieldCars.OrderBy(c => c.RacingCoach))
         {
             var at = PointAt(pixels, car.Pct);
+            var radius = car.RacingCoach ? RacingCoachCarRadius * scale : fieldRadius;
             if (car.Dim)
                 dc.PushOpacity(0.45);
-            dc.DrawEllipse(BrushOf(car.Color), FieldDotOutline, at, fieldRadius, fieldRadius);
+            dc.DrawEllipse(BrushOf(car.Color), car.RacingCoach ? RacingCoachDotOutline : FieldDotOutline, at, radius, radius);
             if (car.Number.Length > 0)
             {
                 var number = new FormattedText(car.Number, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, NumberFace,
-                    fieldRadius * 1.2, DriverColors.DarkTextOn(car.Color) ? Brushes.Black : Brushes.White, dpi);
+                    radius * 1.1, DriverColors.DarkTextOn(car.Color) ? Brushes.Black : Brushes.White, dpi);
                 dc.DrawText(number, new Point(at.X - number.Width / 2, at.Y - number.Height / 2));
             }
             if (car.Dim)

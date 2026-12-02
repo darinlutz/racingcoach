@@ -201,6 +201,16 @@ describe('driver colors', () => {
     assert.deepEqual([...a.entries()].sort(), [...b.entries()].sort());
     assert.equal(a.get(1), paletteColor(0));
   });
+  test('a car has the same color whoever is watched (the collector matches it)', () => {
+    const idxs = [0, 2, 5, 7, 11];
+    const none = sessionCarColors(idxs, new Map());
+    const someone = sessionCarColors(idxs, new Map([[2, ME_COLOR]]));
+    for (const idx of [0, 5, 7, 11]) assert.equal(someone.get(idx), none.get(idx));
+    assert.equal(none.get(7), paletteColor(3));
+    // The made colors past the palette, which DriverColors.cs in the collector must make too
+    assert.equal(paletteColor(32), '#E78655');
+    assert.equal(paletteColor(33), '#20DF97');
+  });
   test('numbers read on their dot', () => {
     assert.equal(textOn('#FFD400'), 'black');
     assert.equal(textOn('#1E3A8A'), 'white');

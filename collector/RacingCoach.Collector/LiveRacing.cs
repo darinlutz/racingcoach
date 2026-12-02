@@ -22,6 +22,10 @@ internal sealed record MercatorOrigin(double X0, double Y0, double K);
 /// <summary>A car in the session from session info, for Live Racing's field: iRacing's car index, the driver, car
 /// number, car, class and class color (hex, e.g. "#ffda59"), the driver's iRating and license (e.g. "A 3.41"), and
 /// the flair they picked in iRacing, normally their country (e.g. "Brazil"; the website shows its flag).</summary>
+/// <summary>Another car in the session on the Live Racing tab's map: its car index, LapDistPct, color (hex), car number,
+/// and whether it's on pit road or off track (drawn faded).</summary>
+internal sealed record MapFieldCar(int CarIdx, double Pct, string Color, string Number, bool Dim);
+
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
     int? IRating, string? License, string? Flair);
 
@@ -104,6 +108,9 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     // Counts changes to the field's cars, so an answer to an update sent before a change doesn't mark it sent
     private int _fieldVersion;
     private readonly Dictionary<int, (double Pct, double Time)> _fieldPrevious = [];
+    // The map's colors of the field's cars, made again when the field changes
+    private Dictionary<int, string>? _mapColors;
+    private int _mapColorsVersion = -1;
 
     // Dead reckoning: the car's heading and position since the lap started, and each sample's (LapDistPct, x, y)
     private double? _prevPct;
@@ -200,6 +207,32 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             _fieldDrivers = drivers;
             _sendFieldDrivers = true;
             _fieldVersion++;
+        }
+    }
+
+    /// <summary>The other cars in the session for the Live Racing tab's map, each where it is on the lap and in its
+    /// color (DriverColors, as the website gives it); empty without session info.</summary>
+    public IReadOnlyList<MapFieldCar> MapField(in TelemetryData d)
+    {
+        lock (_lock)
+        {
+            if (_fieldDrivers.Count == 0 || d.CarIdxLapDistPct is not { } pcts)
+                return [];
+            if (_mapColorsVersion != _fieldVersion || _mapColors is null)
+            {
+                _mapColors = DriverColors.SessionCarColors(_fieldDrivers.Select(f => f.CarIdx), _myCarIdx);
+                _mapColorsVersion = _fieldVersion;
+            }
+            var cars = new List<MapFieldCar>(_fieldDrivers.Count);
+            foreach (var driver in _fieldDrivers)
+            {
+                var i = driver.CarIdx;
+                if (i == _myCarIdx || At(pcts, i) is not (>= 0 and <= 1 and var pct))
+                    continue;
+                var dim = At(d.CarIdxOnPitRoad, i) == true || At(d.CarIdxTrackSurface, i) == TrackLocation.OffTrack;
+                cars.Add(new MapFieldCar(i, pct, _mapColors.GetValueOrDefault(i, DriverColors.Palette[0]), driver.Number ?? "", dim));
+            }
+            return cars;
         }
     }
 

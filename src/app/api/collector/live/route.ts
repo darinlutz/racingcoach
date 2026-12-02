@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollectorCached } from '@/lib/collectorKeys';
-import { clearLiveUpdate, liveUpdateSchema, liveUser, recordLiveUpdate } from '@/lib/liveRacing';
+import { clearLiveUpdate, liveUpdateSchema, liveUser, racingCoachCars, recordLiveUpdate } from '@/lib/liveRacing';
 import { readJsonLimited } from '@/lib/requestBody';
 import { hasSavedOutline } from '@/lib/trackOutlines';
 import { getDictionary } from '@/lib/i18n/server';
@@ -25,7 +25,8 @@ async function aiFeaturesOn(): Promise<boolean> {
 // many others are watching,
 // whether to send the collector's approximate outline of the track with the next update (the track has none saved,
 // and it hasn't been sent), whether to send the field's car details with it (this server doesn't have them), and
-// whether the track has a saved outline (GET /api/collector/track-outline gives it).
+// whether the track has a saved outline (GET /api/collector/track-outline gives it), and racingCoachCars: the other
+// RacingCoach.app drivers' cars in the session ({ idx, color }), in the colors the driver's Live Racing page gives them.
 export async function POST(request: Request) {
   try {
     const userId = await authenticateCollectorCached(request);
@@ -48,7 +49,12 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error('Lighting update error:', error);
     }
-    return NextResponse.json({ ...answer, savedOutline });
+    // The other RacingCoach.app drivers in the session and their colors, for the collector's map; never fails the update
+    const others = await racingCoachCars(user).catch((error) => {
+      console.error('Live Racing colors error:', error);
+      return [];
+    });
+    return NextResponse.json({ ...answer, savedOutline, racingCoachCars: others });
   } catch (error) {
     console.error('Collector live update error:', error);
     return NextResponse.json({ error: 'Failed to record the live update' }, { status: 500 });

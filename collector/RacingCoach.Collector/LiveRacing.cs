@@ -23,8 +23,9 @@ internal sealed record MercatorOrigin(double X0, double Y0, double K);
 /// number, car, class and class color (hex, e.g. "#ffda59"), the driver's iRating and license (e.g. "A 3.41"), and
 /// the flair they picked in iRacing, normally their country (e.g. "Brazil"; the website shows its flag).</summary>
 /// <summary>Another car in the session on the Live Racing tab's map: its car index, LapDistPct, color (hex), car number,
-/// and whether it's on pit road or off track (drawn faded).</summary>
-internal sealed record MapFieldCar(int CarIdx, double Pct, string Color, string Number, bool Dim);
+/// whether it's on pit road or off track (drawn faded), and whether it's another RacingCoach.app driver's (drawn in
+/// their own color, a little larger, with a white ring, as on the website).</summary>
+internal sealed record MapFieldCar(int CarIdx, double Pct, string Color, string Number, bool Dim, bool RacingCoach = false);
 
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
     int? IRating, string? License, string? Flair);
@@ -111,6 +112,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     // The map's colors of the field's cars, made again when the field changes
     private Dictionary<int, string>? _mapColors;
     private int _mapColorsVersion = -1;
+    // The other RacingCoach.app drivers' cars in the session, in their colors on the website (the live answer's)
+    private Dictionary<int, string> _racingCoachColors = [];
 
     // Dead reckoning: the car's heading and position since the lap started, and each sample's (LapDistPct, x, y)
     private double? _prevPct;
@@ -201,7 +204,10 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             if (_subSessionId == subSessionId && _myCarIdx == myCarIdx && _fieldDrivers.SequenceEqual(drivers))
                 return;
             if (_subSessionId != subSessionId)
+            {
                 _fieldPrevious.Clear();
+                _racingCoachColors = [];
+            }
             _subSessionId = subSessionId;
             _myCarIdx = myCarIdx;
             _fieldDrivers = drivers;
@@ -211,7 +217,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     }
 
     /// <summary>The other cars in the session for the Live Racing tab's map, each where it is on the lap and in its
-    /// color (DriverColors, as the website gives it); empty without session info.</summary>
+    /// color (DriverColors, as the website gives it; another RacingCoach.app driver in their own color, the one the
+    /// site's live answer gives); empty without session info.</summary>
     public IReadOnlyList<MapFieldCar> MapField(in TelemetryData d)
     {
         lock (_lock)
@@ -230,7 +237,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 if (i == _myCarIdx || At(pcts, i) is not (>= 0 and <= 1 and var pct))
                     continue;
                 var dim = At(d.CarIdxOnPitRoad, i) == true || At(d.CarIdxTrackSurface, i) == TrackLocation.OffTrack;
-                cars.Add(new MapFieldCar(i, pct, _mapColors.GetValueOrDefault(i, DriverColors.Palette[0]), driver.Number ?? "", dim));
+                var color = _racingCoachColors.GetValueOrDefault(i) ?? _mapColors.GetValueOrDefault(i, DriverColors.Palette[0]);
+                cars.Add(new MapFieldCar(i, pct, color, driver.Number ?? "", dim, _racingCoachColors.ContainsKey(i)));
             }
             return cars;
         }
@@ -251,6 +259,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             PitLimiterActive = null;
             ResetPath();
             _fieldPrevious.Clear();
+            _racingCoachColors = [];
             _inputs.Clear();
         }
         _ = ClearAsync();
@@ -612,6 +621,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             lock (_lock)
             {
                 _sendOutline = answer.NeedsOutline;
+                _racingCoachColors = (answer.RacingCoachCars ?? []).GroupBy(c => c.Idx).ToDictionary(g => g.Key, g => g.First().Color);
                 if (_fieldVersion == fieldVersion)
                     _sendFieldDrivers = answer.NeedsField;
                 // The site has had an outline made since the map was loaded (a lap with track positions uploaded)

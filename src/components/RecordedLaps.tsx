@@ -610,6 +610,35 @@ export default function RecordedLaps({
                       className="flex items-center gap-3 cursor-pointer"
                     >
                       <span className="w-14 text-muted-foreground">{fmt(t.lapN, { lap: lap.lapNumber })}</span>
+                      {/* A box per timing sector (collectors from 1.110.0), its time shown on hover; a click on one
+                          doesn't tick the lap's checkbox */}
+                      {sectors[lapIndex].length > 0 && (
+                        <span className="flex items-center gap-1" data-no-track onClick={(e) => e.preventDefault()}>
+                          {sectors[lapIndex].map((color, k) => {
+                            const time = lap.sectorTimes?.[k];
+                            const label =
+                              typeof time === 'number'
+                                ? fmt(t.sectorTime, { n: k + 1, time: formatLapTime(secondsToLapTime(time)) })
+                                : fmt(t.sectorNoTime, { n: k + 1 });
+                            return (
+                              <span
+                                key={k}
+                                tabIndex={0}
+                                aria-label={label}
+                                className="group relative flex h-4 items-center outline-none"
+                              >
+                                <span className={`block h-2.5 w-2.5 rounded-[2px] ${SECTOR_BOX_CLASS[color]}`} />
+                                <span
+                                  role="tooltip"
+                                  className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+                                >
+                                  {label}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </span>
+                      )}
                       <span className={`font-semibold ${lap.lapTimeSeconds === best ? 'text-purple-400' : 'text-foreground'}`}>
                         {formatLapTime(secondsToLapTime(lap.lapTimeSeconds))}
                       </span>
@@ -629,34 +658,6 @@ export default function RecordedLaps({
                         {loading.has(lap.id) && <span className="text-muted-foreground">{t.loadingLap}</span>}
                       </span>
                     </label>
-                    {/* A box per timing sector (collectors from 1.110.0), its time shown on hover */}
-                    {sectors[lapIndex].length > 0 && (
-                      <span className="ml-auto flex items-center gap-1 pl-2" data-no-track>
-                        {sectors[lapIndex].map((color, k) => {
-                          const time = lap.sectorTimes?.[k];
-                          const label =
-                            typeof time === 'number'
-                              ? fmt(t.sectorTime, { n: k + 1, time: formatLapTime(secondsToLapTime(time)) })
-                              : fmt(t.sectorNoTime, { n: k + 1 });
-                          return (
-                            <span
-                              key={k}
-                              tabIndex={0}
-                              aria-label={label}
-                              className="group relative flex h-4 items-center outline-none"
-                            >
-                              <span className={`block h-2.5 w-2.5 rounded-[2px] ${SECTOR_BOX_CLASS[color]}`} />
-                              <span
-                                role="tooltip"
-                                className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus:opacity-100"
-                              >
-                                {label}
-                              </span>
-                            </span>
-                          );
-                        })}
-                      </span>
-                    )}
                   </li>
                 ))}
               </ul>

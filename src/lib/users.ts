@@ -709,6 +709,12 @@ export function ensureUserSchema(): Promise<void> {
       // Each timing sector's time in seconds (NULL for a sector not driven in full), the recorded laps' sector boxes;
       // NULL for laps from collectors before 1.110.0
       await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS sector_times DOUBLE PRECISION[]');
+      // The car's setup name and whether the session's setup is fixed, and on a run's last lap the tires as iRacing read
+      // them in the pit stall (tireReadingSchema in collectorLaps.ts), Session Debrief's Fuel & Tires; NULL for laps from
+      // collectors before 1.111.0
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS setup_name TEXT');
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS setup_fixed BOOLEAN');
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS tire_reading JSONB');
       // Track lengths used to be in their own table; they're iRacing's, in "Tracks".track_length_feet, now
       await dropTrackLengthsTable(client);
       await client.query(

@@ -143,7 +143,7 @@ public sealed class IRacingRegressionTests
         Assert.Equal(Golden.Sha256(Path.Combine(folder, lap.File)), Golden.Sha256(upload.Csv));
         var details = JsonNode.Parse(upload.LapJson)!.AsObject();
         details["clientLapId"] = "(random)";
-        Golden.CheckPreserved("upload-details", details, ["simulator", "payloadVersion", "adapterVersion", "carKey", "pitOut", "flags", "sectorTimes"]);
+        Golden.CheckPreserved("upload-details", details, ["simulator", "payloadVersion", "adapterVersion", "carKey", "pitOut", "flags", "sectorTimes", "setupName", "setupFixed", "tires"]);
     }
 
     [Theory]

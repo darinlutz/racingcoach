@@ -77,6 +77,21 @@ namespace RacingCoach.Collector;
     TelemetryVar.RRtempCL,
     TelemetryVar.RRtempCM,
     TelemetryVar.RRtempCR,
+    // the tires when the car stops in its pit stall (PitStallTires): the tread remaining, which iRacing only updates
+    // there, with the carcass temperatures above; sent with the run's last lap for Session Debrief's Fuel & Tires
+    TelemetryVar.PlayerCarInPitStall,
+    TelemetryVar.LFwearL,
+    TelemetryVar.LFwearM,
+    TelemetryVar.LFwearR,
+    TelemetryVar.RFwearL,
+    TelemetryVar.RFwearM,
+    TelemetryVar.RFwearR,
+    TelemetryVar.LRwearL,
+    TelemetryVar.LRwearM,
+    TelemetryVar.LRwearR,
+    TelemetryVar.RRwearL,
+    TelemetryVar.RRwearM,
+    TelemetryVar.RRwearR,
     // saved to the lap CSVs for Lap Compare's Engine charts (with FuelLevel and RPM, above)
     TelemetryVar.FuelUsePerHour,
     TelemetryVar.WaterTemp,

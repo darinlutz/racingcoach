@@ -27,7 +27,11 @@ internal sealed record SessionContext(
     IReadOnlyDictionary<int, string>? TireTypes = null,
     // Where each of the track's timing sectors starts, as a share of the lap from the line (session info's
     // SplitTimeInfo.Sectors: SectorStartPct, the first 0), for each lap's sector times; null for other simulators
-    IReadOnlyList<double>? SectorStarts = null);
+    IReadOnlyList<double>? SectorStarts = null,
+    // The car's setup (session info's DriverSetupName) and whether the session's setup is fixed (WeekendOptions.IsFixedSetup,
+    // or the load type "fixed"), saved with each lap for Session Debrief; null for other simulators
+    string? SetupName = null,
+    bool? SetupFixed = null);
 
 /// <summary>A finished lap, handed from the recorder to the writer.</summary>
 internal sealed record CompletedLap(

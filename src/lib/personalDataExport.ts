@@ -138,7 +138,7 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
       const laps = await query(
         `SELECT id, client_lap_id, simulator, track, track_key, car, driver AS iracing_driver, iracing_session_id,
                 iracing_subsession_id, session_num, session_type, lap_number, lap_time_seconds, sample_count, missing_samples,
-                incidents, pit_road, off_track, pit_out, flags, sector_times, has_position, conditions, recorded_at, completed_at, uploaded_at, expires_at
+                incidents, pit_road, off_track, pit_out, flags, sector_times, setup_name, setup_fixed, tire_reading, has_position, conditions, recorded_at, completed_at, uploaded_at, expires_at
          FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND expires_at > now() ORDER BY completed_at`,
         [userId]
       );

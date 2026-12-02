@@ -143,6 +143,21 @@ describe('lap telemetry ingestion and reads', { skip }, () => {
     assert.deepEqual(byNumber[1].flags, []);
   });
 
+  test('a lap keeps its sector times and a blue flag', async () => {
+    const userId = await makeUser();
+    const lap = details({ lapNumber: 2, flags: ['blue'], sectorTimes: [null, 31.25, 40.5] });
+    assert.throws(() => laps.collectorLapSchema.parse(details({ sectorTimes: [-1] })));
+    assert.throws(() => laps.collectorLapSchema.parse(details({ sectorTimes: [] })));
+    await upload(userId, lap);
+    await upload(userId, details({ lapNumber: 3 })); // a collector before 1.108.0 sends none
+
+    const listed = await laps.listCollectorLaps({ id: userId, role: 'User' }, [userId]);
+    const byNumber = Object.fromEntries(listed.map((l) => [l.lapNumber, l]));
+    assert.deepEqual(byNumber[2].sectorTimes, [null, 31.25, 40.5]);
+    assert.deepEqual(byNumber[2].flags, ['blue']);
+    assert.equal(byNumber[3].sectorTimes, null);
+  });
+
   test('a duplicate upload is answered without uploading anything', async () => {
     const userId = await makeUser();
     const lap = details();

@@ -67,6 +67,9 @@ export const collectorLapSchema = z.object({
   // and the flags iRacing showed during it
   pitOut: z.boolean().nullish(),
   flags: z.array(z.enum(LAP_FLAGS)).max(LAP_FLAGS.length).nullish(),
+  // From collectors from 1.108.0: each of the track's timing sectors' time in seconds, null for a sector the lap didn't
+  // drive in full (the out lap's before it left the pit stall); none without the track's sectors
+  sectorTimes: z.array(z.number().positive().max(3600).nullable()).min(1).max(20).nullish(),
   recordedAt: z.iso.datetime({ offset: true }),
   // The weather at the end of the lap and the session's track usage; collectors before 1.40.0 don't send it
   conditions: z
@@ -268,6 +271,8 @@ export type CollectorLapSummary = {
   // false and [] for laps from collectors before 1.107.0
   pitOut: boolean;
   flags: LapFlag[];
+  // Each timing sector's time in seconds (null for one not driven in full); null for laps from collectors before 1.108.0
+  sectorTimes: (number | null)[] | null;
   recordedAt: string;
   // When the lap was completed, for its retention, and when it's deleted (lapRetentionRules.ts)
   completedAt: string;
@@ -321,6 +326,7 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
     off_track: boolean;
     pit_out: boolean;
     flags: string[] | null;
+    sector_times: (number | null)[] | null;
     recorded_at: Date;
     completed_at: Date;
     expires_at: Date;
@@ -328,7 +334,7 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
   }>(
     `SELECT l.id, l.client_lap_id, l.track, l.track_key, l.simulator, l.native_track_key, l.car, l.car_key, l.user_id, u.user_name, l.driver, l.iracing_session_id,
             l.iracing_subsession_id, l.session_num, l.session_type, l.lap_number, l.lap_time_seconds, l.sample_count,
-            l.missing_samples, l.incidents, l.pit_road, l.off_track, l.pit_out, l.flags, l.recorded_at, l.completed_at,
+            l.missing_samples, l.incidents, l.pit_road, l.off_track, l.pit_out, l.flags, l.sector_times, l.recorded_at, l.completed_at,
             l.expires_at, l.conditions
      FROM racingcoach."CollectorLaps" l JOIN racingcoach."Users" u ON u.id = l.user_id
      WHERE ${visibleTo(1)} AND ($2::integer[] IS NULL OR l.user_id = ANY($2::integer[]))
@@ -361,6 +367,7 @@ export async function listCollectorLaps(viewer: LapViewer, driverIds: number[] |
     offTrack: row.off_track,
     pitOut: row.pit_out,
     flags: (row.flags ?? []).filter((flag): flag is LapFlag => (LAP_FLAGS as readonly string[]).includes(flag)),
+    sectorTimes: row.sector_times,
     recordedAt: row.recorded_at.toISOString(),
     completedAt: row.completed_at.toISOString(),
     expiresAt: row.expires_at.toISOString(),
@@ -551,10 +558,10 @@ export async function saveCollectorLap(
              off_track, recorded_at, csv_bytes, csv_gzip, has_position, track_key, conditions, completed_at, expires_at,
              simulator, native_track_key, payload_version, adapter_version, car_key,
              storage_provider, storage_status, storage_bucket, storage_key, stored_bytes, checksum_sha256, content_type,
-             compression, stored_at, verified_at, pit_out, flags)
+             compression, stored_at, verified_at, pit_out, flags, sector_times)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
                   racingcoach.lap_expires_at($23, membership_level), $24, $25, $26, $27, $28,
-                  $29, $30, $31, $32, $33, $34, $35, $36, $37, NULL, $38, $39
+                  $29, $30, $31, $32, $33, $34, $35, $36, $37, NULL, $38, $39, $40
            FROM racingcoach."Users" WHERE id = $1
            RETURNING id`,
           [
@@ -590,6 +597,7 @@ export async function saveCollectorLap(
             ...storage.params,
             lap.pitOut ?? false,
             lap.flags && lap.flags.length > 0 ? lap.flags : null,
+            lap.sectorTimes && lap.sectorTimes.some((time) => time !== null) ? lap.sectorTimes : null,
           ]
         );
         if (!rows[0]) throw new Error(`No user ${userId} to save a lap for`);

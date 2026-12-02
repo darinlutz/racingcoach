@@ -706,6 +706,9 @@ export function ensureUserSchema(): Promise<void> {
       // (LAP_FLAGS in src/lib/raceFlags.ts); false and NULL for laps from collectors before 1.107.0
       await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS pit_out BOOLEAN NOT NULL DEFAULT false');
       await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS flags TEXT[]');
+      // Each timing sector's time in seconds (NULL for a sector not driven in full), the recorded laps' sector boxes;
+      // NULL for laps from collectors before 1.108.0
+      await client.query('ALTER TABLE racingcoach."CollectorLaps" ADD COLUMN IF NOT EXISTS sector_times DOUBLE PRECISION[]');
       // Track lengths used to be in their own table; they're iRacing's, in "Tracks".track_length_feet, now
       await dropTrackLengthsTable(client);
       await client.query(

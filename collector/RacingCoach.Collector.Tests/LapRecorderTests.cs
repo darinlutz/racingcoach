@@ -8,11 +8,13 @@ public sealed class LapRecorderTests
 {
     private const int Lap = (int)(LapSeconds * Hz);
 
-    private static (List<CompletedLap> Laps, List<string> Discarded) Record(IEnumerable<TelemetryData> samples)
+    private static (List<CompletedLap> Laps, List<string> Discarded) Record(IEnumerable<TelemetryData> samples, IReadOnlyList<double>? sectorStarts = null)
     {
         var laps = new List<CompletedLap>();
         var discarded = new List<string>();
         var recorder = new LapRecorder(laps.Add, discarded.Add);
+        if (sectorStarts is not null)
+            recorder.Session = new SessionContext("Track", "Car", "Driver", 1, 1, new Dictionary<int, string>(), SectorStarts: sectorStarts);
         foreach (var sample in samples)
             recorder.OnSample(sample);
         return (laps, discarded);
@@ -117,5 +119,61 @@ public sealed class LapRecorderTests
         Assert.True(laps[0].PitOut);
         Assert.False(laps[0].OutLap);
         Assert.False(laps[1].PitOut);
+    }
+
+    [Fact]
+    public void A_lap_records_a_blue_flag()
+    {
+        var samples = Enumerable.Range(0, Lap + 40).Select(t => Sample(t) with
+        {
+            SessionFlags = t is >= 300 and < 400 ? (SessionFlags)0x20 : (SessionFlags)0,
+        });
+        var (laps, _) = Record(samples);
+        Assert.Equal(["blue"], Assert.Single(laps).Flags);
+    }
+
+    [Fact]
+    public void A_lap_records_each_sector_time()
+    {
+        // The synthetic car goes round at a steady pace: 20 s a lap
+        var starts = SectorTimes.Starts([0, 0.25, 0.6])!;
+        var (laps, _) = Record(Enumerable.Range(0, 2 * Lap + 40).Select(t => Sample(t)), starts);
+
+        Assert.Equal(2, laps.Count);
+        Assert.All(laps, lap =>
+        {
+            Assert.NotNull(lap.SectorTimes);
+            Assert.Equal(3, lap.SectorTimes!.Count);
+            Assert.Equal(5.0, lap.SectorTimes[0]!.Value, 2);
+            Assert.Equal(7.0, lap.SectorTimes[1]!.Value, 2);
+            Assert.Equal(8.0, lap.SectorTimes[2]!.Value, 2);
+            Assert.Equal(lap.LapTimeSeconds, lap.SectorTimes.Sum(t => t!.Value), 2);
+        });
+    }
+
+    [Fact]
+    public void The_out_lap_has_no_time_for_the_sectors_it_started_in()
+    {
+        // Moves off in the pit stall 25% of the way round the lap
+        var starts = SectorTimes.Starts([0, 0.4, 0.7])!;
+        var samples = Enumerable.Range(0, 900 + Lap + 10).Select(t => Sample(t, startOffsetTicks: 900) with { OnPitRoad = t < 300 });
+        var (laps, _) = Record(samples, starts);
+
+        Assert.True(laps[0].OutLap);
+        Assert.Null(laps[0].SectorTimes![0]);
+        Assert.Equal(6.0, laps[0].SectorTimes![1]!.Value, 2);
+        Assert.Equal(6.0, laps[0].SectorTimes![2]!.Value, 2);
+        Assert.All(laps[1].SectorTimes!, time => Assert.NotNull(time));
+    }
+
+    [Fact]
+    public void No_sector_times_without_usable_sectors()
+    {
+        Assert.Null(SectorTimes.Starts(null));
+        Assert.Null(SectorTimes.Starts([0]));
+        Assert.Null(SectorTimes.Starts([0.1, 0.5]));
+        Assert.Null(SectorTimes.Starts([0, 0.5, 0.4]));
+        var (laps, _) = Record(Enumerable.Range(0, Lap + 40).Select(t => Sample(t)));
+        Assert.Null(Assert.Single(laps).SectorTimes);
     }
 }

@@ -1199,6 +1199,8 @@ export const fr: Dictionary = {
     downloadLap: 'Télécharger le tour {lap}',
     lapN: 'Tour {lap}',
     pitOut: 'Stands (sortie)',
+    sectorTime: 'Secteur {n} : {time}',
+    sectorNoTime: 'Secteur {n} : pas de temps',
     pitRoad: 'voie des stands',
     offTrack: 'hors piste',
     loadingLap: 'chargement…',

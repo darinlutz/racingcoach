@@ -67,9 +67,12 @@ internal sealed class ManifestLap
     /// <summary>The lap left pit road: the out lap from the pit stall, or a lap with a pit stop. From 1.107.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PitOut { get; set; }
-    /// <summary>The flags iRacing showed during the lap (green, white, checkered, black). From 1.107.0.</summary>
+    /// <summary>The flags iRacing showed during the lap (green, white, checkered, black; blue from 1.108.0). From 1.107.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Flags { get; set; }
+    /// <summary>Each timing sector's time in seconds, null for one the lap didn't drive all of. From 1.108.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<double?>? SectorTimes { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     /// <summary>True once the CSV's Lat/Lon/Alt columns are filled in. Live laps get them after the session,
     /// from iRacing's .ibt file (IbtEnricher), and are then uploaded again.</summary>

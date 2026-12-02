@@ -1199,6 +1199,8 @@ export const it: Dictionary = {
     downloadLap: 'Scarica il giro {lap}',
     lapN: 'Giro {lap}',
     pitOut: 'Box (uscita)',
+    sectorTime: 'Settore {n}: {time}',
+    sectorNoTime: 'Settore {n}: nessun tempo',
     pitRoad: 'corsia box',
     offTrack: 'fuori pista',
     loadingLap: 'caricamento…',

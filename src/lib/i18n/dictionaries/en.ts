@@ -1238,6 +1238,8 @@ export const en = {
     downloadLap: 'Download lap {lap}',
     lapN: 'Lap {lap}',
     pitOut: 'Pit (out)',
+    sectorTime: 'Sector {n}: {time}',
+    sectorNoTime: 'Sector {n}: no time',
     pitRoad: 'pit road',
     offTrack: 'off track',
     loadingLap: 'loading…',

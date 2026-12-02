@@ -1229,6 +1229,8 @@ export const de: Dictionary = {
     downloadLap: 'Runde {lap} herunterladen',
     lapN: 'Runde {lap}',
     pitOut: 'Box (raus)',
+    sectorTime: 'Sektor {n}: {time}',
+    sectorNoTime: 'Sektor {n}: keine Zeit',
     pitRoad: 'Boxengasse',
     offTrack: 'neben der Strecke',
     loadingLap: 'wird geladen…',

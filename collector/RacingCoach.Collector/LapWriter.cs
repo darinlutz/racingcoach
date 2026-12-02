@@ -206,6 +206,7 @@ internal sealed class LapWriter : IAsyncDisposable
             OffTrack = lap.OffTrack,
             PitOut = lap.PitOut,
             Flags = lap.Flags,
+            SectorTimes = lap.SectorTimes,
             RecordedAt = PlaybackStartedAt is { } started && lap.Samples.LastSessionTime is { } sessionTime
                 ? started + TimeSpan.FromSeconds(sessionTime)
                 : DateTimeOffset.Now,

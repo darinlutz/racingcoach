@@ -24,7 +24,10 @@ internal sealed record SessionContext(
     string? TrackKey = null,
     // The car's tire compounds by TireIndex (session info's DriverInfo.DriverTires: TireCompoundType), which names
     // the fitted compound (PlayerTireCompound) in each lap's conditions
-    IReadOnlyDictionary<int, string>? TireTypes = null);
+    IReadOnlyDictionary<int, string>? TireTypes = null,
+    // Where each of the track's timing sectors starts, as a share of the lap from the line (session info's
+    // SplitTimeInfo.Sectors: SectorStartPct, the first 0), for each lap's sector times; null for other simulators
+    IReadOnlyList<double>? SectorStarts = null);
 
 /// <summary>A finished lap, handed from the recorder to the writer.</summary>
 internal sealed record CompletedLap(
@@ -41,14 +44,17 @@ internal sealed record CompletedLap(
     bool PitOut = false,
     // Started in the pit stall rather than at the start/finish line, so it's less than a full lap
     bool OutLap = false,
-    // The flags iRacing showed during the lap (LapFlags.Names: green, white, checkered, black), none for other simulators
-    IReadOnlyList<string>? Flags = null);
+    // The flags iRacing showed during the lap (LapFlags.Names: green, white, checkered, blue, black), none for other simulators
+    IReadOnlyList<string>? Flags = null,
+    // Each timing sector's time in seconds (SectorTimes.Of), null for a sector the lap didn't drive all of (the out
+    // lap's before it left the pit stall); null without the track's sectors
+    IReadOnlyList<double?>? SectorTimes = null);
 
 /// <summary>iRacing's session flags (SessionFlags, irsdk_Flags) a lap records, by the names the website shows them by.</summary>
 internal static class LapFlags
 {
     private static readonly (uint Bit, string Name)[] Shown =
-        [(0x4, "green"), (0x2, "white"), (0x1, "checkered"), (0x10000, "black")];
+        [(0x4, "green"), (0x2, "white"), (0x1, "checkered"), (0x20, "blue"), (0x10000, "black")];
 
     public static uint Bits(in TelemetryData d) => d.SessionFlags is { } flags ? (uint)flags : 0u;
 
@@ -57,6 +63,66 @@ internal static class LapFlags
     {
         var names = Shown.Where(f => (bits & f.Bit) != 0).Select(f => f.Name).ToArray();
         return names.Length > 0 ? names : null;
+    }
+}
+
+/// <summary>Each timing sector's time in a lap, from the moments the car crossed the sectors' starts.</summary>
+internal static class SectorTimes
+{
+    /// <summary>
+    /// The track's sector starts (shares of the lap, the first 0), or null when session info's aren't usable: fewer
+    /// than two sectors, the first not at the line, or not in order.
+    /// </summary>
+    public static IReadOnlyList<double>? Starts(IEnumerable<double>? starts)
+    {
+        if (starts is null)
+            return null;
+        var list = starts.ToList();
+        if (list.Count < 2 || list.Count > 20 || Math.Abs(list[0]) > 0.001)
+            return null;
+        for (var i = 1; i < list.Count; i++)
+            if (!(list[i] > list[i - 1]) || list[i] >= 1)
+                return null;
+        list[0] = 0;
+        return list;
+    }
+
+    /// <summary>
+    /// The lap's sector times, rounded to the millisecond. Sector 1 starts at the line (lapStart, unknown for the out
+    /// lap, which starts in the pit stall) and the last ends at it (lapStart + lapTime); between them, each sector start
+    /// is interpolated where the car crossed it. A sector whose start or end the lap doesn't hold is null.
+    /// </summary>
+    public static IReadOnlyList<double?>? Of(IReadOnlyList<double>? starts, IReadOnlyList<TelemetryData> samples,
+        double lapStart, double lapTime, bool outLap)
+    {
+        if (starts is null || samples.Count < 2)
+            return null;
+        var crossings = new double?[starts.Count + 1];
+        crossings[0] = outLap ? null : lapStart;
+        crossings[^1] = lapStart + lapTime;
+        for (var k = 1; k < starts.Count; k++)
+            crossings[k] = Crossing(samples, starts[k]);
+        var times = new double?[starts.Count];
+        for (var k = 0; k < starts.Count; k++)
+            if (crossings[k] is { } from && crossings[k + 1] is { } to && to > from)
+                times[k] = Math.Round(to - from, 3);
+        return times.Any(t => t is not null) ? times : null;
+    }
+
+    // When the car first crossed this share of the lap, interpolated between samples; null if it never did. Stops at
+    // the line: a lap's last sample is the first of the next lap.
+    private static double? Crossing(IReadOnlyList<TelemetryData> samples, double at)
+    {
+        for (var i = 1; i < samples.Count; i++)
+        {
+            if (samples[i - 1] is not { LapDistPct: { } p0, SessionTime: { } t0 } || samples[i] is not { LapDistPct: { } p1, SessionTime: { } t1 })
+                continue;
+            if (p1 < p0 - 0.5f)
+                return null;
+            if (p0 < at && p1 >= at)
+                return t0 + (at - p0) / (p1 - p0) * (t1 - t0);
+        }
+        return null;
     }
 }
 
@@ -96,7 +162,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     private readonly StandstillWatch _still = new();
 
     // A lap broken off at the line, waiting for iRacing's lap time (LapLastLapTime) to say it was completed
-    private sealed record Pending(List<TelemetryData> Samples, double Estimate, float? Before, int MissingSamples, bool OutLap, string Reason)
+    private sealed record Pending(List<TelemetryData> Samples, double LapStart, double Estimate, float? Before, int MissingSamples, bool OutLap, string Reason)
     {
         public int Waited;
         public uint Flags;
@@ -202,7 +268,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         {
             var lapTime = crossingTime - _lapStartTime;
             if (lapTime >= MinLapSeconds)
-                onLapCompleted(Complete(_lap, lapTime, _missingSamples, _outLap, 0));
+                onLapCompleted(Complete(_lap, _lapStartTime, lapTime, _missingSamples, _outLap, 0));
         }
 
         _lap = [d];
@@ -223,7 +289,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         {
             _pending = null;
             if (lapTime >= MinLapSeconds)
-                onLapCompleted(Complete(pending.Samples, lapTime, pending.MissingSamples, pending.OutLap, pending.Flags));
+                onLapCompleted(Complete(pending.Samples, pending.LapStart, lapTime, pending.MissingSamples, pending.OutLap, pending.Flags));
             return;
         }
         if (pending.Waited >= PendingSamples)
@@ -233,13 +299,14 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         }
     }
 
-    private CompletedLap Complete(List<TelemetryData> samples, double lapTime, int missingSamples, bool outLap, uint extraFlags)
+    private CompletedLap Complete(List<TelemetryData> samples, double lapStart, double lapTime, int missingSamples, bool outLap, uint extraFlags)
     {
+        var session = Session;
         var first = samples[0];
         var last = samples[^1];
         var incidents = Math.Max(0, (last.PlayerCarMyIncidentCount ?? 0) - (first.PlayerCarMyIncidentCount ?? 0));
         return new CompletedLap(
-            Session,
+            session,
             // The lap counter can lag the line by a sample, so take it from mid-lap.
             LapNumber: samples[samples.Count / 2].Lap ?? 0,
             SessionNum: first.SessionNum ?? 0,
@@ -254,7 +321,8 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             OffTrack: incidents > 0 && samples.Any(s => s.PlayerTrackSurface == TrackLocation.OffTrack),
             PitOut: outLap || LeftPitRoad(samples),
             OutLap: outLap,
-            Flags: LapFlags.Names(samples.Aggregate(extraFlags, (bits, s) => bits | LapFlags.Bits(s))));
+            Flags: LapFlags.Names(samples.Aggregate(extraFlags, (bits, s) => bits | LapFlags.Bits(s))),
+            SectorTimes: SectorTimes.Of(session?.SectorStarts, samples, lapStart, lapTime, outLap));
     }
 
     private static bool LeftPitRoad(List<TelemetryData> samples)
@@ -277,7 +345,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             return;
         if (current is { } d && _pending is null && lap.Count > 1 && lap[^1] is { LapDistPct: >= NearLinePct, SessionTime: { } lastTime })
         {
-            _pending = new Pending(lap, lastTime - _lapStartTime, lap[^1].LapLastLapTime, _missingSamples, outLap, reason);
+            _pending = new Pending(lap, _lapStartTime, lastTime - _lapStartTime, lap[^1].LapLastLapTime, _missingSamples, outLap, reason);
             CheckPending(d);
             return;
         }

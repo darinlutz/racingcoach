@@ -17,6 +17,7 @@ import {
   type Track,
 } from '@/lib/lapData';
 import { STINT_LIMITS } from '@/lib/roles';
+import { sectorColors, type SectorColor } from '@/lib/sectorColors';
 import { targetLapParts, uploadTargetLap, type SavedTargetLap } from '@/lib/targetLapUpload';
 
 // Laps more than this far apart start a new session in the list (offline sessions have no iRacing IDs)
@@ -101,6 +102,14 @@ function toLapFile(lap: CollectorLapSummary, trackName: string, csv: string): La
     completedAt: lap.completedAt,
   };
 }
+
+// The sector boxes' colors (sectorColors): the stint's fastest, faster than the lap before (or the first time), slower
+const SECTOR_BOX_CLASS: Record<SectorColor, string> = {
+  purple: 'bg-fuchsia-500',
+  green: 'bg-green-500',
+  grey: 'bg-slate-400',
+  none: 'border border-slate-500/60',
+};
 
 const smallButtonClass =
   'px-3 py-1 text-xs font-semibold bg-card border border-border rounded-lg text-foreground hover:border-primary hover:text-primary transition-colors';
@@ -452,6 +461,8 @@ export default function RecordedLaps({
         // An out lap starts in the pit stall, so it isn't a lap time to beat (unless it's all there is)
         const timed = session.laps.filter((lap) => !lap.pitOut);
         const best = Math.min(...(timed.length > 0 ? timed : session.laps).map((lap) => lap.lapTimeSeconds));
+        // The colors of each lap's sector boxes, in the order the laps were driven
+        const sectors = sectorColors(session.laps.map((lap) => lap.sectorTimes));
         const pickedCount = session.laps.filter((lap) => selected.has(lap.id)).length;
         const targetCount = session.laps.filter((lap) => targetPicks.has(lap.id)).length;
         // Compare can pair laps from different sessions; it's enabled in each session holding one of them
@@ -544,7 +555,7 @@ export default function RecordedLaps({
                 {onCompare && <span className="w-12 text-center">{t.compareColumn}</span>}
               </div>
               <ul className="space-y-1">
-                {session.laps.map((lap) => (
+                {session.laps.map((lap, lapIndex) => (
                   <li key={lap.id} className="flex items-center gap-3 px-2 py-1 rounded hover:bg-secondary text-sm">
                     {/* Downloads the lap's CSV (the same route that loads it for analysis) */}
                     <a
@@ -618,6 +629,34 @@ export default function RecordedLaps({
                         {loading.has(lap.id) && <span className="text-muted-foreground">{t.loadingLap}</span>}
                       </span>
                     </label>
+                    {/* A box per timing sector (collectors from 1.110.0), its time shown on hover */}
+                    {sectors[lapIndex].length > 0 && (
+                      <span className="ml-auto flex items-center gap-1 pl-2" data-no-track>
+                        {sectors[lapIndex].map((color, k) => {
+                          const time = lap.sectorTimes?.[k];
+                          const label =
+                            typeof time === 'number'
+                              ? fmt(t.sectorTime, { n: k + 1, time: formatLapTime(secondsToLapTime(time)) })
+                              : fmt(t.sectorNoTime, { n: k + 1 });
+                          return (
+                            <span
+                              key={k}
+                              tabIndex={0}
+                              aria-label={label}
+                              className="group relative flex h-4 items-center outline-none"
+                            >
+                              <span className={`block h-2.5 w-2.5 rounded-[2px] ${SECTOR_BOX_CLASS[color]}`} />
+                              <span
+                                role="tooltip"
+                                className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-xs text-foreground opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+                              >
+                                {label}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

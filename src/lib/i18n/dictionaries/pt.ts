@@ -1210,6 +1210,8 @@ export const pt: Dictionary = {
     downloadLap: 'Baixar a volta {lap}',
     lapN: 'Volta {lap}',
     pitOut: 'Pit (saída)',
+    sectorTime: 'Setor {n}: {time}',
+    sectorNoTime: 'Setor {n}: sem tempo',
     pitRoad: 'pit lane',
     offTrack: 'fora da pista',
     loadingLap: 'carregando…',

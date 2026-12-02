@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 
+import DashboardCarView from '@/components/DashboardCarView';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
 import type { CollectorLapSummary, TireReading } from '@/lib/collectorLaps';
@@ -308,29 +309,44 @@ function TireLayout({ temps, wear, metric }: { temps: CornerTemps; wear: Record<
       labels={left ? [t.outside, t.middle, t.inside] : [t.inside, t.middle, t.outside]}
     />
   );
-  const axle = (label: string, l: Corner, r: Corner) => (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-      <div className="flex justify-center">{tire(l, true)}</div>
-      {/* The axle's name beside the tires, and the rows' names level with the numbers under them (TireCard's 150 px) */}
-      <div className="flex flex-col items-center text-xs text-muted-foreground">
-        <div className="flex h-[150px] items-center">
-          <span className="text-sm font-semibold text-foreground">{label}</span>
-        </div>
-        <span className="whitespace-nowrap leading-5">{fmt(t.temperature, { unit })}</span>
-        <span className="whitespace-nowrap leading-5">{t.tread}</span>
+  // The axle's name level with its tires, and the rows' names level with the numbers under them (TireCard's 150 px)
+  const rowNames = (label: string) => (
+    <div className="flex flex-col items-end text-xs text-muted-foreground">
+      <div className="flex h-[150px] items-center">
+        <span className="text-sm font-semibold text-foreground">{label}</span>
       </div>
-      <div className="flex justify-center">{tire(r, false)}</div>
+      <span className="whitespace-nowrap leading-5">{fmt(t.temperature, { unit })}</span>
+      <span className="whitespace-nowrap leading-5">{t.tread}</span>
     </div>
   );
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-[1fr_auto_1fr] text-center text-sm font-semibold text-foreground">
-        <span>{t.left}</span>
-        <span />
-        <span>{t.right}</span>
+      {/* Names, left tires, the car, right tires. The car is the Balance tab's (DashboardCarView, without its wheels),
+          scaled so its axles are level with the tires' centers: TireCard's tread is TREAD_CENTER_PX from its top and the
+          rows are ROW_PX apart */}
+      <div className="overflow-x-auto">
+        <div className="mx-auto grid w-max grid-cols-[auto_auto_auto_auto] gap-x-1 gap-y-3">
+          <span />
+          <span className="text-center text-sm font-semibold text-foreground">{t.left}</span>
+          <span />
+          <span className="text-center text-sm font-semibold text-foreground">{t.right}</span>
+          {rowNames(t.front)}
+          <div className="flex justify-center">{tire('lf', true)}</div>
+          <div className="relative row-span-2" style={{ width: CAR_WIDTH_PX }}>
+            <DashboardCarView
+              title={t.tires}
+              showWheels={false}
+              className="absolute left-0"
+              // The car's front axle (y 109 of 440) at the front tires' center, its rear (y 350) at the rear tires'
+              style={{ top: TREAD_CENTER_PX - CAR_FRONT_AXLE * CAR_SCALE, width: CAR_WIDTH_PX, height: 440 * CAR_SCALE }}
+            />
+          </div>
+          <div className="flex justify-center">{tire('rf', false)}</div>
+          {rowNames(t.rear)}
+          <div className="flex justify-center">{tire('lr', true)}</div>
+          <div className="flex justify-center">{tire('rr', false)}</div>
+        </div>
       </div>
-      {axle(t.front, 'lf', 'rf')}
-      {axle(t.rear, 'lr', 'rr')}
       <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
         <span>{t.cooler}</span>
         <span className="h-2 w-28 rounded-full" style={{ background: `linear-gradient(to right, ${HEAT.join(', ')})` }} />
@@ -422,6 +438,16 @@ const tempsOf = (tires: TireReading): CornerTemps =>
   Object.fromEntries(CORNERS.map((corner) => [corner, tires[corner].tempC])) as CornerTemps;
 const wearOf = (tires: TireReading): Record<Corner, number[]> =>
   Object.fromEntries(CORNERS.map((corner) => [corner, tires[corner].wear])) as Record<Corner, number[]>;
+
+// The car between the tires (DashboardCarView, viewBox 200 x 440): its axles' y, and the scale that puts them level with
+// the tires' centers. A TireCard is 190 px tall (16 + 2 + 128 + 4 + 2 x 20) with its tread's center 82 px from the top,
+// and the axle rows are 12 px apart (gap-y-3)
+const CAR_FRONT_AXLE = 109;
+const CAR_REAR_AXLE = 350;
+const TREAD_CENTER_PX = 82;
+const ROW_PX = 190 + 12;
+const CAR_SCALE = ROW_PX / (CAR_REAR_AXLE - CAR_FRONT_AXLE);
+const CAR_WIDTH_PX = 200 * CAR_SCALE;
 
 // Cooler to hotter
 const HEAT = ['#2563eb', '#0d9488', '#16a34a', '#ca8a04', '#dc2626'];

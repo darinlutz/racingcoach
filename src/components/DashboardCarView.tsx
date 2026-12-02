@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactNode } from 'react';
 
 import type { TireCorner } from '@/lib/lapData';
 
@@ -28,21 +28,26 @@ export default function DashboardCarView({
   onWheelHover,
   onWheelClick,
   showSuspension = false,
+  showWheels = true,
   children,
   className,
+  style,
   title,
 }: {
   wheels?: Partial<Record<TireCorner, WheelVisual>>;
   onWheelHover?: (corner: TireCorner | null) => void;
   onWheelClick?: (corner: TireCorner) => void;
   showSuspension?: boolean;
+  // false leaves the wheels out, for a page that draws its own tires beside the car (Session Debrief's Fuel & Tires)
+  showWheels?: boolean;
   children?: ReactNode;
   className?: string;
+  style?: CSSProperties;
   title: string;
 }) {
   const ids = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
-    <svg viewBox="0 0 200 440" className={className} role="img" aria-label={title}>
+    <svg viewBox="0 0 200 440" className={className} style={style} role="img" aria-label={title}>
       <defs>
         <linearGradient id={`${ids}-body`} x1="0" x2="1">
           <stop offset="0" stopColor="var(--car-body)" />
@@ -94,7 +99,7 @@ export default function DashboardCarView({
         </g>
       )}
 
-      {CORNERS.map((corner) => {
+      {showWheels && CORNERS.map((corner) => {
         const { x, y, w, h } = WHEELS[corner];
         const wheel = wheels[corner] ?? {};
         return (

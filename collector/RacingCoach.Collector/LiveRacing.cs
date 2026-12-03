@@ -134,6 +134,14 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     /// Every live update carries it, and a change sends one at once rather than at the next interval.</summary>
     public bool? PitLimiterActive { get; private set; }
 
+    // ACC's damage areas (OnSimulatorDamage) and when they came; iRacing's repair times are read from its samples
+    private CarDamageReading? _simulatorDamage;
+    private DateTime _simulatorDamageAt;
+    private static readonly TimeSpan SimulatorDamageStale = TimeSpan.FromSeconds(3);
+
+    /// <summary>The car's damage as the simulator reports it (CarDamage in Core), or null when it doesn't say.</summary>
+    public CarDamageReading? Damage { get { lock (_lock) return _hasLatest ? DamageOf(_latest) : null; } }
+
     // Released when something worth sending at once happens (the pit limiter changing), to cut the wait short
     private readonly SemaphoreSlim _sendNow = new(0, 1);
     /// <summary>The last live update reached the site.</summary>
@@ -257,6 +265,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
         {
             _hasLatest = false;
             PitLimiterActive = null;
+            _simulatorDamage = null;
             ResetPath();
             _fieldPrevious.Clear();
             _racingCoachColors = [];
@@ -277,6 +286,33 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             TrackFuel(d);
         }
     }
+
+    // ---------------------------------------------------------------- Damage
+
+    /// <summary>A simulator's damage areas with its live sample (ACC's carDamage).</summary>
+    public void OnSimulatorDamage(CarDamageReading damage)
+    {
+        lock (_lock)
+        {
+            _simulatorDamage = damage;
+            _simulatorDamageAt = DateTime.UtcNow;
+        }
+    }
+
+    // Called under _lock
+    private CarDamageReading? DamageOf(in TelemetryData d) =>
+        _simulatorDamage is { } areas && DateTime.UtcNow - _simulatorDamageAt < SimulatorDamageStale
+            ? areas
+            : CarDamage.FromIRacing(d.PitRepairLeft, d.PitOptRepairLeft, d.IsReplayPlaying);
+
+    private object? DamagePayload(in TelemetryData d) => DamageOf(d) is { } damage
+        ? new
+        {
+            repairSeconds = damage.RepairSeconds,
+            optionalRepairSeconds = damage.OptionalRepairSeconds,
+            areas = damage.Areas is { } a ? new { front = a.Front, rear = a.Rear, left = a.Left, right = a.Right, centre = a.Centre } : null,
+        }
+        : null;
 
     // ---------------------------------------------------------------- Pit limiter
 
@@ -546,6 +582,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 onPitRoad = d.OnPitRoad,
                 // The pit speed limiter (from 1.104.0): true, false, or null when the simulator doesn't say
                 pitLimiterActive = PitLimiterActive,
+                // The car's damage (from 1.114.0): iRacing's repair times, or ACC's damaged areas; null when not reported
+                damage = DamagePayload(d),
                 lap = d.Lap,
                 pct = d.LapDistPct is { } pct ? Math.Clamp(Math.Round(pct, 5), 0, 1) : (double?)null,
                 speed = d.Speed is { } speed ? Math.Clamp(Math.Round(speed, 2), 0, 200) : (double?)null,

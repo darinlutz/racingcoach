@@ -21,7 +21,8 @@ type ConfirmOptions = {
   // danger (the default): a red confirm button, for deleting or what can't be undone; primary otherwise
   tone?: 'danger' | 'primary';
 };
-type PromptOptions = ConfirmOptions & { placeholder?: string };
+// defaultValue: the text the box starts with
+type PromptOptions = ConfirmOptions & { placeholder?: string; defaultValue?: string };
 
 type Asking =
   | { kind: 'confirm'; options: ConfirmOptions; resolve: (ok: boolean) => void }
@@ -53,7 +54,7 @@ export default function ConfirmProvider({ children }: { children: ReactNode }) {
       else before.resolve(null);
     }
     current.current = next;
-    setText('');
+    setText(next.kind === 'prompt' ? (next.options.defaultValue ?? '') : '');
     setAsking(next);
     setShown(next);
   }, []);
@@ -97,7 +98,7 @@ export default function ConfirmProvider({ children }: { children: ReactNode }) {
       >
         {options && (
           <>
-            <div className="whitespace-pre-line">{options.message}</div>
+            {options.message ? <div className="whitespace-pre-line">{options.message}</div> : null}
             {shown?.kind === 'prompt' && (
               <input
                 value={text}

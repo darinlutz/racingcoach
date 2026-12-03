@@ -42,6 +42,9 @@ namespace RacingCoach.Collector;
     // Live Racing and the lighting agent
     TelemetryVar.EngineWarnings,
     TelemetryVar.PlayerTrackSurface,
+    // the repairs the car needs, in seconds (CarDamage in Core), for the Live Racing pages' damage diagrams
+    TelemetryVar.PitRepairLeft,
+    TelemetryVar.PitOptRepairLeft,
     TelemetryVar.PlayerCarMyIncidentCount,
     // only shown in the window
     TelemetryVar.FuelLevel,

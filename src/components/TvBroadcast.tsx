@@ -487,7 +487,7 @@ export default function TvBroadcast({
                     </div>
                     {!focus.offline && (
                       <div className="mt-1.5">
-                        <DriverCarStatus tire={focus.tire} fuel={focus.fuel} lapsNeeded={focus.lapsRemain} variant="tv" />
+                        <DriverCarStatus tire={focus.tire} fuel={focus.fuel} damage={focus.damage ?? null} lapsNeeded={focus.lapsRemain} variant="tv" />
                       </div>
                     )}
                   </div>

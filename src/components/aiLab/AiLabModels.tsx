@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { LAB_PARAMS, PARAM_RANGES, validModelName, type LabParams } from '@/lib/aiLab/rules';
 import { buttonClass, dangerClass, errorText, formatBytes, inputClass, labApi, labelClass, localTime, Notice, Panel, primaryClass, type LabGatewayStatus, type LabOverview, chatModelNames } from './aiLabUi';
@@ -18,6 +19,7 @@ const LARGE_BYTES = 10e9;
 
 export default function AiLabModels({ data, reload, onTest }: { data: LabOverview | null; reload: (fresh?: boolean) => Promise<void>; onTest: (model: string) => void }) {
   const { t, fmt, number } = useLanguage();
+  const ask = useConfirm();
   const l = t.aiLab;
   const m = l.models;
   const gw = data?.lab.reachable ? data.lab.data : null;
@@ -93,7 +95,7 @@ export default function AiLabModels({ data, reload, onTest }: { data: LabOvervie
   };
 
   const remove = async (name: string) => {
-    const typed = window.prompt(fmt(m.confirmDelete, { name }));
+    const typed = await ask.prompt({ message: fmt(m.confirmDelete, { name }), action: 'delete' });
     if (typed === null) return;
     if (await act('delete', name, { confirm: typed.trim() })) await reload(true);
   };
@@ -108,7 +110,7 @@ export default function AiLabModels({ data, reload, onTest }: { data: LabOvervie
     const name = pullName.trim();
     const shown = size?.name === name && size.known ? bytes(size.sizeBytes) : l.common.unavailable;
     const warning = size?.name === name && (size.sizeBytes ?? 0) > LARGE_BYTES ? `\n\n${m.largeWarning}` : '';
-    const typed = window.prompt(`${fmt(m.confirmDownload, { name, size: shown })}${warning}`);
+    const typed = await ask.prompt({ message: `${fmt(m.confirmDownload, { name, size: shown })}${warning}`, tone: 'primary' });
     if (typed === null) return;
     if (await act('pull', name, { confirm: typed.trim() })) {
       setPullName('');

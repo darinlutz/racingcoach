@@ -3,13 +3,14 @@
 import { CarFront, Timer } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { carBrand } from '@/lib/carBrands';
+import { textOn } from '@/lib/driverColors';
 import type { FieldCar, LiveField } from '@/lib/liveRacing';
 import { formatGap, formatLapTime } from '@/lib/liveRacingFormat';
 
 // Live Racing's leaderboard: every car in a driver's session (the field the collector sends, src/lib/liveRacing.ts)
 // in running order, with each car's gap to the leader and to the car ahead, its last and best laps, and whether it's
-// on pit road or off track. Every driver has their own color (src/lib/driverColors.ts), a dot before their name, the
-// same as their dot on the track map. In a race the gaps are race time (iRacing's CarIdxF2Time, or laps when a car is a lap or
+// on pit road or off track. Every driver has their own color (src/lib/driverColors.ts): their car number's
+// badge is in it, the same as their dot on the track map (the class is in the badge's tooltip). In a race the gaps are race time (iRacing's CarIdxF2Time, or laps when a car is a lap or
 // more down); in practice and qualifying they're between best laps. RacingCoach.app drivers the user is watching are
 // shown with their name in bold, the driver with the session's fastest lap with a purple stopwatch, and each
 // driver's country flag (their iRacing flair, src/lib/countryFlags.ts, drawn by flag-icons) and the logo of their car's
@@ -84,6 +85,7 @@ export default function LiveLeaderboard({
           {order.map((car, i) => {
             const details = car.details!;
             const ours = racingCoachDrivers.get(car.idx);
+            const badgeColor = ours?.color ?? carColors.get(car.idx) ?? details.classColor ?? '#cbd5e1';
             const isFastest = fastest != null && car.bestLapTime === fastest;
             const tooltip = [
               details.car,
@@ -103,8 +105,8 @@ export default function LiveLeaderboard({
                 {multiClass && <td className="px-1 py-2 text-muted-foreground tabular-nums">{car.classPosition ?? '—'}</td>}
                 <td className="px-1 py-1">
                   <span
-                    className="inline-block min-w-7 rounded px-1 py-0.5 text-center text-[11px] font-bold text-black"
-                    style={{ backgroundColor: details.classColor ?? '#cbd5e1' }}
+                    className={`inline-block min-w-7 rounded px-1 py-0.5 text-center text-[11px] font-bold ${ours ? 'ring-2 ring-foreground/70' : ''}`}
+                    style={{ backgroundColor: badgeColor, color: textOn(badgeColor) }}
                     title={details.carClass ?? undefined}
                   >
                     {details.number ?? '—'}
@@ -124,11 +126,6 @@ export default function LiveLeaderboard({
                       <span className="shrink-0" style={{ width: 20, height: 15 }} aria-hidden />
                     )}
                     <CarLogo car={details.car} />
-                    <span
-                      className={`size-2.5 rounded-full shrink-0 ${ours ? 'ring-2 ring-foreground/70' : ''}`}
-                      style={{ backgroundColor: ours?.color ?? carColors.get(car.idx) ?? details.classColor ?? '#cbd5e1' }}
-                      aria-hidden
-                    />
                     <span className={`truncate ${ours ? 'font-semibold text-foreground' : 'text-foreground'}`}>{details.name}</span>
                     {isFastest && (
                       <span className="shrink-0" role="img" aria-label={t.liveRacing.fastestLap} title={t.liveRacing.fastestLap}>

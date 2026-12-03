@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { aiModelProvider, AI_MODELS } from '@/lib/aiModelList';
 import { LAB_PARAMS, PARAM_RANGES, supportedParams, type LabParam, type LabProvider } from '@/lib/aiLab/rules';
@@ -52,6 +53,7 @@ const encodeTarget = (c: { provider: 'Local' | 'Cloud'; model: string; config?: 
 
 export default function AiLabPlayground({ data, initialModel }: { data: LabOverview | null; initialModel: string | null }) {
   const { t, fmt, number } = useLanguage();
+  const ask = useConfirm();
   const l = t.aiLab;
   const p = l.playground;
   const gw = data?.lab.reachable ? data.lab.data : null;
@@ -184,7 +186,7 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
   };
 
   const savePrompt = async () => {
-    const name = window.prompt(p.namePrompt);
+    const name = await ask.prompt({ title: p.namePrompt, message: '', tone: 'primary' });
     if (!name) return;
     try {
       await labApi('/api/admin/ai-lab/saved', { body: { kind: 'prompt', name, system, prompt, params, models: columns.map(encodeTarget) } });
@@ -195,7 +197,7 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
   };
 
   const saveResults = async () => {
-    const name = window.prompt(p.namePrompt);
+    const name = await ask.prompt({ title: p.namePrompt, message: '', tone: 'primary' });
     if (!name) return;
     try {
       await labApi('/api/admin/ai-lab/saved', {

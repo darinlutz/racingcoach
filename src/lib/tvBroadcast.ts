@@ -1,6 +1,6 @@
 import { readLiveDrivers, readRaceEvents, type FieldCar, type InputSample, type LiveDriver, type RaceEvent } from './liveRacing';
 import { ME_COLOR, sessionCarColors, WATCHED_COLORS, watchedDriverColors } from './driverColors';
-import { fittedTire, fuelStatus, isWetSession, type FittedTire, type FuelStatus } from './liveCarStatus';
+import { damageStatus, fittedTire, fuelStatus, isWetSession, type DamageStatus, type FittedTire, type FuelStatus } from './liveCarStatus';
 import { weatherOutlook, type LiveWeather, type OutlookItem } from './liveWeather';
 import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
 import type { User } from './users';
@@ -130,9 +130,10 @@ export type TvFocus = {
   weather: LiveWeather | null;
   outlook: OutlookItem[];
   outlookMinutes: number | null;
-  // The followed driver's tires and fuel (src/lib/liveCarStatus.ts), and whether it's wet enough for the radar
+  // The followed driver's tires, fuel and damage (src/lib/liveCarStatus.ts), and whether it's wet enough for the radar
   tire: FittedTire | null;
   fuel: FuelStatus | null;
+  damage: DamageStatus | null;
   wet: boolean;
 };
 
@@ -395,6 +396,7 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
       outlookMinutes: focused.weatherTrend?.minutes ?? null,
       tire: fittedTire(focused.tires),
       fuel: fuelStatus(focused),
+      damage: damageStatus(focused.damage),
       wet: isWetSession(focused.weather, fittedTire(focused.tires)),
     };
   }

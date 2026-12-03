@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lock, Pause, Pin, ShieldAlert } from 'lucide-react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import MmDetail from './MmDetail';
 import MmGraph from './MmGraph';
@@ -42,6 +43,7 @@ const STATUSES = ['Active', 'Approved', 'Pending', 'Archived', 'Superseded', 'Ex
 
 export default function MmLibrary({ openId, onOpened, preset, clearPreset }: { openId: string | null; onOpened: () => void; preset: { id: string; path: string } | null; clearPreset: () => void }) {
   const { t, fmt, number } = useLanguage();
+  const ask = useConfirm();
   const m = t.aiLab.memoryManager;
   const l = m.library;
   const errorText = useErrorText();
@@ -123,7 +125,7 @@ export default function MmLibrary({ openId, onOpened, preset, clearPreset }: { o
   const bulk = async (action: string) => {
     const ids = [...selected];
     const name = (l.bulk as Record<string, string>)[action];
-    const ok = window.confirm(action === 'deletePermanent' ? fmt(l.bulk.confirmPermanent, { count: ids.length }) : fmt(l.bulk.confirm, { action: name, count: ids.length }));
+    const ok = await ask.confirm({ message: action === 'deletePermanent' ? fmt(l.bulk.confirmPermanent, { count: ids.length }) : fmt(l.bulk.confirm, { action: name, count: ids.length }) });
     if (!ok) return;
     try {
       const r = await memApi<{ done: string[]; failed: unknown[] }>('/memories/bulk', { body: { action, ids } });

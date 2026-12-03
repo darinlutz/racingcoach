@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { Box, btn, danger, Field, input, memApi, Notice, Pill, primary, Section, useErrorText, useMemApi, when } from './memoryUi';
 
@@ -20,6 +21,7 @@ type Jobs = {
 
 export default function MmJobs() {
   const { t, fmt } = useLanguage();
+  const ask = useConfirm();
   const m = t.aiLab.memoryManager;
   const j = m.jobs;
   const errorText = useErrorText();
@@ -51,7 +53,7 @@ export default function MmJobs() {
             <button type="button" className={btn} onClick={() => void act('reconcile')}>{j.reconcile}</button>
             <button type="button" className={btn} onClick={() => void act('cleanup')}>{j.cleanup}</button>
             <button type="button" className={btn} onClick={() => void act('rebuildIndex')}>{j.rebuildIndex}</button>
-            <button type="button" className={btn} onClick={() => window.confirm(m.common.confirm) && void act('reembedAll')}>{j.reembedAll}</button>
+            <button type="button" className={btn} onClick={async () => (await ask.confirm({ message: m.common.confirm, tone: 'primary' })) && void act('reembedAll')}>{j.reembedAll}</button>
           </div>
           <div className="grid lg:grid-cols-3 gap-4">
             <Box title={m.fields.status}>

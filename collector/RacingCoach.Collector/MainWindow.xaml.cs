@@ -616,6 +616,36 @@ public partial class MainWindow : Window
         PitLimiterText.Foreground = active == true ? Fg : Muted;
     }
 
+    // The car diagram, and what it means: no damage, the areas hit, iRacing's repair time (it doesn't say where), or N/A
+    private static readonly Brush DamageRed = Brush("#EF4444");
+    private void ShowDamage(RacingCoach.Collector.Simulators.CarDamageReading? damage)
+    {
+        DamageView.Damage = damage;
+        string? detail = null;
+        if (damage?.Damaged is not { } damaged)
+            DamageText.Text = T("main.damageNa");
+        else if (!damaged)
+            DamageText.Text = T("main.damageNone");
+        else if (damage.Areas is { } a)
+        {
+            DamageText.Text = T("main.damaged");
+            detail = string.Join(", ", new[] { (a.Front, "main.damageFront"), (a.Rear, "main.damageRear"), (a.Left, "main.damageLeft"), (a.Right, "main.damageRight"), (a.Centre, "main.damageCentre") }
+                .Where(x => x.Item1).Select(x => T(x.Item2)));
+        }
+        else
+        {
+            DamageText.Text = (damage.RepairSeconds ?? 0) > 0
+                ? T("main.damageRepair", damage.RepairSeconds!.Value)
+                : T("main.damageOptionalOnly", damage.OptionalRepairSeconds ?? 0);
+            detail = (damage.RepairSeconds ?? 0) > 0 && (damage.OptionalRepairSeconds ?? 0) > 0
+                ? T("main.damageOptional", damage.OptionalRepairSeconds!.Value) + " · " + T("main.damageWhereUnknown")
+                : T("main.damageWhereUnknown");
+        }
+        DamageText.Foreground = damage?.Damaged == true ? DamageRed : damage?.Damaged == false ? Fg : Muted;
+        DamageDetail.Text = detail ?? "";
+        DamageDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void OnLiveRacingFrame(object? sender, EventArgs e)
     {
         TrackMap.Map = _engine.Live.Map;
@@ -650,6 +680,7 @@ public partial class MainWindow : Window
             SetTile(ShareDot, ShareText, ShareDetail, problem is null ? Amber : Red, T("main.notSharing"), problem ?? T("main.connecting"));
 
         ShowPitLimiter(_engine.State is SimState.Waiting or SimState.PlaybackFinished ? null : live.PitLimiterActive);
+        ShowDamage(_engine.State is SimState.Waiting or SimState.PlaybackFinished ? null : live.Damage);
 
         if (!_engine.TryGetLatest(out var d) || d.IsOnTrack != true)
         {

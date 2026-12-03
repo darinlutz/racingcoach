@@ -4,14 +4,15 @@ import { CarFront, Timer } from 'lucide-react';
 import { memo } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { carBrand } from '@/lib/carBrands';
+import { textOn } from '@/lib/driverColors';
 import { formatGap, formatLapTime } from '@/lib/liveRacingFormat';
 import type { TvGap, TvRow } from '@/lib/tvBroadcast';
 
 // TV Broadcast Mode's leaderboard: the Live Racing page's (LiveLeaderboard) in type big enough to read across a room,
 // from the running order the server worked out (src/lib/tvBroadcast.ts), up to 15 rows (TV_ROWS). Each driver has their country
 // flag (their iRacing flair, src/lib/countryFlags.ts, drawn by flag-icons) and their car maker's logo
-// (src/lib/carBrands.ts; a plain car for makers without one) and their own color (src/lib/driverColors.ts), the same as
-// their dot on the map; RacingCoach.app drivers the account watches have a white ring round theirs, the account's own row says You, the followed driver's row is highlighted, and the session's fastest lap
+// (src/lib/carBrands.ts; a plain car for makers without one) and their own color (src/lib/driverColors.ts) on their car number's
+// badge, the same as their dot on the map; RacingCoach.app drivers the account watches have a white ring round theirs, the account's own row says You, the followed driver's row is highlighted, and the session's fastest lap
 // has a purple stopwatch. A row that didn't change since the last update isn't drawn again (a low-powered TV redraws
 // only what moved).
 
@@ -52,8 +53,8 @@ const Row = memo(
         {multiClass && <td className="px-2 tabular-nums text-[#c9d1dc]">{row.classPosition ?? '—'}</td>}
         <td className="px-2">
           <span
-            className="inline-block min-w-[46px] rounded px-1 text-center font-bold tabular-nums text-black"
-            style={{ backgroundColor: row.classColor ?? '#c9d1dc' }}
+            className={`inline-block min-w-[46px] rounded px-1 text-center font-bold tabular-nums border-2 ${row.watchColor || row.isFocus ? 'border-white' : 'border-black/40'}`}
+            style={{ backgroundColor: row.watchColor ?? row.color, color: textOn(row.watchColor ?? row.color) }}
           >
             {row.number ?? '—'}
           </span>
@@ -71,11 +72,6 @@ const Row = memo(
               <span className="shrink-0" style={{ width: 27, height: 20 }} aria-hidden />
             )}
             <CarLogo car={row.car} />
-            <span
-              className={`size-[18px] shrink-0 rounded-full border-2 ${row.watchColor || row.isFocus ? 'border-white' : 'border-black/40'}`}
-              style={{ backgroundColor: row.watchColor ?? row.color }}
-              aria-hidden
-            />
             <span className={`truncate ${row.watchColor ? 'font-bold' : 'font-semibold'}`}>{row.name}</span>
             {row.fastest && (
               <span className="shrink-0" role="img" aria-label={t.liveRacing.fastestLap}>

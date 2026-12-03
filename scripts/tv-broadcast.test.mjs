@@ -14,7 +14,7 @@ import {
 import { isBackKey, isPlayPauseKey, keyDirection, nextFocus } from '../src/lib/tvRemote.ts';
 import { CommentaryQueue, MAX_LINE_WAIT_MS, toneWav } from '../src/lib/tvAudio.ts';
 import { ME_COLOR, paletteColor, sessionCarColors, textOn, watchedDriverColors } from '../src/lib/driverColors.ts';
-import { fittedTire, fuelStatus, isWetSession, paceLapTime, radarShowing, RADAR_EVERY_MS, RADAR_SHOW_MS } from '../src/lib/liveCarStatus.ts';
+import { damageStatus, fittedTire, fuelStatus, isWetSession, paceLapTime, radarShowing, RADAR_EVERY_MS, RADAR_SHOW_MS } from '../src/lib/liveCarStatus.ts';
 
 const random = () => {
   const bytes = randomBytes(64);
@@ -163,6 +163,26 @@ describe('tires, fuel and the weather radar', () => {
     assert.equal(fuelStatus({ fuelLevel: 30, fuelPerLap: null }).lapsLeft, null);
     assert.equal(fuelStatus({ fuelLevel: 30 }).pct, null);
     assert.equal(fuelStatus({ fuelLevel: null }), null);
+  });
+
+  test('damage is what the simulator reports, never guessed', () => {
+    // iRacing: repair times only, so no areas
+    assert.deepEqual(damageStatus({ repairSeconds: 23.44, optionalRepairSeconds: 8, areas: null }), {
+      damaged: true,
+      areas: null,
+      repairSeconds: 23.4,
+      optionalRepairSeconds: 8,
+    });
+    assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 0 }).damaged, false);
+    assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 5 }).damaged, true);
+    // ACC: the areas hit
+    const acc = damageStatus({ areas: { front: false, rear: true, left: false, right: true, centre: false } });
+    assert.deepEqual(acc.areas, ['rear', 'right']);
+    assert.equal(acc.damaged, true);
+    assert.equal(damageStatus({ areas: { front: false, rear: false, left: false, right: false, centre: false } }).damaged, false);
+    // nothing reported
+    assert.equal(damageStatus(null), null);
+    assert.equal(damageStatus({}), null);
   });
 
   test('rain or wet tires make it wet', () => {

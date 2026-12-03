@@ -138,7 +138,10 @@ internal sealed class CollectorEngine
         SteeringRange = settings.UsableSteeringRange;
         // The live features read ACC's samples as TelemetryData, like iRacing's
         foreach (var acc in _adapters.OfType<AccAdapter>())
+        {
             acc.Live = OnLiveSample;
+            acc.LiveDamage = damage => Live?.OnSimulatorDamage(damage);
+        }
         // The picker's simulator; --simulator <id> picks it for this run and is remembered (not with a test's own
         // adapters, which mustn't change the PC's settings), and a played-back file is iRacing's
         if (adapters is null && options.Simulator is { } named && IsPickable(named) && named != settings.Simulator)

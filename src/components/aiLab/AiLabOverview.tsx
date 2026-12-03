@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { serviceColor, type StatusColor } from '@/lib/aiLab/rules';
 import {
@@ -27,6 +28,7 @@ type Props = { overview: ReturnType<typeof useLabOverview> };
 
 export default function AiLabOverview({ overview }: Props) {
   const { t, fmt, number } = useLanguage();
+  const ask = useConfirm();
   const l = t.aiLab;
   const o = l.overview;
   const { data, error, busy, reload } = overview;
@@ -88,7 +90,7 @@ export default function AiLabOverview({ overview }: Props) {
 
   const toggleServer = async (enabled: boolean) => {
     if (!server) return;
-    if (!enabled && !window.confirm(fmt(o.confirmDisable, { server: server.label }))) return;
+    if (!enabled && !(await ask.confirm({ message: fmt(o.confirmDisable, { server: server.label }) }))) return;
     try {
       await labApi('/api/admin/local-ai', {
         method: 'PUT',

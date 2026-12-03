@@ -20,7 +20,7 @@ import { useUnits } from '@/components/UnitsProvider';
 import { useEngineBed } from '@/components/useEngineBed';
 import { useRadarCycle } from '@/components/useRadarCycle';
 import WeatherRadar from '@/components/WeatherRadar';
-import { fittedTire, fuelStatus, isWetSession } from '@/lib/liveCarStatus';
+import { damageStatus, fittedTire, fuelStatus, isWetSession } from '@/lib/liveCarStatus';
 import { engineBed, linkSpeech } from '@/lib/engineBed';
 import { ELEVENLABS_PROVIDER, SPEECH_PROVIDER_HEADER, type EngineBedConfig } from '@/lib/engineBedConfig';
 import type { InputSample, LiveDriver, LiveField } from '@/lib/liveRacing';
@@ -943,6 +943,7 @@ export default function LiveRacing({
                       <DriverCarStatus
                         tire={fittedTire(focusedHere.tires)}
                         fuel={fuelStatus(focusedHere)}
+                        damage={damageStatus(focusedHere.damage)}
                         lapsNeeded={focusedHere.sessionLapsRemain ?? null}
                       />
                       <PitLimiterIndicator view={pitLimiterView(focusedHere)} />

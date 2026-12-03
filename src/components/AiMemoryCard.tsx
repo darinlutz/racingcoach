@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import MyMemories from '@/components/MyMemories';
 import { fmt } from '@/lib/i18n/languages';
@@ -13,12 +14,13 @@ import { fmt } from '@/lib/i18n/languages';
 export default function AiMemoryCard({ optedInAt, adminPreview }: { optedInAt: string | null; adminPreview: boolean }) {
   const { t, locale } = useLanguage();
   const m = t.aiMemory;
+  const ask = useConfirm();
   const [since, setSince] = useState(optedInAt);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
   async function change(enabled: boolean) {
-    if (!enabled && !window.confirm(m.confirmOff)) return;
+    if (!enabled && !(await ask.confirm({ title: m.title, message: m.confirmOff }))) return;
     setSaving(true);
     setMessage(null);
     try {

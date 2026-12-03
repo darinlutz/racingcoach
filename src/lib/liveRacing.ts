@@ -189,6 +189,18 @@ export const liveUpdateSchema = z.object({
   fuelPerLap: z.number().min(0).max(100).nullish(),
   // The share of the tank left, 0-1 (from 1.95.0), for the fuel gauges (src/lib/liveCarStatus.ts)
   fuelLevelPct: z.number().min(0).max(1).nullish(),
+  // The car's damage as the simulator reports it (from 1.114.0; CarDamage in the collector's Core), for the damage
+  // diagrams (src/lib/liveCarStatus.ts): iRacing's repair times in seconds (PitRepairLeft, PitOptRepairLeft), as it
+  // doesn't say where a car is damaged, or ACC's damaged areas (carDamage); null when the simulator doesn't say
+  damage: z
+    .object({
+      repairSeconds: z.number().min(0).max(36_000).nullish(),
+      optionalRepairSeconds: z.number().min(0).max(36_000).nullish(),
+      areas: z
+        .object({ front: z.boolean(), rear: z.boolean(), left: z.boolean(), right: z.boolean(), centre: z.boolean() })
+        .nullish(),
+    })
+    .nullish(),
   // The car's setup from session info (DriverInfo.DriverSetupName, DriverSetupLoadTypeName, DriverSetupIsModified)
   // and the in-car brake bias adjustment (dcBrakeBias; a front percentage in most cars, an offset in some; null in
   // cars without one), from collectors from 1.67.0, for the Setup Engineer (src/lib/setupEngineer.ts)

@@ -2,6 +2,7 @@
 
 import { Check, Pencil, Radio, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { fmt } from '@/lib/i18n/languages';
 import { OWN_MEMORY_KINDS, OWN_MEMORY_LIMITS, type OwnMemoryKind, type OwnMemoryView, type OwnSuggestionView } from '@/lib/memory/myMemoriesRules';
@@ -13,6 +14,7 @@ import { OWN_MEMORY_KINDS, OWN_MEMORY_LIMITS, type OwnMemoryKind, type OwnMemory
 export default function MyMemories() {
   const { t, locale } = useLanguage();
   const m = t.aiMemory;
+  const ask = useConfirm();
   const [memories, setMemories] = useState<OwnMemoryView[] | null>(null);
   const [suggestions, setSuggestions] = useState<OwnSuggestionView[]>([]);
   const [limit, setLimit] = useState<number>(OWN_MEMORY_LIMITS.perUser);
@@ -109,7 +111,7 @@ export default function MyMemories() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm(m.mine.confirmDelete)) return;
+    if (!(await ask.confirm({ message: m.mine.confirmDelete, action: 'delete' }))) return;
     if (!(await send(`/api/account/ai-memory/memories/${id}`, 'DELETE'))) return;
     if (editing?.id === id) setEditing(null);
     setMemories((list) => (list ?? []).filter((x) => x.id !== id));

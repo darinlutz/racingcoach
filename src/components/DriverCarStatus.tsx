@@ -1,16 +1,18 @@
 'use client';
 
+import CarDamageDiagram from '@/components/CarDamageDiagram';
 import FuelGauge from '@/components/FuelGauge';
 import { useLanguage } from '@/components/LanguageProvider';
 import TireBadge from '@/components/TireBadge';
 import { useUnits } from '@/components/UnitsProvider';
-import { clockText, type FittedTire, type FuelStatus, type TireKind } from '@/lib/liveCarStatus';
+import { clockText, type DamageStatus, type FittedTire, type FuelStatus, type TireKind } from '@/lib/liveCarStatus';
 import type { Units } from '@/lib/units';
 
 // The followed driver's tires and fuel beside their name, on TV Broadcast Mode (variant tv, its dark graphics at TV
 // size) and the Live Racing page: the fitted compound as a tire in its color, and a fuel gauge with the laps and the
 // driving time the fuel left lasts (src/lib/liveCarStatus.ts). lapsNeeded, the laps left in the session, lights the
-// gauge's warning when the fuel won't reach the end.
+// gauge's warning when the fuel won't reach the end. Under them (beside them on the TV) the car's damage
+// (CarDamageDiagram): the areas hit shaded red, or, as iRacing doesn't say where, its repair time.
 
 const LETTERS: Record<TireKind, string> = { soft: 'S', medium: 'M', hard: 'H', dry: 'D', intermediate: 'I', wet: 'W', unknown: '?' };
 const LITERS_PER_GALLON = 3.78541;
@@ -22,11 +24,13 @@ export function fuelAmount(liters: number, units: Units): string {
 export default function DriverCarStatus({
   tire,
   fuel,
+  damage = null,
   lapsNeeded = null,
   variant = 'page',
 }: {
   tire: FittedTire | null;
   fuel: FuelStatus | null;
+  damage?: DamageStatus | null;
   lapsNeeded?: number | null;
   variant?: 'page' | 'tv';
 }) {
@@ -38,6 +42,25 @@ export default function DriverCarStatus({
   const low = fuel?.lapsLeft != null && lapsNeeded != null && fuel.lapsLeft < lapsNeeded;
   const lapsText = fuel?.lapsLeft != null ? fmt(t.carWeather.fuelLaps, { n: fuel.lapsLeft.toFixed(1) }) : null;
   const timeText = fuel?.secondsLeft != null ? clockText(fuel.secondsLeft) : null;
+  const w = t.carWeather;
+  const seconds = (n: number) => n.toFixed(1);
+  const damageText = !damage
+    ? w.damageNotReported
+    : !damage.damaged
+      ? w.damageNone
+      : damage.areas
+        ? w.damaged
+        : (damage.repairSeconds ?? 0) > 0
+          ? fmt(w.damageRepair, { s: seconds(damage.repairSeconds!) })
+          : fmt(w.damageOptionalOnly, { s: seconds(damage.optionalRepairSeconds ?? 0) });
+  const damageDetail = !damage?.damaged
+    ? null
+    : damage.areas
+      ? damage.areas.map((area) => w.damageAreas[area]).join(', ')
+      : [(damage.repairSeconds ?? 0) > 0 && (damage.optionalRepairSeconds ?? 0) > 0 ? fmt(w.damageOptional, { s: seconds(damage.optionalRepairSeconds!) }) : null, w.damageWhereUnknown]
+          .filter(Boolean)
+          .join(' · ');
+  const damageLabel = [w.damage, damageText, damageDetail].filter(Boolean).join(': ');
 
   if (tv) {
     return (
@@ -62,6 +85,13 @@ export default function DriverCarStatus({
           ) : (
             <span className="text-[17px] text-[#a7b0bd]">{t.carWeather.fuel} —</span>
           )}
+        </div>
+        <div
+          className={`flex shrink-0 items-center gap-2 rounded-full bg-black/35 py-0.5 pl-2 pr-3 ring-1 ${damage?.damaged ? 'ring-[#ef4444]/70' : 'ring-white/10'}`}
+          title={damageLabel}
+        >
+          <CarDamageDiagram damage={damage} label={damageLabel} dark className="h-[40px] w-[20px] shrink-0" />
+          <span className={`text-[17px] font-bold leading-none ${damage?.damaged ? 'text-[#ef4444]' : 'text-[#a7b0bd]'}`}>{damageText}</span>
         </div>
       </div>
     );
@@ -94,6 +124,14 @@ export default function DriverCarStatus({
           ) : (
             <p className="text-sm text-muted-foreground">{t.carWeather.fuelNone}</p>
           )}
+        </div>
+      </div>
+      <div className={`col-span-2 flex items-center gap-3 rounded-lg border bg-secondary/60 p-2.5 ${damage?.damaged ? 'border-red-500/70' : 'border-border'}`}>
+        <CarDamageDiagram damage={damage} label={damageLabel} className="h-16 w-8 shrink-0 text-foreground" />
+        <div className="min-w-0">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">{w.damage}</p>
+          <p className={`truncate text-lg font-bold leading-tight ${damage?.damaged ? 'text-red-500' : damage ? 'text-foreground' : 'text-muted-foreground'}`}>{damageText}</p>
+          {damageDetail && <p className="truncate text-xs text-muted-foreground">{damageDetail}</p>}
         </div>
       </div>
     </div>

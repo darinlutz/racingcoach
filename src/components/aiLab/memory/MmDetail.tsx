@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { btn, CategorySelect, danger, Drawer, Field, input, memApi, NamespaceSelect, Notice, Pill, primary, Slider, Toggle, useErrorText, when, type Category } from './memoryUi';
 
@@ -53,6 +54,7 @@ const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTi
 
 export default function MmDetail({ id, categories, onClose, onChanged, onOpen }: { id: string | null; categories: Category[]; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
   const { t, fmt, number } = useLanguage();
+  const ask = useConfirm();
   const m = t.aiLab.memoryManager;
   const d = m.detail;
   const errorText = useErrorText();
@@ -226,13 +228,13 @@ export default function MmDetail({ id, categories, onClose, onChanged, onOpen }:
                 >
                   {d.reembed}
                 </button>
-                {mem.status !== 'Deleted' && <button type="button" className={danger} disabled={busy} onClick={() => window.confirm(d.confirmDelete) && void run(() => memApi(`/memories/${mem.id}`, { method: 'DELETE' }))}>{d.deleteSoft}</button>}
+                {mem.status !== 'Deleted' && <button type="button" className={danger} disabled={busy} onClick={async () => (await ask.confirm({ message: d.confirmDelete, action: 'delete' })) && void run(() => memApi(`/memories/${mem.id}`, { method: 'DELETE' }))}>{d.deleteSoft}</button>}
                 <button
                   type="button"
                   className={danger}
                   disabled={busy}
-                  onClick={() => {
-                    if (!window.confirm(d.confirmPermanent)) return;
+                  onClick={async () => {
+                    if (!(await ask.confirm({ message: d.confirmPermanent, action: 'delete' }))) return;
                     void memApi(`/memories/${mem.id}?permanent=true`, { method: 'DELETE' }).then(() => (onChanged(), onClose())).catch((e) => setMessage({ tone: 'error', text: errorText(e) }));
                   }}
                 >
@@ -256,7 +258,7 @@ export default function MmDetail({ id, categories, onClose, onChanged, onOpen }:
               {h.reason && <div className="text-xs text-muted-foreground">{h.reason}</div>}
               <p className="text-sm text-foreground whitespace-pre-wrap">{String(h.snapshot.content ?? '')}</p>
               {mem && h.version !== mem.version && (
-                <button type="button" className={btn} disabled={busy || readOnly} onClick={() => window.confirm(fmt(d.history.confirmRestore, { version: h.version })) && void run(() => memApi(`/memories/${mem.id}/restore`, { body: { version: h.version, expectedVersion: mem.version } }), m.common.saved)}>
+                <button type="button" className={btn} disabled={busy || readOnly} onClick={async () => (await ask.confirm({ message: fmt(d.history.confirmRestore, { version: h.version }), tone: 'primary' })) && void run(() => memApi(`/memories/${mem.id}/restore`, { body: { version: h.version, expectedVersion: mem.version } }), m.common.saved)}>
                   {d.history.restore}
                 </button>
               )}

@@ -1,7 +1,7 @@
 import { compoundKind, resolveCompound } from './engineering/weatherContext.ts';
 import type { LiveWeather } from './liveWeather.ts';
 
-// The followed driver's tires and fuel, as the Live Racing page and TV Broadcast Mode show them beside their name, and
+// The followed driver's tires, fuel and damage, as the Live Racing page and TV Broadcast Mode show them beside their name, and
 // when those two show the weather radar. Pure (no I/O), from the collector's live update: the fitted compound from
 // collectors from 1.94.0 (tires), the fuel left and used per lap from 1.58.0 (fuelLevel, fuelPerLap) and the share of
 // the tank left from 1.95.0 (fuelLevelPct). Anything the collector didn't send is null, never guessed.
@@ -68,6 +68,37 @@ export function fuelStatus(input: FuelInput): FuelStatus | null {
   const pace = paceLapTime(input.lastLapTime, input.bestLapTime);
   const secondsLeft = lapsLeft != null && pace ? Math.round(lapsLeft * pace) : null;
   return { liters, pct: pct === null ? null : Math.round(pct * 1000) / 1000, lapsLeft, secondsLeft };
+}
+
+export type DamageArea = 'front' | 'rear' | 'left' | 'right' | 'centre';
+export const DAMAGE_AREAS: DamageArea[] = ['front', 'rear', 'left', 'right', 'centre'];
+
+export type DamageInput = {
+  repairSeconds?: number | null;
+  optionalRepairSeconds?: number | null;
+  areas?: Record<DamageArea, boolean> | null;
+};
+
+// The car's damage as the simulator reported it (the collector's live update, from 1.114.0): areas, the parts hit
+// (ACC), or null when the simulator doesn't say where (iRacing, which gives only the repair times); damaged, whether
+// there's anything to repair or any area hit
+export type DamageStatus = {
+  damaged: boolean;
+  areas: DamageArea[] | null;
+  repairSeconds: number | null;
+  optionalRepairSeconds: number | null;
+};
+
+const seconds = (n: number | null | undefined): number | null => (n != null && Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null);
+
+export function damageStatus(input: DamageInput | null | undefined): DamageStatus | null {
+  if (!input) return null;
+  const repairSeconds = seconds(input.repairSeconds);
+  const optionalRepairSeconds = seconds(input.optionalRepairSeconds);
+  const areas = input.areas ? DAMAGE_AREAS.filter((area) => input.areas![area]) : null;
+  if (!areas && repairSeconds === null && optionalRepairSeconds === null) return null;
+  const damaged = areas ? areas.length > 0 : (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0;
+  return { damaged, areas, repairSeconds, optionalRepairSeconds };
 }
 
 // Rain falling at the start/finish line (as liveWeather's skyCondition counts drizzle), or wet or intermediate tires

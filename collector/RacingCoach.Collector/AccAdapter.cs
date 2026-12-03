@@ -21,6 +21,8 @@ internal sealed class AccAdapter(string? rawRecordingFolder = null, Action<strin
 {
     /// <summary>Called with each sample as TelemetryData, for the live features; null for laps only.</summary>
     public Action<TelemetryData>? Live { get; set; }
+    /// <summary>ACC's carDamage areas with each live sample (CarDamage in Core), which TelemetryData has no place for.</summary>
+    public Action<CarDamageReading>? LiveDamage { get; set; }
 
     // The window's Wheel rotation, which may change while ACC is being read; the reading loop picks it up
     private volatile int _steeringRange = steeringRangeDegrees ?? 0;
@@ -162,6 +164,7 @@ internal sealed class AccAdapter(string? rawRecordingFolder = null, Action<strin
                     {
                         try
                         {
+                            LiveDamage?.Invoke(CarDamage.FromAcc(physicsPage.CarDamage));
                             live(AccLiveTelemetry.From(frame, physicsPage, graphicsPage, staticPage));
                         }
                         catch (Exception e) when (e is not OperationCanceledException)

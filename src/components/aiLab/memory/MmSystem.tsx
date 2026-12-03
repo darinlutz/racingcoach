@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { Box, btn, danger, Field, input, memApi, Notice, Pill, primary, Section, Toggle, useErrorText, useMemApi, useReference, when } from './memoryUi';
 import { useSettings } from './useSettings';
@@ -12,6 +13,7 @@ type Client = { id: string; name: string; application: string; keyPrefix: string
 
 export default function MmSystem() {
   const { t, fmt } = useLanguage();
+  const ask = useConfirm();
   const m = t.aiLab.memoryManager;
   const s = m.system;
   const errorText = useErrorText();
@@ -50,7 +52,7 @@ export default function MmSystem() {
               {namespaces.map((n) => <option key={n.id} value={n.path}>{n.path}</option>)}
             </select>
           </Field>
-          <div className="flex items-center gap-2"><Toggle checked={sys.customerCaptureEnabled} onChange={(v) => (!v || window.confirm(s.customerCaptureWarning)) && set({ customerCaptureEnabled: v })} label={s.customerCapture} hint={s.customerCaptureWarning} />{needs('system.customerCaptureEnabled')}</div>
+          <div className="flex items-center gap-2"><Toggle checked={sys.customerCaptureEnabled} onChange={async (v) => (!v || (await ask.confirm({ message: s.customerCaptureWarning, tone: 'primary' }))) && set({ customerCaptureEnabled: v })} label={s.customerCapture} hint={s.customerCaptureWarning} />{needs('system.customerCaptureEnabled')}</div>
           <Toggle checked={sys.autoConflictResolution} onChange={(v) => set({ autoConflictResolution: v })} label={s.autoConflict} hint={s.autoConflictNote} />
           <Toggle checked={false} onChange={() => undefined} label={s.autoFineTuning} hint={s.autoFineTuningNote} disabled />
         </Box>
@@ -115,7 +117,7 @@ export default function MmSystem() {
                 <code className="text-xs text-muted-foreground">{c.keyPrefix}…</code>
                 <span className="text-xs text-muted-foreground">{c.scopes.join(', ')} · {c.namespaceIds.map((id) => namespaces.find((n) => n.id === id)?.path ?? id).join(', ')}{c.subjects.length ? ` · ${c.subjects.join(', ')}` : ''}</span>
                 <span className="text-xs text-muted-foreground">{c.lastUsedAt ? fmt(s.lastUsed, { time: when(c.lastUsedAt) ?? '' }) : m.common.never}</span>
-                {c.revokedAt ? <Pill>{s.revoked}</Pill> : <button type="button" className={`${danger} ml-auto`} onClick={() => window.confirm(m.common.confirm) && void memApi(`/clients/${c.id}`, { method: 'DELETE' }).then(() => clients.reload())}>{s.revoke}</button>}
+                {c.revokedAt ? <Pill>{s.revoked}</Pill> : <button type="button" className={`${danger} ml-auto`} onClick={async () => (await ask.confirm({ message: m.common.confirm })) && void memApi(`/clients/${c.id}`, { method: 'DELETE' }).then(() => clients.reload())}>{s.revoke}</button>}
               </li>
             ))}
           </ul>

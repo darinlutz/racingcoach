@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { Box, btn, Field, input, memApi, ModeSelect, Notice, Pill, primary, Section, Toggle, useErrorText, useMemApi, useReference } from './memoryUi';
 
@@ -11,6 +12,7 @@ const KINDS = ['personal', 'application', 'project', 'admin', 'organization', 'g
 
 export default function MmNamespaces({ openLibrary }: { openLibrary: (namespace: { id: string; path: string }) => void }) {
   const { t, fmt } = useLanguage();
+  const ask = useConfirm();
   const m = t.aiLab.memoryManager;
   const n = m.namespaces;
   const errorText = useErrorText();
@@ -94,7 +96,7 @@ export default function MmNamespaces({ openLibrary }: { openLibrary: (namespace:
               <Toggle checked={x.enabled} onChange={(v) => void update(x.id, { enabled: v })} label={n.enabled} />
               <Toggle checked={x.isCustomerData} onChange={(v) => void update(x.id, { isCustomerData: v })} label={n.customer} />
               {x.kind === 'global' && <Toggle checked={x.globalApproved} onChange={(v) => void update(x.id, { globalApproved: v })} label={n.globalApproved} />}
-              <button type="button" className={btn} onClick={() => { const name = window.prompt(n.name, x.name); if (name) void update(x.id, { name }); }}>{m.common.edit}</button>
+              <button type="button" className={btn} onClick={async () => { const name = await ask.prompt({ title: n.name, message: '', defaultValue: x.name, tone: 'primary' }); if (name) void update(x.id, { name }); }}>{m.common.edit}</button>
             </div>
           );
         })}

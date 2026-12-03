@@ -93,8 +93,11 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
 
   // A saved prompt comes back
   const promptName = `Turn 1 braking ${randomUUID().slice(0, 8)}`;
-  page.once('dialog', (dialog) => dialog.accept(promptName));
   await page.getByRole('button', { name: 'Save prompt' }).click();
+  // The site's own dialog asks for the name (ConfirmProvider), not the browser's prompt
+  const nameDialog = page.getByRole('alertdialog');
+  await nameDialog.getByRole('textbox').fill(promptName);
+  await nameDialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText(promptName)).toBeVisible();
 
   // Open WebUI's own memory isn't used: no Memory tab, only the Memory Manager

@@ -3,6 +3,7 @@ import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
+import { track3dPt } from './track3dTextPt.ts';
 
 // Every piece of text on the site, in Brazilian Portuguese. Same keys, {placeholders} and { one, other }
 // forms as en.ts.
@@ -4452,4 +4453,6 @@ export const pt: Dictionary = {
   aiLab: aiLabPt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextPt.ts)
   aiMemory: aiMemoryPt,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dTextPt.ts)
+  track3d: track3dPt,
 };

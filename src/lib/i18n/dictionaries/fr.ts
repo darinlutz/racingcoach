@@ -3,6 +3,7 @@ import { setupsFr } from './setupsTextFr.ts';
 import { lightingFr } from './lightingTextFr.ts';
 import { aiLabFr } from './aiLabTextFr.ts';
 import { aiMemoryFr } from './aiMemoryTextFr.ts';
+import { track3dFr } from './track3dTextFr.ts';
 
 // Every piece of text on the site, in French (France's French, informal "tu", as sim racers talk). Same keys,
 // {placeholders} and { one, other } forms as en.ts.
@@ -4414,4 +4415,6 @@ export const fr: Dictionary = {
   aiLab: aiLabFr,
   // The Account page's AI Memory card, in its own file (aiMemoryTextFr.ts)
   aiMemory: aiMemoryFr,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dTextFr.ts)
+  track3d: track3dFr,
 };

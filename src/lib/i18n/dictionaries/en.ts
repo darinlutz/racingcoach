@@ -6,6 +6,7 @@ import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
+import { track3dEn } from './track3dText.ts';
 
 export const en = {
   common: {
@@ -4523,6 +4524,8 @@ export const en = {
   aiLab: aiLabEn,
   // The Account page's AI Memory card, in its own file (aiMemoryText.ts)
   aiMemory: aiMemoryEn,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dText.ts)
+  track3d: track3dEn,
 };
 
 export type Dictionary = typeof en;

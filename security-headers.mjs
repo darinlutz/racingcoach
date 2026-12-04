@@ -18,6 +18,9 @@ const R2 = 'https://*.r2.cloudflarestorage.com';
 // Cloudflare Stream's live video (docs/live-video.md): hls.js fetches the playlists and segments, and Safari plays
 // them as media itself
 const STREAM = 'https://*.cloudflarestream.com';
+// Cesium ion's terrain for 3D Track Analysis (docs/track-3d-analysis.md), only when CESIUM_ION_TOKEN is set: the
+// browser asks api.cesium.com for the asset's endpoint and streams the terrain from assets.ion.cesium.com
+const CESIUM_ION = 'https://api.cesium.com https://assets.ion.cesium.com';
 
 export const ENFORCED_CSP = [
   "frame-ancestors 'none'",
@@ -37,7 +40,7 @@ export function reportOnlyCsp({ dev = false } = {}) {
     "img-src 'self' data: blob: https://cdn.discordapp.com",
     "font-src 'self' data:",
     // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch)
-    `connect-src 'self' blob: ${R2} ${STREAM}${dev ? ' ws: wss:' : ''}`,
+    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION}${dev ? ' ws: wss:' : ''}`,
     `media-src 'self' blob: data: ${R2} ${STREAM}`,
     "worker-src 'self' blob:",
     "frame-src 'none'",

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import FocusAreaTabs, { formatAreaSeconds } from '@/components/FocusAreaTabs';
 import type { Tab as LapDataTab } from '@/components/LapDataTabs';
@@ -31,6 +32,11 @@ import {
 import { useUnits } from '@/components/UnitsProvider';
 import { DISTANCE_UNIT, distanceFromFeet, roundBrakeChange, SPEED_UNIT, speedFromMetersPerSecond, type Units } from '@/lib/units';
 import { reportRateLimit } from '@/lib/rateLimitClient';
+import { lapLine3D, type LapLine3D } from '@/lib/track3d/geometry';
+
+// 3D Track Analysis (docs/track-3d-analysis.md): its code loads only for those it's turned on for, and CesiumJS only
+// once its Open 3D view is pressed
+const Track3DAnalysis = dynamic(() => import('@/components/track3d/Track3DAnalysis'), { ssr: false });
 
 type Words = Dictionary['lapCompare'];
 
@@ -585,17 +591,20 @@ function viewTopUnder(header: HTMLElement | null): number {
 // initialLaps: laps to start with, e.g. two recorded laps sent from Debrief Coach's Compare button. lapSummary: the
 // user may ask for the AI summary (canUseLapSummary); otherwise (Bronze members) Provide summary is disabled, and
 // hovering it says why. autoAnalyze: press Analyze Laps for the initial laps as soon as the tracks have loaded
-// (Provide summary stays unchecked); onAutoAnalyzed is called once it has started
+// (Provide summary stays unchecked); onAutoAnalyzed is called once it has started. track3d: the 3D Track Analysis
+// section is shown (canUseTrack3dAnalysis)
 export default function LapCompare({
   initialLaps = null,
   lapSummary = false,
   autoAnalyze = false,
   onAutoAnalyzed,
+  track3d = false,
 }: {
   initialLaps?: { base: LapFile; compare: LapFile } | null;
   lapSummary?: boolean;
   autoAnalyze?: boolean;
   onAutoAnalyzed?: () => void;
+  track3d?: boolean;
 }) {
   const { t: dictionary, locale } = useLanguage();
   const units = useUnits();
@@ -621,6 +630,8 @@ export default function LapCompare({
     { name: string; diff: number; base: PedalTraceLap; compare: PedalTraceLap }[]
   >([]);
   const [analyzing, setAnalyzing] = useState(false);
+  // Both whole laps as 3D Track Analysis draws them (null: that lap has no track positions), from the analyzed laps
+  const [laps3d, setLaps3d] = useState<{ target: LapLine3D | null; compare: LapLine3D | null } | null>(null);
   // Provide summary: off, Analyze Laps still measures every focus area but skips the AI summary
   // Off until the user checks it, even when Debrief Coach's Compare button presses Analyze Laps for them
   const [provideSummary, setProvideSummary] = useState(false);
@@ -773,6 +784,7 @@ export default function LapCompare({
     setTraces([]);
     setLapOutline([]);
     setOutlineFromTrack(false);
+    setLaps3d(null);
     const run = ++analysisRun.current;
     try {
       const baseSeconds = lapTimeToSeconds(baseLap.lapTime);
@@ -848,6 +860,7 @@ export default function LapCompare({
         }
         setAreaRows(rows);
         setTraces(areaTraces);
+        if (track3d) setLaps3d({ target: lapLine3D(baseSamples, baseSeconds), compare: lapLine3D(compareSamples, compareSeconds) });
         const lapLine = lapPositions(baseSamples) ?? lapPositions(compareSamples);
         setLapOutline(lapLine ?? []);
         if (!lapLine) {
@@ -1038,6 +1051,19 @@ export default function LapCompare({
             text={analysis}
             placeholder={!baseLap || !compareLap ? t.summaryPlaceholderNoLaps : t.summaryPlaceholder}
             pending={analyzing && analysis === t.writing}
+          />
+        )}
+
+        {track3d && laps3d && selectedTrack && baseLap && compareLap && (
+          <Track3DAnalysis
+            trackName={selectedTrack.fileName}
+            trackKey={selectedTrack.name}
+            target={{ line: laps3d.target, lapTime: formatLapTime(baseLap.lapTime), seconds: lapTimeToSeconds(baseLap.lapTime) }}
+            compare={{ line: laps3d.compare, lapTime: formatLapTime(compareLap.lapTime), seconds: lapTimeToSeconds(compareLap.lapTime) }}
+            focusArea={(() => {
+              const area = selectedTrack.areas.find((a) => a.name === selectedTrace?.name);
+              return area && area.start !== null && area.end !== null ? { name: area.name, start: area.start, end: area.end } : null;
+            })()}
           />
         )}
 

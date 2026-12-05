@@ -107,6 +107,16 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     purpose: 'Whether the SVG debug switch on the Setups page’s engineering drawings is on (Admins only).',
   },
   {
+    name: 'track3d.preferences',
+    kind: 'localStorage',
+    category: 'necessary',
+    provider: 'RacingCoach.app',
+    firstParty: true,
+    duration: 'Until you clear your browser data',
+    purpose:
+      'The camera, car display and playback settings you saved with Save as my preferred settings in Lap Compare’s 3D Track Analysis (signed-in users only); nothing is stored until you press it.',
+  },
+  {
     name: 'setups.suspensionDrawing',
     kind: 'sessionStorage',
     category: 'necessary',

@@ -507,3 +507,200 @@ test('phase 3: walls are drawn only from recorded channels, and the viewer draws
   assert.match(viewer, /WallGeometry/);
   assert.match(viewer, /PerInstanceColorAppearance/);
 });
+
+// Phase 4: playback, the two ways of syncing the cars, and the cameras
+const playback = await import('../src/lib/track3d/playback.ts');
+const rig = await import('../src/lib/track3d/cameraRig.ts');
+
+// A straight lap heading north from 0,0: `n` samples at 60 Hz, lap position from p0 to p1, a constant speed. Its line
+// has a point every sample (no simplification), each sample at t = i / 60
+function straightLap(n, p0, p1, { speed = 50, headings = null, alts = null } = {}) {
+  const dt = 1 / 60;
+  const pcts = Array.from({ length: n }, (_, i) => p0 + ((p1 - p0) * i) / (n - 1));
+  const times = pcts.map((_, i) => i * dt);
+  const metersPerDeg = 111195;
+  const points = pcts.map((pct, i) => ({
+    index: i, lat: (speed * times[i]) / metersPerDeg, lon: 0, alt: alts ? alts[i] : NaN, pct, t: times[i], speed, throttle: 1, brake: 0, gear: 4,
+  }));
+  return {
+    line: { points, hasAltitude: !!alts, lengthMeters: speed * times[n - 1] },
+    times, pcts, speeds: pcts.map(() => speed), headings, headingOffsetDeg: 0,
+  };
+}
+
+test('elapsed time: both cars run from their own start together; the shorter lap waits at its end', () => {
+  const target = straightLap(601, 0, 1); // 10 s
+  const compare = straightLap(661, 0, 1); // 11 s
+  assert.equal(playback.clockDuration('time', target, compare), 11);
+  assert.equal(playback.clockDuration('distance', target, compare), 10);
+  const at5 = playback.carsAt('time', 5, target, compare);
+  assert.ok(Math.abs(at5.reference.t - 5) < 1e-9 && Math.abs(at5.other.t - 5) < 1e-9);
+  // Same time, different places: the slower lap is behind by lap position
+  assert.ok(at5.other.pct < at5.reference.pct);
+  const at10_5 = playback.carsAt('time', 10.5, target, compare);
+  assert.equal(at10_5.reference.state, 'finished');
+  assert.equal(at10_5.reference.t, 10);
+  assert.equal(at10_5.other.state, 'running');
+});
+
+test('track distance: each car is where its own lap was at the same lap position, never the same sample index', () => {
+  const target = straightLap(601, 0, 1); // 10 s
+  // The Compare lap is slow in its first half: half the lap in 7 s, the rest in 4 s (different sample counts too)
+  const first = straightLap(421, 0, 0.5);
+  const second = straightLap(241, 0.5, 1);
+  const compare = {
+    ...first,
+    times: [...first.times, ...second.times.slice(1).map((t) => t + 7)],
+    pcts: [...first.pcts, ...second.pcts.slice(1)],
+    speeds: [...first.speeds, ...second.speeds.slice(1)],
+    line: { ...first.line, points: [...first.line.points, ...second.line.points.slice(1).map((p) => ({ ...p, t: p.t + 7 }))] },
+  };
+  // At the Target lap's 5 s it's half way round; the Compare lap reached half way at 7 s
+  const { reference, other } = playback.carsAt('distance', 5, target, compare);
+  assert.ok(Math.abs(reference.pct - 0.5) < 1e-6);
+  assert.ok(Math.abs(other.t - 7) < 1e-6, `compare at ${other.t}`);
+  assert.ok(Math.abs(other.pct - 0.5) < 1e-6);
+  // Its gap is time at this lap position
+  assert.ok(Math.abs(playback.gapBetween('distance', reference, other, 4000) - 2) < 1e-6);
+});
+
+test('track distance: an incomplete lap is held at its nearer end and marked outside', () => {
+  const target = straightLap(601, 0, 1);
+  const partial = straightLap(301, 0.3, 0.8);
+  const early = playback.lapTimeAt('distance', 1, target, partial);
+  assert.deepEqual(early, { t: 0, state: 'outside' });
+  const late = playback.lapTimeAt('distance', 9.5, target, partial);
+  assert.equal(late.state, 'outside');
+  assert.equal(late.t, playback.lapDuration(partial));
+  assert.equal(playback.gapBetween('distance', playback.poseAt(target, 1), playback.poseAt(partial, 0, 'outside'), 4000), null);
+});
+
+test('laps that start before the start/finish line: positions are unwrapped, areas found on the right side of it', () => {
+  const short = straightLap(601, -0.01, 0.98);
+  assert.ok(Math.abs(playback.unwrapInto(short, 0.995) - -0.005) < 1e-12);
+  assert.equal(playback.unwrapInto(short, 0.5), 0.5);
+  assert.ok(playback.timeAtPct(short, -0.005) > 0);
+  const lap = straightLap(601, -0.01, 1.0);
+  // An area over the line runs from its start to the end of the lap
+  const over = playback.areaClock(lap, { name: 'T1', start: 0.95, end: 0.05 });
+  assert.ok(over && over.end === playback.lapDuration(lap) && over.start > 9);
+});
+
+test('poses: interpolated on the drawn line, heading from the lap’s yaw when it has one, never rolled', () => {
+  const plain = straightLap(601, 0, 1);
+  const pose = playback.poseAt(plain, 5);
+  assert.ok(Math.abs(pose.lat - (50 * 5) / 111195) < 1e-9);
+  // Travelling north
+  assert.ok(pose.heading < 1 || pose.heading > 359);
+  assert.equal(pose.slope, 0);
+  assert.ok(!('roll' in pose) && !('pitch' in pose));
+  // A slide: the car points 20° right of where it's going, turned by the display calibration's rotation
+  const sliding = straightLap(601, 0, 1, { headings: Array(601).fill((20 * Math.PI) / 180) });
+  sliding.headingOffsetDeg = 1.5;
+  assert.ok(Math.abs(playback.poseAt(sliding, 5).heading - 21.5) < 1e-9);
+  // An approximate line has no yaw of its own to show
+  sliding.line.approximate = true;
+  assert.ok(playback.poseAt(sliding, 5).heading < 1 || playback.poseAt(sliding, 5).heading > 359);
+  // Uphill: the slope from the lap's own altitude
+  const hill = straightLap(601, 0, 1, { alts: Array.from({ length: 601 }, (_, i) => i * (50 / 60) * 0.05) });
+  assert.ok(Math.abs(playback.poseAt(hill, 5).slope - 0.05) < 1e-3);
+});
+
+test('the clock: loops, stops at the end, and steps through the corners', () => {
+  assert.deepEqual(playback.advance(9.9, 0.1, 2, { from: 0, to: 10 }, false), { clock: 10, ended: true });
+  const looped = playback.advance(9.9, 0.1, 2, { from: 2, to: 10 }, true);
+  assert.ok(!looped.ended && Math.abs(looped.clock - 2.1) < 1e-9);
+  const lap = straightLap(601, 0, 1);
+  const corners = playback.cornerClocks(lap, [
+    { name: 'T3', start: 0.6, end: 0.7 },
+    { name: 'T1', start: 0.1, end: 0.2 },
+  ]);
+  assert.deepEqual(corners.map((c) => c.name), ['T1', 'T3']);
+  assert.equal(playback.nextCorner(corners, 0).name, 'T1');
+  assert.equal(playback.nextCorner(corners, 1).name, 'T3');
+  assert.equal(playback.previousCorner(corners, 6.2).name, 'T1');
+  assert.equal(playback.previousCorner(corners, 0.5), null);
+  assert.equal(playback.cornerAt(corners, 6.5).name, 'T3');
+  assert.deepEqual(playback.PLAYBACK_SPEEDS, [0.25, 0.5, 1, 2, 4, 8]);
+  // The trail ends where the car is
+  const trail = playback.trailPoints(lap, 5, 1);
+  assert.ok(trail.length > 50);
+  assert.ok(Math.abs(trail[trail.length - 1].lat - playback.poseAt(lap, 5).lat) < 1e-12);
+});
+
+test('cameras: each mode looks at what it should; Free Look is never moved', () => {
+  const target = { at: [0, 0, 0], heading: 0, slope: 0 };
+  const compare = { at: [20, 0, 0], heading: 0, slope: 0 };
+  const input = { target, compare, corner: null };
+  const s = (mode, extra = {}) => ({ ...rig.DEFAULT_CAMERA, mode, ...extra });
+  assert.equal(rig.rigView(s('free'), input), null);
+  const chase = rig.rigView(s('chase'), input);
+  assert.ok(chase.eye[1] < 0 && chase.eye[2] > 0, 'behind and above');
+  assert.ok(chase.look[1] > 0, 'looking ahead of the car');
+  const over = rig.rigView(s('overhead'), input);
+  assert.deepEqual([over.eye[0], over.eye[1]], [0, 0]);
+  assert.ok(over.eye[2] > 50);
+  // Following the Compare car, or both
+  assert.equal(rig.rigView(s('overhead', { follow: 'compare' }), input).look[0], 20);
+  assert.equal(rig.rigView(s('overhead', { follow: 'both' }), input).look[0], 10);
+  // Comparison frames both, further away the further apart they are
+  const near = rig.rigView(s('comparison'), input);
+  const far = rig.rigView(s('comparison'), { ...input, compare: { ...compare, at: [200, 0, 0] } });
+  assert.ok(far.eye[2] > near.eye[2]);
+  // The driver's seat looks where the car points, up its slope
+  const driver = rig.rigView(s('driver'), { ...input, target: { at: [0, 0, 0], heading: 90, slope: 0.1 } });
+  assert.ok(driver.look[0] > driver.eye[0] + 30 && driver.look[2] > driver.eye[2]);
+  // Corner Focus frames the corner; Trackside stands outside it, looking at the car
+  const corner = Array.from({ length: 30 }, (_, i) => {
+    const a = (i / 29) * Math.PI;
+    return [100 * Math.cos(a), 100 * Math.sin(a), 0];
+  });
+  const focus = rig.rigView(s('corner'), { ...input, corner });
+  assert.ok(Math.abs(focus.look[0]) < 5);
+  const trackside = rig.rigView(s('trackside'), { ...input, corner });
+  assert.ok(trackside.eye[1] > 100, 'outside the curve');
+  assert.deepEqual(trackside.look.slice(0, 2), [0, 0]);
+  // Easing gets there, never past
+  const half = rig.easeView(chase, over, rig.easeShare(0.35, 'helicopter'));
+  assert.ok(half.eye[2] > chase.eye[2] && half.eye[2] < over.eye[2]);
+  // Saved settings are checked
+  assert.deepEqual(rig.parseCameraSettings({ mode: 'nope', distance: 99, pitch: 'x' }), { ...rig.DEFAULT_CAMERA, distance: 3 });
+});
+
+test('phase 4: cars come from Car Data’s approved models or a labelled fallback, never invented pitch or roll', () => {
+  const viewer = readFileSync(new URL('../src/components/track3d/Track3DViewer.tsx', import.meta.url), 'utf8');
+  // Cesium's glTF axis correction is off, so the site's own normalization places the model
+  assert.match(viewer, /upAxis: Cesium\.Axis\.Z/);
+  assert.match(viewer, /forwardAxis: Cesium\.Axis\.X/);
+  assert.match(viewer, /liteModelUrl/);
+  const source = readFileSync(new URL('../src/lib/track3d/playback.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\broll:/);
+});
+
+test('cameras: a chase camera stays outside a car drawn bigger than its true size', () => {
+  const input = { target: { at: [0, 0, 0], heading: 0, slope: 0 }, compare: null, corner: null };
+  const s = { ...rig.DEFAULT_CAMERA, mode: 'chase' };
+  const trueSize = rig.rigView(s, input);
+  const big = rig.rigView(s, { ...input, carScale: 5 });
+  assert.ok(big.eye[1] < trueSize.eye[1] * 4, 'further behind');
+  // Never inside a 4.6 m car drawn 5 times its size
+  assert.ok(Math.abs(big.eye[1]) > (4.6 * 5) / 2);
+});
+
+test('preferred settings: read back checked, anything stale or hand-edited falls back to the defaults', async () => {
+  const prefs = await import('../src/lib/track3d/viewPreferences.ts');
+  assert.deepEqual(prefs.parsePreferences(null), prefs.DEFAULT_PREFERENCES);
+  assert.deepEqual(prefs.parsePreferences('not json'), prefs.DEFAULT_PREFERENCES);
+  const saved = prefs.parsePreferences(JSON.stringify({ camera: { mode: 'chase', follow: 'both' }, cars: { scale: 5, trails: true, labels: 'yes' }, speed: 4, sync: 'time' }));
+  assert.equal(saved.camera.mode, 'chase');
+  assert.equal(saved.camera.follow, 'both');
+  assert.equal(saved.cars.scale, 5);
+  assert.equal(saved.cars.trails, true);
+  assert.equal(saved.cars.labels, prefs.DEFAULT_CAR_DISPLAY.labels);
+  assert.equal(saved.speed, 4);
+  assert.equal(saved.sync, 'time');
+  const odd = prefs.parsePreferences(JSON.stringify({ cars: { scale: 7 }, speed: 3, sync: 'warp' }));
+  assert.equal(odd.cars.scale, 1);
+  assert.equal(odd.speed, 1);
+  assert.equal(odd.sync, 'distance');
+});

@@ -228,6 +228,7 @@ describe('source guards', () => {
       'components/Navigation.tsx', // nav
       'components/SetupsWorkspace.tsx', // setups.drawingDebug (Admins only)
       'components/SuspensionEngineeringView.tsx', // setups.suspensionDrawing
+      'components/track3d/Track3DAnalysis.tsx', // track3d.preferences (saved only when asked)
       'components/CookieConsentProvider.tsx', // removes withdrawn storage
     ]);
     for (const file of files) {

@@ -111,7 +111,6 @@ export default function TelemetryWallControls({
           {check('showWalls', t.showWalls)}
           {check('showCorners', t.showCorners)}
           {check('showReferences', t.showReferences)}
-          {disabled(t.showCars, t.carsLater)}
           {disabled(t.showBoundaries, t.noBoundaries)}
         </div>
         <p className="pt-1 text-[11px] text-muted-foreground">{t.note}</p>

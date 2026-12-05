@@ -1082,8 +1082,8 @@ export default function LapCompare({
             trackName={selectedTrack.fileName}
             trackKey={selectedTrack.name}
             simulator={baseLap.simulator ?? compareLap.simulator ?? 'iracing'}
-            target={{ line: laps3d.target, samples: laps3d.targetSamples, lapTime: formatLapTime(baseLap.lapTime), seconds: lapTimeToSeconds(baseLap.lapTime), driver: baseLap.driverName }}
-            compare={{ line: laps3d.compare, samples: laps3d.compareSamples, lapTime: formatLapTime(compareLap.lapTime), seconds: lapTimeToSeconds(compareLap.lapTime), driver: compareLap.driverName }}
+            target={{ line: laps3d.target, samples: laps3d.targetSamples, lapTime: formatLapTime(baseLap.lapTime), seconds: lapTimeToSeconds(baseLap.lapTime), driver: baseLap.driverName, carKey: baseLap.carKey ?? null, carName: baseLap.carName }}
+            compare={{ line: laps3d.compare, samples: laps3d.compareSamples, lapTime: formatLapTime(compareLap.lapTime), seconds: lapTimeToSeconds(compareLap.lapTime), driver: compareLap.driverName, carKey: compareLap.carKey ?? null, carName: compareLap.carName }}
             areas={areas3d}
             lengthFeet={selectedTrack.lengthFeet ?? null}
             onPick={(pct, area) => {

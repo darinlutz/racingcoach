@@ -15,6 +15,10 @@ import {
 } from '@/lib/track3d/geometry';
 import { wallRuns } from '@/lib/track3d/telemetryWalls';
 import type { Track3dConfig } from '@/lib/track3d/mapServices';
+import type { CarPose } from '@/lib/track3d/playback';
+import { easeShare, easeView, rigView, type CameraSettings, type RigCar, type RigView, type Vec3 } from '@/lib/track3d/cameraRig';
+import { multiply, rotationZ, scaling, type Mat4 } from '@/lib/carModels/matrix';
+import { liteModelUrl } from '@/lib/carModels/modelRules';
 
 // The 3D track engine (docs/track-3d-analysis.md): CesiumJS with the provider layer's imagery and terrain, the laps'
 // driving lines and the track's outline, and the camera. Knows nothing of Lap Compare: it's given lines, so Live
@@ -35,6 +39,24 @@ export type CameraCommand = { kind: 'overview' | 'overhead' | 'focus'; seq: numb
 // alt: a lap point's altitude, so the marker sits on that lap's drawn line (else on the ground)
 export type ViewerMarker = { id: string; lat: number; lon: number; color: string; label?: string; size?: number; alt?: number };
 export type ViewerSegment = { id: string; from: [number, number]; to: [number, number]; color: string };
+// A lap's car (phase 4): where it is (playback.ts's pose, on its drawn line), its approved GLB (the file's address and
+// its normalization into the canonical car frame, src/lib/carModels/matrix.ts) or null for the labelled stand-in box,
+// its display scale (1 is true size), its label and its trail. `dim` draws it faded (its lap doesn't reach here);
+// `hidden` leaves the car itself out (the Driver Perspective camera sits in it)
+export type ViewerCar = {
+  id: string;
+  color: string;
+  pose: CarPose;
+  model: { url: string; normalization: Mat4 } | null;
+  scale: number;
+  label: string | null;
+  trail: { lat: number; lon: number; alt: number }[] | null;
+  dim?: boolean;
+  hidden?: boolean;
+};
+// The camera rig (cameraRig.ts): the settings, and the corner the clock is in as drawn points for Corner Focus and
+// Trackside
+export type ViewerRig = { settings: CameraSettings; corner: { lat: number; lon: number; alt: number }[] | null; carScale: number };
 // A saved view: heading and pitch in degrees, range in meters from the lines' middle (TrackMapConfigurations' default
 // camera)
 export type HomeView = { heading: number; pitch: number; rangeM: number };
@@ -52,6 +74,10 @@ const LINE_WIDTH = 4;
 const FOCUS_WIDTH = 9;
 // How near the pointer (screen pixels) a line or wall point must be to be hovered or clicked
 const HIT_PIXELS = 14;
+// A car stands this far below its line (m): lines float above the surface (LIFT), the cars' wheels are on it
+const CAR_DROP = { flat: 0.35, terrain: 1.2 };
+// The stand-in for a car without an approved model: a GT3-sized box (m), labelled in the page
+const STAND_IN = { length: 4.6, width: 2.0, height: 1.2 };
 
 type Viewer = InstanceType<CesiumModule['Viewer']>;
 type Entity = InstanceType<CesiumModule['Entity']>;
@@ -62,6 +88,11 @@ function bearing(a: LapPoint3D, b: LapPoint3D) {
   const x =
     Math.cos(a.lat * toRad) * Math.sin(b.lat * toRad) - Math.sin(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.cos((b.lon - a.lon) * toRad);
   return Math.atan2(y, x);
+}
+
+// A car's GLB primitive shown or hidden (Cesium's objects are changed in place)
+function showModel(model: { show: boolean }, shown: boolean) {
+  model.show = shown;
 }
 
 type FlyScene = {
@@ -128,6 +159,9 @@ export default function Track3DViewer({
   offset = 0,
   onHover,
   onLineClick,
+  cars = [],
+  rig = null,
+  onCarModel,
   className = '',
 }: {
   lines: ViewerLine[];
@@ -154,6 +188,11 @@ export default function Track3DViewer({
   // The line point under the pointer (within HIT_PIXELS), or null; and a click on one
   onHover?: (hit: ViewerHit | null) => void;
   onLineClick?: (hit: ViewerHit) => void;
+  cars?: ViewerCar[];
+  // The camera mode's rig; null or Free Look leaves the camera to the user
+  rig?: ViewerRig | null;
+  // A car's GLB loaded or failed (the page then says so and shows the stand-in)
+  onCarModel?: (carId: string, state: 'ready' | 'failed') => void;
   className?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -183,7 +222,17 @@ export default function Track3DViewer({
   const wallPrimitives = useRef<unknown[]>([]);
   // The terrain under each line's drawn points (m), so a wall's foot never sinks into the ground
   const [wallGround, setWallGround] = useState<Map<string, number[]>>(new Map());
+  // The cars: each one's GLB primitive (by its file's address), its stand-in box, label and trail entities, and where
+  // it was last drawn (for the camera rig)
+  const carModels = useRef(new Map<string, { url: string; model: { show: boolean; modelMatrix: unknown; isDestroyed(): boolean; destroy(): void } | null; failed: boolean }>());
+  const carPlaced = useRef(new Map<string, RigCar & { world: InstanceType<CesiumModule['Cartesian3']> }>());
+  const carModelRef = useRef(onCarModel);
+  const [modelsLoaded, setModelsLoaded] = useState(0);
+  const rigRef = useRef(rig);
+  const rigCornerRef = useRef<InstanceType<CesiumModule['Cartesian3']>[] | null>(null);
   useEffect(() => {
+    carModelRef.current = onCarModel;
+    rigRef.current = rig;
     hoverRef.current = onHover;
     lineClickRef.current = onLineClick;
     statusRef.current = onStatus;
@@ -539,7 +588,7 @@ export default function Track3DViewer({
 
     lineTargets.current = targets;
     for (const [id, entity] of entities.current) {
-      if (!seen.has(id) && !id.startsWith('marker:') && !id.startsWith('segment:')) {
+      if (!seen.has(id) && !id.startsWith('marker:') && !id.startsWith('segment:') && !id.startsWith('car:')) {
         viewer.entities.remove(entity);
         entities.current.delete(id);
       }
@@ -683,6 +732,262 @@ export default function Track3DViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, walls, wallGround, exaggeration, base, terrain, mode, offset, lines]);
 
+
+  // The cars' GLB models: loaded once per file (the lighter copy, without textures, docs/car-models.md), tinted with
+  // their lap's color, removed when no car wants them. Cesium's own glTF axis correction is turned off (Z up, X
+  // forward), so the model's normalization alone brings it into the canonical car frame, as in Lap Compare's 3D view
+  const modelKey = cars.map((c) => `${c.id}=${c.model?.url ?? ''}`).join('|');
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!ready || !viewer || !Cesium) return;
+    const wanted = new Map(cars.filter((c) => c.model).map((c) => [c.id, c]));
+    for (const [id, entry] of carModels.current) {
+      if (wanted.get(id)?.model?.url === entry.url) continue;
+      if (entry.model && !entry.model.isDestroyed()) viewer.scene.primitives.remove(entry.model);
+      carModels.current.delete(id);
+    }
+    for (const [id, car] of wanted) {
+      if (carModels.current.has(id) || !car.model) continue;
+      const url = car.model.url;
+      const entry: { url: string; model: { show: boolean; modelMatrix: unknown; isDestroyed(): boolean; destroy(): void } | null; failed: boolean } = { url, model: null, failed: false };
+      carModels.current.set(id, entry);
+      const color = Cesium.Color.fromCssColorString(car.color);
+      Cesium.Model.fromGltfAsync({
+        url: liteModelUrl(url),
+        upAxis: Cesium.Axis.Z,
+        forwardAxis: Cesium.Axis.X,
+        color,
+        colorBlendMode: Cesium.ColorBlendMode.MIX,
+        colorBlendAmount: 0.55,
+        silhouetteColor: color,
+        silhouetteSize: 1,
+        show: false,
+      })
+        .then((model) => {
+          if (viewer.isDestroyed() || carModels.current.get(id) !== entry) {
+            model.destroy();
+            return;
+          }
+          entry.model = viewer.scene.primitives.add(model);
+          setModelsLoaded((n) => n + 1);
+          carModelRef.current?.(id, 'ready');
+        })
+        .catch(() => {
+          entry.failed = true;
+          setModelsLoaded((n) => n + 1);
+          carModelRef.current?.(id, 'failed');
+        });
+    }
+    // cars is read for its models only; modelKey says what they are
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, modelKey]);
+
+  // The cars where the clock puts them: the model (or the stand-in box) at the car's drawn position, turned to its
+  // heading and pitched up or down its line's slope (lap files have no Pitch or Roll, so never rolled), at its display
+  // scale; its label above it and its trail behind it
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!ready || !viewer || !Cesium) return;
+    const { flat, heightOf } = drawing();
+    const drop = Math.max(0, offset) + (terrain === 'on' ? CAR_DROP.terrain : CAR_DROP.flat);
+    const seen = new Set<string>();
+    const placed = new Map<string, RigCar & { world: InstanceType<CesiumModule['Cartesian3']> }>();
+    const entity = (id: string, make: () => object) => {
+      seen.add(id);
+      const existing = entities.current.get(id);
+      if (existing) return existing;
+      const created = viewer.entities.add(make() as never);
+      entities.current.set(id, created);
+      return created;
+    };
+    for (const car of cars) {
+      const { pose } = car;
+      // On its line, never under the ground: a line without altitude (an approximate one) lies flat at the track's
+      // reference height, which terrain can be above, so the car stands on the terrain loaded there instead
+      const ground = flat || terrain !== 'on' ? undefined : viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(pose.lon, pose.lat));
+      let height = heightOf(pose) - drop;
+      if (ground !== undefined && Number.isFinite(ground) && (height < ground || !Number.isFinite(pose.alt))) height = ground;
+      if (flat) height = Math.max(height, 0);
+      const world = Cesium.Cartesian3.fromDegrees(pose.lon, pose.lat, height);
+      const pitch = flat ? 0 : Math.atan(pose.slope * exaggeration);
+      placed.set(car.id, { at: [0, 0, 0], heading: pose.heading, slope: Math.tan(pitch), world });
+      const scale = Math.max(1, car.scale);
+      const alpha = car.dim ? 0.35 : 1;
+      const color = Cesium.Color.fromCssColorString(car.color);
+      // The car's pose as a matrix: east-north-up at its position, turned from east to its heading, pitched about its
+      // left axis (nose up is a negative turn about +Y), scaled
+      const enu = Cesium.Matrix4.toArray(Cesium.Transforms.eastNorthUpToFixedFrame(world)) as Mat4;
+      const [cp, sp] = [Math.cos(-pitch), Math.sin(-pitch)];
+      const rotY: Mat4 = [cp, 0, -sp, 0, 0, 1, 0, 0, sp, 0, cp, 0, 0, 0, 0, 1];
+      const pose4 = multiply(enu, multiply(rotationZ(90 - pose.heading), multiply(rotY, scaling(scale))));
+      const glb = carModels.current.get(car.id);
+      const hasModel = !!glb?.model && !glb.failed && !!car.model;
+      if (glb?.model && car.model) {
+        glb.model.modelMatrix = Cesium.Matrix4.fromArray(multiply(pose4, car.model.normalization));
+        showModel(glb.model, !car.hidden);
+        (glb.model as unknown as { color: unknown }).color = color.withAlpha(alpha);
+      }
+      // The stand-in: shown while there's no model (none approved, still loading, or it failed)
+      const boxId = `car:${car.id}:box`;
+      if (!hasModel && !car.hidden) {
+        const centre = Cesium.Matrix4.multiplyByPoint(
+          Cesium.Matrix4.fromArray(pose4),
+          new Cesium.Cartesian3(0, 0, STAND_IN.height / 2),
+          new Cesium.Cartesian3()
+        );
+        const hpr = new Cesium.HeadingPitchRoll(Cesium.Math.toRadians(pose.heading - 90), pitch, 0);
+        const box = entity(boxId, () => ({
+          box: { dimensions: new Cesium.Cartesian3(STAND_IN.length, STAND_IN.width, STAND_IN.height), material: color, outline: true, outlineColor: Cesium.Color.WHITE },
+        }));
+        box.position = new Cesium.ConstantPositionProperty(centre);
+        box.orientation = new Cesium.ConstantProperty(Cesium.Transforms.headingPitchRollQuaternion(centre, hpr));
+        if (box.box) {
+          box.box.dimensions = new Cesium.ConstantProperty(new Cesium.Cartesian3(STAND_IN.length * scale, STAND_IN.width * scale, STAND_IN.height * scale));
+          box.box.material = new Cesium.ColorMaterialProperty(color.withAlpha(0.85 * alpha));
+        }
+      }
+      // A dot that stays visible from far off, and the label
+      const markId = `car:${car.id}:mark`;
+      const top = Cesium.Cartesian3.fromDegrees(pose.lon, pose.lat, height + STAND_IN.height * scale + 0.5);
+      const mark = entity(markId, () => ({
+        point: { pixelSize: 9, color, outlineColor: Cesium.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        label: {
+          text: '',
+          font: '600 12px system-ui, sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.fromCssColorString('#0b0d10'),
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          // The second car's label goes under its dot, so two cars side by side don't write over each other
+          pixelOffset: new Cesium.Cartesian2(0, car.id === 'compare' ? 18 : -18),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      }));
+      mark.position = new Cesium.ConstantPositionProperty(top);
+      if (mark.point) {
+        mark.point.show = new Cesium.ConstantProperty(!car.hidden);
+        mark.point.color = new Cesium.ConstantProperty(color.withAlpha(alpha));
+      }
+      if (mark.label) {
+        mark.label.show = new Cesium.ConstantProperty(!!car.label && !car.hidden);
+        mark.label.text = new Cesium.ConstantProperty(car.label ?? '');
+      }
+      // The trail: the path it drove in the last few seconds, on its line
+      if (car.trail && car.trail.length > 1) {
+        const positions = Cesium.Cartesian3.fromDegreesArrayHeights(car.trail.flatMap((p) => [p.lon, p.lat, heightOf(p) + 0.2]));
+        const trail = entity(`car:${car.id}:trail`, () => ({
+          polyline: { positions, width: 8, arcType: Cesium.ArcType.NONE, material: new Cesium.PolylineGlowMaterialProperty({ color, glowPower: 0.25 }) },
+        }));
+        if (trail.polyline) trail.polyline.positions = new Cesium.ConstantProperty(positions);
+      }
+    }
+    for (const [id, e] of entities.current) {
+      if (id.startsWith('car:') && !seen.has(id)) {
+        viewer.entities.remove(e);
+        entities.current.delete(id);
+      }
+    }
+    for (const [id, entry] of carModels.current) {
+      if (entry.model && !cars.some((c) => c.id === id && !c.hidden)) showModel(entry.model, false);
+    }
+    carPlaced.current = placed;
+    viewer.scene.requestRender();
+    // drawing() follows these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, cars, modelsLoaded, exaggeration, base, terrain, mode, offset, lines]);
+
+  // The corner the rig frames, as world positions on the lines' drawn heights
+  const rigCorner = rig?.corner ?? null;
+  useEffect(() => {
+    const Cesium = cesiumRef.current;
+    if (!ready || !Cesium || !rigCorner || rigCorner.length < 2) {
+      rigCornerRef.current = null;
+      return;
+    }
+    const { heightOf } = drawing();
+    rigCornerRef.current = rigCorner.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, heightOf(p)));
+    // drawing() follows these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, rigCorner, exaggeration, base, terrain, mode, offset]);
+
+  // The camera rig: every frame while a camera mode other than Free Look is on (and the scene is 3D), the camera eases
+  // towards the mode's view of the cars (cameraRig.ts). The user's own controls are off meanwhile; Free Look gives them
+  // back and leaves the camera where it is
+  const rigMode = rig?.settings.mode ?? 'free';
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!ready || !viewer || !Cesium) return;
+    const controller = viewer.scene.screenSpaceCameraController;
+    const driving = rigMode !== 'free' && mode !== 'satellite2d';
+    controller.enableInputs = !driving;
+    if (!driving) return;
+    let frame = 0;
+    let last = performance.now();
+    let current: RigView | null = null;
+    // The local frame everything is worked out in: east-north-up at the lines' middle
+    const origin = centerRef.current ?? viewer.camera.positionWC.clone();
+    const toWorld = Cesium.Transforms.eastNorthUpToFixedFrame(origin);
+    const toLocal = Cesium.Matrix4.inverseTransformation(toWorld, new Cesium.Matrix4());
+    const local = (p: InstanceType<CesiumModule['Cartesian3']>): Vec3 => {
+      const q = Cesium.Matrix4.multiplyByPoint(toLocal, p, new Cesium.Cartesian3());
+      return [q.x, q.y, q.z];
+    };
+    const world = (v: Vec3) => Cesium.Matrix4.multiplyByPoint(toWorld, new Cesium.Cartesian3(v[0], v[1], v[2]), new Cesium.Cartesian3());
+    const worldDir = (v: Vec3) => Cesium.Matrix4.multiplyByPointAsVector(toWorld, new Cesium.Cartesian3(v[0], v[1], v[2]), new Cesium.Cartesian3());
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      if (viewer.isDestroyed()) return;
+      const settings = rigRef.current?.settings;
+      if (!settings) return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const car = (id: string): RigCar | null => {
+        const c = carPlaced.current.get(id);
+        return c ? { at: local(c.world), heading: c.heading, slope: c.slope } : null;
+      };
+      const want = rigView(settings, {
+        target: car('target'),
+        compare: car('compare'),
+        corner: rigCornerRef.current?.map(local) ?? null,
+        carScale: rigRef.current?.carScale ?? 1,
+      });
+      if (!want) return;
+      if (!current) {
+        const eye = local(viewer.camera.positionWC);
+        const dir = viewer.camera.directionWC;
+        const ahead = local(Cesium.Cartesian3.add(viewer.camera.positionWC, Cesium.Cartesian3.multiplyByScalar(dir, 200, new Cesium.Cartesian3()), new Cesium.Cartesian3()));
+        current = { eye, look: ahead, up: want.up };
+      }
+      const next = easeView(current, want, easeShare(dt, settings.mode));
+      const moved = Math.hypot(next.eye[0] - current.eye[0], next.eye[1] - current.eye[1], next.eye[2] - current.eye[2]) + Math.hypot(next.look[0] - current.look[0], next.look[1] - current.look[1], next.look[2] - current.look[2]);
+      current = next;
+      if (moved < 0.002) return;
+      const eyeW = world(next.eye);
+      const direction = Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(world(next.look), eyeW, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+      const upHint = Cesium.Cartesian3.normalize(worldDir(next.up), new Cesium.Cartesian3());
+      const right = Cesium.Cartesian3.cross(direction, upHint, new Cesium.Cartesian3());
+      if (Cesium.Cartesian3.magnitude(right) < 1e-6) return;
+      Cesium.Cartesian3.normalize(right, right);
+      const up = Cesium.Cartesian3.cross(right, direction, new Cesium.Cartesian3());
+      viewer.camera.setView({ destination: eyeW, orientation: { direction, up } });
+      viewer.scene.requestRender();
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (!viewer.isDestroyed()) controller.enableInputs = true;
+    };
+  }, [ready, rigMode, mode]);
+
+  // The models go with the viewer
+  useEffect(() => {
+    const owned = carModels.current;
+    return () => owned.clear();
+  }, []);
+
   // Camera commands
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -699,6 +1004,7 @@ export default function Track3DViewer({
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!ready || !viewer || !Cesium || !focus || !grounded) return;
+    if (rigRef.current && rigRef.current.settings.mode !== 'free') return;
     const lift = terrain === 'on' ? LIFT.terrain : LIFT.flat;
     flyTo(Cesium, viewer, 'focus', 1.2, { lines, focus, model, exaggeration, base, lift });
     // Only a new area (or the ground becoming known) moves the camera

@@ -1,28 +1,57 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
+import { Camera, ChevronDown, ChevronUp, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { useUnits } from '@/components/UnitsProvider';
 import { BASE_LAP_COLOR, COMPARE_LAP_COLOR } from '@/lib/lapCharts';
-import type { LapSamples } from '@/lib/lapData';
+import { lapHeadings, type LapSamples } from '@/lib/lapData';
+import { formatSpeed } from '@/lib/units';
+import { useCarModel, type CarModelState } from '@/lib/carModels/carModelClient';
+import { normalizationMatrix } from '@/lib/carModels/matrix';
 import { transformer } from '@/lib/track3d/calibration';
-import { approximateLine, calibratedLine, clampExaggeration, type LapLine3D } from '@/lib/track3d/geometry';
+import { approximateLine, calibratedLine, clampExaggeration, stretch, type LapLine3D } from '@/lib/track3d/geometry';
+import { gapBetween, trailPoints, type CarPose, type PlaybackLap } from '@/lib/track3d/playback';
+import { parsePreferences, PREFERENCES_KEY, type CarDisplay, type Track3dPreferences } from '@/lib/track3d/viewPreferences';
+import type { CameraSettings } from '@/lib/track3d/cameraRig';
 import { servicesForTrack, type Track3dTrackConfig } from '@/lib/track3d/trackMapView';
 import { lapChannels3D, timeDeltas, type WallMode } from '@/lib/track3d/telemetryWalls';
 import { webglAvailable } from './cesiumLoader';
 import { AVAILABLE_MODES, MAP_MODES, type MapMode } from './providers';
-import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerHit, type ViewerLine, type ViewerStatus } from './Track3DViewer';
+import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerCar, type ViewerHit, type ViewerLine, type ViewerRig, type ViewerStatus } from './Track3DViewer';
 import TelemetryWallControls, { DEFAULT_WALL_SETTINGS, type WallSettings } from './TelemetryWallControls';
 import { useTelemetryWalls } from './useTelemetryWalls';
 import TrackHoverTooltip from './TrackHoverTooltip';
+import { usePlayback } from './usePlayback';
+import PlaybackControls from './PlaybackControls';
+import CameraControls, { CameraModeBar } from './CameraControls';
 
 // Lap Compare's 3D Track Analysis section (docs/track-3d-analysis.md): the toolbar, the viewport and its floating lap
 // panel around the 3D engine (Track3DViewer). It takes the laps Lap Compare already analyzed, so nothing is picked
 // again. Nothing heavy loads until Open 3D view is pressed: CesiumJS, imagery tiles and terrain are fetched only then.
 
 // line: the lap's own positions (null without them); samples: the lap (its walls, and the approximate line on the
-// centerline); driver: who drove it
-export type Track3DLap = { line: LapLine3D | null; samples: LapSamples; lapTime: string; seconds: number; driver: string };
+// centerline); driver: who drove it; carKey/carName: the car, for its approved 3D model (docs/car-models.md)
+export type Track3DLap = {
+  line: LapLine3D | null;
+  samples: LapSamples;
+  lapTime: string;
+  seconds: number;
+  driver: string;
+  carKey?: string | null;
+  carName?: string | null;
+};
+
+// How long a car's trail is (s)
+const TRAIL_SECONDS = 4;
+
+function readPreferences(): Track3dPreferences {
+  try {
+    return parsePreferences(window.localStorage.getItem(PREFERENCES_KEY));
+  } catch {
+    return parsePreferences(null);
+  }
+}
 export type Track3DArea = { name: string; start: number; end: number };
 
 const HEIGHTS = { small: 'h-[22rem]', medium: 'h-[34rem]', large: 'h-[48rem]' } as const;
@@ -93,6 +122,15 @@ export default function Track3DAnalysis({
   const [hover, setHover] = useState<ViewerHit | null>(null);
   const [picked, setPicked] = useState<{ pct: number; area: string | null } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const units = useUnits();
+  // The camera, the cars' display and playback start from the preferred settings saved in this browser, if any
+  const [preferences] = useState(readPreferences);
+  const [cameraSettings, setCameraSettings] = useState<CameraSettings>(preferences.camera);
+  const [carDisplay, setCarDisplay] = useState<CarDisplay>(preferences.cars);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  // Each car's GLB as the viewer found it (a model that failed to load shows the stand-in)
+  const [modelLoad, setModelLoad] = useState<Record<string, 'ready' | 'failed'>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -175,7 +213,121 @@ export default function Track3DAnalysis({
     [focusStart, focusEnd]
   );
 
-  const command = (kind: CameraCommand['kind']) => setCamera((c) => ({ kind, seq: (c?.seq ?? 0) + 1 }));
+  // The saved views (whole track, overhead, focus area) are Free Look's: pressing one hands the camera back to the user
+  const command = (kind: CameraCommand['kind']) => {
+    setCameraSettings((c) => ({ ...c, mode: 'free' }));
+    setCamera((c) => ({ kind, seq: (c?.seq ?? 0) + 1 }));
+  };
+
+  // Playback (phase 4): each lap's drawn line with its own samples' times, lap positions, speeds and headings. The
+  // heading is the lap's own Yaw on its own (calibrated) line; the approximate line uses the direction of travel
+  const targetHeadings = useMemo(() => lapHeadings(targetSamples), [targetSamples]);
+  const compareHeadings = useMemo(() => lapHeadings(compareSamples), [compareSamples]);
+  const rotation = precise && transform ? transform.rotationDeg : 0;
+  const playbackLaps = useMemo(() => {
+    const make = (id: 'target' | 'compare'): PlaybackLap | null => {
+      const drawn = lines.find((l) => l.id === id);
+      if (!drawn) return null;
+      const channels = id === 'target' ? targetChannels : compareChannels;
+      const samples = id === 'target' ? targetSamples : compareSamples;
+      return {
+        line: drawn.line,
+        times: channels.times,
+        pcts: channels.pcts,
+        speeds: samples.speeds,
+        headings: id === 'target' ? targetHeadings : compareHeadings,
+        headingOffsetDeg: rotation,
+      };
+    };
+    return { target: make('target'), compare: make('compare') };
+  }, [lines, targetChannels, compareChannels, targetSamples, compareSamples, targetHeadings, compareHeadings, rotation]);
+  // The clock runs on the Target lap's timeline, or the Compare lap's when the Target lap has no line
+  const referenceId: 'target' | 'compare' = playbackLaps.target ? 'target' : 'compare';
+  const playback = usePlayback({
+    reference: playbackLaps.target ?? playbackLaps.compare,
+    other: playbackLaps.target ? playbackLaps.compare : null,
+    areas,
+    initial: { speed: preferences.speed, sync: preferences.sync },
+  });
+  const poses: Record<'target' | 'compare', CarPose | null> =
+    referenceId === 'target'
+      ? { target: playback.poses.reference, compare: playback.poses.other }
+      : { target: null, compare: playback.poses.reference };
+  const rawGap = gapBetween(playback.state.sync, poses.target, poses.compare, lapLengthM);
+
+  // The cars: each lap's approved 3D model, or the stand-in
+  const targetModel = useCarModel({ carKey: target.carKey, carName: target.carName });
+  const compareModel = useCarModel({ carKey: compare.carKey, carName: compare.carName });
+  const modelOf = (state: CarModelState) =>
+    state.status === 'ready' ? { url: state.model.url, normalization: normalizationMatrix(state.model.normalization, state.model.rawBounds) } : null;
+  const targetGlb = useMemo(() => modelOf(targetModel), [targetModel]);
+  const compareGlb = useMemo(() => modelOf(compareModel), [compareModel]);
+  const driving = cameraSettings.mode === 'driver' && mode !== 'satellite2d';
+  const drivenBy = cameraSettings.follow === 'compare' ? 'compare' : 'target';
+  const viewerCars: ViewerCar[] = [];
+  if (carDisplay.show) {
+    for (const [id, color, pose, lap, glb, playbackLap] of [
+      ['target', BASE_LAP_COLOR, poses.target, target, targetGlb, playbackLaps.target],
+      ['compare', COMPARE_LAP_COLOR, poses.compare, compare, compareGlb, playbackLaps.compare],
+    ] as const) {
+      if (!pose || !playbackLap || !(id === 'target' ? showTarget : showCompare)) continue;
+      const parts = [carDisplay.labels ? lap.driver : null, carDisplay.speeds && Number.isFinite(pose.speed) ? formatSpeed(pose.speed, units, 0) : null].filter(Boolean);
+      viewerCars.push({
+        id,
+        color,
+        pose,
+        model: glb,
+        scale: carDisplay.scale,
+        label: parts.length ? parts.join(' · ') : null,
+        trail: carDisplay.trails ? trailPoints(playbackLap, pose.t, TRAIL_SECONDS) : null,
+        dim: pose.state === 'outside',
+        hidden: driving && drivenBy === id,
+      });
+    }
+  }
+  // The corner the cameras frame: the one the clock is in, else the next, on the reference lap's drawn line
+  const cornerName = playback.corner?.name ?? null;
+  const referenceLine = (referenceId === 'target' ? playbackLaps.target : playbackLaps.compare)?.line ?? null;
+  const rigCorner = useMemo(() => {
+    const area = cornerName ? areas.find((a) => a.name === cornerName) : null;
+    if (!area || !referenceLine) return null;
+    const pts = stretch(referenceLine, area.start, area.end);
+    return pts.length > 1 ? pts : null;
+  }, [cornerName, areas, referenceLine]);
+  const carScale = carDisplay.scale;
+  const rig = useMemo<ViewerRig>(() => ({ settings: cameraSettings, corner: rigCorner, carScale }), [cameraSettings, rigCorner, carScale]);
+  const savePreferences = () => {
+    try {
+      window.localStorage.setItem(
+        PREFERENCES_KEY,
+        JSON.stringify({ camera: cameraSettings, cars: carDisplay, speed: playback.state.speed, sync: playback.state.sync })
+      );
+      setSaved(true);
+    } catch {
+      setSaved(false);
+    }
+  };
+  // What the page says about the cars: stand-ins, models loading or failed, where a lap's car is held, the scale and
+  // the models' credits
+  const carNotes: string[] = [];
+  const credits: string[] = [];
+  if (carDisplay.show) {
+    for (const [id, state, pose] of [
+      ['target', targetModel, poses.target],
+      ['compare', compareModel, poses.compare],
+    ] as const) {
+      if (!pose) continue;
+      const lap = t.legend[id];
+      if (state.status === 'ready') {
+        if (modelLoad[id] === 'failed') carNotes.push(fmt(t.cars.failed, { lap }));
+        else if (modelLoad[id] !== 'ready') carNotes.push(fmt(t.cars.loading, { lap }));
+        else if (state.model.attribution && !credits.includes(state.model.attribution)) credits.push(state.model.attribution);
+      } else if (state.status === 'loading') carNotes.push(fmt(t.cars.loading, { lap }));
+      else carNotes.push(fmt(t.cars.standIn, { lap }));
+      if (pose.state === 'outside') carNotes.push(fmt(t.playback.outside, { lap }));
+      else if (pose.state === 'finished') carNotes.push(fmt(t.playback.finished, { lap }));
+    }
+  }
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -264,8 +416,8 @@ export default function Track3DAnalysis({
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5" role="group" aria-label={t.camera.label}>
-              <span className="tele-label mr-1">{t.camera.label}</span>
+            <div className="flex items-center gap-1.5" role="group" aria-label={t.cameras.views}>
+              <span className="tele-label mr-1">{t.cameras.views}</span>
               <button type="button" onClick={() => command('overview')} className={button(false)}>
                 {t.camera.overview}
               </button>
@@ -352,6 +504,48 @@ export default function Track3DAnalysis({
             )}
           </div>
 
+          {/* Playback, the camera mode and the cars */}
+          <div className="space-y-2 rounded-lg border border-border bg-card px-3 py-2">
+            <PlaybackControls
+              state={playback.state}
+              duration={playback.duration}
+              corners={playback.corners}
+              lapLengthM={lapLengthM}
+              refPct={(referenceId === 'target' ? poses.target : poses.compare)?.pct ?? 0}
+              gap={rawGap}
+              actions={playback.actions}
+            />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-2">
+              <CameraModeBar settings={cameraSettings} onChange={setCameraSettings} disabled={mode === 'satellite2d'} />
+              <button
+                type="button"
+                onClick={() => setCameraOpen((v) => !v)}
+                aria-expanded={cameraOpen}
+                className={`${button(cameraOpen)} ml-auto flex items-center gap-1`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                {cameraOpen ? t.cameras.close : t.cameras.adjust}
+              </button>
+            </div>
+            {mode === 'satellite2d' && <p className="text-[11px] text-muted-foreground">{t.cameras.only3d}</p>}
+            {cameraOpen && (
+              <CameraControls
+                camera={cameraSettings}
+                onCamera={(next) => {
+                  setCameraSettings(next);
+                  setSaved(false);
+                }}
+                cars={carDisplay}
+                onCars={(next) => {
+                  setCarDisplay(next);
+                  setSaved(false);
+                }}
+                onSave={savePreferences}
+                saved={saved}
+              />
+            )}
+          </div>
+
           {/* The viewport */}
           <div ref={stage} className={`relative overflow-hidden rounded-lg border border-border bg-[#0b0d10] ${fullscreen ? 'h-screen' : HEIGHTS[height]}`}>
             {config && services && outline !== undefined && lines.length > 0 && (
@@ -374,6 +568,9 @@ export default function Track3DAnalysis({
                 camera={camera}
                 home={config.trackMap?.camera ?? null}
                 onStatus={setStatus}
+                cars={viewerCars}
+                rig={rig}
+                onCarModel={(id, state) => setModelLoad((m) => ({ ...m, [id]: state }))}
               />
             )}
             {(!config || outline === undefined || status.phase === 'loading') && (
@@ -463,6 +660,24 @@ export default function Track3DAnalysis({
                 {walls.legend.lines.map((line) => (
                   <p key={line} className="text-slate-300">
                     {line}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {/* The cars: what's shown for each, where it's held, the display scale and the models' credits */}
+            {carDisplay.show && (carNotes.length > 0 || credits.length > 0 || carDisplay.scale !== 1 || cornerName) && (
+              <div className="absolute top-3 right-3 z-10 max-w-xs space-y-0.5 rounded-lg border border-white/10 bg-black/60 px-3 py-2 text-[11px] leading-snug text-slate-100 shadow-xl backdrop-blur">
+                {cornerName && cameraSettings.mode !== 'free' && <p className="font-semibold">{fmt(t.playback.corner, { name: cornerName })}</p>}
+                {carDisplay.scale !== 1 && <p className="text-amber-200">{fmt(t.cars.scaleNote, { n: carDisplay.scale.toLocaleString(locale) })}</p>}
+                {carNotes.map((n) => (
+                  <p key={n} className="text-slate-300">
+                    {n}
+                  </p>
+                ))}
+                {credits.map((credit) => (
+                  <p key={credit} className="text-slate-400">
+                    {fmt(dictionary.setups.carModels.credit, { credit })}
                   </p>
                 ))}
               </div>

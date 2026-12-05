@@ -11,6 +11,7 @@ import { TRACK_POSITION_RULE } from './trackPositions';
 import { checkedAnswer, languageCheck, type LanguageCheck } from './answerChecks';
 import { DEFAULT_UNITS, DISTANCE_NAME, DISTANCE_UNIT, distanceFromMeters, roundLineOffset, SPEED_UNIT, type Units } from './units';
 import { chatModel } from '@/lib/aiModels';
+import { checkedReferences, withoutFindingIds, type FindingFact, type SummaryReference } from '@/lib/track3d/findingSchema';
 
 // The variety rule's words for the driver's earlier summaries (src/lib/coachingGuidance.ts)
 const RECENT_SUMMARIES = 'You wrote these summaries for this driver at this track recently.';
@@ -139,8 +140,32 @@ const lapSummaryPrompt = (track: string, units: Units) =>
   'no headings, area labels, lists, or markdown, and do not invent data that is not in the comparison or the tool results. ' +
   brakeChangeRule(units);
 
+// With 3D Track Analysis (docs/track-3d-analysis.md, phase 6): the measured findings, each with an ID, and each
+// paragraph's references to them, so the page can show the evidence on the 3D map
+// With 3D Track Analysis's findings, the summary comes as its paragraphs, each with its focus area and the findings
+// it's based on, so the page can show each paragraph's evidence on the 3D map
+const lapSummaryParagraphsSchema = z.object({
+  paragraphs: z
+    .array(
+      z.object({
+        area: z.string().describe("The paragraph's focus area name, exactly as in the comparison"),
+        text: z.string().describe('The paragraph: 1 or 2 short sentences of plain prose'),
+        findings: z.array(z.string()).describe('IDs of the findings (F1, F2, ...) this paragraph is based on, at most 3'),
+      })
+    )
+    .describe('The summary: 3 or 4 paragraphs, one per focus area'),
+});
+type SummaryParagraph = { area: string; text: string; findings: string[] };
+
+const FINDINGS_RULE =
+  ' After the braking advice comes a "Findings" list: things measured on the two laps, each with an ID (F1, F2, ...) and ' +
+  'its focus area. Write each paragraph as its own entry in paragraphs, with its focus area, and base it on findings of ' +
+  'that area where there are any, listing their IDs (at most 3, of that area only) in its findings, or none. Use only ' +
+  'the IDs listed, never make one up, and never put an ID in the text.';
+
 // Coaching summary of a Lap Compare result, written for the Compare lap. lines are the focus areas' driving
-// lines for the analyze_driving_line tool, and areaNames every focus area in the comparison.
+// lines for the analyze_driving_line tool, and areaNames every focus area in the comparison. findings: 3D Track
+// Analysis's measured findings (findings.ts), for the paragraphs' references; none, and there are no references.
 export async function summarizeLapComparison(
   comparison: string,
   track: string,
@@ -149,28 +174,53 @@ export async function summarizeLapComparison(
   lines: LapDrivingLine[] = [],
   areaNames: string[] = lines.map((l) => l.area),
   // The driver's latest summaries of this kind at this track (lapSummaryHistory.ts), not to be written the same way
-  recent: string[] = []
-): Promise<string> {
+  recent: string[] = [],
+  findings: FindingFact[] = []
+): Promise<{ summary: string; references: SummaryReference[] }> {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY is not configured');
   }
 
+  const withFindings = findings.length > 0;
   const agent = createAgent({
     model: await chatModel('lapSummary', 0.5),
     tools: [analyzeDrivingLineTool(lines, areaNames, units)],
     systemPrompt:
-      lapSummaryPrompt(track, units) + LAP_TIME_RULE + LAP_ANALYSIS_METHOD + varietyRule(recent, RECENT_SUMMARIES) + aiLanguageRule(language),
-    responseFormat: lapSummarySchema,
+      lapSummaryPrompt(track, units) +
+      (withFindings ? FINDINGS_RULE : '') +
+      LAP_TIME_RULE +
+      LAP_ANALYSIS_METHOD +
+      varietyRule(recent, RECENT_SUMMARIES) +
+      aiLanguageRule(language),
+    responseFormat: withFindings ? lapSummaryParagraphsSchema : lapSummarySchema,
   });
-  const result = await agent.invoke({ messages: [{ role: 'user', content: comparison }] }, { recursionLimit: 20 });
-  return checkedAnswer(
-    result.structuredResponse.summary.trim(),
+  // The answer as text (paragraphs separated by a blank line), and the paragraphs' references when there are findings
+  const read = (response: unknown) => {
+    if (!withFindings) return { text: (response as { summary: string }).summary.trim(), references: [] as unknown[] };
+    const paragraphs = ((response as { paragraphs?: SummaryParagraph[] }).paragraphs ?? []).filter((p) => p.text?.trim());
+    return {
+      // IDs the model wrote into the text anyway, as "(F3)" or "[F3, F4]", are taken out
+      text: paragraphs.map((p) => withoutFindingIds(p.text).trim()).join('\n\n'),
+      references: paragraphs.map((p) => ({ area: p.area, findings: p.findings })),
+    };
+  };
+  const content = withFindings ? `${comparison}\n\nFindings:\n${findings.map((f) => f.text).join('\n')}` : comparison;
+  const result = await agent.invoke({ messages: [{ role: 'user', content }] }, { recursionLimit: 20 });
+  const first = read(result.structuredResponse);
+  let references = first.references;
+  const summary = await checkedAnswer(
+    first.text,
     async (feedback) => {
       const rewritten = await agent.invoke({ messages: [...result.messages, { role: 'user', content: feedback }] }, { recursionLimit: 20 });
-      return rewritten.structuredResponse.summary.trim();
+      const again = read(rewritten.structuredResponse);
+      references = again.references;
+      return again.text;
     },
     await languageCheck(language, [track, ...areaNames])
   );
+  // Each paragraph's references only when it still names its area (the language check may have dropped sentences)
+  const paragraphTexts = summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return { summary, references: checkedReferences(references, findings, paragraphTexts) };
 }
 
 const MULTI_LAP_PROMPT_TEMPLATE = ChatPromptTemplate.fromMessages([

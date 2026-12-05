@@ -5,7 +5,10 @@
 // changes enough, so the braking and throttle transitions are never smoothed away.
 //
 // Positions are the lap file's Lat/Lon (iRacing's own; ACC and AC laps' world coordinates are placed on the earth by
-// the server before the file reaches the page, src/lib/worldPositions.ts). Nothing here moves a point to fit imagery.
+// the server before the file reaches the page, src/lib/worldPositions.ts). Nothing here moves a lap's sample to fit
+// imagery: a track's calibration (calibration.ts) is applied to a copy of the drawn line (`calibratedLine`).
+
+import { transformer, type MapTransform } from './calibration.ts';
 
 export type LapPoint3D = {
   // Index of the lap sample this point is, so a pick on the line finds the sample itself
@@ -23,7 +26,9 @@ export type LapPoint3D = {
   gear: number;
 };
 
-export type LapLine3D = { points: LapPoint3D[]; hasAltitude: boolean; lengthMeters: number };
+// approximate: placed on the track's centerline by lap position (`approximateLine`), not the lap's own positions, so
+// never shown as a precise line
+export type LapLine3D = { points: LapPoint3D[]; hasAltitude: boolean; lengthMeters: number; approximate?: boolean };
 
 // What the geometry needs of LapSamples (structural, so tests can pass plain arrays)
 export type LapSamplesLike = {
@@ -172,4 +177,65 @@ export function boundsOf(points: { lat: number; lon: number }[]): GeoBounds | nu
     b.east = Math.max(b.east, p.lon);
   }
   return b;
+}
+
+// The drawn copy of a line moved by a track's calibration (display only: the line's samples, and the lap's, are
+// unchanged). Identity gives the line itself
+export function calibratedLine(line: LapLine3D, t: MapTransform | null): LapLine3D {
+  if (!t) return line;
+  const tr = transformer(t);
+  return {
+    ...line,
+    points: line.points.map((p) => {
+      const [lat, lon] = tr.apply(p.lat, p.lon);
+      return { ...p, lat, lon, alt: tr.altitude(p.alt) };
+    }),
+  };
+}
+
+// A track's outline ([lat, lon], point i at lap position i / n) as a line the viewer draws, flat
+export function outlineLine(outline: [number, number][]): LapLine3D | null {
+  if (outline.length < 10) return null;
+  const n = outline.length;
+  const points: LapPoint3D[] = outline.map(([lat, lon], i) => ({
+    index: i, lat, lon, alt: NaN, pct: i / n, t: 0, speed: NaN, throttle: NaN, brake: NaN, gear: NaN,
+  }));
+  let lengthMeters = 0;
+  for (let i = 1; i < n; i++) lengthMeters += distanceMeters(points[i - 1], points[i]);
+  return { points, hasAltitude: false, lengthMeters };
+}
+
+// Where a lap position falls on an outline (point i at i / n, closing back to the first), interpolated
+export function onOutline(outline: [number, number][], pct: number): { lat: number; lon: number } {
+  const n = outline.length;
+  const x = (((pct % 1) + 1) % 1) * n;
+  const i = Math.floor(x) % n;
+  const f = x - Math.floor(x);
+  const a = outline[i], b = outline[(i + 1) % n];
+  return { lat: a[0] + (b[0] - a[0]) * f, lon: a[1] + (b[1] - a[1]) * f };
+}
+
+// The labelled approximate visualization: each sample placed on the track's centerline by its lap position, for a lap
+// without track positions or a viewer the track's calibration isn't verified for. Both laps then share one line, so it
+// shows where along the lap things happen, never a driving line. Flat; null without an outline
+export function approximateLine(samples: LapSamplesLike, lapSeconds: number, outline: [number, number][] | null): LapLine3D | null {
+  const n = samples.pcts.length;
+  if (!outline || outline.length < 10 || n < 10) return null;
+  const sampleSeconds = Number.isFinite(lapSeconds) && lapSeconds > 0 ? lapSeconds / n : 1 / 60;
+  const all: LapPoint3D[] = [];
+  let lengthMeters = 0;
+  for (let i = 0; i < n; i++) {
+    const pct = samples.pcts[i];
+    if (!Number.isFinite(pct)) continue;
+    const at = onOutline(outline, pct);
+    const point: LapPoint3D = {
+      index: i, lat: at.lat, lon: at.lon, alt: NaN, pct, t: i * sampleSeconds,
+      speed: samples.speeds[i], throttle: samples.throttles[i], brake: samples.brakes[i], gear: samples.gears[i],
+    };
+    if (all.length > 0) lengthMeters += distanceMeters(all[all.length - 1], point);
+    all.push(point);
+  }
+  if (all.length < 10) return null;
+  const points = simplify(all, Math.max(MIN_STEP_M, lengthMeters / MAX_POINTS));
+  return { points, hasAltitude: false, lengthMeters, approximate: true };
 }

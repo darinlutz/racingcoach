@@ -2296,6 +2296,7 @@ export const de: Dictionary = {
         subscribers: 'Abonnenten',
         privacy: 'Datenschutzanfragen',
         lighting: 'Lichtsteuerung',
+        trackMaps: 'Streckenkarten-Manager',
         siteSettings: 'Website-Einstellungen',
         monitoring: 'Überwachung',
         aiModels: 'KI-Modellsteuerung',

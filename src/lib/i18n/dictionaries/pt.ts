@@ -2267,6 +2267,7 @@ export const pt: Dictionary = {
         subscribers: 'Assinantes',
         privacy: 'Solicitações de privacidade',
         lighting: 'Controle de iluminação',
+        trackMaps: 'Gerenciador de Mapas de Pista',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
         aiModels: 'Controle de modelos de IA',

@@ -45,6 +45,7 @@ jobs:
       TELEMETRY_STORAGE_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       PRIVACY_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       CAR_VIEWS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
+      TRACK3D_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       LIGHTING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       CAR_MODELS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       ELEVENLABS_VOICES_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest

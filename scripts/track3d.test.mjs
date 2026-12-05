@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  approximateLine,
   boundsOf,
+  calibratedLine,
   clampExaggeration,
   distanceMeters,
   drawnHeight,
@@ -14,8 +16,28 @@ import {
   lapLine3D,
   MAX_POINTS,
   MIN_STEP_M,
+  outlineLine,
   stretch,
 } from '../src/lib/track3d/geometry.ts';
+import {
+  calibrationState,
+  enuFrame,
+  fitTransform,
+  fromEcef,
+  identityTransform,
+  nearestOnPolyline,
+  pointAlong,
+  pointsSpread,
+  preciseLinesAllowed,
+  residuals,
+  rotatedBy,
+  toEcef,
+  trackMapStatus,
+  transformer,
+  transformInBounds,
+  verifyProblems,
+  VERIFY_MAX_RMS_M,
+} from '../src/lib/track3d/calibration.ts';
 import { reportOnlyCsp } from '../security-headers.mjs';
 
 // A lap round a circle of radius r meters near Spa, n samples, with a braking zone and the altitude rising 100 m
@@ -136,4 +158,183 @@ test('no Cesium ion default token: the browser only gets the configured restrict
   assert.match(viewer, /baseLayer: false/);
   assert.match(viewer, /geocoder: false/);
   assert.match(reportOnlyCsp(), /connect-src [^;]*https:\/\/assets\.ion\.cesium\.com/);
+});
+
+// ---- Phase 2: calibration (src/lib/track3d/calibration.ts) ----
+
+const SPA = { lat: 50.437, lon: 5.971 };
+// A circle outline of 500 points round SPA, radius r m
+function circleOutline(r = 1100, n = 500) {
+  const f = enuFrame(SPA.lat, SPA.lon);
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI;
+    const g = f.fromEnu(r * Math.cos(a), r * Math.sin(a), 0);
+    return [g.lat, g.lon];
+  });
+}
+const close = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
+
+test('WGS84 to ECEF and back, and ENU round trips, to the millimetre', () => {
+  const [x, y, z] = toEcef(50.437, 5.971, 412.5);
+  const g = fromEcef(x, y, z);
+  close(g.lat, 50.437, 1e-9, 'lat');
+  close(g.lon, 5.971, 1e-9, 'lon');
+  close(g.h, 412.5, 1e-3, 'h');
+  const f = enuFrame(SPA.lat, SPA.lon);
+  const [e, n, u] = f.toEnu(50.44, 5.98, 0);
+  const back = f.fromEnu(e, n, u);
+  close(back.lat, 50.44, 1e-9, 'lat');
+  close(back.lon, 5.98, 1e-9, 'lon');
+  // ~0.003 degrees of latitude is ~334 m north
+  close(n, 334, 2, 'north');
+});
+
+test('the transform rotates clockwise, moves, and inverts exactly', () => {
+  const t = { ...identityTransform(SPA), rotationDeg: 90, eastM: 10, northM: -5 };
+  const tr = transformer(t);
+  const f = enuFrame(SPA.lat, SPA.lon);
+  const north = f.fromEnu(0, 100, 0);
+  const [lat, lon] = tr.apply(north.lat, north.lon);
+  const [e, n] = f.toEnu(lat, lon, 0);
+  // 100 m north turned 90 degrees clockwise is 100 m east, then moved
+  close(e, 110, 0.01, 'east');
+  close(n, -5, 0.01, 'north');
+  const [lat2, lon2] = tr.invert(lat, lon);
+  close(lat2, north.lat, 1e-10, 'lat');
+  close(lon2, north.lon, 1e-10, 'lon');
+  assert.equal(rotatedBy(t, 100).rotationDeg, -170);
+});
+
+test('best fit recovers a rigid transform from control points, and reports zero error', () => {
+  const outline = circleOutline();
+  const truth = { ...identityTransform(SPA), rotationDeg: 1.5, eastM: 3.2, northM: -2.1 };
+  const tr = transformer(truth);
+  const points = [0, 120, 250, 380].map((i, k) => ({ id: `p${k}`, source: outline[i], target: tr.apply(...outline[i]) }));
+  const fit = fitTransform(points, identityTransform(SPA));
+  close(fit.rotationDeg, 1.5, 1e-6, 'rotation');
+  close(fit.eastM, 3.2, 1e-3, 'east');
+  close(fit.northM, -2.1, 1e-3, 'north');
+  assert.equal(fit.scale, 1);
+  const r = residuals(points, fit);
+  assert.ok(r.rms < 1e-3 && r.max < 1e-3);
+  // With scale allowed it finds the scale too; without, it stays rigid
+  const scaled = transformer({ ...truth, scale: 1.01 });
+  const sp = points.map((p) => ({ ...p, target: scaled.apply(...p.source) }));
+  close(fitTransform(sp, identityTransform(SPA), true).scale, 1.01, 1e-6, 'scale');
+  assert.equal(fitTransform(sp, identityTransform(SPA), false).scale, 1);
+  assert.equal(fitTransform(points.slice(0, 1), identityTransform(SPA)), null);
+});
+
+test('residuals measure each point, the RMS and the largest', () => {
+  const outline = circleOutline();
+  const f = enuFrame(SPA.lat, SPA.lon);
+  const off = (latLon, de) => {
+    const [e, n] = f.toEnu(latLon[0], latLon[1], 0);
+    const g = f.fromEnu(e + de, n, 0);
+    return [g.lat, g.lon];
+  };
+  const points = [
+    { id: 'a', source: outline[0], target: off(outline[0], 3) },
+    { id: 'b', source: outline[200], target: off(outline[200], 4) },
+  ];
+  const r = residuals(points, identityTransform(SPA));
+  close(r.perPoint[0], 3, 0.01, 'a');
+  close(r.perPoint[1], 4, 0.01, 'b');
+  close(r.rms, Math.sqrt(12.5), 0.01, 'rms');
+  close(r.max, 4, 0.01, 'max');
+});
+
+test('control points must be spread round the circuit, not clustered or on one line', () => {
+  const outline = circleOutline();
+  const at = (idx) => idx.map((i, k) => ({ id: String(k), source: outline[i], target: outline[i] }));
+  assert.equal(pointsSpread(at([0, 160, 330]), outline, SPA), true);
+  assert.equal(pointsSpread(at([0, 5, 10]), outline, SPA), false, 'clustered');
+  assert.equal(pointsSpread(at([0, 250, 0]), outline, SPA), false, 'on one line');
+  assert.equal(pointsSpread(at([0, 250]), outline, SPA), false, 'too few');
+});
+
+test('verification needs 3 spread points within tolerance; status follows verification and enabling', () => {
+  const outline = circleOutline();
+  const base = identityTransform(SPA);
+  const good = [0, 160, 330].map((i, k) => ({ id: String(k), source: outline[i], target: outline[i] }));
+  assert.deepEqual(verifyProblems({ points: good.slice(0, 2), transform: base, extent: outline }), ['tooFewPoints']);
+  assert.deepEqual(verifyProblems({ points: good, transform: base, extent: outline }), []);
+  const far = { ...base, eastM: VERIFY_MAX_RMS_M + 3 };
+  assert.deepEqual(verifyProblems({ points: good, transform: far, extent: outline }), ['errorTooLarge']);
+  const summary = { points: good, transform: base, extent: outline, isVerified: false, isEnabled: false, exists: true, disabledByAdmin: false };
+  assert.equal(trackMapStatus(null), 'notConfigured');
+  assert.equal(trackMapStatus(summary), 'calibrated');
+  assert.equal(trackMapStatus({ ...summary, points: [] }), 'calibrationRequired');
+  assert.equal(trackMapStatus({ ...summary, isVerified: true }), 'verified');
+  assert.equal(trackMapStatus({ ...summary, isVerified: true, isEnabled: true }), 'enabled');
+  assert.equal(trackMapStatus({ ...summary, isVerified: true, disabledByAdmin: true }), 'disabled');
+  assert.equal(calibrationState(null), 'notConfigured');
+});
+
+test('precise lines only for Admins, or on a verified and enabled track', () => {
+  assert.equal(preciseLinesAllowed(null, true), true);
+  assert.equal(preciseLinesAllowed(null, false), false);
+  assert.equal(preciseLinesAllowed({ isVerified: true, isEnabled: false }, false), false);
+  assert.equal(preciseLinesAllowed({ isVerified: true, isEnabled: true }, false), true);
+});
+
+test('a calibration moves only the drawn copy of a line, never the lap', () => {
+  const line = lapLine3D(circleLap(), 120);
+  const before = JSON.stringify(line);
+  const moved = calibratedLine(line, { ...identityTransform(SPA), eastM: 5, altitudeM: 2 });
+  assert.equal(JSON.stringify(line), before);
+  assert.notEqual(moved.points[0].lon, line.points[0].lon);
+  assert.equal(moved.points[0].alt, line.points[0].alt + 2);
+  assert.equal(moved.points[0].brake, line.points[0].brake);
+  assert.equal(calibratedLine(line, null), line);
+});
+
+test('the approximate line lies on the centerline by lap position and says so', () => {
+  const outline = circleOutline();
+  const samples = circleLap({ alts: false });
+  samples.lats = samples.lats.map(() => NaN);
+  const line = approximateLine(samples, 120, outline);
+  assert.equal(line.approximate, true);
+  assert.equal(line.hasAltitude, false);
+  const p = line.points.find((q) => Math.abs(q.pct - 0.25) < 0.002);
+  const expected = outline[125];
+  assert.ok(distanceMeters(p, { lat: expected[0], lon: expected[1] }) < 15);
+  assert.equal(approximateLine(samples, 120, null), null);
+  assert.equal(outlineLine(outline).points.length, 500);
+});
+
+test('a source point snaps to the drawn outline and maps back to the same place on the raw one', () => {
+  const outline = circleOutline();
+  const t = { ...identityTransform(SPA), eastM: 8, rotationDeg: 0.7 };
+  const tr = transformer(t);
+  const drawn = outline.map(([lat, lon]) => tr.apply(lat, lon));
+  const click = drawn[77];
+  const near = nearestOnPolyline(drawn, click, SPA);
+  assert.ok(near.distance < 0.01);
+  const source = pointAlong(outline, near.segment, near.fraction);
+  assert.ok(distanceMeters({ lat: source[0], lon: source[1] }, { lat: outline[77][0], lon: outline[77][1] }) < 0.01);
+});
+
+test('a calibration may correct imagery, never move a track elsewhere', () => {
+  const base = identityTransform(SPA);
+  assert.equal(transformInBounds({ ...base, eastM: 20 }), true);
+  assert.equal(transformInBounds({ ...base, eastM: 600 }), false);
+  assert.equal(transformInBounds({ ...base, scale: 1.2 }), false);
+  assert.equal(transformInBounds({ ...base, altitudeM: NaN }), false);
+});
+
+test('track maps: Admin-only routes, an additive table, and the privacy inventory', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  for (const route of ['src/app/api/admin/track-maps/route.ts', 'src/app/api/admin/track-maps/[trackId]/route.ts']) {
+    assert.match(read(route), /isAdmin\(user\.role\)/, route);
+    assert.match(read(route), /status: 404/, route);
+  }
+  assert.match(read('src/app/admin/track-maps/page.tsx'), /if \(!user \|\| !isAdmin\(user\.role\)\) notFound\(\);/);
+  const schema = read('src/lib/track3d/trackMapSchema.ts');
+  assert.doesNotMatch(schema, /DROP|ALTER TABLE/i);
+  assert.match(schema, /CHECK \(NOT is_enabled OR is_verified\)/);
+  assert.match(schema, /verified_by INTEGER REFERENCES racingcoach\."Users"\(id\) ON DELETE SET NULL/);
+  assert.match(read('src/lib/personalDataInventory.ts'), /'TrackMapConfigurations'/);
+  // The server works out every error figure itself
+  assert.match(read('src/lib/track3d/trackMapStore.ts'), /const r = residuals\(input\.points, input\.transform\)/);
 });

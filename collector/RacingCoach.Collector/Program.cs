@@ -123,6 +123,8 @@ namespace RacingCoach.Collector;
     TelemetryVar.CarIdxBestLapTime,
     TelemetryVar.CarIdxF2Time,
     TelemetryVar.CarIdxGear,
+    // each car's estimated time from the start/finish line to where it is, for the Relative overlay's gaps (RelativeWindow)
+    TelemetryVar.CarIdxEstTime,
     // the session's flag and the weather now, for Live Racing (with TrackTempCrew, AirTemp, RelativeHumidity and
     // WindVel/WindDir, above)
     TelemetryVar.SessionFlags,

@@ -44,6 +44,12 @@ internal sealed class CollectorSettings
     public int? UsableSteeringRange => SteeringRange is > 0 and var range ? range : null;
     /// <summary>The window's Simulator picker: "iracing" (the default) or "acc". --simulator overrides it and is saved.</summary>
     public string Simulator { get; set; } = IRacingAdapter.Id;
+    /// <summary>Manage Overlays: each overlay's Enabled switch, where it was left and its opacity, by its id
+    /// (<see cref="OverlayManager"/>: targetTelemetry, rotation, steering, relative). Missing: the overlay's defaults.</summary>
+    public Dictionary<string, OverlayPlacement> Overlays { get; set; } = [];
+    /// <summary>The Relative overlay's cars ahead of and behind the driver (1-6 each).</summary>
+    public int RelativeAhead { get; set; } = 3;
+    public int RelativeBehind { get; set; } = 3;
 
     public static CollectorSettings Load()
     {
@@ -89,4 +95,16 @@ internal sealed class CollectorSettings
     public static bool LooksLikeUploadKey(string key) =>
         key.Length == 47 && key.StartsWith("rck_", StringComparison.Ordinal)
         && key.Skip(4).All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+}
+
+/// <summary>One overlay's saved settings: whether Launch Overlays opens it, where it was left (screen coordinates in
+/// device-independent pixels; null until it's been moved or opened) and its opacity (0.3-1).</summary>
+internal sealed class OverlayPlacement
+{
+    public bool Enabled { get; set; }
+    public double? Left { get; set; }
+    public double? Top { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    public double? Opacity { get; set; }
 }

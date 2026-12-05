@@ -89,11 +89,8 @@ public partial class MainWindow : Window
     private bool _restartForUpdate;
     private bool _closing;
     private bool _closed;
-    private RotationWindow? _rotationWindow;
     private BrakePracticeWindow? _brakePracticeWindow;
     private CarSetupsWindow? _carSetupsWindow;
-    private TargetTelemetryWindow? _targetTelemetryWindow;
-    private SteeringWindow? _steeringWindow;
     // Driver Radio over the sim, while it's recording and for a few seconds after; and Set Wheel Button waiting for a press
     private RadioWindow? _radioWindow;
     private bool _pickingRadioButton;
@@ -127,6 +124,8 @@ public partial class MainWindow : Window
         CircleSwitch.IsChecked = CollectorSettings.Load().CircleMap;
         _satelliteSave.Tick += (_, _) => SaveSatelliteOpacity();
         ListMicrophones();
+        _overlays = CreateOverlayManager();
+        BuildOverlayCards();
         foreach (var (id, name) in CollectorEngine.PickableSimulators)
             SimulatorCombo.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = name, Tag = id });
         SimulatorCombo.SelectedItem = SimulatorCombo.Items.Cast<System.Windows.Controls.ComboBoxItem>()
@@ -430,6 +429,7 @@ public partial class MainWindow : Window
         ListMicrophones(); // Windows default, in this language
         ShowSteeringRangeHint(null);
         RefreshLaps();
+        RefreshOverlayCards();
     }
 
     // The text for a Loc key in the window's language, with {0}, {1}... filled in
@@ -592,11 +592,15 @@ public partial class MainWindow : Window
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
         // Checked fires for the default tab inside InitializeComponent, before the panels exist
-        if (DashboardPanel is null || LivePanel is null)
+        if (DashboardPanel is null || LivePanel is null || OverlaysPanel is null)
             return;
         var live = LiveRacingTab.IsChecked == true;
-        DashboardPanel.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        var overlays = OverlaysTab.IsChecked == true;
+        DashboardPanel.Visibility = live || overlays ? Visibility.Collapsed : Visibility.Visible;
         LivePanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        OverlaysPanel.Visibility = overlays ? Visibility.Visible : Visibility.Collapsed;
+        if (overlays)
+            RefreshOverlayCards();
         // The map's dot moves every frame while the tab shows
         CompositionTarget.Rendering -= OnLiveRacingFrame;
         if (live)
@@ -1168,7 +1172,7 @@ public partial class MainWindow : Window
     // Stops TelemetryEngine.js once the Target Telemetry window has closed
     private void CloseOverlayFeed()
     {
-        if (_targetTelemetryWindow is not null || _overlayFeed is null)
+        if (_overlays.IsOpen(TargetTelemetryId) || _overlayFeed is null)
             return;
         if (_engine.Overlay == _overlayFeed.Overlay)
             _engine.Overlay = null;
@@ -1179,10 +1183,9 @@ public partial class MainWindow : Window
     // window closed if the account stops being one
     private void RefreshRotationButton()
     {
-        var allowed = _uploadState == UploadSetupState.Active && _engine.CanCoach;
-        RotationButton.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
-        if (!allowed && _rotationWindow is not null)
-            _rotationWindow.Close();
+        if (!RotationAllowed)
+            _overlays.Close(RotationId);
+        RefreshOverlayCards();
         // Get Car Setups is for Admins, the same way
         var admin = _uploadState == UploadSetupState.Active && _engine.IsAdmin;
         CarSetupsButton.Visibility = admin ? Visibility.Visible : Visibility.Collapsed;
@@ -1206,21 +1209,6 @@ public partial class MainWindow : Window
         _carSetupsWindow.Show();
     }
 
-    // Opens the Rotation window (or brings it to the front): live steering, yaw, velocities, accelerations and pedals
-    private void Rotation_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_engine.CanCoach)
-            return;
-        if (_rotationWindow is not null)
-        {
-            _rotationWindow.Activate();
-            return;
-        }
-        _rotationWindow = new RotationWindow(_engine);
-        _rotationWindow.Closed += (_, _) => _rotationWindow = null;
-        _rotationWindow.Show();
-    }
-
     // Opens the Brake Practice window (or brings it to the front): calibrates the Simucube brake pedal, then graphs
     // the brake % as it's pressed, read straight from the pedals so iRacing needn't be running
     private void BrakePractice_Click(object sender, RoutedEventArgs e)
@@ -1233,39 +1221,6 @@ public partial class MainWindow : Window
         _brakePracticeWindow = new BrakePracticeWindow(_engine);
         _brakePracticeWindow.Closed += (_, _) => _brakePracticeWindow = null;
         _brakePracticeWindow.Show();
-    }
-
-    // Opens the Target Telemetry window (or brings it to the front): the Target Lap's brake and throttle traces scrolling past the
-    // car's position on track
-    private void TargetTelemetry_Click(object sender, RoutedEventArgs e)
-    {
-        if (_targetTelemetryWindow is not null)
-        {
-            _targetTelemetryWindow.Activate();
-            return;
-        }
-        // Without the overlay's boxes if TelemetryEngine.js doesn't load (logged)
-        _targetTelemetryWindow = new TargetTelemetryWindow(_engine, OpenOverlayFeed());
-        _targetTelemetryWindow.Closed += (_, _) =>
-        {
-            _targetTelemetryWindow = null;
-            CloseOverlayFeed();
-        };
-        _targetTelemetryWindow.Show();
-    }
-
-    // Opens the Steering Overlay (or brings it to the front): the Target Lap's steering (blue) and the driver's
-    // (orange) scrolling past the car's position on track, with the difference between them
-    private void Steering_Click(object sender, RoutedEventArgs e)
-    {
-        if (_steeringWindow is not null)
-        {
-            _steeringWindow.Activate();
-            return;
-        }
-        _steeringWindow = new SteeringWindow(_engine);
-        _steeringWindow.Closed += (_, _) => _steeringWindow = null;
-        _steeringWindow.Show();
     }
 
     private static void Open(string target)
@@ -1291,10 +1246,8 @@ public partial class MainWindow : Window
         if (_closing)
             return;
         _closing = true;
-        _rotationWindow?.Close();
+        _overlays.CloseAll();
         _brakePracticeWindow?.Close();
-        _targetTelemetryWindow?.Close();
-        _steeringWindow?.Close();
         _radioWindow?.Close();
         ClosingOverlay.Visibility = Visibility.Visible;
         _timer.Stop();

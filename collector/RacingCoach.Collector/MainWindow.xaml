@@ -254,11 +254,10 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource Button}" local:Loc.Key="main.uploadKey" Click="ChangeKey_Click" Margin="0,0,8,0" x:Name="KeyButton" />
                         <Button Style="{StaticResource Button}" Content="RacingCoach.app" Click="OpenSite_Click" Margin="0,0,8,0" />
-                        <!-- Coaches and Admins only (CollectorEngine.CanCoach) -->
-                        <Button x:Name="RotationButton" Style="{StaticResource PrimaryButton}" local:Loc.Key="main.rotationOverlay" Click="Rotation_Click" Margin="0,0,8,0"
-                                Visibility="Collapsed" />
-                        <Button Style="{StaticResource PrimaryButton}" local:Loc.Key="main.targetTelemetryOverlay" Click="TargetTelemetry_Click" Margin="0,0,8,0" />
-                        <Button Style="{StaticResource PrimaryButton}" local:Loc.Key="main.steeringOverlay" Click="Steering_Click" />
+                        <!-- Opens every overlay enabled in Manage Overlays (OverlayManager.LaunchEnabled), or closes them all
+                             while any is open -->
+                        <Button x:Name="LaunchOverlaysButton" Style="{StaticResource PrimaryButton}" local:Loc.Key="main.launchOverlays"
+                                local:Loc.ToolTip="main.launchOverlaysTip" Click="LaunchOverlays_Click" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                         <!-- Admins only (CollectorEngine.IsAdmin; the site checks the role again): the iRacing Setups library -->
@@ -294,6 +293,7 @@
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="DashboardTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.dashboard" IsChecked="True" Checked="Tab_Checked" />
                     <RadioButton x:Name="LiveRacingTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.liveRacing" Checked="Tab_Checked" />
+                    <RadioButton x:Name="OverlaysTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.manageOverlays" Checked="Tab_Checked" />
                 </StackPanel>
             </Border>
 
@@ -774,6 +774,17 @@
                     </StackPanel>
                 </Border>
             </Grid>
+
+            <!-- Manage Overlays: each overlay's Enabled switch, Open, where it is and its opacity (OverlayManager); the
+                 cards are made in code (BuildOverlayCards) -->
+            <ScrollViewer x:Name="OverlaysPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <TextBlock local:Loc.Key="overlays.intro" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                    </Border>
+                    <StackPanel x:Name="OverlayCards" />
+                </StackPanel>
+            </ScrollViewer>
             </Grid>
         </DockPanel>
 

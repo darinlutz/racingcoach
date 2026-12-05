@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useLanguage } from '@/components/LanguageProvider';
+import ReadAloudButton from '@/components/ReadAloudButton';
 import RecordedLaps from '@/components/RecordedLaps';
 import SetTargetLapDialog, { type SetTargetLapStep } from '@/components/SetTargetLapDialog';
 import TargetLapCard from '@/components/TargetLapCard';
@@ -40,6 +41,17 @@ async function buildOptimalLap(plan: OptimalLap, laps: LapFile[], trackName: str
   const name = `RacingCoach - ${driver} - ${picked[0].lap.carName} - ${trackName} - ${secondsToLapTime(plan.lapTime)} - Optimal.csv`;
   const file = new File([assembleOptimalLapCsv(plan, csvs)], name, { type: 'text/csv' });
   return { plan, file, url: URL.createObjectURL(file) };
+}
+
+// What the read-aloud button says: the headline, each fix's area, problem and fix (not the evidence's figures), what
+// to keep doing and the theoretical lap's note, in the order the page shows them
+function debriefSpeech(debrief: Debrief, keepDoing: string): string {
+  return [
+    debrief.headline,
+    ...debrief.fixes.map((fix, i) => `${i + 1}. ${fix.area}. ${fix.problem}\n${fix.fix}`),
+    ...(debrief.keepDoing.length ? [keepDoing, ...debrief.keepDoing] : []),
+    ...(debrief.optimalLap ? [debrief.optimalLap] : []),
+  ].join('\n\n');
 }
 
 // onCompare: called with two recorded laps (fastest first) when the lap list's Compare button is pressed
@@ -234,6 +246,8 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
 
           {/* The agent makes several model calls, so it usually takes a while */}
           <ThinkingProgress active={running} expectedMs={30000} />
+
+          {debrief && !running && <ReadAloudButton key={debrief.headline} text={debriefSpeech(debrief, t.debrief.keepDoing)} />}
 
           {!debrief && !runError && !running && (
             <p className="text-sm text-muted-foreground">

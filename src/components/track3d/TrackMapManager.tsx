@@ -30,6 +30,7 @@ import { calibratedLine, lapLine3D, outlineLine, type LapLine3D } from '@/lib/tr
 import type { Track3dServices } from '@/lib/track3d/mapServices';
 import type { DefaultCamera, TrackMapConfig, TrackMapDetail, TrackMapListItem } from '@/lib/track3d/trackMapStore';
 import { webglAvailable } from './cesiumLoader';
+import { clearDraft, readDraft, readWork, writeDraft, writeOpen } from './trackMapWork';
 import type { MapMode } from './providers';
 import Track3DViewer, { type CameraCommand, type GroundPick, type ViewerHandle, type ViewerLine, type ViewerMarker, type ViewerSegment } from './Track3DViewer';
 
@@ -89,6 +90,8 @@ export default function TrackMapManager({ services }: { services: Track3dService
   const [search, setSearch] = useState('');
   const [trackId, setTrackId] = useState<number | null>(null);
   const [detail, setDetail] = useState<TrackMapDetail | null>(null);
+  // The simulator the open detail was loaded for (simulator can change before the next detail arrives)
+  const [detailSimulator, setDetailSimulator] = useState('iracing');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [tool, setTool] = useState<Tool>('navigate');
@@ -120,11 +123,37 @@ export default function TrackMapManager({ services }: { services: Track3dService
     void loadList();
   }, [loadList]);
 
-  const applyDetail = useCallback((d: TrackMapDetail) => {
+  // macOS trackpads (and Magic Mice) treat a sideways two-finger scroll as the browser's Back gesture, which took
+  // Admins back to the Admin page mid-calibration. Turned off on this page only, restored when it's left
+  useEffect(() => {
+    const els = [document.documentElement, document.body];
+    const before = els.map((el) => el.style.overscrollBehaviorX);
+    els.forEach((el) => (el.style.overscrollBehaviorX = 'none'));
+    return () => els.forEach((el, i) => (el.style.overscrollBehaviorX = before[i]));
+  }, []);
+
+  // Coming back to the page (Back, a reload) reopens the track it was on, with its unsaved changes (see work.ts)
+  useEffect(() => {
+    const work = readWork();
+    if (!work.open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSimulator(work.open.simulator);
+    setTrackId(work.open.trackId);
+  }, []);
+  useEffect(() => {
+    if (trackId !== null) writeOpen({ simulator, trackId });
+  }, [simulator, trackId]);
+
+  const applyDetail = useCallback((d: TrackMapDetail, sim: string, fresh = false) => {
     setDetail(d);
-    const next = draftFrom(d.config, d.track.outline);
-    setDraft(next);
-    setSaved(JSON.stringify(next));
+    setDetailSimulator(sim);
+    const base = draftFrom(d.config, d.track.outline);
+    const savedText = JSON.stringify(base);
+    // An unsaved draft is restored only onto the version it was made from, never over someone's later save
+    const kept = fresh ? null : readDraft(d.track.id, sim, savedText);
+    if (fresh) clearDraft(d.track.id, sim);
+    setDraft((kept as Draft | null) ?? base);
+    setSaved(savedText);
     setPendingSource(null);
   }, []);
 
@@ -142,7 +171,7 @@ export default function TrackMapManager({ services }: { services: Track3dService
         setMessage({ kind: 'error', text: t.errors.failed });
         return;
       }
-      applyDetail(await res.json());
+      applyDetail(await res.json(), simulator);
     });
     return () => {
       active = false;
@@ -156,6 +185,21 @@ export default function TrackMapManager({ services }: { services: Track3dService
   const frame = useMemo(() => (transform ? enuFrame(transform.originLat, transform.originLon) : null), [transform]);
   const fit = useMemo(() => (draft ? residuals(draft.points, draft.transform) : null), [draft]);
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
+
+  // Unsaved changes are kept in this tab as they're made, so leaving the page by accident loses nothing, and a reload
+  // or closing the tab with unsaved changes asks first
+  const detailTrackId = detail?.track.id ?? null;
+  useEffect(() => {
+    if (detailTrackId === null || draft === null) return;
+    if (dirty) writeDraft(detailTrackId, detailSimulator, saved, draft);
+    else clearDraft(detailTrackId, detailSimulator);
+  }, [detailTrackId, detailSimulator, draft, saved, dirty]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   const lines = useMemo(() => {
     const next: ViewerLine[] = [];
@@ -264,7 +308,7 @@ export default function TrackMapManager({ services }: { services: Track3dService
         setMessage({ kind: 'error', text: code === 'notVerifiable' ? problemText(problems) : (code && t.errors[code]) || t.errors.failed });
         return;
       }
-      applyDetail(data as TrackMapDetail);
+      applyDetail(data as TrackMapDetail, simulator, true);
       setMessage({ kind: 'ok', text: done });
       void loadList();
     } finally {
@@ -681,7 +725,7 @@ export default function TrackMapManager({ services }: { services: Track3dService
                 type="button"
                 disabled={busy || !dirty}
                 onClick={() => {
-                  if (detail) applyDetail(detail);
+                  if (detail) applyDetail(detail, detailSimulator, true);
                   setMessage(null);
                 }}
                 className={button()}

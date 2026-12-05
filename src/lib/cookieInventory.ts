@@ -117,6 +117,16 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
       'The camera, car display and playback settings you saved with Save as my preferred settings in Lap Compare’s 3D Track Analysis (signed-in users only); nothing is stored until you press it.',
   },
   {
+    name: 'track3d.trackMapWork',
+    kind: 'sessionStorage',
+    category: 'necessary',
+    provider: 'RacingCoach.app',
+    firstParty: true,
+    duration: 'Until you close the browser tab',
+    purpose:
+      'The track open in the Admin page’s Track Map Manager and its unsaved calibration, so leaving the page by accident loses nothing (Admins only).',
+  },
+  {
     name: 'setups.suspensionDrawing',
     kind: 'sessionStorage',
     category: 'necessary',

@@ -12,7 +12,7 @@ import LiveLeaderboard, { type LeaderboardDriver, runningOrder } from '@/compone
 import LiveSessionBanner from '@/components/LiveSessionBanner';
 import LiveSessionStatus from '@/components/LiveSessionStatus';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
-import MapViewSwitch from '@/components/MapViewSwitch';
+import dynamic from 'next/dynamic';
 import LiveOBSPlayer, { type PlayerMetrics } from '@/components/LiveOBSPlayer';
 import { useDelayedDrivers, useLiveRacingVideo } from '@/components/useLiveRacingVideo';
 import { effectiveDelay } from '@/lib/liveVideo/broadcastTimeline';
@@ -60,8 +60,13 @@ const RADIO_KEY = 'liveRacing.playRadio';
 // The satellite imagery's opacity under the maps (0-100), kept in the browser
 const IMAGERY_KEY = 'liveRacing.satelliteOpacity';
 const DEFAULT_IMAGERY_OPACITY = 60;
-// The Track map / Circle switch, kept in the browser (the track map by default)
+// The map's view, Track map, Circle or 3D, kept in the browser (the track map by default): '1' the Circle (what the
+// key held when it was a switch), '3d' the 3D map, anything else the track map
 const CIRCLE_KEY = 'liveRacing.circleMap';
+type MapView = 'track' | 'circle' | '3d';
+const MAP_VIEWS: MapView[] = ['track', 'circle', '3d'];
+// The 3D map (deck.gl) downloads only when picked
+const LiveTrackMap3D = dynamic(() => import('@/components/LiveTrackMap3D'), { ssr: false });
 // The live video's view and Sync map to video, kept in the browser
 const VIDEO_VIEW_KEY = 'liveRacing.videoView';
 const VIDEO_SYNC_KEY = 'liveRacing.syncMapToVideo';
@@ -282,7 +287,7 @@ export default function LiveRacing({
   // started watching them), one at a time
   const [playRadio, setPlayRadio] = useState(true);
   const [imageryOpacity, setImageryOpacity] = useState(DEFAULT_IMAGERY_OPACITY);
-  const [circleMap, setCircleMap] = useState(false);
+  const [mapView, setMapView] = useState<MapView>('track');
   const mapSettings = useMapSettings();
   const [radioError, setRadioError] = useState('');
   const radioHeard = useRef<{ driver: number; seq: number } | null>(null);
@@ -299,7 +304,8 @@ export default function LiveRacing({
       setPlayRadio(window.localStorage.getItem(RADIO_KEY) !== '0');
       const opacity = Number(window.localStorage.getItem(IMAGERY_KEY) ?? NaN);
       if (Number.isFinite(opacity)) setImageryOpacity(Math.min(Math.max(opacity, 0), 100));
-      setCircleMap(window.localStorage.getItem(CIRCLE_KEY) === '1');
+      const storedView = window.localStorage.getItem(CIRCLE_KEY);
+      setMapView(storedView === '1' ? 'circle' : storedView === '3d' ? '3d' : 'track');
     } catch {
       // storage blocked: announcers and radio on, the imagery at its default
     }
@@ -312,10 +318,10 @@ export default function LiveRacing({
       // kept for this visit only
     }
   };
-  const changeCircleMap = (on: boolean) => {
-    setCircleMap(on);
+  const changeMapView = (next: MapView) => {
+    setMapView(next);
     try {
-      window.localStorage.setItem(CIRCLE_KEY, on ? '1' : '0');
+      window.localStorage.setItem(CIRCLE_KEY, next === 'circle' ? '1' : next === '3d' ? '3d' : '0');
     } catch {
       // kept for this visit only
     }
@@ -675,6 +681,8 @@ export default function LiveRacing({
           moving: d.onTrack && !d.offline,
           highlight: d.isMe,
           dim: !!d.onPitRoad,
+          carName: d.car || null,
+          carKey: d.field?.cars.find((c) => c.idx === d.field?.myCarIdx)?.details?.carPath ?? null,
         }));
         // This track's OBS stream: a live one of a driver here, else any of theirs
         const streamHere =
@@ -706,6 +714,8 @@ export default function LiveRacing({
               highlight: false,
               fieldCar: true,
               dim: !!car.onPitRoad || !!car.offTrack,
+              carName: car.details.car ?? null,
+              carKey: car.details.carPath ?? null,
               title: [`#${car.details.number ?? '?'} ${car.details.name}`, car.details.car, car.position ? fmt(t.liveRacing.position, { n: car.position }) : null]
                 .filter(Boolean)
                 .join(' · '),
@@ -728,6 +738,10 @@ export default function LiveRacing({
         // By account, as a track synchronized with the video lists the drivers as they were, not the live objects
         const focusedHere = focused && group.some((d) => d.userId === focused.userId) ? focused : null;
         const wetHere = wetDriver(group);
+        // The 3D map needs the exact outline (Lat/Lon); with only an approximate one, or none, the track map is shown
+        const exactOutline = track?.outline?.kind === 'latlon' && !track.approximate ? track.outline.points : null;
+        const show3d = mapView === '3d' && exactOutline !== null;
+        const circleMap = mapView === 'circle';
         return (
           <div key={key} className="bg-card rounded-lg border border-border overflow-hidden">
             <div className="px-4 py-3 border-b border-border">
@@ -820,6 +834,17 @@ export default function LiveRacing({
                         visible={radar}
                       />
                     )}
+                    {show3d ? (
+                      <LiveTrackMap3D
+                        outline={exactOutline}
+                        alts={track?.outline?.alts ?? null}
+                        areas={track?.areas ?? []}
+                        cars={cars}
+                        lengthMeters={track?.lengthFeet ? track.lengthFeet * METERS_PER_FOOT : null}
+                        imageryOpacity={imageryOpacity / 100}
+                        followId={focusedHere ? `driver:${focusedHere.userId}` : null}
+                      />
+                    ) : (
                     <LiveTrackMap
                       outline={track?.outline ?? null}
                       areas={track?.areas ?? []}
@@ -830,17 +855,27 @@ export default function LiveRacing({
                       circle={circleMap}
                       sectorLabel={t.liveRacing.sector}
                     />
+                    )}
                   </div>
                   </div>
                   {trackView !== 'video' && (
                     <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
-                      <MapViewSwitch
-                        circle={circleMap}
-                        onChange={changeCircleMap}
-                        label={t.liveRacing.mapView}
-                        trackMapLabel={t.liveRacing.trackMapView}
-                        circleLabel={t.liveRacing.circleView}
-                      />
+                      <div role="radiogroup" aria-label={t.liveRacing.mapView} data-testid="map-view-picker"
+                        className="inline-flex rounded-md border border-border overflow-hidden text-xs">
+                        {MAP_VIEWS.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            role="radio"
+                            aria-checked={mapView === option}
+                            onClick={() => changeMapView(option)}
+                            data-track={`liveRacing.mapView.${option}`}
+                            className={`px-3 py-1.5 font-medium ${mapView === option ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground hover:bg-muted/40'}`}
+                          >
+                            {option === 'track' ? t.liveRacing.trackMapView : option === 'circle' ? t.liveRacing.circleView : t.liveRacing.map3dView}
+                          </button>
+                        ))}
+                      </div>
                   {!circleMap && track?.outline?.kind === 'latlon' && mapSettings?.available && (
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
                       {t.liveRacing.satellite}
@@ -860,7 +895,10 @@ export default function LiveRacing({
                     </div>
                   )}
                   {!circleMap && (!track?.outline || track.approximate) && (
-                    <p className="mt-2 text-xs text-muted-foreground">{track?.outline ? t.liveRacing.approximateMap : t.liveRacing.noMap}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {track?.outline ? t.liveRacing.approximateMap : t.liveRacing.noMap}
+                      {mapView === '3d' && ` ${t.liveRacing.map3d.needsExactMap}`}
+                    </p>
                   )}
                 </div>
                 <ul className="grid sm:grid-cols-2 border-t border-border divide-y sm:divide-y-0 divide-border">

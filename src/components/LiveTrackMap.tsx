@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { METERS_PER_PIXEL_Z0, project, SHARPEN_KERNEL, useMapSettings, viewTiles } from '@/lib/satelliteImagery';
 import { textOn } from '@/lib/driverColors';
+import { useLiveCarPositions } from '@/components/useLiveCarPositions';
 import type { TrackOutline } from '@/lib/trackOutlines';
 
 // A Live Racing map: the track's outline with its focus areas and start/finish line, and a dot for each car at its
@@ -34,16 +35,14 @@ export type MapCar = {
   title?: string;
   // Pit road or off track: drawn faded
   dim?: boolean;
+  // iRacing's folder for the car (e.g. ferrari296gt3) and its name, which pick its 3D model on the 3D map: by the
+  // folder when the collector sent it (from 1.115.0), else by the exact name (the generic car without one)
+  carKey?: string | null;
+  carName?: string | null;
 };
 
 type Area = { name: string; start: number; end: number };
 
-// Stop predicting this long after the last update (a dropped connection shouldn't send the dot round the lap)
-const MAX_PREDICT_S = 2;
-// How quickly a dot eases to where it should be (per second)
-const EASE_RATE = 8;
-// Further than this off (share of the lap) it jumps instead, e.g. after a reset or a tow
-const SNAP_DISTANCE = 0.05;
 // How much bigger the cars' dots are in the Circle view than on the track map
 const CIRCLE_DOT_SCALE = 3;
 
@@ -99,9 +98,6 @@ function lapLength(points: [number, number][]): number {
   }
   return length;
 }
-
-// From a to b the short way round the lap (-0.5 to 0.5)
-const wrapDelta = (a: number, b: number) => ((((b - a) % 1) + 1.5) % 1) - 0.5;
 
 // SVG path of the outline between two shares of the lap (round the start/finish line when end < start)
 function pathBetween(points: [number, number][], start: number, end: number): string {
@@ -170,47 +166,7 @@ export default function LiveTrackMap({
   const length = lengthMeters ?? (outline ? lapLength(track.points) : 0);
 
   // Each car's shown position, eased towards its predicted one every frame
-  const carsRef = useRef(cars);
-  const lengthRef = useRef(length);
-  useEffect(() => {
-    carsRef.current = cars;
-    lengthRef.current = length;
-  }, [cars, length]);
-  const [shown, setShown] = useState<Record<string, number>>({});
-  const frameMs = maxFps ? 1000 / maxFps : 0;
-  useEffect(() => {
-    const positions = new Map<string, number>();
-    let last = 0;
-    let id = 0;
-    const tick = (now: number) => {
-      if (frameMs && last && now - last < frameMs - 1) {
-        id = requestAnimationFrame(tick);
-        return;
-      }
-      const dt = last ? Math.min((now - last) / 1000, 0.25) : 0;
-      last = now;
-      const seen = new Set<string>();
-      for (const car of carsRef.current) {
-        if (car.pct == null) continue;
-        seen.add(car.id);
-        const elapsed = Math.min(Math.max((now - car.sampledAt) / 1000, 0), MAX_PREDICT_S);
-        const lapLength = lengthRef.current;
-        const rate = car.rate ?? (lapLength > 0 ? car.speed / lapLength : 0);
-        const target = car.moving ? (car.pct + rate * elapsed) % 1 : car.pct;
-        const previous = positions.get(car.id);
-        const delta = previous == null ? 0 : wrapDelta(previous, target);
-        positions.set(
-          car.id,
-          previous == null || Math.abs(delta) > SNAP_DISTANCE ? target : (previous + delta * Math.min(1, dt * EASE_RATE) + 1) % 1
-        );
-      }
-      for (const carId of positions.keys()) if (!seen.has(carId)) positions.delete(carId);
-      setShown(Object.fromEntries(positions));
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [frameMs]);
+  const shown = useLiveCarPositions(cars, length, maxFps);
 
   // The imagery: the tiles covering all the SVG shows (wider or taller than the viewBox when its shape differs), at
   // the zoom its size on screen needs, placed in the outline's meters

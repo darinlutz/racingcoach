@@ -95,7 +95,7 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     firstParty: true,
     duration: 'Until you clear your browser data',
     purpose:
-      'The Lead Announcer and Color Announcer checkboxes you ticked, how see-through you set the satellite map, whether the map is shown as the track or a circle, and the live video view (track map, video or both) and whether the map follows the video, on the Live Racing page (signed-in users only).',
+      'The Lead Announcer and Color Announcer checkboxes you ticked, how see-through you set the satellite map, whether the map is shown as the track, a circle or in 3D, and the live video view (track map, video or both) and whether the map follows the video, on the Live Racing page (signed-in users only).',
   },
   {
     name: 'setups.drawingDebug',

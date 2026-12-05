@@ -31,8 +31,10 @@ internal sealed record MapFieldCar(int CarIdx, double Pct, string Color, string 
 internal sealed record RelativeField(IReadOnlyList<FieldDriver> Drivers, int? MyCarIdx, IReadOnlyDictionary<int, string> Colors,
     IReadOnlySet<int> RacingCoachCars, double? EstimatedLap, int Version);
 
+/// <summary>A car in the session from session info. CarPath is iRacing's folder for the car (e.g. ferrari296gt3), which the
+/// website's Live Racing 3D map finds the car's 3D model by (from 1.115.0), as the car's name varies.</summary>
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
-    int? IRating, string? License, string? Flair);
+    int? IRating, string? License, string? Flair, string? CarPath = null);
 
 /// <summary>
 /// Live Racing (src/lib/liveRacing.ts in the website): sends the driver's live position and lap details to
@@ -762,6 +764,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 iRating = f.IRating,
                 license = f.License,
                 flair = f.Flair,
+                carPath = f.CarPath,
             }).ToArray()
             : null;
         return new { subSessionId = _subSessionId, myCarIdx = _myCarIdx, cars, drivers };

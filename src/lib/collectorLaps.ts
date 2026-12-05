@@ -7,9 +7,18 @@ import { LAP_COMPRESSION, LAP_CONTENT_TYPE, lapObjectKey, sha256Hex, STORAGE_PRO
 import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { canSeeAllLaps, ROLES } from './roles';
 import { lapCsvTrackLengthFeet, saveTrackLength } from './trackLengths';
-import { boundsPlausible, outlineLengthFeet, outlinePlausible } from './trackDataTrust';
+import { altitudesPlausible, boundsPlausible, outlineLengthFeet, outlinePlausible } from './trackDataTrust';
 import { lapCsvBounds, saveTrackBounds, saveTrackLocation, trackNeedsBounds } from './trackLocations';
-import { lapCsvOutline, medianOutline, MIN_MEDIAN_LAPS, saveTrackOutline, trackNeedsOutline, type TrackOutline } from './trackOutlines';
+import {
+  lapCsvOutline,
+  medianOutline,
+  MIN_MEDIAN_LAPS,
+  saveOutlineAltitudes,
+  saveTrackOutline,
+  trackNeedsAltitudes,
+  trackNeedsOutline,
+  type TrackOutline,
+} from './trackOutlines';
 import { ensureUserSchema } from './users';
 import { lapCompletedAt } from './lapRetentionRules';
 import { resolveSimulatorCar, resolveSimulatorTrack } from './simulatorMappings';
@@ -803,7 +812,9 @@ async function saveTrackShapeFromLap(trackKey: string | null, csvGzip: Buffer, c
     if (!trackKey) return;
     const needsBounds = await trackNeedsBounds(trackKey);
     const needsOutline = await trackNeedsOutline(trackKey);
-    if (!needsBounds && !needsOutline) return;
+    // An outline saved before altitudes were kept gets them from the next lap with them (the Live Racing 3D map's hills)
+    const needsAltitudes = !needsOutline && (await trackNeedsAltitudes(trackKey));
+    if (!needsBounds && !needsOutline && !needsAltitudes) return;
     const [track] = await query<{ length: number | null; lat: number | null; lon: number | null }>(
       `SELECT track_length_feet AS length, track_latitude AS lat, track_longitude AS lon
        FROM racingcoach."Tracks" WHERE lower(track_key) = lower($1) LIMIT 1`,
@@ -833,6 +844,13 @@ async function saveTrackShapeFromLap(trackKey: string | null, csvGzip: Buffer, c
             ? 'the track has no length yet'
             : `its length round, ${Math.round(outlineLengthFeet(outline.points))} ft, or its place doesn't fit the track's ${Math.round(length)} ft`;
         console.warn(`Track outline not saved for ${trackKey}: ${reason}`);
+      }
+    }
+    if (needsAltitudes) {
+      const outline = clean ? lapCsvOutline(csv) : await outlineFromRecentLaps(trackKey);
+      if (outline?.alts && altitudesPlausible(outline.alts, length)) {
+        await saveOutlineAltitudes(trackKey, outline.alts);
+        console.log(`Saved the Live Racing outline's altitudes of ${trackKey}${clean ? '' : ' from several laps'}`);
       }
     }
   } catch (error) {
@@ -876,7 +894,8 @@ export function backfillTrackBounds(): Promise<void> {
          FROM racingcoach."CollectorLaps" l
          JOIN racingcoach."Tracks" t ON lower(t.track_key) = lower(l.track_key)
          WHERE l.has_position AND l.expires_at > now() AND l.simulator = '${DEFAULT_SIMULATOR}'
-           AND (t.track_south IS NULL OR (t.track_outline IS NULL AND NOT l.pit_road))
+           AND (t.track_south IS NULL OR (NOT l.pit_road AND (t.track_outline IS NULL
+             OR (t.track_outline->>'kind' = 'latlon' AND NOT (t.track_outline ? 'alts')))))
          ORDER BY lower(l.track_key), (l.pit_road OR l.off_track), l.recorded_at DESC`
       );
       for (const lap of laps) {

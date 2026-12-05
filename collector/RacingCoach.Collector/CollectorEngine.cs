@@ -970,6 +970,7 @@ internal sealed class CollectorEngine
                 d.CarClassColor > 0 ? $"#{d.CarClassColor & 0xFFFFFF:x6}" : null,
                 d.IRating > 0 ? d.IRating : null,
                 string.IsNullOrWhiteSpace(d.LicString) ? null : d.LicString.Trim(),
-                string.IsNullOrWhiteSpace(d.FlairName) ? null : d.FlairName.Trim()))
+                string.IsNullOrWhiteSpace(d.FlairName) ? null : d.FlairName.Trim(),
+                string.IsNullOrWhiteSpace(d.CarPath) ? null : d.CarPath.Trim()))
             .ToList() ?? [];
 }

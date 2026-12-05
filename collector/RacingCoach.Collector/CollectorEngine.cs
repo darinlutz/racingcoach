@@ -849,6 +849,7 @@ internal sealed class CollectorEngine
             Live.SetTrack(_recorder.Session.Track, TrackKeys.For(_recorder.Session.Track), Session.Car, sessionTypes, sessionNames,
                 string.IsNullOrWhiteSpace(weekend?.TrackWeatherType) ? null : weekend.TrackWeatherType.Trim());
             Live.SetField(weekend?.SubSessionID ?? 0, driverIdx, FieldDrivers(session));
+            Live.SetEstimatedLap(session.DriverInfo?.DriverCarEstLapTime);
             Live.SetSetup(session.DriverInfo?.DriverSetupName, session.DriverInfo?.DriverSetupLoadTypeName,
                 session.DriverInfo?.DriverSetupIsModified is { } modified ? modified != 0 : null,
                 session.DriverInfo?.DriverSetupPassedTech,

@@ -18,6 +18,9 @@ export const RATE_LIMITED_FEATURES = [
   // The Account page's Listen and Preview buttons: one sample of a voice, counted against the level's limit, not the
   // live broadcast limit, so a member who can't use the live features can still hear the voices offered to them
   'voiceSample',
+  // Debrief Coach's and Lap Compare's read-aloud buttons: the answer spoken in the coach voice, one unit per part of
+  // up to READ_ALOUD_CHUNK_CHARS characters (src/app/api/read-aloud/route.ts)
+  'readAloud',
   'racecarAnalysis',
   'raceAnnouncer',
   'driverRadio',
@@ -181,6 +184,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     racecarAnalysis: 1,
     // A voice sample on the Account page (text to speech of a fixed sentence)
     voiceSample: 1,
+    // A read-aloud answer, per part of up to 1200 characters
+    readAloud: 1,
     // The live features count against the live limit, by live.weights; these aren't used
     speech: 0,
     raceAnnouncer: 0,

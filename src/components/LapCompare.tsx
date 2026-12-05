@@ -9,6 +9,7 @@ import LapDeltaMap, { type DeltaMapArea } from '@/components/LapDeltaMap';
 import PedalTraces, { type PedalTraceLap } from '@/components/PedalTraces';
 import { DEFAULT_CHART_SETTINGS, type ChartSettings } from '@/components/TelemetryCursor';
 import SummaryPanel from '@/components/SummaryPanel';
+import ReadAloudButton from '@/components/ReadAloudButton';
 import ThinkingProgress from '@/components/ThinkingProgress';
 import type { Dictionary } from '@/lib/i18n/dictionaries/en';
 import { fmt } from '@/lib/i18n/languages';
@@ -492,7 +493,7 @@ async function fetchSummary(
   areaNames: string[],
   t: Dictionary,
   findings: { id: string; area: string; text: string }[] = []
-): Promise<{ summary: string; references: SummaryReference[] }> {
+): Promise<{ summary: string; references: SummaryReference[]; ok: boolean }> {
   try {
     const res = await fetch('/api/lap-summary', {
       method: 'POST',
@@ -502,9 +503,9 @@ async function fetchSummary(
     const data = await res.json();
     reportRateLimit(res, data);
     if (!res.ok) throw new Error(data.error || t.lapCompare.failedSummary);
-    return { summary: data.summary as string, references: Array.isArray(data.references) ? (data.references as SummaryReference[]) : [] };
+    return { summary: data.summary as string, references: Array.isArray(data.references) ? (data.references as SummaryReference[]) : [], ok: true };
   } catch (err) {
-    return { summary: fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError }), references: [] };
+    return { summary: fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError }), references: [], ok: false };
   }
 }
 
@@ -666,6 +667,8 @@ export default function LapCompare({
   const aiMap = track3d.includes('aiMapIntegration');
   const [findings, setFindings] = useState<LapFinding[]>([]);
   const [summaryReferences, setSummaryReferences] = useState<SummaryReference[]>([]);
+  // The AI summary the read-aloud button says: only a summary the coach wrote, never an error or the writing notice
+  const [spokenSummary, setSpokenSummary] = useState('');
   const [showRequest, setShowRequest] = useState<{ finding: LapFinding; seq: number } | null>(null);
   // Provide summary: off, Analyze Laps still measures every focus area but skips the AI summary
   // Off until the user checks it, even when Debrief Coach's Compare button presses Analyze Laps for them
@@ -833,6 +836,7 @@ export default function LapCompare({
     setLaps3d(null);
     setFindings([]);
     setSummaryReferences([]);
+    setSpokenSummary('');
     setShowRequest(null);
     const run = ++analysisRun.current;
     try {
@@ -945,7 +949,7 @@ export default function LapCompare({
 
         // The table shows right away; the summary follows once the coach has written it
         setAnalysis(t.writing);
-        const { summary, references } = await fetchSummary(
+        const { summary, references, ok } = await fetchSummary(
           [
             lines.join('\n').trim(),
             '',
@@ -961,6 +965,7 @@ export default function LapCompare({
           findingFacts(measuredFindings, units)
         );
         setAnalysis(summary.trim());
+        setSpokenSummary(ok ? summary.trim() : '');
         setSummaryReferences(references);
       }
     } catch (err) {
@@ -1043,6 +1048,8 @@ export default function LapCompare({
           {/* Like Debrief Coach's: from pressing Analyze Laps until the table (and the summary, when asked for) is in.
               Measuring the laps takes a second or two; the AI summary much longer */}
           <ThinkingProgress active={analyzing} expectedMs={lapSummary && provideSummary ? 20000 : 3000} />
+
+          {spokenSummary && !analyzing && <ReadAloudButton key={spokenSummary} text={spokenSummary} />}
 
           {/* Bronze members can't ask for the summary: the box stays off and disabled, and its tooltip says why. The
               title is on the label, as browsers show no tooltip over a disabled input */}

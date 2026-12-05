@@ -27,6 +27,10 @@ internal sealed record MercatorOrigin(double X0, double Y0, double K);
 /// their own color, a little larger, with a white ring, as on the website).</summary>
 internal sealed record MapFieldCar(int CarIdx, double Pct, string Color, string Number, bool Dim, bool RacingCoach = false);
 
+/// <summary>The Relative overlay's view of the field (LiveRacing.RelativeField): Version changes when the drivers do.</summary>
+internal sealed record RelativeField(IReadOnlyList<FieldDriver> Drivers, int? MyCarIdx, IReadOnlyDictionary<int, string> Colors,
+    IReadOnlySet<int> RacingCoachCars, double? EstimatedLap, int Version);
+
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
     int? IRating, string? License, string? Flair);
 
@@ -114,6 +118,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     private int _mapColorsVersion = -1;
     // The other RacingCoach.app drivers' cars in the session, in their colors on the website (the live answer's)
     private Dictionary<int, string> _racingCoachColors = [];
+    private double? _estimatedLap;
 
     // Dead reckoning: the car's heading and position since the lap started, and each sample's (LapDistPct, x, y)
     private double? _prevPct;
@@ -250,6 +255,32 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             }
             return cars;
         }
+    }
+
+    /// <summary>The field for the Relative overlay (RelativeWindow): every car's driver, the driver's own car index, each
+    /// car's color as the map draws it, and the session's estimate of the driver's lap. Empty without session info.</summary>
+    public RelativeField RelativeField()
+    {
+        lock (_lock)
+        {
+            if (_mapColorsVersion != _fieldVersion || _mapColors is null)
+            {
+                _mapColors = DriverColors.SessionCarColors(_fieldDrivers.Select(f => f.CarIdx), _myCarIdx);
+                _mapColorsVersion = _fieldVersion;
+            }
+            var colors = new Dictionary<int, string>(_mapColors);
+            foreach (var (idx, color) in _racingCoachColors)
+                colors[idx] = color;
+            return new RelativeField(_fieldDrivers, _myCarIdx, colors, _racingCoachColors.Keys.ToHashSet(), _estimatedLap, _fieldVersion);
+        }
+    }
+
+    /// <summary>Session info's estimate of the driver's car's lap (DriverInfo.DriverCarEstLapTime), for the Relative
+    /// overlay's gaps before the driver has a lap time.</summary>
+    public void SetEstimatedLap(double? seconds)
+    {
+        lock (_lock)
+            _estimatedLap = seconds is > 10 and < 3600 ? seconds : null;
     }
 
     /// <summary>The upload key changed: the map is asked for again with it.</summary>

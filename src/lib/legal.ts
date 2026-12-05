@@ -34,7 +34,7 @@ const BUSINESS_OPERATOR = 'Clarivex, LLC';
 
 export const privacyPolicy: LegalDocumentContent = {
   title: 'RacingCoach.app Privacy Policy',
-  effectiveDate: 'November 25, 2026',
+  effectiveDate: 'December 5, 2026',
   intro: [
     'RacingCoach.app ("RacingCoach," "we," "our," or "us") respects your privacy and is committed to protecting your personal information.',
     'This Privacy Policy explains how we collect, use, store, share, and protect information when you use our website, applications, telemetry collection software, coaching features, Discord integrations, and related services (collectively, the "Services").',
@@ -169,10 +169,11 @@ export const privacyPolicy: LegalDocumentContent = {
             'Google Cloud Text-to-Speech, ElevenLabs, and OpenAI: the voices that read coaching and commentary aloud (text only).',
             'Cloudflare: file storage for data exports and site media, and the encrypted private connection to the computer described below.',
             'Google: Sign in with Google, only if you choose it.',
+            'Map providers, for Lap Compare’s maps and 3D Track Analysis: Esri (satellite imagery), Cesium (3D terrain, Cesium ion), and Google (photorealistic 3D map tiles, Google Map Tiles API). See below for what each receives.',
           ],
         },
         'Some AI features, and AI Memory, may instead use AI models that run on a computer operated by RacingCoach in the United States. Information sent to it is used only to produce the requested answer, and is not shared with anyone else.',
-        'When you connect Discord or iRacePlan, information is exchanged with them at your request, under their own terms. Your computer downloads the RacingCoach collector and its updates from GitHub. Satellite map images are fetched by our server, so the map provider does not receive your information.',
+        'When you connect Discord or iRacePlan, information is exchanged with them at your request, under their own terms. Your computer downloads the RacingCoach collector and its updates from GitHub. Esri’s satellite map images are fetched by our server, so Esri does not receive your information. When you open 3D Track Analysis, your browser loads 3D terrain directly from Cesium and, if photorealistic 3D maps are offered to you and you choose them, map tiles directly from Google. They receive your IP address, browser details, and the area of the map being viewed, as any website you load content from does, but not your name, email address, account, or telemetry. Cesium’s privacy policy is at https://cesium.com/legal/privacy/ and Google’s at https://policies.google.com/privacy.',
         { subheading: 'Within RacingCoach' },
         {
           list: [
@@ -206,7 +207,7 @@ export const privacyPolicy: LegalDocumentContent = {
             'AI Memory: each memory is kept until you or an administrator delete it, its category’s retention period ends, you turn AI Memory off, or you delete your account.',
             'Billing, subscription, and cancellation records are kept as long as reasonably necessary for accounting, tax, and legal obligations, including after an account is deleted.',
             'Website activity log: IP addresses and browser details (user agent, screen size, and browser language) are removed 13 months after each visit; the rest of each entry, the pages viewed and controls clicked, is kept as long as reasonably necessary to improve the Services.',
-            'Records of AI feature use are kept for 400 days, and their IP addresses are removed after 13 months. Security logs are kept as long as reasonably necessary for security and fraud prevention.',
+            'Records of AI feature use, and of 3D map use (when you opened the 3D view, which map and settings, how many map tiles your browser loaded, and map errors), are kept for 400 days, and their IP addresses are removed after 13 months. Security logs are kept as long as reasonably necessary for security and fraud prevention.',
             'Records of privacy requests are kept for 3 years after the request is closed, to show how it was handled. Data exports you request are deleted 72 hours after they are made.',
             `Records of your cookie choices are kept for 3 years after each choice, to show the choices you made, and then deleted. Your choice itself is remembered in your browser for ${DEFAULT_CONSENT_REVIEW_DAYS} days, after which we ask again.`,
           ],

@@ -2,6 +2,7 @@ import { SIMULATOR_SCHEMA } from './simulatorSchema';
 import { SETUP_SCHEMA } from './setupSchema';
 import { LIGHTING_SCHEMA } from './lighting/lightingSchema';
 import { CAR_VIEW_SCHEMA } from './carViews/carViewSchema';
+import { TRACK_MAP_SCHEMA } from './track3d/trackMapSchema';
 import { CAR_SETUP_LIBRARY_SCHEMA } from './carSetupLibrarySchema';
 import { TELEMETRY_STORAGE_SCHEMA } from './telemetryStorageSchema';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -734,6 +735,8 @@ export function ensureUserSchema(): Promise<void> {
       for (const statement of SETUP_SCHEMA) await client.query(statement);
       // The engineering car drawings and their review history (carViews/carViewSchema.ts, docs/car-views.md)
       for (const statement of CAR_VIEW_SCHEMA) await client.query(statement);
+      // 3D Track Analysis's track map configurations: each track's calibration onto the imagery (track3d/trackMapSchema.ts)
+      for (const statement of TRACK_MAP_SCHEMA) await client.query(statement);
       // The iRacing Setups library: setups an Admin's collector imported, and each import (carSetupLibrarySchema.ts)
       for (const statement of CAR_SETUP_LIBRARY_SCHEMA) await client.query(statement);
       // The lighting agents and their pairing codes (lighting/lightingSchema.ts, docs/lighting/README.md)

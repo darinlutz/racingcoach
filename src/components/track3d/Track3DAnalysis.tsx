@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Maximize2, Minimize2 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { BASE_LAP_COLOR, COMPARE_LAP_COLOR } from '@/lib/lapCharts';
-import { clampExaggeration, type LapLine3D } from '@/lib/track3d/geometry';
-import type { Track3dConfig } from '@/lib/track3d/mapServices';
+import { transformer } from '@/lib/track3d/calibration';
+import { approximateLine, calibratedLine, clampExaggeration, type LapLine3D, type LapSamplesLike } from '@/lib/track3d/geometry';
+import { servicesForTrack, type Track3dTrackConfig } from '@/lib/track3d/trackMapView';
 import { webglAvailable } from './cesiumLoader';
 import { AVAILABLE_MODES, MAP_MODES, type MapMode } from './providers';
 import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerLine, type ViewerStatus } from './Track3DViewer';
@@ -14,15 +15,18 @@ import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerLine, 
 // panel around the 3D engine (Track3DViewer). It takes the laps Lap Compare already analyzed, so nothing is picked
 // again. Nothing heavy loads until Open 3D view is pressed: CesiumJS, imagery tiles and terrain are fetched only then.
 
-export type Track3DLap = { line: LapLine3D | null; lapTime: string; seconds: number };
+// line: the lap's own positions (null without them); samples: the lap, for the approximate line on the centerline
+export type Track3DLap = { line: LapLine3D | null; samples: LapSamplesLike; lapTime: string; seconds: number };
 
 const HEIGHTS = { small: 'h-[22rem]', medium: 'h-[34rem]', large: 'h-[48rem]' } as const;
 type HeightKey = keyof typeof HEIGHTS;
 
-async function fetchConfig(): Promise<Track3dConfig | null> {
+const NO_SERVICES: Track3dTrackConfig = { imagery: { available: false, attribution: null }, terrain: { ionToken: null }, trackMap: null, precise: false };
+
+async function fetchConfig(trackKey: string, simulator: string): Promise<Track3dTrackConfig | null> {
   try {
-    const res = await fetch('/api/track3d/config');
-    return res.ok ? ((await res.json()) as Track3dConfig) : null;
+    const res = await fetch(`/api/track3d/config?trackKey=${encodeURIComponent(trackKey)}&simulator=${encodeURIComponent(simulator)}`);
+    return res.ok ? ((await res.json()) as Track3dTrackConfig) : null;
   } catch {
     return null;
   }
@@ -43,12 +47,14 @@ async function fetchOutline(trackKey: string): Promise<[number, number][] | null
 export default function Track3DAnalysis({
   trackName,
   trackKey,
+  simulator,
   target,
   compare,
   focusArea,
 }: {
   trackName: string;
   trackKey: string;
+  simulator: string;
   target: Track3DLap;
   compare: Track3DLap;
   focusArea: { name: string; start: number; end: number } | null;
@@ -56,8 +62,9 @@ export default function Track3DAnalysis({
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d;
   const [open, setOpen] = useState(false);
-  const [config, setConfig] = useState<Track3dConfig | null>(null);
-  const [outline, setOutline] = useState<[number, number][] | null>(null);
+  const [config, setConfig] = useState<Track3dTrackConfig | null>(null);
+  // undefined until it's been asked for
+  const [outline, setOutline] = useState<[number, number][] | null | undefined>(undefined);
   const [webgl, setWebgl] = useState(true);
   const [mode, setMode] = useState<MapMode>('satellite3d');
   const [exaggeration, setExaggeration] = useState(1);
@@ -71,12 +78,12 @@ export default function Track3DAnalysis({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void fetchConfig().then((c) => active && setConfig(c ?? { imagery: { available: false, attribution: null }, terrain: { ionToken: null } }));
+    void fetchConfig(trackKey, simulator).then((c) => active && setConfig(c ?? NO_SERVICES));
     void fetchOutline(trackKey).then((o) => active && setOutline(o));
     return () => {
       active = false;
     };
-  }, [open, trackKey]);
+  }, [open, trackKey, simulator]);
 
   useEffect(() => {
     const changed = () => setFullscreen(document.fullscreenElement === stage.current);
@@ -84,13 +91,32 @@ export default function Track3DAnalysis({
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
 
+  // What's drawn (docs/track-3d-analysis.md): the track's calibration (the Track Map Manager's display transform) moves
+  // the drawn copies of the outline and the laps' lines onto the imagery, never the laps. A lap without positions, or
+  // a viewer the track's calibration isn't verified and enabled for (config.precise), gets the approximate line: its
+  // samples placed on the (calibrated) centerline by lap position, dashed and labelled
+  const transform = config?.trackMap?.transform ?? null;
+  const drawnOutline = useMemo(() => {
+    if (!outline || !transform) return outline ?? null;
+    const tr = transformer(transform);
+    return outline.map(([lat, lon]) => tr.apply(lat, lon));
+  }, [outline, transform]);
+  const precise = config?.precise ?? false;
   // Kept the same objects while the laps and area are, so the viewer doesn't redraw on every render
   const lines = useMemo(() => {
     const next: ViewerLine[] = [];
-    if (target.line) next.push({ id: 'target', color: BASE_LAP_COLOR, line: target.line });
-    if (compare.line) next.push({ id: 'compare', color: COMPARE_LAP_COLOR, line: compare.line });
+    const lineOf = (lap: Track3DLap): LapLine3D | null =>
+      precise && lap.line ? calibratedLine(lap.line, transform) : approximateLine(lap.samples, lap.seconds, drawnOutline);
+    const t1 = lineOf(target);
+    const c1 = lineOf(compare);
+    if (t1) next.push({ id: 'target', color: BASE_LAP_COLOR, line: t1, dashed: t1.approximate });
+    if (c1) next.push({ id: 'compare', color: COMPARE_LAP_COLOR, line: c1, dashed: c1.approximate });
     return next;
-  }, [target.line, compare.line]);
+    // target/compare are new objects each render; their lines and samples are what matter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target.line, compare.line, target.samples, compare.samples, precise, transform, drawnOutline]);
+  const anyApproximate = lines.some((l) => l.line.approximate);
+  const services = useMemo(() => (config ? servicesForTrack(config, config.trackMap) : null), [config]);
   const focusStart = focusArea?.start;
   const focusEnd = focusArea?.end;
   const focus = useMemo(
@@ -107,14 +133,28 @@ export default function Track3DAnalysis({
 
   const diff = compare.seconds - target.seconds;
   const seconds = (s: number) => s.toLocaleString(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  const missing = !target.line && !compare.line ? 'both' : !target.line ? 'target' : !compare.line ? 'compare' : null;
+  // Nothing to draw: neither lap has positions and the track has no outline to place them on
+  const nothingDrawn = lines.length === 0;
   const notices: string[] = [];
-  if (missing && missing !== 'both') notices.push(fmt(t.notices.onePosition, { lap: missing === 'target' ? t.legend.target : t.legend.compare }));
-  if (config && !config.imagery.available && mode !== 'engineering') notices.push(t.notices.noImagery);
-  if (config && mode === 'satellite3d') {
-    if (!config.terrain.ionToken) notices.push(t.notices.noTerrain);
+  // A lap with no line at all (no positions and no outline to place it on)
+  const undrawn = lines.length === 1 ? (lines[0].id === 'target' ? 'compare' : 'target') : null;
+  if (undrawn) notices.push(fmt(t.notices.onePosition, { lap: undrawn === 'target' ? t.legend.target : t.legend.compare }));
+  if (anyApproximate) notices.push(precise ? t.notices.approximateNoPositions : t.notices.approximateUnverified);
+  if (services && !services.imagery.available && mode !== 'engineering') {
+    notices.push(config?.trackMap?.imagery === 'none' ? t.notices.imageryOffForTrack : t.notices.noImagery);
+  }
+  if (services && mode === 'satellite3d') {
+    if (!services.terrain.ionToken) notices.push(config?.trackMap?.terrain === 'none' ? t.notices.terrainOffForTrack : t.notices.noTerrain);
     else if (status.terrain === 'failed') notices.push(t.notices.terrainFailed);
   }
+  const alignment = !config
+    ? null
+    : !config.trackMap || config.trackMap.status === 'notConfigured'
+      ? t.alignment.notConfigured
+      : fmt(t.alignment.status, {
+          status: dictionary.track3d.status[config.trackMap.status],
+          rms: config.trackMap.rmsM === null ? '—' : config.trackMap.rmsM.toLocaleString(locale, { maximumFractionDigits: 1 }),
+        });
   const hasAltitude = lines.some((l) => l.line.hasAltitude);
   const heightsNote: Record<TerrainState, string> = {
     on: t.heights.lapsOnTerrain,
@@ -147,12 +187,12 @@ export default function Track3DAnalysis({
         )}
       </div>
 
-      {open && missing === 'both' && <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{t.notices.noPositions}</p>}
-      {open && missing !== 'both' && !webgl && (
+      {open && config && outline !== undefined && nothingDrawn && <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{t.notices.noPositions}</p>}
+      {open && (!config || outline === undefined || !nothingDrawn) && !webgl && (
         <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{t.notices.noWebgl}</p>
       )}
 
-      {open && missing !== 'both' && webgl && (
+      {open && (!config || outline === undefined || !nothingDrawn) && webgl && (
         <>
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2">
@@ -219,19 +259,20 @@ export default function Track3DAnalysis({
 
           {/* The viewport */}
           <div ref={stage} className={`relative overflow-hidden rounded-lg border border-border bg-[#0b0d10] ${fullscreen ? 'h-screen' : HEIGHTS[height]}`}>
-            {config && (
+            {config && services && outline !== undefined && lines.length > 0 && (
               <Track3DViewer
                 lines={lines}
-                outline={outline}
+                outline={drawnOutline}
                 focus={focus}
                 mode={mode}
                 exaggeration={exaggeration}
-                config={config}
+                config={services}
                 camera={camera}
+                home={config.trackMap?.camera ?? null}
                 onStatus={setStatus}
               />
             )}
-            {(!config || status.phase === 'loading') && (
+            {(!config || outline === undefined || status.phase === 'loading') && (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{t.loading}</div>
             )}
             {status.phase === 'failed' && (
@@ -286,7 +327,14 @@ export default function Track3DAnalysis({
                       {t.legend.outline}
                     </div>
                   )}
-                  <p className="pt-1 text-[11px] text-slate-400">{hasAltitude ? heightsNote[status.terrain] : t.heights.flat}</p>
+                  {anyApproximate && (
+                    <div className="flex items-center gap-1.5 text-amber-200">
+                      <span className="inline-block h-0 w-4 border-t-2 border-dashed border-amber-200" />
+                      {t.legend.approximate}
+                    </div>
+                  )}
+                  {alignment && <p className="pt-1 text-[11px] text-slate-300">{alignment}</p>}
+                  <p className="text-[11px] text-slate-400">{hasAltitude ? heightsNote[status.terrain] : t.heights.flat}</p>
                 </div>
               )}
             </div>

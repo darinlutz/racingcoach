@@ -42,6 +42,9 @@ export type LapFile = {
   // files carry none); the Debrief Coach sends them so the coach knows a wet session (engineering/weatherContext.ts)
   conditions?: LapConditions | null;
   completedAt?: string;
+  // The simulator the lap is from (simulators/capabilities.json's id), for laps the collector uploaded; dropped files
+  // are Garage 61's, iRacing's. 3D Track Analysis picks the track's calibration by it
+  simulator?: string;
 };
 
 const MAX_CSV_BYTES = MAX_LAP_CSV_BYTES;

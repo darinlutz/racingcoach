@@ -2241,6 +2241,7 @@ export const it: Dictionary = {
         subscribers: 'Abbonati',
         privacy: 'Richieste sulla privacy',
         lighting: 'Controllo luci',
+        trackMaps: 'Gestione mappe dei circuiti',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
         aiModels: 'Controllo dei modelli di IA',

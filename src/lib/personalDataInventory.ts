@@ -398,8 +398,8 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'uploadsAsCoach',
     title: 'Content you uploaded as a Coach or Admin',
     description:
-      'Expert Laps, broadcast videos, engine sounds, engineering car drawings, 3D car models and the iRacing setups an Admin’s collector imported record which account uploaded them (and, for a car drawing or model, who reviewed and activated each version), ElevenLabs voices which Admin added and last changed each one, a live video stream which driver’s account it shows (never its stream key), and the AI Lab’s audit log which Admin made each change there (kept a year).',
-    tables: ['ExpertLaps', 'BroadcastVideos', 'EngineAudioAssets', 'SiteSettings', 'RateLimitOverrides', 'LiveVideoStreams', 'CarEngineeringAssets', 'CarEngineeringAssetEvents', 'CarModelAssets', 'CarModelAssetEvents', 'CarSetups', 'CarSetupImports', 'ElevenLabsVoices', 'AiLabAuditLog'],
+      'Expert Laps, broadcast videos, engine sounds, engineering car drawings, 3D car models and the iRacing setups an Admin’s collector imported record which account uploaded them (and, for a car drawing or model, who reviewed and activated each version), ElevenLabs voices which Admin added and last changed each one, a live video stream which driver’s account it shows (never its stream key), and the AI Lab’s audit log which Admin made each change there (kept a year), and 3D Track Analysis’s track map configurations which Admin last changed and verified each.',
+    tables: ['ExpertLaps', 'BroadcastVideos', 'EngineAudioAssets', 'SiteSettings', 'RateLimitOverrides', 'LiveVideoStreams', 'CarEngineeringAssets', 'CarEngineeringAssetEvents', 'CarModelAssets', 'CarModelAssetEvents', 'CarSetups', 'CarSetupImports', 'ElevenLabsVoices', 'AiLabAuditLog', 'TrackMapConfigurations'],
     purpose: 'Coaching content shared with every user, and the site’s settings.',
     legalBasis: ['legitimateInterests'],
     source: 'You, as a Coach or Admin.',

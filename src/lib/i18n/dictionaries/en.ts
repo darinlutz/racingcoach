@@ -2308,6 +2308,7 @@ export const en = {
         subscribers: 'Subscribers',
         privacy: 'Privacy Requests',
         lighting: 'Lighting Control',
+        trackMaps: 'Track Map Manager',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
         aiModels: 'AI Model Control',

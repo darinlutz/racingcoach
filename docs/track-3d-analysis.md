@@ -9,7 +9,7 @@ Lap Compare's existing 3D view (`TrackLineMap3D`, deck.gl, per focus area) is un
 | Phase | What | Status |
 |---|---|---|
 | 1 | Review, CesiumJS, Esri imagery, optional terrain, both laps' lines, outline, basic camera | **Done** (this document's Phase 1) |
-| 2 | Track Map Manager, `TrackMapConfigurations`, verification, calibration tools | Not started |
+| 2 | Track Map Manager, `TrackMapConfigurations`, verification, calibration tools | **Done** (below) |
 | 3 | Telemetry walls, dual-line comparison, hover/click | Not started |
 | 4 | GLB cars, playback (elapsed time and track distance), camera modes | Not started |
 | 5 | Synchronized charts, elevation profile and gradient, corners | Not started |
@@ -26,6 +26,21 @@ Lap Compare's existing 3D view (`TrackLineMap3D`, deck.gl, per focus area) is un
 - **Panel**: track, both lap times, the difference (Compare minus Target, negative is time gained), the focus area and where the heights come from. Collapsible. Fullscreen and S/M/L heights.
 - **Fallbacks**: no WebGL, no track positions in either lap (with what gives them), one lap without positions, no imagery, no terrain, terrain failing, CesiumJS failing to load: each said in the user's language (`track3d` in the dictionaries).
 - **Resources**: Cesium's `requestRenderMode` (no GPU use while still), one viewer for the section's life, `viewer.destroy()` on unmount (checked: no canvas is left after leaving the tab).
+
+## What phase 2 does: the Track Map Manager
+
+Admin > Track Map Manager (`/admin/track-maps`, `src/components/track3d/TrackMapManager.tsx`; Admins only, 404 otherwise) lines each Track Data track up with the imagery, per simulator.
+
+- **What a calibration is** (`src/lib/track3d/calibration.ts`, pure): a display transform, a 2D similarity in the local East-North-Up plane of an origin (WGS84 through ECEF, exact at any latitude): rotate (clockwise) and optionally scale about the origin, move east/north, plus an altitude offset. Rigid unless an Admin ticks Allow scale (0.95-1.05), as a scale changes the drawn length. Limits: 500 m offset, 200 m altitude (`transformInBounds`): it corrects imagery, never moves a track. It's applied to the drawn copy of the outline and lines (`calibratedLine`); no lap, and no figure measured from one, ever changes.
+- **One transform per simulator track**: iRacing laps carry WGS84; ACC and AC laps are placed by `"SimulatorTracks".world_alignment` (the coordinate axes, mirror, turn and move, `worldAlignment.ts`), which is fitted to the iRacing outline. The calibration is only the last step onto the imagery, so ACC and AC use iRacing's calibration until they have their own (`trackMapForLaps`).
+- **Editing**: the outline (yellow) over Esri imagery in 2D Satellite (or 3D / Engineering); tools Navigate, Move (drag the outline), Rotate (drag round it) and Add points (click a recognizable place on the outline, then the same place in the imagery: a control point). Nudge buttons and number boxes for east, north, rotation and altitude (steps 0.1/0.5/2 m). Fit to points is the least-squares best fit (Umeyama's closed form). Each point's residual is drawn (green ≤ 1 m, amber ≤ 2 m, red above) and listed, with the RMS and largest error.
+- **Verification**: at least 3 points (`MIN_CALIBRATION_POINTS`) spread round the circuit (spanning 40% of its extent and not on one line, `pointsSpread`), RMS ≤ 2 m and every point ≤ 4 m (`VERIFY_MAX_RMS_M`, `VERIFY_MAX_ERROR_M`). The server works these out from the saved points itself (`trackMapStore.ts`), never from the browser's figures.
+- **Statuses** (`trackMapStatus`): Not Configured (no row), Calibration Required, Calibrated (meets the tolerances, not yet verified), Verified, Enabled (verified and switched on), Disabled (switched off by an Admin). A change to the transform or points is a new calibration version and loses its verification and enabling; the camera and provider settings don't.
+- **Precise lines** (`preciseLinesAllowed`): Admins always (the panel shows the track's alignment status and RMS); anyone else only on a verified and enabled track, otherwise the labelled approximate visualization: each sample placed on the (calibrated) centerline by lap position, dashed (`approximateLine`). A lap without positions is drawn that way for everyone, instead of not at all.
+- **Also per track**: the default camera (Use current view: heading, pitch and range, used by Whole track), imagery (Esri or none) and terrain (Cesium World Terrain or none), and a recorded lap drawn over the imagery with the calibration (the 15 latest clean laps of that track and simulator with positions).
+- **Storage**: `racingcoach."TrackMapConfigurations"` (`trackMapSchema.ts`, run by `ensureUserSchema`, additive only): one row per track (a Track Data layout) and simulator: center, origin, offset, rotation, scale, altitude offset, coordinate source, control points (JSONB), default camera, providers, RMS and largest error, calibration version, revision (stale-write check, 409), verified/enabled (a CHECK refuses enabled without verified), who last changed and verified it (`ON DELETE SET NULL`; the privacy inventory's `uploadsAsCoach`). Deleted with its track.
+- **Routes**: `GET /api/admin/track-maps`, `GET`/`PUT /api/admin/track-maps/[trackId]` (`action` save, verify, unverify, enable, disable), Admins only; `GET /api/track3d/config?trackKey=&simulator=` adds the track's `trackMap` and `precise`.
+- **Field names**: the specification's `LayoutId` is the track itself (Track Data rows are layouts), `CoordinateAxisConfiguration` is `coordinate_source` (`wgs84`, or `simulatorWorldAlignment` pointing at the existing fit), and `DefaultCameraAltitude` is the camera's range from the track's middle.
 
 ## Providers
 
@@ -95,10 +110,18 @@ A Google Cloud project with billing, the Map Tiles API enabled, a key restricted
 
 No changes for phase 1. Imagery and terrain are never stored in R2 (Esri's and Cesium's terms; Google's forbid it).
 
+### Calibrating and verifying the first track
+
+1. Admin > Track Map Manager, pick the simulator (iRacing first), search for the track and open it. A track needs an outline (made from its first clean iRacing lap with positions).
+2. Compare the yellow outline with the track in the imagery (2D Satellite, zoom in on the start/finish line, a hairpin and the far end). If it already sits on the track, the calibration is the identity.
+3. Otherwise pick **Add points** and add at least three points spread round the lap: click a recognizable place on the yellow outline (the apex curb of a corner, the pit lane entry line), then the same place in the imagery. Then **Fit to points**. Check the residuals: green or amber lines, RMS ≤ 2 m.
+4. Optionally choose a recorded lap under "Recorded lap over the imagery" to see a real line on the imagery, set the camera with **Use current view**, and choose the imagery and terrain.
+5. **Save**, then **Verify** (refused, with the reason, until it meets the tolerances), then **Enable**.
+
 ### Testing locally
 
-`npm run dev` (copies CesiumJS to `public/cesium` first), sign in as an Admin, My Sessions > Lap Compare, load two laps with track positions (collector laps from Debrief Coach's Compare, or Garage 61 exports), Analyze Laps, then **Open 3D view**. `npm run test:track3d` tests the geometry and guards.
+`npm run dev` (copies CesiumJS to `public/cesium` first), sign in as an Admin, My Sessions > Lap Compare, load two laps with track positions (collector laps from Debrief Coach's Compare, or Garage 61 exports), Analyze Laps, then **Open 3D view**. `npm run test:track3d` tests the geometry, the calibration (ECEF/ENU round trips, the fit recovering a known transform, residuals, spread, statuses) and the guards, then the store against a local Postgres when `TRACK3D_TEST_DATABASE_URL` is set (`scripts/track3d-db.test.mjs`: saving, the server's error figures, stale saves, verify/enable rules, the CHECK, ACC falling back to iRacing's calibration, deletes).
 
 ### Deploying
 
-Merge after CI; nothing to configure. Only Admins see the section. Rollback: revert the merge (no data was written).
+Merge after CI; nothing to configure. Only Admins see the section and the Track Map Manager. Phase 2 adds one table, created on first use; rollback is reverting the merge, which leaves the table unused (drop it by hand only if wanted).

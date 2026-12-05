@@ -101,6 +101,7 @@ function toLapFile(lap: CollectorLapSummary, trackName: string, csv: string): La
     lapNumber: lap.lapNumber,
     conditions: lap.conditions,
     completedAt: lap.completedAt,
+    simulator: lap.simulator,
   };
 }
 

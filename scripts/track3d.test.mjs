@@ -338,3 +338,172 @@ test('track maps: Admin-only routes, an additive table, and the privacy inventor
   // The server works out every error figure itself
   assert.match(read('src/lib/track3d/trackMapStore.ts'), /const r = residuals\(input\.points, input\.transform\)/);
 });
+
+// Phase 3: telemetry walls (src/lib/track3d/telemetryWalls.ts)
+
+import { lapSamplesFromText } from '../src/lib/lapData.ts';
+import {
+  STANDARD_GRAVITY,
+  WALL_COLORS,
+  deltaRates,
+  gradients,
+  inArea,
+  intensify,
+  lapChannels3D,
+  lateralOffset,
+  modeAvailability,
+  modeValues,
+  pointAtPct,
+  referencePoints,
+  sharedScale,
+  smooth,
+  timeDeltas,
+  wallPoint,
+  wallRuns,
+  wallShape,
+} from '../src/lib/track3d/telemetryWalls.ts';
+
+// A lap CSV heading north from Indianapolis, climbing, with a braking zone in the middle; columns as the collector
+// writes them (ABSActive true/false)
+function lapCsv({ n = 600, extra = true, slower = 1 } = {}) {
+  const header = ['LapDistPct', 'Speed', 'Brake', 'Throttle', 'SteeringWheelAngle', 'Gear', 'RPM', 'Lat', 'Lon', 'Alt', 'YawRate', 'VelocityX', 'VelocityY'];
+  if (extra) header.push('ABSActive', 'LatAccel', 'LongAccel');
+  const rows = [header.join(',')];
+  for (let i = 0; i < n; i++) {
+    const pct = i / n;
+    const braking = i >= 250 && i < 300;
+    const row = [
+      pct,
+      (braking ? 30 : 50) / slower,
+      braking ? 0.8 : 0,
+      braking ? 0 : 1,
+      i >= 300 && i < 350 ? -0.5 : 0.2, // a right turn after the braking (iRacing: left positive)
+      braking ? 3 : 4,
+      braking ? 5000 : 7000,
+      39.79 + (i * 2) / 111320, // 2 m a sample, north
+      -86.23,
+      200 + i * 0.1, // 5% climb
+      0.1,
+      50,
+      0,
+    ];
+    if (extra) row.push(braking && i % 2 ? 'true' : 'false', 4.9, braking ? -9.80665 : 2);
+    rows.push(row.join(','));
+  }
+  return rows.join('\n');
+}
+
+test('the lap reader takes ABSActive, LatAccel and LongAccel; walls get them in their own units', () => {
+  const samples = lapSamplesFromText(lapCsv());
+  assert.equal(samples.absActive[251], 1);
+  assert.equal(samples.absActive[250], 0);
+  const ch = lapChannels3D(samples, 60);
+  assert.equal(ch.longG[260], -1);
+  assert.ok(Math.abs(ch.latG[0] - 4.9 / STANDARD_GRAVITY) < 1e-9);
+  // Steering right positive, like Lap Compare's steering chart (iRacing's is left positive)
+  assert.ok(ch.steering[310] > 0 && ch.steering[0] < 0);
+  assert.ok(Math.abs(ch.times[60] - 6) < 1e-9);
+  // The 5% climb, from the lap's own Alt and positions
+  assert.ok(Math.abs(ch.gradient[300] - 5) < 0.2, `gradient ${ch.gradient[300]}`);
+  assert.ok(ch.frontSlip && ch.balance);
+
+  // Without the columns: no channel, never zeros
+  const bare = lapChannels3D(lapSamplesFromText(lapCsv({ extra: false })), 60);
+  assert.equal(bare.abs, null);
+  assert.equal(bare.longG, null);
+  assert.equal(bare.latG, null);
+});
+
+test('a mode with no channel is unavailable with its reason; traction control always is', () => {
+  const full = lapChannels3D(lapSamplesFromText(lapCsv()), 60);
+  const bare = lapChannels3D(lapSamplesFromText(lapCsv({ extra: false })), 60);
+  assert.equal(modeAvailability('tc', { target: full, compare: full }), 'noTcChannel');
+  assert.equal(modeAvailability('abs', { target: bare, compare: bare }), 'noChannel');
+  // One lap having it is enough to draw (the other is told it has none)
+  assert.equal(modeAvailability('abs', { target: bare, compare: full }), null);
+  assert.equal(modeAvailability('delta', { target: full, compare: null }), 'oneLap');
+  const noAlt = { ...bare, altitude: null, gradient: null };
+  assert.equal(modeAvailability('elevation', { target: noAlt, compare: noAlt }), 'noAltitude');
+  assert.equal(modeAvailability('pedals', { target: bare, compare: null }), null);
+});
+
+test('time delta is Compare minus Target at the same lap position; gaining is green, losing red', () => {
+  const target = lapChannels3D(lapSamplesFromText(lapCsv()), 60);
+  const compare = lapChannels3D(lapSamplesFromText(lapCsv({ slower: 1.1 })), 66);
+  const d = timeDeltas(compare, target);
+  assert.ok(Math.abs(d[300] - 3) < 0.05, `delta ${d[300]}`);
+  const rates = deltaRates(d, compare.pcts, 1200);
+  assert.ok(rates[300] > 0);
+  assert.equal(wallPoint('delta', rates[300], { min: 0, max: rates[300] }).c, WALL_COLORS.loss);
+  assert.equal(wallPoint('delta', -0.1, { min: 0, max: 1 }).c, WALL_COLORS.gain);
+});
+
+test('both laps share one scale, and each wall point is that lap’s own sample at the point', () => {
+  const samples = lapSamplesFromText(lapCsv());
+  const ch = lapChannels3D(samples, 60);
+  const line = lapLine3D(samples, 60);
+  const fast = modeValues('speed', { channels: ch }, 0, 1200);
+  const slow = modeValues('speed', { channels: lapChannels3D(lapSamplesFromText(lapCsv({ slower: 2 })), 120) }, 0, 1200);
+  const scale = sharedScale('speed', [fast, slow]);
+  assert.deepEqual(scale, { min: 15, max: 50 });
+  const shape = wallShape('speed', line.points, fast, scale).main;
+  line.points.forEach((p, i) => assert.equal(shape.heights[i], (ch.speed[p.index] - 15) / 35));
+
+  // Pedals: a red brake wall and a green throttle wall, as pressed (0-1)
+  const pedals = wallShape('pedals', line.points, modeValues('pedals', { channels: ch }, 0, 1200), { min: 0, max: 1 });
+  const braking = line.points.findIndex((p) => p.index >= 250 && p.index < 300);
+  assert.equal(pedals.main.heights[braking], 0.8);
+  assert.equal(pedals.main.colors[braking], WALL_COLORS.brake);
+  assert.equal(pedals.second.heights[braking], 0);
+  assert.equal(pedals.second.colors[0], WALL_COLORS.throttle);
+});
+
+test('smoothing averages either side but never invents a value; discrete channels aren’t smoothed', () => {
+  assert.deepEqual(smooth([0, 0, 3, 0, 0], 1), [0, 1, 1, 1, 0]);
+  const withGap = smooth([1, NaN, 3], 1);
+  assert.ok(Number.isNaN(withGap[1]));
+  assert.equal(withGap[0], 1);
+  const ch = lapChannels3D(lapSamplesFromText(lapCsv()), 60);
+  assert.equal(modeValues('gear', { channels: ch }, 30, 1200).values, ch.gear);
+  assert.equal(modeValues('abs', { channels: ch }, 30, 1200).values, ch.abs);
+});
+
+test('walls are drawn in runs of one color, and nothing where the value is zero', () => {
+  const runs = wallRuns({ heights: [0, 0, 1, 1, 1, 0, 0, 1, 1], colors: ['a', 'a', 'a', 'a', 'b', 'b', 'b', 'b', 'b'] });
+  assert.deepEqual(runs, [
+    { from: 1, to: 4, color: 'a' },
+    { from: 4, to: 5, color: 'b' },
+    { from: 6, to: 8, color: 'b' },
+  ]);
+});
+
+test('line separation: signed meters from the Target line, left of travel positive', () => {
+  const samples = lapSamplesFromText(lapCsv());
+  const line = lapLine3D(samples, 60);
+  const mid = line.points[Math.floor(line.points.length / 2)];
+  const east = { lat: mid.lat, lon: mid.lon + 2 / (111320 * Math.cos((mid.lat * Math.PI) / 180)), pct: mid.pct };
+  const off = lateralOffset(line, east);
+  assert.ok(Math.abs(off + 2) < 0.05, `offset ${off}`);
+  assert.equal(pointAtPct(line, mid.pct), mid);
+});
+
+test('colors, areas over the line and reference points', () => {
+  assert.equal(intensify('#22c55e', 1), '#22c55e');
+  const grey = intensify('#ff0000', 0);
+  assert.equal(grey.slice(1, 3), grey.slice(3, 5));
+  assert.ok(inArea(0.98, 0.95, 0.05) && inArea(1.02, 0.95, 0.05) && !inArea(0.5, 0.95, 0.05));
+  const refs = referencePoints(lapSamplesFromText(lapCsv()), 60, [{ name: 'T1', start: 0.35, end: 0.65 }]);
+  const brake = refs.find((r) => r.kind === 'brakePoint');
+  assert.ok(brake && Math.abs(brake.pct - 250 / 600) < 0.01, JSON.stringify(refs));
+  assert.equal(gradients([1, 1], [1, 1], [NaN, NaN]), null);
+});
+
+test('phase 3: walls are drawn only from recorded channels, and the viewer draws them as primitives', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const walls = read('src/lib/track3d/telemetryWalls.ts');
+  // Traction control has no channel anywhere: never drawn from something else
+  assert.match(walls, /case 'tc':\s*\n\s*return null;/);
+  const viewer = read('src/components/track3d/Track3DViewer.tsx');
+  assert.match(viewer, /WallGeometry/);
+  assert.match(viewer, /PerInstanceColorAppearance/);
+});

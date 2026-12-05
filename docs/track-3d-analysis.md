@@ -10,7 +10,7 @@ Lap Compare's existing 3D view (`TrackLineMap3D`, deck.gl, per focus area) is un
 |---|---|---|
 | 1 | Review, CesiumJS, Esri imagery, optional terrain, both laps' lines, outline, basic camera | **Done** (this document's Phase 1) |
 | 2 | Track Map Manager, `TrackMapConfigurations`, verification, calibration tools | **Done** (below) |
-| 3 | Telemetry walls, dual-line comparison, hover/click | Not started |
+| 3 | Telemetry walls, dual-line comparison, hover/click | **Done** (below) |
 | 4 | GLB cars, playback (elapsed time and track distance), camera modes | Not started |
 | 5 | Synchronized charts, elevation profile and gradient, corners | Not started |
 | 6 | AI Race Engineer "Show on 3D Map" | Not started |
@@ -42,6 +42,18 @@ Admin > Track Map Manager (`/admin/track-maps`, `src/components/track3d/TrackMap
 - **Routes**: `GET /api/admin/track-maps`, `GET`/`PUT /api/admin/track-maps/[trackId]` (`action` save, verify, unverify, enable, disable), Admins only; `GET /api/track3d/config?trackKey=&simulator=` adds the track's `trackMap` and `precise`.
 - **Field names**: the specification's `LayoutId` is the track itself (Track Data rows are layouts), `CoordinateAxisConfiguration` is `coordinate_source` (`wgs84`, or `simulatorWorldAlignment` pointing at the existing fit), and `DefaultCameraAltitude` is the camera's range from the track's middle.
 
+## What phase 3 does: telemetry walls and line comparison
+
+Still Admins only. Under the map toolbar, a Telemetry row picks what the walls show, with Telemetry walls on or off and a Display panel.
+
+- **Walls** (`src/lib/track3d/telemetryWalls.ts`, pure; drawn by `Track3DViewer` as one Cesium `Primitive` of `WallGeometry` pieces per wall, a piece per run of one color, `PerInstanceColorAppearance`, translucent): each stands on a lap's drawn line, and each drawn point's height and color come from that lap's own recorded sample at the point (`LapPoint3D.index`), never an interpolation between laps. The line's simplification already keeps every pedal and gear change, so braking and throttle transitions survive. With terrain, each wall's foot is lifted to the terrain sampled under its points (plus 0.3 m) where the ground is higher, so it never sinks into it.
+- **Modes** (`WALL_MODES`): Pedals (green throttle, red brake, height 0-100%), Throttle, Brake, Speed (height and a cool-to-hot gradient), Time delta (on the Compare lap: green gaining, red losing, height the rate in s per 100 m, scaled to the 90th percentile; delta is Compare minus Target at the same lap position), Steering angle (height; violet left, amber right), Gear (a low band colored by gear), RPM, ABS (amber where `ABSActive`), Front and Rear slip and Car balance (Lap Compare's own estimates for a typical GT3, `lapChannels.ts`; blue understeer, red oversteer), Longitudinal G (green accelerating, red braking; `LongAccel` is negative under braking, checked on real laps), Lateral G (violet left, amber right; `LatAccel` is positive to the left, as `YawRate`), Elevation (height above the lowest point, colored by the gradient worked out from the lap's own Alt and positions over ±15 m). **Traction control is never available**: no simulator's lap files have it. A mode no shown lap has is listed "(not available)" with the reason (`modeAvailability`); a lap missing it gets no wall and a note.
+- **Scales**: both laps share one per mode (`sharedScale`): 0-100% for pedals and ABS, the range of both laps for speed, RPM and elevation, and 0 to the 99th percentile of the magnitude for signed channels, so one spike doesn't flatten the rest. The legend gives the scale in the user's units.
+- **Display** (`TelemetryWallControls.tsx`, kept for the page's life, nothing stored in the browser): wall height (m at 100%), wall opacity, line thickness and opacity, color intensity, smoothing (a centered average of ±0.05-0.5 s; never gear or ABS), vertical offset, and show Target / Compare / walls / corner labels / reference points. Animated cars (phase 4) and track boundaries (Track Data has no track edges) are shown disabled with the reason. They change only the drawing.
+- **Line comparison**: corner labels (each focus area's name at its middle); reference points (`referencePoints`: each lap's brakepoint B, turn-in T, apex A and throttle pickup P in every focus area, from Lap Compare's own `lapEvents.ts`, in the lap's color). Colors stay the site's (Target blue, Compare red) rather than the specification's cyan and amber, as the specification says to keep established conventions.
+- **Hover** (`TrackHoverTooltip.tsx`): the viewer finds the drawn point nearest the pointer on screen, on a line or a wall's top (within 14 px), and the tooltip gives that lap's driver, lap time, lap distance, elapsed time, speed, throttle, brake, steering, gear, RPM, delta, elevation, gradient and focus area, each as recorded (— when the lap has none), and the line separation in the user's units (`lateralOffset`: signed distance from the Target line, left positive, only between two precise lines). A marker shows the same place on both laps.
+- **Click**: picks the place: a yellow marker on both lines, and Lap Compare opens that focus area's charts with the crosshair locked there (`cursorRequest` through `PedalTraces` to `TelemetryCursor`). A place outside every focus area is said so. The charts moving the 3D view comes with phase 5.
+
 ## Providers
 
 `src/lib/track3d/mapServices.ts` (server: what's offered) and `src/components/track3d/providers.ts` (browser: builds them). A provider can change without touching the viewer.
@@ -63,8 +75,8 @@ From `simulators/capabilities.json` and the lap CSV format (`LapCsvFormat.cs`, `
 | Heading (Yaw) | Yes | Yes (zero found from positions) | Yes |
 | Pitch, roll | In the SDK, **not collected** | Not collected | Not collected |
 | Velocity (car frame) | Yes | Yes | Yes |
-| Lat/long G | Yes (in the CSV, not yet parsed into `LapSamples`) | Yes | Yes |
-| ABS active | Yes | Yes (0/1) | **No**: AC's `abs` is the setting, not ABS working |
+| Lat/long G | Yes (`LatAccel`/`LongAccel`, read into `LapSamples` from phase 3) | Yes | Yes |
+| ABS active | Yes (`ABSActive`, true/false) | Yes (0/1) | **No**: AC's `abs` is the setting, not ABS working |
 | Traction control active | **No channel** | No | No |
 | Garage 61 exports | Lat/Lon, no Alt | | |
 
@@ -120,8 +132,8 @@ No changes for phase 1. Imagery and terrain are never stored in R2 (Esri's and C
 
 ### Testing locally
 
-`npm run dev` (copies CesiumJS to `public/cesium` first), sign in as an Admin, My Sessions > Lap Compare, load two laps with track positions (collector laps from Debrief Coach's Compare, or Garage 61 exports), Analyze Laps, then **Open 3D view**. `npm run test:track3d` tests the geometry, the calibration (ECEF/ENU round trips, the fit recovering a known transform, residuals, spread, statuses) and the guards, then the store against a local Postgres when `TRACK3D_TEST_DATABASE_URL` is set (`scripts/track3d-db.test.mjs`: saving, the server's error figures, stale saves, verify/enable rules, the CHECK, ACC falling back to iRacing's calibration, deletes).
+`npm run dev` (copies CesiumJS to `public/cesium` first), sign in as an Admin, My Sessions > Lap Compare, load two laps with track positions (collector laps from Debrief Coach's Compare, or Garage 61 exports), Analyze Laps, then **Open 3D view**. `npm run test:track3d` tests the geometry, the calibration (ECEF/ENU round trips, the fit recovering a known transform, residuals, spread, statuses), the walls (channels from a lap file, availability, delta sign, shared scales, smoothing, runs, line separation, reference points) and the guards, then the store against a local Postgres when `TRACK3D_TEST_DATABASE_URL` is set (`scripts/track3d-db.test.mjs`: saving, the server's error figures, stale saves, verify/enable rules, the CHECK, ACC falling back to iRacing's calibration, deletes).
 
 ### Deploying
 
-Merge after CI; nothing to configure. Only Admins see the section and the Track Map Manager. Phase 2 adds one table, created on first use; rollback is reverting the merge, which leaves the table unused (drop it by hand only if wanted).
+Merge after CI; nothing to configure. Only Admins see the section and the Track Map Manager. Phase 2 adds one table, created on first use; rollback is reverting the merge, which leaves the table unused (drop it by hand only if wanted). Phase 3 adds no table, route or setting.

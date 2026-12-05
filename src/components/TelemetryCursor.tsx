@@ -201,6 +201,7 @@ export default function TelemetryCursor({
   lengthFeet,
   settings,
   onSettingsChange,
+  cursorRequest = null,
   children,
 }: {
   base: PedalTraceLap;
@@ -208,6 +209,8 @@ export default function TelemetryCursor({
   lengthFeet: number | null;
   settings: ChartSettings;
   onSettingsChange: (settings: ChartSettings) => void;
+  // A place picked in 3D Track Analysis (a lap position, 0-1): the crosshair is locked there when it's in this area
+  cursorRequest?: { pct: number; seq: number } | null;
   children: ReactNode;
 }) {
   const { locale } = useLanguage();
@@ -278,6 +281,23 @@ export default function TelemetryCursor({
   const cursorPct = hoverPct ?? lockedPct;
   const cursorIndex =
     cursorPct === null ? null : clamp(Math.round(((cursorPct - fullDomain[0]) / fullSpan) * (GRID_POINTS - 1)), 0, GRID_POINTS - 1);
+
+  // A pick in the 3D view, in this area's terms (an area over the start/finish line runs past 1)
+  const requestSeq = cursorRequest?.seq;
+  const requestPct = cursorRequest?.pct;
+  useEffect(() => {
+    if (requestPct === undefined) return;
+    const [from, to] = fullDomain;
+    const candidates = [requestPct, requestPct + 1, requestPct - 1];
+    const pct = candidates.find((p) => p >= from && p <= to);
+    if (pct === undefined) return;
+    setPlayingRaw(false);
+    setHoverPct(null);
+    setLockedPct(pct);
+    playFrom.current = pct;
+    // A new request (seq), not a change of area, moves it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestSeq]);
 
   const hoverFromChart = useCallback(
     (pct: number | null) => {

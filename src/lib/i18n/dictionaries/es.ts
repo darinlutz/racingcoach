@@ -3,6 +3,7 @@ import { setupsEs } from './setupsTextEs.ts';
 import { lightingEs } from './lightingTextEs.ts';
 import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
+import { track3dEs } from './track3dTextEs.ts';
 
 // Every piece of text on the site, in Latin American Spanish. Same keys, {placeholders} and { one, other }
 // forms as en.ts.
@@ -4452,4 +4453,6 @@ export const es: Dictionary = {
   aiLab: aiLabEs,
   // The Account page's AI Memory card, in its own file (aiMemoryTextEs.ts)
   aiMemory: aiMemoryEs,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dTextEs.ts)
+  track3d: track3dEs,
 };

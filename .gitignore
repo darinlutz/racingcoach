@@ -81,3 +81,6 @@ local-ai/.env
 local-ai/openwebui/.env
 !local-ai/openwebui/.env.example
 local-ai/openwebui/backups/
+
+# CesiumJS runtime, copied from node_modules by scripts/copyCesium.mjs (3D Track Analysis)
+/public/cesium/

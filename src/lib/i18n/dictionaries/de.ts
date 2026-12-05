@@ -3,6 +3,7 @@ import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
 import { aiLabDe } from './aiLabTextDe.ts';
 import { aiMemoryDe } from './aiMemoryTextDe.ts';
+import { track3dDe } from './track3dTextDe.ts';
 
 // Every piece of text on the site, in German (informal "du", as sim racers talk). Same keys, {placeholders} and
 // { one, other } forms as en.ts.
@@ -4504,4 +4505,6 @@ export const de: Dictionary = {
   aiLab: aiLabDe,
   // The Account page's AI Memory card, in its own file (aiMemoryTextDe.ts)
   aiMemory: aiMemoryDe,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dTextDe.ts)
+  track3d: track3dDe,
 };

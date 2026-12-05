@@ -24,6 +24,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Python virtualenv (Streamlit ships huge bundled JS that exhausts ESLint's memory)
     ".venv/**",
+    // CesiumJS's prebuilt runtime, copied by scripts/copyCesium.mjs (3D Track Analysis)
+    "public/cesium/**",
   ]),
 ]);
 

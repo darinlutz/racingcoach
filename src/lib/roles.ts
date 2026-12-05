@@ -56,6 +56,10 @@ export const canUseRaceStrategist = canUseGoldVoices;
 // refuses sees the checkbox disabled, with a tooltip saying why, and the route answers 403 membershipRequired
 export const canUseLapSummary = (user: { membershipLevel: string; role: string }) => Boolean(user);
 
+// Lap Compare's 3D Track Analysis (docs/track-3d-analysis.md): the feature flag while it's built in phases, Admins
+// only. The 3D Map Services Admin section (phase 7) replaces it with access set per membership level and mode
+export const canUseTrack3dAnalysis = (user: { role: string } | null | undefined) => !!user && isAdmin(user.role);
+
 // How many of the newest stints (sessions) Debrief Coach's recorded laps list shows: 8 for Bronze, 20 for Silver,
 // 50 for Gold members, Coaches and Admins (the most anyone sees)
 export const STINT_LIMITS = { bronze: 8, silver: 20, max: 50 } as const;

@@ -3,6 +3,7 @@ import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
+import { track3dIt } from './track3dTextIt.ts';
 
 // Every piece of text on the site, in Italian (informal "tu", as sim racers talk). Same keys, {placeholders} and
 // { one, other } forms as en.ts.
@@ -4414,4 +4415,6 @@ export const it: Dictionary = {
   aiLab: aiLabIt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextIt.ts)
   aiMemory: aiMemoryIt,
+  // Lap Compare's 3D Track Analysis, in its own file (track3dTextIt.ts)
+  track3d: track3dIt,
 };

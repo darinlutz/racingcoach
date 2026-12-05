@@ -1,6 +1,6 @@
 # 3D Track Analysis
 
-Lap Compare's satellite-based 3D view of both laps: CesiumJS in the browser, Esri World Imagery through the site's own tile proxy, optional Cesium World Terrain and (later) Google Photorealistic 3D Tiles. Built in phases behind a feature flag (`canUseTrack3dAnalysis` in `src/lib/roles.ts`: Admins only until phase 7 sets access per membership level).
+Lap Compare's satellite-based 3D view of both laps: CesiumJS in the browser, Esri World Imagery through the site's own tile proxy, optional Cesium World Terrain and optional Google Photorealistic 3D Tiles. Who gets what is the Admin page's 3D Map Services (`/admin/map-services`, phase 7): each feature per membership level, `mapFeaturesFor` in `src/lib/track3d/mapAccess.ts`. Every level starts with nothing, so it stays Admins only until an Admin opens it.
 
 Lap Compare's existing 3D view (`TrackLineMap3D`, deck.gl, per focus area) is unchanged. This section is the whole lap on the earth; the two may share more later (cars, playback), not replace each other.
 
@@ -14,7 +14,7 @@ Lap Compare's existing 3D view (`TrackLineMap3D`, deck.gl, per focus area) is un
 | 4 | GLB cars, playback (elapsed time and track distance), camera modes | **Done** (below) |
 | 5 | Synchronized charts, elevation profile and gradient, corners | **Done** (below) |
 | 6 | AI Race Engineer "Show on 3D Map" | **Done** (below) |
-| 7 | 3D Map Services Admin, per-tier access, usage and cost, Google tiles | Not started |
+| 7 | 3D Map Services Admin, per-tier access, usage and cost, Google tiles, graphics presets | **Done** (below) |
 
 ## What phase 1 does
 
@@ -84,9 +84,26 @@ Still Admins only. Under the view, three cards on the same clock as the cars: Te
 ## What phase 6 does: the AI Race Engineer's Show on 3D Map
 
 - **Findings first, measured, never the AI's** (`src/lib/track3d/findings.ts`, pure): Analyze Laps measures, in every Track Data focus area, what differs between the two laps beyond a threshold (`THRESHOLDS`): time lost (≥ 0.05 s), early or late braking (brakepoint ≥ 5 m apart, `areaStats`' as in the table), long trail braking (braking after turn-in ≥ 10 m longer, `lapEvents`), ABS working for ≥ 10 points more of the area (laps that record `ABSActive`), minimum speed (≥ 2 km/h), understeer and oversteer (the estimated balance from turn-in to the apex ≥ 1° apart, labelled estimated), more steering (≥ 5° and 10%), early or late throttle (pickup ≥ 5 m apart) and the driving line (Lap Compare's own `measureDrivingLine`, ≥ 1 m, only where the Compare lap was slower). Each finding has an ID (F1, F2, ... by time lost), its area, the stretch to highlight, the telemetry wall and chart, the highlight type, the camera mode and where each lap did it. Traction control is never a finding: no lap file has it. `findingReference` gives the specification's structured reference (track and layout ID, which are iRacing's one track key; focus area and corner ID, which are one thing in Track Data; lap IDs; start and end distance; metric; highlight; camera).
-- **The AI Lap Summary** (Lap Compare's Provide summary): for users 3D Track Analysis is open to (`canUseTrack3dAnalysis`, checked by `/api/lap-summary`, which ignores findings from anyone else), the request carries the findings as one English line each (`findingFacts`: distances only relative to the other lap, never a place on the track), and the model answers as paragraphs, each with its focus area and the IDs of at most 3 findings it's based on. `checkedReferences` (`findingSchema.ts`, server only, as it uses zod) keeps an ID only when it was sent, belongs to that area and the paragraph names the area (so "T12" is never "T1-2"); IDs written into the text are taken out (`withoutFindingIds`). Without findings the summary is unchanged.
+- **The AI Lap Summary** (Lap Compare's Provide summary): for users whose level has the AI map integration feature (`aiMapIntegration` in 3D Map Services, checked by `/api/lap-summary`, which ignores findings from anyone else), the request carries the findings as one English line each (`findingFacts`: distances only relative to the other lap, never a place on the track), and the model answers as paragraphs, each with its focus area and the IDs of at most 3 findings it's based on. `checkedReferences` (`findingSchema.ts`, server only, as it uses zod) keeps an ID only when it was sent, belongs to that area and the paragraph names the area (so "T12" is never "T1-2"); IDs written into the text are taken out (`withoutFindingIds`). Without findings the summary is unchanged.
 - **Show on 3D Map**: under each paragraph, a button per referenced finding; and in the 3D section a Findings list with every finding. Pressing one opens the section (loading CesiumJS if it wasn't), picks the corner (Corner Focus camera, corner loop), highlights the finding's stretch (the braking zone, the turn-in to apex, the apex to the throttle, or the whole area), shows both laps' walls in its metric, adds and zooms its chart, marks where each lap did it (each lap's own line and color), moves both cars to the stretch's start and shows the measurement in a banner over the view. Picking another corner, or the banner's ×, clears it.
 - **Not yet**: the Debrief Coach, the In-Car AI Coach and the Race Engineer don't link to the 3D view (they aren't on Lap Compare's page with two laps loaded); track-out, sector and pit findings (not in the data).
+
+## What phase 7 does: 3D Map Services, access, usage, cost, Google tiles and graphics
+
+- **Admin page** (`/admin/map-services`, `src/components/track3d/MapServicesManager.tsx`, `GET`/`PUT /api/admin/map-services`, Admins only, 404 otherwise; linked from the Admin page under Track Map Manager): the providers (Esri imagery, Cesium terrain, Google Photorealistic 3D Tiles) each on or off with whether their credentials are set (yes/no only, never a key) and their errors in the last 24 hours; the default map mode and the fallback when photorealistic tiles fail; the access matrix; the limits and prices; and this month's usage. Settings are `"SiteSettings"` key `map_services` (`parseMapServices`, where anything unreadable falls back to the defaults), cached 10 s per server; out-of-range numbers are refused (400).
+- **Access per membership level** (`mapAccess.ts`, pure): features 2D satellite, 3D satellite, Photorealistic 3D, Animated 3D cars, Advanced telemetry walls (without it: Pedals, Speed and Time delta only, and no Display settings) and AI map integration (Show on 3D Map and the findings list), ticked per level (Bronze, Silver, Gold). A level with no map mode ticked has no 3D section at all (`/api/track3d/config` answers 404). Admins always get everything. Default: nothing for any level.
+- **Safeguards**: a per-user monthly limit on map sessions (refused when opening the view, the page says why); photorealistic tiles only while Google is on and its key set, under the site's and the user's monthly photorealistic session limits and the monthly budget (`photorealAllowed`, reason `off`, `notConfigured`, `notAllowed`, `siteLimit`, `userLimit` or `budget`). The Google key is sent to the browser only while photorealistic tiles are allowed for that user right now. Site Settings' Paid AI, speech and map services switch still turns every provider off.
+- **Usage** (`"MapUsageEvents"`, `mapUsageSchema.ts`, `mapServicesStore.ts`; `POST /api/track3d/usage`, `useMapUsage.ts`): one row per map session (opening the 3D view: mode, track, simulator, graphics preset, tier, start, a heartbeat a minute, end, and the tile counts the browser reports), and one per provider error (scrubbed of addresses, keys and query strings, 300 characters at most; the photorealistic failure records the fallback). Reports are rate limited (60 per 10 minutes per user) and capped. Kept 400 days (the privacy sweep), in the privacy inventory's AI and map usage category, exported as `logs/map_usage.csv` and erased with it; deleted with the account.
+- **Cost**: the report keeps three kinds of figure apart: **measured** (the proxy's own Esri tile fetches today against its limits, and session counts), **estimated** (cost from the prices set on the page: Google per 1,000 root tileset requests, i.e. photorealistic sessions; Esri per 1,000 tiles; Cesium ion as a fixed monthly plan) and **reported** (tiles the browsers counted; the Esri estimate uses these, so it's an upper bound, as the proxy's cache serves many of them without a provider fetch). The providers' consoles are the bill.
+- **Google Photorealistic 3D Tiles** (`providers.ts`'s `googleTileset`): Cesium's `createGooglePhotorealistic3DTileset` with the key, on-screen credits shown, the globe hidden, the ground and the lines' height sampled from the tiles; a tileset that fails to load, or 20 tile failures, switch the view to the fallback mode and report it. Nothing from Google is cached by the site or stored in R2; the lines and walls are drawn from the laps only. CSP: `https://tile.googleapis.com` in the report-only `connect-src`.
+- **Graphics presets** (§18): Auto, Low, Medium, High, Ultra (`GRAPHICS_PRESETS`/`graphicsSettings`): resolution scale, terrain and tileset detail (screen space error), MSAA and FXAA; Auto picks by the device (below). Saved with Save as my preferred settings.
+
+### Phase 7 limits
+
+- Tile counts are what each browser reports; a tampered browser could under-report them, or skip recording its session (the page waits for the session's start, but draws the view anyway when the report itself fails, so a reporting outage never breaks the map). Google's own quota cap and budget alert (below) are the hard limit.
+- Auto picks by the device: mobile, 4 cores or fewer, or 4 GB or less is Low; 8 cores or more with 8 GB or more (or unknown) is High; otherwise Medium.
+- Google tiles were not tested live (no key locally). Test them first as an Admin with Google on.
+- The Privacy Policy doesn't name the map providers (Esri, Cesium, Google) as recipients of the viewer's IP address while tiles load; that's a policy change and version bump for the owner to decide.
 
 ## Providers
 
@@ -94,8 +111,9 @@ Still Admins only. Under the view, three cards on the same clock as the cars: Te
 
 - **Imagery: Esri World Imagery through `/api/map-tiles`**, the proxy Lap Compare's maps already use (`SATELLITE_TILE_URL`, ArcGIS key on the server). The per-user and daily tile budgets and the 24-hour cache apply, and the 3D view only requests tiles inside the laps' bounds plus about 3 km (`IMAGERY_MARGIN_DEG`), so tilting to the horizon doesn't spend the budget on the world. No new imagery credentials.
 - **Terrain: Cesium World Terrain**, only when `CESIUM_ION_TOKEN` is set. Cesium ion streams terrain straight to the browser, so that token reaches the browser: it must be a token restricted to asset 1 (Cesium World Terrain) and the site's domains, never the account's default token. No default ion token is ever used (`Ion.defaultAccessToken` is the configured one or empty), the viewer has no base layer, geocoder or base layer picker, so nothing else reaches Cesium ion.
-- **Emergency stop**: Site Settings' Paid AI, speech and map services switch off offers neither.
-- **CSP**: the report-only policy's `connect-src` allows `https://api.cesium.com https://assets.ion.cesium.com`. Cesium's workers and assets are the site's own (`/cesium/...`).
+- **Photorealistic: Google Photorealistic 3D Tiles** (phase 7), only with `GOOGLE_MAP_TILES_API_KEY`, Google switched on in 3D Map Services and the level allowed. Google streams tiles straight to the browser, so the key reaches the browser (only while allowed): it must be restricted to the Map Tiles API and the site's referrers.
+- **Emergency stop**: Site Settings' Paid AI, speech and map services switch off offers none of them.
+- **CSP**: the report-only policy's `connect-src` allows `https://api.cesium.com https://assets.ion.cesium.com https://tile.googleapis.com`. Cesium's workers and assets are the site's own (`/cesium/...`).
 
 ## Telemetry available per simulator
 
@@ -148,13 +166,27 @@ With `SATELLITE_TILE_URL` already set (it is in production and locally), 3D Sate
 2. Access Tokens > Create token: name it `racingcoach-terrain`, scopes **assets:read** only, **Selected assets: Cesium World Terrain (1)** only, Allowed URLs `https://racingcoach.app` and `http://localhost:3000`.
 3. Put it in `.env.local` and in Render's racingcoach service as `CESIUM_ION_TOKEN`, and restart. The 3D view says "Terrain isn't set up" until then.
 
-### Optional, later: Google Photorealistic 3D Tiles (phase 7)
+### Optional: Google Photorealistic 3D Tiles
 
-A Google Cloud project with billing, the Map Tiles API enabled, a key restricted to the Map Tiles API and HTTP referrers `https://racingcoach.app/*`, and a daily quota cap on root tile requests in APIs & Services > Quotas, plus a billing budget alert.
+1. Google Cloud Console: a project (e.g. `racingcoach-maps`) with billing enabled.
+2. APIs & Services > Library: enable **Map Tiles API**.
+3. APIs & Services > Credentials > Create credentials > API key, named `racingcoach-photoreal`. Edit it: Application restrictions **Websites**, referrers `https://racingcoach.app/*` and `http://localhost:3000/*`; API restrictions **Restrict key** to **Map Tiles API** only. Never reuse `GOOGLE_CLIENT_ID`'s project credentials or a key for other APIs: this key reaches browsers.
+4. APIs & Services > Map Tiles API > Quotas: cap the root tileset requests per day (e.g. 50), so a mistake can't spend more than that whatever the site does.
+5. Billing > Budgets & alerts: a monthly budget (e.g. $50) with email alerts at 50%, 90% and 100%.
+6. Put the key in `.env.local` and Render's racingcoach service as `GOOGLE_MAP_TILES_API_KEY`, and restart. 3D Map Services then shows Google's credentials as set.
+7. On the Admin page's 3D Map Services, turn Google on, check the limits (site-wide photorealistic sessions a month, per user, monthly budget) and the price per 1,000 sessions against Google's current price, and Save. Try it yourself as an Admin before ticking Photorealistic 3D for any level.
+
+### Opening 3D Track Analysis to members (3D Map Services)
+
+1. Admin > 3D Map Services. Every level starts with nothing ticked.
+2. Under Access, tick the features per level, e.g. Gold: 3D Satellite, Animated 3D cars, Advanced telemetry walls, AI map integration; Silver: 3D Satellite. A level needs at least one map mode (2D, 3D or Photorealistic) to see the section.
+3. Optionally set Map sessions per user a month, and the Esri price per 1,000 tiles (empty uses `MAP_TILE_PRICE_PER_1000`) and Cesium's monthly plan cost, so the estimates match the bills.
+4. Save. Members see it on their next page load; the usage table fills as they open the view.
+5. Make sure each track they'll use has a verified, enabled calibration (below); without one they get the approximate line on the centerline, labelled.
 
 ### Cloudflare and R2
 
-No changes for phase 1. Imagery and terrain are never stored in R2 (Esri's and Cesium's terms; Google's forbid it).
+No changes. Imagery, terrain and photorealistic tiles are never stored in R2 or cached by the site beyond the existing Esri proxy cache (Esri's and Cesium's terms; Google's forbid it). Car models stay where phase 4 put them.
 
 ### Calibrating and verifying the first track
 
@@ -170,4 +202,4 @@ No changes for phase 1. Imagery and terrain are never stored in R2 (Esri's and C
 
 ### Deploying
 
-Merge after CI; nothing to configure. Only Admins see the section and the Track Map Manager. Phase 2 adds one table, created on first use; rollback is reverting the merge, which leaves the table unused (drop it by hand only if wanted). Phase 3 adds no table, route or setting.
+Merge after CI; nothing to configure. Only Admins see the section and the Track Map Manager. Phase 2 adds one table, created on first use; rollback is reverting the merge, which leaves the table unused (drop it by hand only if wanted). Phase 3 adds no table, route or setting. Phase 7 adds `"MapUsageEvents"` (created on first use, additive) and the `map_services` setting; with no setting saved every level has nothing, so deploying changes nothing for members until an Admin opens it. Rollback is reverting the merge (the table and setting are left unused).

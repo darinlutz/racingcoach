@@ -27,7 +27,17 @@ import type { CameraSettings } from '@/lib/track3d/cameraRig';
 import { servicesForTrack, type Track3dTrackConfig } from '@/lib/track3d/trackMapView';
 import { lapChannels3D, timeDeltas, type WallMode } from '@/lib/track3d/telemetryWalls';
 import { webglAvailable } from './cesiumLoader';
-import { AVAILABLE_MODES, MAP_MODES, type MapMode } from './providers';
+import { MAP_MODES, type MapMode } from './providers';
+import {
+  BASIC_WALL_MODES,
+  DEFAULT_MAP_SERVICES,
+  GRAPHICS_PRESETS,
+  graphicsSettings,
+  type Blocked,
+  type GraphicsPreset,
+  type MapFeature,
+} from '@/lib/track3d/mapAccess';
+import { useMapUsage } from './useMapUsage';
 import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerCar, type ViewerHit, type ViewerLine, type ViewerRig, type ViewerStatus } from './Track3DViewer';
 import TelemetryWallControls, { DEFAULT_WALL_SETTINGS, type WallSettings } from './TelemetryWallControls';
 import { useTelemetryWalls } from './useTelemetryWalls';
@@ -76,7 +86,28 @@ export type Track3DArea = { name: string; start: number; end: number };
 const HEIGHTS = { small: 'h-[22rem]', medium: 'h-[34rem]', large: 'h-[48rem]' } as const;
 type HeightKey = keyof typeof HEIGHTS;
 
-const NO_SERVICES: Track3dTrackConfig = { imagery: { available: false, attribution: null }, terrain: { ionToken: null }, trackMap: null, precise: false };
+const NO_SERVICES: Track3dTrackConfig = {
+  imagery: { available: false, attribution: null },
+  terrain: { ionToken: null },
+  photoreal: { key: null, blocked: 'notConfigured' },
+  features: [],
+  defaults: DEFAULT_MAP_SERVICES.defaults,
+  fallback: DEFAULT_MAP_SERVICES.fallback,
+  sessionBlocked: null,
+  trackMap: null,
+  precise: false,
+};
+
+// What the browser can do, for the Automatic graphics preset
+function deviceInfo() {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return {
+    cores: nav.hardwareConcurrency || 4,
+    memoryGb: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
+    pixelRatio: window.devicePixelRatio || 1,
+    mobile: window.matchMedia?.('(pointer: coarse)').matches ?? false,
+  };
+}
 
 async function fetchConfig(trackKey: string, simulator: string): Promise<Track3dTrackConfig | null> {
   try {
@@ -111,6 +142,7 @@ export default function Track3DAnalysis({
   onPick,
   findings = [],
   show = null,
+  features: featuresProp = [],
 }: {
   trackName: string;
   trackKey: string;
@@ -127,6 +159,8 @@ export default function Track3DAnalysis({
   // with each press)
   findings?: LapFinding[];
   show?: { finding: LapFinding; seq: number } | null;
+  // Phase 7: what of it the viewer's level may use (3D Map Services); the server's answer replaces it once loaded
+  features?: MapFeature[];
 }) {
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d;
@@ -167,6 +201,10 @@ export default function Track3DAnalysis({
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
   const [scrollSeq, setScrollSeq] = useState(0);
   const section = useRef<HTMLElement>(null);
+  // Phase 7: the graphics preset, the mode the server's defaults picked (once), and photorealistic tiles that failed
+  const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPreset>(preferences.graphics);
+  const [modeFor, setModeFor] = useState<Track3dTrackConfig | null>(null);
+  const [photorealFailed, setPhotorealFailed] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -246,6 +284,35 @@ export default function Track3DAnalysis({
   const setWallMode = (m: WallMode) => setWallSettings((s) => ({ ...s, mode: m }));
   const anyApproximate = lines.some((l) => l.line.approximate);
   const services = useMemo(() => (config ? servicesForTrack(config, config.trackMap) : null), [config]);
+  // What this viewer may use (3D Map Services, phase 7): its level's modes, advanced walls, animated cars and the AI
+  // Race Engineer's Show on 3D Map; Photorealistic 3D also needs the key the server sends only while it's allowed
+  const features = config?.features ?? featuresProp;
+  const modeAllowed = (m: MapMode) =>
+    features.includes(m) && (m !== 'photoreal' || (!!services?.photoreal.key && !photorealFailed));
+  const advancedWalls = features.includes('advancedWalls');
+  const animatedCars = features.includes('animatedCars');
+  const aiMap = features.includes('aiMapIntegration');
+  // The Admins' default mode once the settings arrive (else the first mode allowed). Adjusted while rendering, as
+  // React's guide has state that follows other state
+  if (config && modeFor !== config) {
+    setModeFor(config);
+    const preferred = config.defaults.mode;
+    setMode(modeAllowed(preferred) ? preferred : (MAP_MODES.find(modeAllowed) ?? 'engineering'));
+  }
+  const graphics = useMemo(() => graphicsSettings(graphicsPreset, deviceInfo()), [graphicsPreset]);
+  const usage = useMapUsage({ active: open && !!config && !config.sessionBlocked, mode, trackKey, simulator, graphics: graphicsPreset });
+  const blocked: Blocked | null = config?.sessionBlocked ?? usage.blocked ?? null;
+  // A provider failed: photorealistic tiles fall back to the Admins' fallback mode (3D Satellite, else Engineering)
+  const providerError = (provider: 'esri' | 'cesiumIon' | 'google', message: string) => {
+    let fallbackTo: MapMode | null = null;
+    if (provider === 'google' && mode === 'photoreal') {
+      const preferred = config?.fallback ?? 'satellite3d';
+      fallbackTo = features.includes(preferred) ? preferred : features.includes('engineering') ? 'engineering' : (MAP_MODES.find((m) => m !== 'photoreal' && features.includes(m)) ?? 'engineering');
+      setPhotorealFailed(true);
+      setMode(fallbackTo);
+    }
+    usage.reportError(provider, message, fallbackTo);
+  };
   // The corner picked in Corner analysis is highlighted, else Lap Compare's focus area
   const cornerArea = selectedCorner ? areas.find((a) => a.name === selectedCorner) ?? null : null;
   // A finding shown highlights its own stretch (the braking zone, the corner phase, ...)
@@ -392,7 +459,7 @@ export default function Track3DAnalysis({
   const driving = cameraSettings.mode === 'driver' && mode !== 'satellite2d';
   const drivenBy = cameraSettings.follow === 'compare' ? 'compare' : 'target';
   const viewerCars: ViewerCar[] = [];
-  if (carDisplay.show) {
+  if (carDisplay.show && animatedCars) {
     for (const [id, color, pose, lap, glb, playbackLap] of [
       ['target', BASE_LAP_COLOR, poses.target, target, targetGlb, playbackLaps.target],
       ['compare', COMPARE_LAP_COLOR, poses.compare, compare, compareGlb, playbackLaps.compare],
@@ -428,7 +495,7 @@ export default function Track3DAnalysis({
     try {
       window.localStorage.setItem(
         PREFERENCES_KEY,
-        JSON.stringify({ camera: cameraSettings, cars: carDisplay, speed: playback.state.speed, sync: playback.state.sync })
+        JSON.stringify({ camera: cameraSettings, cars: carDisplay, speed: playback.state.speed, sync: playback.state.sync, graphics: graphicsPreset })
       );
       setSaved(true);
     } catch {
@@ -439,7 +506,7 @@ export default function Track3DAnalysis({
   // the models' credits
   const carNotes: string[] = [];
   const credits: string[] = [];
-  if (carDisplay.show) {
+  if (carDisplay.show && animatedCars) {
     for (const [id, state, pose] of [
       ['target', targetModel, poses.target],
       ['compare', compareModel, poses.compare],
@@ -495,6 +562,11 @@ export default function Track3DAnalysis({
     else if (status.terrain === 'failed') notices.push(t.notices.terrainFailed);
   }
   if (wallSettings.showWalls) notices.push(...walls.notices);
+  if (photorealFailed) notices.push(fmt(t.services.photorealFailed, { mode: t.modes[mode] }));
+  if (features.includes('photoreal') && services && !services.photoreal.key && services.photoreal.blocked && ['siteLimit', 'userLimit', 'budget'].includes(services.photoreal.blocked)) {
+    // A limit reached is said once here; switched off or not set up only on the button's tooltip
+    notices.push(t.services.photorealBlocked[services.photoreal.blocked]);
+  }
   const alignment = !config
     ? null
     : !config.trackMap || config.trackMap.status === 'notConfigured'
@@ -546,12 +618,12 @@ export default function Track3DAnalysis({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2">
             <div className="flex items-center gap-1.5" role="group" aria-label={t.modes.label}>
               <span className="tele-label mr-1">{t.modes.label}</span>
-              {MAP_MODES.map((m) => (
+              {MAP_MODES.filter((m) => features.includes(m)).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  disabled={!AVAILABLE_MODES.has(m)}
-                  title={AVAILABLE_MODES.has(m) ? undefined : t.photorealUnavailable}
+                  disabled={!modeAllowed(m)}
+                  title={modeAllowed(m) ? undefined : services?.photoreal.blocked ? t.services.photorealBlocked[services.photoreal.blocked] : t.photorealUnavailable}
                   aria-pressed={mode === m}
                   onClick={() => setMode(m)}
                   className={button(mode === m)}
@@ -599,6 +671,24 @@ export default function Track3DAnalysis({
                 </button>
               ))}
             </div>
+            <label className="flex items-center gap-2 text-xs" title={t.services.graphicsNote}>
+              <span className="tele-label">{t.services.graphics}</span>
+              <select
+                value={graphicsPreset}
+                onChange={(e) => {
+                  setGraphicsPreset(e.target.value as GraphicsPreset);
+                  setSaved(false);
+                }}
+                className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+                data-track="track3d-graphics"
+              >
+                {GRAPHICS_PRESETS.map((p) => (
+                  <option key={p} value={p}>
+                    {t.services.presets[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button type="button" onClick={toggleFullscreen} className={`${button(false)} ml-auto flex items-center gap-1`}>
               {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               {fullscreen ? t.exitFullscreen : t.fullscreen}
@@ -616,7 +706,7 @@ export default function Track3DAnalysis({
                   className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
                   data-track="track3d-wall-mode"
                 >
-                  {walls.modes.map(({ mode: m, unavailable }) => (
+                  {walls.modes.filter(({ mode: m }) => advancedWalls || (BASIC_WALL_MODES as readonly string[]).includes(m)).map(({ mode: m, unavailable }) => (
                     <option key={m} value={m}>
                       {unavailable ? fmt(t.walls.notAvailable, { mode: t.walls.modes[m] }) : t.walls.modes[m]}
                     </option>
@@ -632,23 +722,26 @@ export default function Track3DAnalysis({
                 />
                 {t.walls.settings.showWalls}
               </label>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen((v) => !v)}
-                aria-expanded={settingsOpen}
-                className={`${button(settingsOpen)} ml-auto flex items-center gap-1`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                {settingsOpen ? t.walls.settings.close : t.walls.settings.open}
-              </button>
+              {advancedWalls && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((v) => !v)}
+                  aria-expanded={settingsOpen}
+                  className={`${button(settingsOpen)} ml-auto flex items-center gap-1`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  {settingsOpen ? t.walls.settings.close : t.walls.settings.open}
+                </button>
+              )}
             </div>
             {walls.unavailableReason && <p className="mt-1.5 text-xs text-amber-200/90">{walls.unavailableReason}</p>}
-            {settingsOpen && (
+            {settingsOpen && advancedWalls && (
               <TelemetryWallControls settings={wallSettings} onChange={setWallSettings} />
             )}
           </div>
 
-          {/* Playback, the camera mode and the cars */}
+          {/* Playback, the camera mode and the cars (Animated 3D cars) */}
+          {animatedCars && (
           <div className="space-y-2 rounded-lg border border-border bg-card px-3 py-2">
             <PlaybackControls
               state={playback.state}
@@ -689,10 +782,16 @@ export default function Track3DAnalysis({
               />
             )}
           </div>
+          )}
 
           {/* The viewport */}
           <div ref={stage} className={`relative overflow-hidden rounded-lg border border-border bg-[#0b0d10] ${fullscreen ? 'h-screen' : HEIGHTS[height]}`}>
-            {config && services && outline !== undefined && lines.length > 0 && (
+            {blocked && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center px-6 text-center text-sm text-amber-200">
+                {t.services.sessionBlocked[blocked]}
+              </div>
+            )}
+            {config && services && outline !== undefined && lines.length > 0 && !blocked && usage.blocked !== undefined && (
               <Track3DViewer
                 lines={shownLines}
                 walls={walls.walls}
@@ -717,9 +816,12 @@ export default function Track3DAnalysis({
                 cars={viewerCars}
                 rig={rig}
                 onCarModel={(id, state) => setModelLoad((m) => ({ ...m, [id]: state }))}
+                graphics={graphics}
+                counts={usage.counts}
+                onProviderError={providerError}
               />
             )}
-            {(!config || outline === undefined || status.phase === 'loading') && (
+            {!blocked && (!config || outline === undefined || usage.blocked === undefined || status.phase === 'loading') && (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{t.loading}</div>
             )}
             {status.phase === 'failed' && (
@@ -917,7 +1019,7 @@ export default function Track3DAnalysis({
           </div>
 
           {/* Phase 6: what was measured, each with Show on 3D Map */}
-          <FindingsList findings={findings} active={activeFinding?.id ?? null} onShow={showFinding} />
+          {aiMap && <FindingsList findings={findings} active={activeFinding?.id ?? null} onShow={showFinding} />}
 
           {/* Phase 5: the charts, the corners and the elevation, all on the same playback */}
           <Track3DCharts

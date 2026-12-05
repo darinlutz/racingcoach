@@ -21,6 +21,9 @@ const STREAM = 'https://*.cloudflarestream.com';
 // Cesium ion's terrain for 3D Track Analysis (docs/track-3d-analysis.md), only when CESIUM_ION_TOKEN is set: the
 // browser asks api.cesium.com for the asset's endpoint and streams the terrain from assets.ion.cesium.com
 const CESIUM_ION = 'https://api.cesium.com https://assets.ion.cesium.com';
+// Google's Photorealistic 3D Tiles (3D Map Services, phase 7), only for viewers the Admin page allows them: the browser
+// fetches the root tileset and every tile (glTF, textures inside) from tile.googleapis.com itself
+const GOOGLE_TILES = 'https://tile.googleapis.com';
 
 export const ENFORCED_CSP = [
   "frame-ancestors 'none'",
@@ -40,7 +43,7 @@ export function reportOnlyCsp({ dev = false } = {}) {
     "img-src 'self' data: blob: https://cdn.discordapp.com",
     "font-src 'self' data:",
     // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch)
-    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION}${dev ? ' ws: wss:' : ''}`,
+    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES}${dev ? ' ws: wss:' : ''}`,
     `media-src 'self' blob: data: ${R2} ${STREAM}`,
     "worker-src 'self' blob:",
     "frame-src 'none'",

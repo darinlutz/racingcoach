@@ -2,7 +2,8 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import { loadCesium, type CesiumModule } from './cesiumLoader';
-import { satelliteImagery, terrainFor, type MapMode } from './providers';
+import { googleTileset, satelliteImagery, terrainFor, type MapMode, type TileCounts } from './providers';
+import type { GraphicsSettings } from '@/lib/track3d/mapAccess';
 import {
   boundsOf,
   drawnHeight,
@@ -14,7 +15,7 @@ import {
   type LapPoint3D,
 } from '@/lib/track3d/geometry';
 import { wallRuns } from '@/lib/track3d/telemetryWalls';
-import type { Track3dConfig } from '@/lib/track3d/mapServices';
+import type { Track3dServices } from '@/lib/track3d/mapServices';
 import type { CarPose } from '@/lib/track3d/playback';
 import { easeShare, easeView, rigView, type CameraSettings, type RigCar, type RigView, type Vec3 } from '@/lib/track3d/cameraRig';
 import { multiply, rotationZ, scaling, type Mat4 } from '@/lib/carModels/matrix';
@@ -162,6 +163,9 @@ export default function Track3DViewer({
   cars = [],
   rig = null,
   onCarModel,
+  graphics = null,
+  counts,
+  onProviderError,
   className = '',
 }: {
   lines: ViewerLine[];
@@ -171,7 +175,7 @@ export default function Track3DViewer({
   focus: { start: number; end: number } | null;
   mode: MapMode;
   exaggeration: number;
-  config: Track3dConfig;
+  config: Track3dServices;
   camera: CameraCommand | null;
   onStatus?: (status: ViewerStatus) => void;
   markers?: ViewerMarker[];
@@ -193,6 +197,12 @@ export default function Track3DViewer({
   rig?: ViewerRig | null;
   // A car's GLB loaded or failed (the page then says so and shows the stand-in)
   onCarModel?: (carId: string, state: 'ready' | 'failed') => void;
+  // The graphics preset's settings (mapAccess.ts' graphicsSettings); null leaves Cesium's defaults
+  graphics?: GraphicsSettings | null;
+  // The map session's running tile counts (3D Map Services' usage), added to as tiles are asked for
+  counts?: TileCounts;
+  // A provider failed: photorealistic tiles that couldn't load (the page falls back to another mode), imagery or terrain
+  onProviderError?: (provider: 'esri' | 'cesiumIon' | 'google', message: string) => void;
   className?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -202,6 +212,8 @@ export default function Track3DViewer({
   const framed = useRef(false);
   const [ready, setReady] = useState(false);
   const [terrain, setTerrain] = useState<TerrainState>('off');
+  // Counts each new ground (terrain or photorealistic tiles), so what stands on it is sampled again
+  const [groundSeq, setGroundSeq] = useState(0);
   // Where the lowest point of the lines goes (m above the ellipsoid): the ground under it with terrain, else 0
   const [base, setBase] = useState(0);
   // Whether base is known: the camera isn't framed before, or with terrain it would aim hundreds of meters underground
@@ -230,8 +242,16 @@ export default function Track3DViewer({
   const [modelsLoaded, setModelsLoaded] = useState(0);
   const rigRef = useRef(rig);
   const rigCornerRef = useRef<InstanceType<CesiumModule['Cartesian3']>[] | null>(null);
+  // Photorealistic 3D Tiles while that mode is shown (the globe is hidden under them)
+  const tilesetRef = useRef<InstanceType<CesiumModule['Cesium3DTileset']> | null>(null);
+  const countsRef = useRef(counts);
+  const providerErrorRef = useRef(onProviderError);
+  const graphicsRef = useRef(graphics);
   useEffect(() => {
     carModelRef.current = onCarModel;
+    countsRef.current = counts;
+    providerErrorRef.current = onProviderError;
+    graphicsRef.current = graphics;
     rigRef.current = rig;
     hoverRef.current = onHover;
     lineClickRef.current = onLineClick;
@@ -287,6 +307,8 @@ export default function Track3DViewer({
           infoBox: false,
           selectionIndicator: false,
           terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+          // The graphics preset's antialiasing (it can also change later, below)
+          msaaSamples: graphicsRef.current?.msaa ?? 4,
           // Draw only when something changes: no GPU use while the view is still
           requestRenderMode: true,
           maximumRenderTimeChange: Infinity,
@@ -396,22 +418,43 @@ export default function Track3DViewer({
     };
   }, []);
 
-  // Imagery, terrain and 2D/3D for the mode
+  // The photorealistic tiles' level of detail for the preset's globe level (Google's own default, 16, is High's)
+  const tilesetError = (globeError: number) => globeError * 8;
+
+  // The ground under points: the photorealistic tiles' surface while they're shown, else the terrain
+  const sampleGround = (Cesium: CesiumModule, viewer: Viewer, cartographics: InstanceType<CesiumModule['Cartographic']>[]) =>
+    tilesetRef.current
+      ? viewer.scene.sampleHeightMostDetailed(cartographics, [], 1)
+      : Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics);
+
+  // Imagery, terrain, photorealistic tiles and 2D/3D for the mode
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!ready || !viewer || !Cesium) return;
     let cancelled = false;
     const scene = viewer.scene;
+    const counts = countsRef.current;
     viewer.imageryLayers.removeAll();
-    if (mode !== 'engineering') {
-      const imagery = satelliteImagery(Cesium, configRef.current, bounds);
-      if (imagery) viewer.imageryLayers.addImageryProvider(imagery);
+    const photoreal = mode === 'photoreal';
+    if (mode !== 'engineering' && !photoreal) {
+      const imagery = satelliteImagery(Cesium, configRef.current, bounds, counts);
+      if (imagery) {
+        let reported = false;
+        imagery.errorEvent.addEventListener((error: { message?: string }) => {
+          if (reported) return;
+          reported = true;
+          providerErrorRef.current?.('esri', error?.message ?? 'Imagery tile failed');
+        });
+        viewer.imageryLayers.addImageryProvider(imagery);
+      }
     }
     const plain = mode === 'engineering';
     if (scene.skyAtmosphere) scene.skyAtmosphere.show = !plain;
     scene.globe.showGroundAtmosphere = !plain;
     scene.fog.enabled = !plain;
+    // Photorealistic tiles carry their own ground, so the globe is hidden under them
+    scene.globe.show = !photoreal;
     if (mode === 'satellite2d' && scene.mode !== Cesium.SceneMode.SCENE2D) {
       scene.morphTo2D(0);
       framed.current = false;
@@ -419,21 +462,69 @@ export default function Track3DViewer({
       scene.morphTo3D(0);
       framed.current = false;
     }
-    void terrainFor(Cesium, configRef.current, mode).then((result) => {
-      if (cancelled || viewer.isDestroyed()) return;
-      viewer.terrainProvider = result.provider;
-      setTerrain(result.state);
-      // Without terrain the ground is the ellipsoid; with it, base is sampled first (below)
-      if (result.state !== 'on') setGrounded(true);
-      statusRef.current?.({ phase: 'ready', terrain: result.state });
-      scene.requestRender();
-    });
+    if (photoreal) {
+      viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider();
+      statusRef.current?.({ phase: 'loading', terrain: 'off' });
+      void googleTileset(Cesium, configRef.current, tilesetError(graphicsRef.current?.screenSpaceError ?? 2), counts)
+        .then((tileset) => {
+          if (cancelled || viewer.isDestroyed()) {
+            if (!tileset.isDestroyed()) tileset.destroy();
+            return;
+          }
+          let failures = 0;
+          tileset.tileFailed.addEventListener((error: { message?: string }) => {
+            // A tile now and then can fail; many means the service is down or refusing the key
+            if (++failures === 20) providerErrorRef.current?.('google', error?.message ?? 'Photorealistic tiles failed');
+          });
+          scene.primitives.add(tileset);
+          tilesetRef.current = tileset;
+          // Lines and walls are set on the tiles' surface, sampled like terrain (below)
+          setTerrain('on');
+          setGrounded(false);
+          setGroundSeq((n) => n + 1);
+          statusRef.current?.({ phase: 'ready', terrain: 'on' });
+          scene.requestRender();
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          statusRef.current?.({ phase: 'ready', terrain: 'off' });
+          providerErrorRef.current?.('google', error instanceof Error ? error.message : String(error));
+        });
+    } else {
+      void terrainFor(Cesium, configRef.current, mode, counts).then((result) => {
+        if (cancelled || viewer.isDestroyed()) return;
+        viewer.terrainProvider = result.provider;
+        setTerrain(result.state);
+        setGroundSeq((n) => n + 1);
+        if (result.state === 'failed') providerErrorRef.current?.('cesiumIon', 'Cesium World Terrain could not load');
+        // Without terrain the ground is the ellipsoid; with it, base is sampled first (below)
+        if (result.state !== 'on') setGrounded(true);
+        statusRef.current?.({ phase: 'ready', terrain: result.state });
+        scene.requestRender();
+      });
+    }
     return () => {
       cancelled = true;
+      const tileset = tilesetRef.current;
+      tilesetRef.current = null;
+      if (tileset && !viewer.isDestroyed()) scene.primitives.remove(tileset);
     };
     // bounds is derived from boundsKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, mode, boundsKey]);
+
+  // The graphics preset (spec: Low, Medium, High, Ultra or Automatic): resolution, antialiasing and level of detail
+  const { resolutionScale, screenSpaceError, msaa, fxaa } = graphics ?? { resolutionScale: 1, screenSpaceError: 2, msaa: 4, fxaa: true };
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!ready || !viewer || viewer.isDestroyed()) return;
+    viewer.resolutionScale = resolutionScale;
+    viewer.scene.msaaSamples = msaa;
+    viewer.scene.postProcessStages.fxaa.enabled = fxaa;
+    viewer.scene.globe.maximumScreenSpaceError = screenSpaceError;
+    if (tilesetRef.current) tilesetRef.current.maximumScreenSpaceError = tilesetError(screenSpaceError);
+    viewer.scene.requestRender();
+  }, [ready, resolutionScale, screenSpaceError, msaa, fxaa]);
 
   // With terrain, the ground under the lines: sampled along them once per terrain and laps
   useEffect(() => {
@@ -446,11 +537,11 @@ export default function Track3DViewer({
     let cancelled = false;
     const points = lines.flatMap((l) => samplePoints(l.line, 40));
     const cartographics = points.map((p) => Cesium.Cartographic.fromDegrees(p.lon, p.lat));
-    Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics)
+    sampleGround(Cesium, viewer, cartographics)
       .then((sampled) => {
         if (cancelled) return;
         const offset = groundOffset(
-          sampled.map((c, i) => ({ terrain: c.height, alt: points[i].alt })),
+          sampled.map((c, i) => ({ terrain: c?.height ?? NaN, alt: points[i].alt })),
           model
         );
         setBase(Number.isFinite(offset) ? offset : 0);
@@ -466,7 +557,7 @@ export default function Track3DViewer({
     };
     // model follows lines
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terrain, lines]);
+  }, [terrain, lines, groundSeq]);
 
   // How heights are drawn now: the lift above the ground (with the display's vertical offset), whether the scene is
   // flat (2D), and a lap point's drawn height
@@ -491,7 +582,7 @@ export default function Track3DViewer({
     let cancelled = false;
     const wanted = lines.filter((l) => wallLineIds.split(',').includes(l.id));
     const cartographics = wanted.flatMap((l) => l.line.points.map((p) => Cesium.Cartographic.fromDegrees(p.lon, p.lat)));
-    Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics)
+    sampleGround(Cesium, viewer, cartographics)
       .then((sampled) => {
         if (cancelled) return;
         const map = new Map<string, number[]>();
@@ -505,7 +596,7 @@ export default function Track3DViewer({
     return () => {
       cancelled = true;
     };
-  }, [terrain, lines, wallLineIds]);
+  }, [terrain, lines, wallLineIds, groundSeq]);
 
   // The lines, the focus area's stretch and the outline
   useEffect(() => {

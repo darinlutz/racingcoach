@@ -5,6 +5,7 @@
 
 import { DEFAULT_CAMERA, parseCameraSettings, type CameraSettings } from './cameraRig.ts';
 import { PLAYBACK_SPEEDS, SYNC_MODES, type SyncMode } from './playback.ts';
+import { GRAPHICS_PRESETS, type GraphicsPreset } from './mapAccess.ts';
 
 export const PREFERENCES_KEY = 'track3d.preferences';
 
@@ -13,8 +14,9 @@ export const DEFAULT_CAR_DISPLAY: CarDisplay = { show: true, scale: 1, labels: t
 // Display scales offered: 1 is true size
 export const CAR_SCALES = [1, 2, 3, 5, 10, 20];
 
-export type Track3dPreferences = { camera: CameraSettings; cars: CarDisplay; speed: number; sync: SyncMode };
-export const DEFAULT_PREFERENCES: Track3dPreferences = { camera: DEFAULT_CAMERA, cars: DEFAULT_CAR_DISPLAY, speed: 1, sync: 'distance' };
+// graphics: the graphics preset (phase 7, mapAccess.ts' graphicsSettings), Automatic by default
+export type Track3dPreferences = { camera: CameraSettings; cars: CarDisplay; speed: number; sync: SyncMode; graphics: GraphicsPreset };
+export const DEFAULT_PREFERENCES: Track3dPreferences = { camera: DEFAULT_CAMERA, cars: DEFAULT_CAR_DISPLAY, speed: 1, sync: 'distance', graphics: 'auto' };
 
 export function parsePreferences(text: string | null): Track3dPreferences {
   let raw: unknown = null;
@@ -37,5 +39,6 @@ export function parsePreferences(text: string | null): Track3dPreferences {
     },
     speed: (PLAYBACK_SPEEDS as readonly number[]).includes(Number(v.speed)) ? Number(v.speed) : DEFAULT_PREFERENCES.speed,
     sync: SYNC_MODES.includes(v.sync as SyncMode) ? (v.sync as SyncMode) : DEFAULT_PREFERENCES.sync,
+    graphics: GRAPHICS_PRESETS.includes(v.graphics as GraphicsPreset) ? (v.graphics as GraphicsPreset) : DEFAULT_PREFERENCES.graphics,
   };
 }

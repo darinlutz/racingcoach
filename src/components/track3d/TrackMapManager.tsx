@@ -27,7 +27,7 @@ import {
   type VerifyProblem,
 } from '@/lib/track3d/calibration';
 import { calibratedLine, lapLine3D, outlineLine, type LapLine3D } from '@/lib/track3d/geometry';
-import type { Track3dConfig } from '@/lib/track3d/mapServices';
+import type { Track3dServices } from '@/lib/track3d/mapServices';
 import type { DefaultCamera, TrackMapConfig, TrackMapDetail, TrackMapListItem } from '@/lib/track3d/trackMapStore';
 import { webglAvailable } from './cesiumLoader';
 import type { MapMode } from './providers';
@@ -79,7 +79,7 @@ function draftFrom(config: TrackMapConfig | null, outline: LatLon[]): Draft {
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10));
 
-export default function TrackMapManager({ services }: { services: Track3dConfig }) {
+export default function TrackMapManager({ services }: { services: Track3dServices }) {
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d.manager;
   const statusText = dictionary.track3d.status;
@@ -431,6 +431,7 @@ export default function TrackMapManager({ services }: { services: Track3dConfig 
                   config={{
                     imagery: draft.imagery === 'none' ? { available: false, attribution: null } : services.imagery,
                     terrain: draft.terrain === 'none' ? { ionToken: null } : services.terrain,
+                    photoreal: services.photoreal,
                   }}
                   camera={camera}
                   home={draft.camera}

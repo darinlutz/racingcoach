@@ -7,6 +7,7 @@ import StintAnalysis from '@/components/StintAnalysis';
 import LapCompare from '@/components/LapCompare';
 import DebriefCoach from '@/components/DebriefCoach';
 import type { LapFile } from '@/lib/lapData';
+import type { MapFeature } from '@/lib/track3d/mapAccess';
 
 // Friends and Stint Analysis tabs are hidden for now; set to true to show them again
 const SHOW_FRIENDS_TAB = false;
@@ -22,8 +23,8 @@ const TAB_ROWS: Tab[][] = [
 ];
 
 // The My Sessions page's tabs (src/app/racing/page.tsx, which only shows them to signed-in users). lapSummary: the
-// user may use Lap Compare's Provide summary (canUseLapSummary); track3d: its 3D Track Analysis (canUseTrack3dAnalysis)
-export default function CoachingAnalysis({ lapSummary, track3d = false }: { lapSummary: boolean; track3d?: boolean }) {
+// user may use Lap Compare's Provide summary (canUseLapSummary); track3d: what of its 3D Track Analysis they may use (mapFeaturesOf)
+export default function CoachingAnalysis({ lapSummary, track3d = [] }: { lapSummary: boolean; track3d?: MapFeature[] }) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<Tab>('debrief');
   // Laps sent from Debrief Coach's Compare button, opened in Lap Compare (Target = the faster one)

@@ -19,7 +19,7 @@ export default async function AdminTrackMapsPage() {
         <Link href="/admin" className="text-sm text-muted-foreground hover:text-primary">← {t.backToAdmin}</Link>
         <h1 className="mt-2 font-display text-3xl font-bold uppercase tracking-wide text-foreground">{t.title}</h1>
         <p className="mt-1 max-w-3xl text-muted-foreground">{t.intro}</p>
-        <TrackMapManager services={await track3dConfig()} />
+        <TrackMapManager services={await track3dConfig(user)} />
       </div>
     </section>
   );

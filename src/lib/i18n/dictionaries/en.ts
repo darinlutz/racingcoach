@@ -4401,6 +4401,10 @@ export const en = {
     // Track maps
     logInMaps: 'Log in to see track maps',
     failedMapSettings: 'Failed to load map settings',
+    invalidMapUsage: 'Invalid map usage report',
+    tooManyMapReports: 'Too many map reports; try again shortly',
+    invalidMapServices: 'Check the 3D Map Services settings: every number must be in range',
+    failedMapServices: 'Failed to save 3D Map Services settings',
     // AI features
     debriefSessionInvalid: 'Missing or invalid session data (needs at least 2 laps and 1 focus area)',
     nothingMeasured: 'None of the laps could be measured in any focus area',

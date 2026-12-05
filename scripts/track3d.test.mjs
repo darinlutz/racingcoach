@@ -704,3 +704,81 @@ test('preferred settings: read back checked, anything stale or hand-edited falls
   assert.equal(odd.speed, 1);
   assert.equal(odd.sync, 'distance');
 });
+
+// Phase 5: the charts, the elevation profile and the corners
+const analysis = await import('../src/lib/track3d/lapAnalysis3d.ts');
+
+// A 1000 m straight north at 50 m/s over a 20 m hill: up 0-300 m (crest), flat, then down into a dip at 700 m
+// (compression), and level from 850 m
+function hillLap(seconds = 20) {
+  const n = 1200; // 1000 m at 50 m/s, 60 Hz
+  const length = 1000;
+  const alt = (m) => (m < 300 ? (20 * m) / 300 : m < 400 ? 20 : m < 700 ? 20 - (25 * (m - 400)) / 300 : m < 850 ? -5 + (5 * (m - 700)) / 150 : 0);
+  const rows = ['LapDistPct,Speed,Brake,Throttle,SteeringWheelAngle,Gear,RPM,Lat,Lon,Alt'];
+  for (let i = 0; i < n; i++) {
+    const p = i / n;
+    const m = p * length;
+    rows.push([p, (50 * 20) / seconds, p > 0.45 && p < 0.5 ? 0.8 : 0, p > 0.45 && p < 0.55 ? 0 : 1, 0, 4, 7000, 39.79 + m / 111195, -86.23, 100 + alt(m)].join(','));
+  }
+  return { samples: lapSamplesFromText(rows.join('\n')), length, seconds };
+}
+
+test('charts: peaks survive thinning, scales are shared, values read at a lap position', () => {
+  const pcts = Array.from({ length: 1000 }, (_, i) => i / 999);
+  const values = pcts.map((_, i) => (i === 500 ? 100 : 0));
+  const path = analysis.chartPath(pcts, values, 0, 1, 50);
+  assert.ok(path.length <= 100);
+  assert.ok(path.some(([, y]) => y === 100), 'the one-sample spike is kept');
+  // Zoomed in: samples just before the window (its margin) start a column of their own
+  const zoomed = analysis.chartPath(pcts, pcts.map((p) => p * 10), 0.4, 0.6, 50);
+  assert.ok(zoomed.length > 0 && zoomed.every(([x]) => x >= 0.4 - 0.004 - 1e-9 && x <= 0.6 + 0.004 + 1e-9));
+  assert.deepEqual(analysis.chartScale('throttle', [[5, 20]]), [0, 100]);
+  const [lo, hi] = analysis.chartScale('steering', [[-30, 10], [5, 60]]);
+  assert.ok(lo === -hi && hi > 60);
+  assert.equal(analysis.valueAtPct([0, 0.5, 1], [0, 10, 20], 0.25), 5);
+  assert.ok(Number.isNaN(analysis.valueAtPct([0.2, 0.5], [0, 10], 0.1)), 'outside the lap is no value');
+  assert.equal(analysis.chartAvailability('tc', null, null), 'noTcChannel');
+  assert.equal(analysis.DEFAULT_CHARTS.every((c) => analysis.CHART_CHANNELS.includes(c)), true);
+});
+
+test('elevation: highest and lowest, climb and descent, uphill and downhill, a crest and a compression', async () => {
+  const { lapChannels3D } = await import('../src/lib/track3d/telemetryWalls.ts');
+  const lap = hillLap();
+  const ch = lapChannels3D(lap.samples, lap.seconds);
+  const profile = analysis.elevationProfile(ch, lap.length);
+  assert.ok(Math.abs(profile.highest.alt - 120) < 0.01);
+  assert.ok(Math.abs(profile.lowest.alt - 95) < 0.01);
+  assert.ok(Math.abs(profile.climb - 25) < 1, `climb ${profile.climb}`);
+  assert.ok(Math.abs(profile.descent - 25) < 1, `descent ${profile.descent}`);
+  const kinds = profile.sections.map((s) => s.kind);
+  assert.deepEqual(kinds, ['uphill', 'downhill', 'uphill']);
+  assert.ok(Math.abs(profile.sections[0].maxGradient - 6.67) < 0.2);
+  const crest = profile.features.find((f) => f.kind === 'crest');
+  const compression = profile.features.find((f) => f.kind === 'compression');
+  assert.ok(crest && compression, JSON.stringify(profile.features));
+  assert.ok(crest.pct > 0.28 && crest.pct < 0.42, `crest at ${crest.pct}`);
+  assert.ok(compression.pct > 0.68 && compression.pct < 0.72, `compression at ${compression.pct}`);
+  // The drawing's exaggeration isn't an input: the profile is the lap's own altitude
+  assert.equal(analysis.elevationProfile.length, 2);
+  // No altitude, no profile
+  assert.equal(analysis.elevationProfile({ ...ch, altitude: null, gradient: null }, lap.length), null);
+});
+
+test('corners: both laps measured as Lap Compare measures them, delta Compare minus Target, the brakepoint’s gradient', async () => {
+  const { lapChannels3D } = await import('../src/lib/track3d/telemetryWalls.ts');
+  const lap = hillLap();
+  const ch = lapChannels3D(lap.samples, lap.seconds);
+  // The Compare lap: the same, 10% slower everywhere
+  const slower = hillLap(22);
+  const chSlow = lapChannels3D(slower.samples, slower.seconds);
+  const area = { name: 'T1', start: 0.4, end: 0.6 };
+  const c = analysis.cornerComparison(area, { samples: lap.samples, seconds: lap.seconds, channels: ch }, { samples: slower.samples, seconds: slower.seconds, channels: chSlow });
+  assert.ok(Math.abs(c.target.seconds - 4) < 0.05 && Math.abs(c.delta - 0.4) < 0.05);
+  assert.ok(Math.abs(c.target.brakePoint - 0.45) < 0.002);
+  assert.ok(c.target.maxBrake > 0.79);
+  // Braking at 450 m: on the downhill (−25 m over 300 m, about −8.3%)
+  assert.ok(c.target.brakeGradient < -7 && c.target.brakeGradient > -9.5, `gradient ${c.target.brakeGradient}`);
+  assert.ok(Math.abs(analysis.deltaAtPct(ch, chSlow, 0.5) - 1) < 0.01);
+  assert.ok(Math.abs(analysis.pctDistance(0.98, 0.02, 1000) - 40) < 1e-9, 'the short way round the line');
+  assert.deepEqual(analysis.cornerZoom({ start: 0.95, end: 0.05 }, 0), { from: 0.95, to: 1.05 });
+});

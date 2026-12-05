@@ -11,7 +11,17 @@ import { useCarModel, type CarModelState } from '@/lib/carModels/carModelClient'
 import { normalizationMatrix } from '@/lib/carModels/matrix';
 import { transformer } from '@/lib/track3d/calibration';
 import { approximateLine, calibratedLine, clampExaggeration, stretch, type LapLine3D } from '@/lib/track3d/geometry';
-import { gapBetween, trailPoints, type CarPose, type PlaybackLap } from '@/lib/track3d/playback';
+import { gapBetween, timeAtPct, trailPoints, unwrapInto, type CarPose, type PlaybackLap } from '@/lib/track3d/playback';
+import {
+  cornerComparison,
+  cornerZoom,
+  deltaAtPct,
+  DEFAULT_CHARTS,
+  elevationProfile,
+  valueAtPct,
+  type ChartChannel,
+} from '@/lib/track3d/lapAnalysis3d';
+import { SIMULATORS } from '@/lib/simulators';
 import { parsePreferences, PREFERENCES_KEY, type CarDisplay, type Track3dPreferences } from '@/lib/track3d/viewPreferences';
 import type { CameraSettings } from '@/lib/track3d/cameraRig';
 import { servicesForTrack, type Track3dTrackConfig } from '@/lib/track3d/trackMapView';
@@ -25,6 +35,9 @@ import TrackHoverTooltip from './TrackHoverTooltip';
 import { usePlayback } from './usePlayback';
 import PlaybackControls from './PlaybackControls';
 import CameraControls, { CameraModeBar } from './CameraControls';
+import Track3DCharts, { chartUnit, displayValues } from './Track3DCharts';
+import ElevationAnalysis from './ElevationAnalysis';
+import CornerAnalysis from './CornerAnalysis';
 
 // Lap Compare's 3D Track Analysis section (docs/track-3d-analysis.md): the toolbar, the viewport and its floating lap
 // panel around the 3D engine (Track3DViewer). It takes the laps Lap Compare already analyzed, so nothing is picked
@@ -44,6 +57,10 @@ export type Track3DLap = {
 
 // How long a car's trail is (s)
 const TRAIL_SECONDS = 4;
+
+// The floating panel's side-by-side values (phase 5)
+const COMPACT: ChartChannel[] = ['speed', 'throttle', 'brake', 'gear', 'rpm', 'steering', 'elevation', 'gradient'];
+const wrap = (pct: number) => ((pct % 1) + 1) % 1;
 
 function readPreferences(): Track3dPreferences {
   try {
@@ -131,6 +148,12 @@ export default function Track3DAnalysis({
   const [saved, setSaved] = useState(false);
   // Each car's GLB as the viewer found it (a model that failed to load shows the stand-in)
   const [modelLoad, setModelLoad] = useState<Record<string, 'ready' | 'failed'>>({});
+  // Phase 5: the corner picked in Corner analysis, a place marked from the charts' panels, the charts shown and the
+  // panel's side-by-side values
+  const [selectedCorner, setSelectedCorner] = useState<string | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
+  const [charts, setCharts] = useState<ChartChannel[]>(DEFAULT_CHARTS);
+  const [compactOpen, setCompactOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -201,13 +224,15 @@ export default function Track3DAnalysis({
     lapLengthM,
     areas,
     hover,
-    picked: picked?.pct ?? null,
+    picked: marked ?? picked?.pct ?? null,
   });
   const setWallMode = (m: WallMode) => setWallSettings((s) => ({ ...s, mode: m }));
   const anyApproximate = lines.some((l) => l.line.approximate);
   const services = useMemo(() => (config ? servicesForTrack(config, config.trackMap) : null), [config]);
-  const focusStart = focusArea?.start;
-  const focusEnd = focusArea?.end;
+  // The corner picked in Corner analysis is highlighted, else Lap Compare's focus area
+  const cornerArea = selectedCorner ? areas.find((a) => a.name === selectedCorner) ?? null : null;
+  const focusStart = (cornerArea ?? focusArea)?.start;
+  const focusEnd = (cornerArea ?? focusArea)?.end;
   const focus = useMemo(
     () => (focusStart !== undefined && focusEnd !== undefined ? { start: focusStart, end: focusEnd } : null),
     [focusStart, focusEnd]
@@ -254,6 +279,56 @@ export default function Track3DAnalysis({
       ? { target: playback.poses.reference, compare: playback.poses.other }
       : { target: null, compare: playback.poses.reference };
   const rawGap = gapBetween(playback.state.sync, poses.target, poses.compare, lapLengthM);
+  const referenceLap = referenceId === 'target' ? playbackLaps.target : playbackLaps.compare;
+  const referencePct = (referenceId === 'target' ? poses.target : poses.compare)?.pct ?? null;
+  // Moves both cars to a lap position (the reference lap's, unwrapped onto it), from the charts, the elevation profile,
+  // the corner's events or a click on a line
+  const seekPct = (pct: number) => {
+    if (!referenceLap) return;
+    const at = timeAtPct(referenceLap, unwrapInto(referenceLap, pct));
+    if (at !== null) playback.actions.seek(at);
+  };
+  const jump = (pct: number) => {
+    setMarked(wrap(pct));
+    seekPct(pct);
+  };
+  // Picking a corner: the camera turns to it, the line is highlighted, the charts zoom and playback loops through it
+  const selectCorner = (name: string | null) => {
+    setSelectedCorner(name);
+    setMarked(null);
+    playback.actions.setLoopCorner(name);
+    if (name) setCameraSettings((c) => ({ ...c, mode: 'corner' }));
+  };
+  const chartZoom = useMemo(
+    () => (cornerArea ? { ...cornerZoom(cornerArea), name: cornerArea.name, wraps: cornerArea.end < cornerArea.start } : null),
+    [cornerArea]
+  );
+  const comparison = useMemo(
+    () =>
+      cornerArea
+        ? cornerComparison(
+            cornerArea,
+            { samples: targetSamples, seconds: target.seconds, channels: targetChannels },
+            { samples: compareSamples, seconds: compare.seconds, channels: compareChannels }
+          )
+        : null,
+    [cornerArea, targetSamples, target.seconds, targetChannels, compareSamples, compare.seconds, compareChannels]
+  );
+  // The elevation profile: the reference lap's own altitude, else the other lap's
+  const profiled: 'target' | 'compare' | null = targetChannels.altitude ? 'target' : compareChannels.altitude ? 'compare' : null;
+  const profiledChannels = profiled === 'target' ? targetChannels : profiled === 'compare' ? compareChannels : null;
+  const profile = useMemo(() => (profiledChannels ? elevationProfile(profiledChannels, lapLengthM) : null), [profiledChannels, lapLengthM]);
+  const chartTarget = useMemo(() => ({ channels: targetChannels }), [targetChannels]);
+  const chartCompare = useMemo(() => ({ channels: compareChannels, deltas: compareDeltas }), [compareChannels, compareDeltas]);
+  // The panel's side-by-side values in the viewer's units, worked out once per lap
+  const compactSeries = useMemo(
+    () => ({
+      target: Object.fromEntries(COMPACT.map((id) => [id, displayValues(id, chartTarget, units)])) as Record<ChartChannel, number[] | null>,
+      compare: Object.fromEntries(COMPACT.map((id) => [id, displayValues(id, chartCompare, units)])) as Record<ChartChannel, number[] | null>,
+    }),
+    [chartTarget, chartCompare, units]
+  );
+  const deltaHere = referencePct === null ? NaN : deltaAtPct(targetChannels, compareChannels, referencePct);
 
   // The cars: each lap's approved 3D model, or the stand-in
   const targetModel = useCarModel({ carKey: target.carKey, carName: target.carName });
@@ -286,7 +361,8 @@ export default function Track3DAnalysis({
     }
   }
   // The corner the cameras frame: the one the clock is in, else the next, on the reference lap's drawn line
-  const cornerName = playback.corner?.name ?? null;
+  // (the corner picked in Corner analysis wins, as focus areas can overlap)
+  const cornerName = selectedCorner ?? playback.corner?.name ?? null;
   const referenceLine = (referenceId === 'target' ? playbackLaps.target : playbackLaps.compare)?.line ?? null;
   const rigCorner = useMemo(() => {
     const area = cornerName ? areas.find((a) => a.name === cornerName) : null;
@@ -335,6 +411,22 @@ export default function Track3DAnalysis({
   };
 
   const diff = compare.seconds - target.seconds;
+  const ta = t.analysis;
+  const simulatorName = SIMULATORS.find((x) => x.id === simulator)?.displayName ?? simulator;
+  const carNames = [
+    { key: 'target', name: target.carName, color: BASE_LAP_COLOR },
+    { key: 'compare', name: compare.carName, color: COMPARE_LAP_COLOR },
+  ].filter((c, i, all): c is { key: string; name: string; color: string } => !!c.name && all.findIndex((o) => o.name === c.name) === i);
+  const clockText = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const rest = sec - m * 60;
+    return `${m}:${rest < 10 ? '0' : ''}${rest.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+  };
+  const compactNumber = (v: number, digits: number, signed: boolean) => {
+    if (!Number.isFinite(v)) return '—';
+    const r = Number(v.toFixed(digits));
+    return `${signed && r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  };
   const seconds = (s: number) => s.toLocaleString(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
   // Nothing to draw: neither lap has positions and the track has no outline to place them on
   const nothingDrawn = lines.length === 0;
@@ -557,6 +649,8 @@ export default function Track3DAnalysis({
                 onHover={setHover}
                 onLineClick={(hit) => {
                   const area = walls.areaOf(hit.point.pct);
+                  setMarked(null);
+                  seekPct(hit.point.pct);
                   setPicked({ pct: hit.point.pct, area });
                   onPick?.(hit.point.pct, area);
                 }}
@@ -605,6 +699,7 @@ export default function Track3DAnalysis({
                       <span className="flex items-center gap-1.5">
                         <span className="inline-block h-1 w-4 rounded-full" style={{ backgroundColor: color }} />
                         {t.legend[key]}
+                        <span className="max-w-[9rem] truncate text-slate-300">{lap.driver}</span>
                       </span>
                       <span className="tele-num">{lap.lapTime}</span>
                     </div>
@@ -616,6 +711,38 @@ export default function Track3DAnalysis({
                       {seconds(Math.abs(diff))} s
                     </span>
                   </div>
+                  <div className="flex items-center justify-between gap-4" title={ta.panel.currentDeltaNote}>
+                    <span className="text-slate-300">{ta.panel.currentDelta}</span>
+                    <span className={`tele-num font-semibold ${deltaHere < -0.0005 ? 'text-emerald-300' : deltaHere > 0.0005 ? 'text-red-300' : ''}`}>
+                      {Number.isFinite(deltaHere) ? `${deltaHere > 0.0005 ? '+' : deltaHere < -0.0005 ? '−' : ''}${seconds(Math.abs(deltaHere))} s` : '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-slate-300">{ta.panel.corner}</span>
+                    <span className="font-semibold">{cornerName ?? '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-slate-300">{ta.panel.playback}</span>
+                    <span className="tele-num">
+                      {clockText(playback.state.clock)} · {t.playback.syncModes[playback.state.sync]}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-slate-300">{ta.panel.simulator}</span>
+                    <span>{simulatorName}</span>
+                  </div>
+                  {carNames.length > 0 && (
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="text-slate-300">{ta.panel.car}</span>
+                      <span className="text-right">
+                        {carNames.map((c) => (
+                          <span key={c.key} className="block max-w-[11rem] truncate" style={carNames.length > 1 ? { color: c.color } : undefined}>
+                            {c.name}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  )}
                   {focusArea && (
                     <div className="flex items-center justify-between gap-4">
                       <span className="text-slate-300">{t.panel.focus}</span>
@@ -634,6 +761,41 @@ export default function Track3DAnalysis({
                       {t.legend.approximate}
                     </div>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setCompactOpen((v) => !v)}
+                    aria-expanded={compactOpen}
+                    className="flex w-full items-center justify-between pt-1 text-[11px] font-semibold text-slate-200 hover:text-white"
+                  >
+                    {ta.panel.compact}
+                    {compactOpen ? <ChevronUp className="h-3 w-3" aria-label={ta.panel.compactHide} /> : <ChevronDown className="h-3 w-3" aria-label={ta.panel.compactShow} />}
+                  </button>
+                  {compactOpen && (
+                    <table className="w-full text-[11px]">
+                      <tbody>
+                        {COMPACT.map((id) => {
+                          const { unit, digits, signed } = chartUnit(id, units);
+                          const tv = poses.target ? valueAtPct(targetChannels.pcts, compactSeries.target[id], poses.target.pct) : NaN;
+                          const cv = poses.compare ? valueAtPct(compareChannels.pcts, compactSeries.compare[id], poses.compare.pct) : NaN;
+                          return (
+                            <tr key={id}>
+                              <th scope="row" className="py-0.5 pr-2 text-left font-normal text-slate-300">
+                                {id === 'gradient' ? ta.charts.gradient : t.walls.modes[id]}
+                              </th>
+                              <td className="tele-num py-0.5 pr-2 text-right" style={{ color: BASE_LAP_COLOR }}>
+                                {compactNumber(tv, digits, signed)}
+                              </td>
+                              <td className="tele-num py-0.5 pr-1 text-right" style={{ color: COMPARE_LAP_COLOR }}>
+                                {compactNumber(cv, digits, signed)}
+                              </td>
+                              <td className="py-0.5 text-slate-400">{unit}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                  {compactOpen && <p className="text-[10px] leading-snug text-slate-400">{ta.panel.compactNote}</p>}
                   {alignment && <p className="pt-1 text-[11px] text-slate-300">{alignment}</p>}
                   <p className="text-[11px] text-slate-400">{hasAltitude ? heightsNote[status.terrain] : t.heights.flat}</p>
                 </div>
@@ -685,6 +847,39 @@ export default function Track3DAnalysis({
 
             {hover && <TrackHoverTooltip hit={hover} info={walls.info(hover)} />}
           </div>
+
+          {/* Phase 5: the charts, the corners and the elevation, all on the same playback */}
+          <Track3DCharts
+            target={chartTarget}
+            compare={chartCompare}
+            selected={charts}
+            onSelected={setCharts}
+            cursor={{ reference: referencePct, compare: poses.compare?.pct ?? null }}
+            zoom={chartZoom}
+            onClearZoom={() => selectCorner(null)}
+            areas={areas}
+            selectedCorner={selectedCorner}
+            onSeek={seekPct}
+            timeSync={playback.state.sync === 'time'}
+          />
+          <CornerAnalysis
+            areas={areas}
+            selected={selectedCorner}
+            onSelect={selectCorner}
+            comparison={comparison}
+            lapLengthM={lapLengthM}
+            placeLabel={walls.placeLabel}
+            onJump={jump}
+          />
+          <ElevationAnalysis
+            channels={profiledChannels}
+            profile={profile}
+            lapLabel={profiled ? t.legend[profiled] : ''}
+            cursorPct={(profiled === 'compare' ? poses.compare : poses.target)?.pct ?? null}
+            lapLengthM={lapLengthM}
+            placeLabel={walls.placeLabel}
+            onJump={jump}
+          />
 
           {picked && (
             <p className="text-xs text-muted-foreground" role="status">

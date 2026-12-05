@@ -135,6 +135,9 @@ export function useTelemetryWalls({
         const p = pointAtPct(first.line, mid);
         if (p) out.push({ id: `corner:${a.name}`, lat: p.lat, lon: p.lon, alt: p.alt, color: '#e5e7eb', size: 6, label: a.name });
       }
+      // The start/finish line, where the lap positions start
+      const line = pointAtPct(first.line, 0);
+      if (line) out.push({ id: 'startFinish', lat: line.lat, lon: line.lon, alt: line.alt, color: '#ffffff', size: 8, label: t.analysis.corners.startFinish });
     }
     if (showReferences) {
       for (const l of lines) {

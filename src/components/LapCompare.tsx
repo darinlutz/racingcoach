@@ -33,6 +33,10 @@ import { useUnits } from '@/components/UnitsProvider';
 import { DISTANCE_UNIT, distanceFromFeet, roundBrakeChange, SPEED_UNIT, speedFromMetersPerSecond, type Units } from '@/lib/units';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 import { lapLine3D, type LapLine3D } from '@/lib/track3d/geometry';
+import { findingFacts, lapFindings, namesArea, type LapFinding } from '@/lib/track3d/findings';
+import type { SummaryReference } from '@/lib/track3d/findingSchema';
+import { lapChannels3D } from '@/lib/track3d/telemetryWalls';
+import { ShowOnMapButton } from '@/components/track3d/FindingsList';
 
 // 3D Track Analysis (docs/track-3d-analysis.md): its code loads only for those it's turned on for, and CesiumJS only
 // once its Open 3D view is pressed
@@ -479,20 +483,37 @@ function AreaTable({
 // Asks the server for a short coaching summary, a paragraph for each of 3 or 4 focus areas,
 // written for the Compare lap. lines are the focus
 // areas' driving lines for the coach's analyze_driving_line tool, and areaNames every focus area's name.
-async function fetchSummary(comparison: string, track: string, lines: LapDrivingLine[], areaNames: string[], t: Dictionary) {
+// findings: 3D Track Analysis's measured findings (findingFacts), for the paragraphs' references (none without it)
+async function fetchSummary(
+  comparison: string,
+  track: string,
+  lines: LapDrivingLine[],
+  areaNames: string[],
+  t: Dictionary,
+  findings: { id: string; area: string; text: string }[] = []
+): Promise<{ summary: string; references: SummaryReference[] }> {
   try {
     const res = await fetch('/api/lap-summary', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comparison, track, lines, areaNames }),
+      body: JSON.stringify({ comparison, track, lines, areaNames, ...(findings.length ? { findings } : {}) }),
     });
     const data = await res.json();
     reportRateLimit(res, data);
     if (!res.ok) throw new Error(data.error || t.lapCompare.failedSummary);
-    return data.summary as string;
+    return { summary: data.summary as string, references: Array.isArray(data.references) ? (data.references as SummaryReference[]) : [] };
   } catch (err) {
-    return fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError });
+    return { summary: fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError }), references: [] };
   }
+}
+
+// Each summary paragraph's findings: the AI's references in paragraph order when there's one per paragraph, else those
+// of every focus area the paragraph names (at most 6). Only findings measured on these laps (findings.ts)
+function paragraphFindings(paragraphs: string[], references: SummaryReference[], findings: LapFinding[]): LapFinding[][] {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  const of = (refs: SummaryReference[]) => refs.flatMap((r) => r.findings.map((id) => byId.get(id)).filter((f): f is LapFinding => !!f));
+  if (references.length === paragraphs.length) return references.map((r) => of([r]));
+  return paragraphs.map((p) => of(references.filter((r) => r.area && namesArea(p, r.area))).slice(0, 6));
 }
 
 type LapUploaderProps = {
@@ -637,6 +658,11 @@ export default function LapCompare({
     targetSamples: LapSamples;
     compareSamples: LapSamples;
   } | null>(null);
+  // Phase 6 of 3D Track Analysis: the laps' measured findings, the summary's references to them, and a Show on 3D Map
+  // press for the section
+  const [findings, setFindings] = useState<LapFinding[]>([]);
+  const [summaryReferences, setSummaryReferences] = useState<SummaryReference[]>([]);
+  const [showRequest, setShowRequest] = useState<{ finding: LapFinding; seq: number } | null>(null);
   // Provide summary: off, Analyze Laps still measures every focus area but skips the AI summary
   // Off until the user checks it, even when Debrief Coach's Compare button presses Analyze Laps for them
   const [provideSummary, setProvideSummary] = useState(false);
@@ -801,6 +827,9 @@ export default function LapCompare({
     setLapOutline([]);
     setOutlineFromTrack(false);
     setLaps3d(null);
+    setFindings([]);
+    setSummaryReferences([]);
+    setShowRequest(null);
     const run = ++analysisRun.current;
     try {
       const baseSeconds = lapTimeToSeconds(baseLap.lapTime);
@@ -876,13 +905,20 @@ export default function LapCompare({
         }
         setAreaRows(rows);
         setTraces(areaTraces);
+        let measuredFindings: LapFinding[] = [];
         if (track3d) {
-          setLaps3d({
-            target: lapLine3D(baseSamples, baseSeconds),
-            compare: lapLine3D(compareSamples, compareSeconds),
-            targetSamples: baseSamples,
-            compareSamples: compareSamples,
+          const target3d = lapLine3D(baseSamples, baseSeconds);
+          const compare3d = lapLine3D(compareSamples, compareSeconds);
+          setLaps3d({ target: target3d, compare: compare3d, targetSamples: baseSamples, compareSamples: compareSamples });
+          // What the AI summary may point at, measured here from the laps (findings.ts)
+          measuredFindings = lapFindings({
+            areas: selectedTrack.areas.flatMap((a) => (a.start !== null && a.end !== null ? [{ name: a.name, start: a.start, end: a.end }] : [])),
+            target: { samples: baseSamples, seconds: baseSeconds, channels: lapChannels3D(baseSamples, baseSeconds) },
+            compare: { samples: compareSamples, seconds: compareSeconds, channels: lapChannels3D(compareSamples, compareSeconds) },
+            lapLengthM: selectedTrack.lengthFeet ? selectedTrack.lengthFeet * 0.3048 : (target3d?.lengthMeters ?? compare3d?.lengthMeters ?? 0),
+            lines: drivingLines,
           });
+          setFindings(measuredFindings);
         }
         const lapLine = lapPositions(baseSamples) ?? lapPositions(compareSamples);
         setLapOutline(lapLine ?? []);
@@ -904,7 +940,7 @@ export default function LapCompare({
 
         // The table shows right away; the summary follows once the coach has written it
         setAnalysis(t.writing);
-        const summary = await fetchSummary(
+        const { summary, references } = await fetchSummary(
           [
             lines.join('\n').trim(),
             '',
@@ -916,9 +952,11 @@ export default function LapCompare({
           selectedTrack.fileName,
           drivingLines,
           selectedTrack.areas.map((a) => a.name),
-          dictionary
+          dictionary,
+          findingFacts(measuredFindings, units)
         );
         setAnalysis(summary.trim());
+        setSummaryReferences(references);
       }
     } catch (err) {
       setAnalysis(fmt(t.errorAnalyzing, { error: err instanceof Error ? err.message : dictionary.common.unknownError }));
@@ -1074,6 +1112,20 @@ export default function LapCompare({
             text={analysis}
             placeholder={!baseLap || !compareLap ? t.summaryPlaceholderNoLaps : t.summaryPlaceholder}
             pending={analyzing && analysis === t.writing}
+            paragraphActions={
+              track3d && laps3d && summaryReferences.length > 0
+                ? (paragraphs) =>
+                    paragraphFindings(paragraphs, summaryReferences, findings).map((list, i) =>
+                      list.length ? (
+                        <div key={i} className="mt-1.5 flex flex-wrap gap-1.5">
+                          {list.map((f) => (
+                            <ShowOnMapButton key={f.id} finding={f} withTitle onShow={(finding) => setShowRequest((r) => ({ finding, seq: (r?.seq ?? 0) + 1 }))} />
+                          ))}
+                        </div>
+                      ) : null
+                    )
+                : undefined
+            }
           />
         )}
 
@@ -1091,6 +1143,8 @@ export default function LapCompare({
               selectArea(area);
               setCursorRequest((r) => ({ pct, seq: (r?.seq ?? 0) + 1 }));
             }}
+            findings={findings}
+            show={showRequest}
             focusArea={(() => {
               const area = selectedTrack.areas.find((a) => a.name === selectedTrace?.name);
               return area && area.start !== null && area.end !== null ? { name: area.name, start: area.start, end: area.end } : null;

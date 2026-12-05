@@ -45,6 +45,7 @@ export function useTelemetryWalls({
   areas,
   hover,
   picked,
+  evidence = null,
 }: {
   lines: ViewerLine[];
   laps: Record<LapId, LapIn & { driver?: string; lapTime?: string }>;
@@ -53,6 +54,8 @@ export function useTelemetryWalls({
   areas: { name: string; start: number; end: number }[];
   hover: ViewerHit | null;
   picked: number | null;
+  // Phase 6: a finding's places, each on its own lap's line, labelled with the finding (FindingsList)
+  evidence?: { target: number | null; compare: number | null; label: string } | null;
 }) {
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d;
@@ -158,8 +161,15 @@ export function useTelemetryWalls({
         if (p) out.push({ id: `${kind}:${l.id}`, lat: p.lat, lon: p.lon, alt: p.alt, color: kind === 'hover' ? LAP_COLORS[l.id as LapId] : color, size });
       }
     }
+    if (evidence) {
+      for (const l of lines) {
+        const pct = evidence[l.id as LapId];
+        const p = pct === null ? null : pointAtPct(l.line, pct);
+        if (p) out.push({ id: `evidence:${l.id}`, lat: p.lat, lon: p.lon, alt: p.alt, color: LAP_COLORS[l.id as LapId], size: 13, label: `${t.legend[l.id as LapId]}: ${evidence.label}` });
+      }
+    }
     return out;
-  }, [lines, areas, showCorners, showReferences, references, picked, hover, t]);
+  }, [lines, areas, showCorners, showReferences, references, picked, hover, evidence, t]);
 
   const number = (v: number, digits: number) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const placeLabel = (pct: number) => {

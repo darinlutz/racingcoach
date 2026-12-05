@@ -8,7 +8,8 @@ import { apiText, getLanguage } from '@/lib/i18n/server';
 import { getCurrentUser } from '@/lib/session';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { readJsonLimited } from '@/lib/requestBody';
-import { canUseLapSummary } from '@/lib/roles';
+import { canUseLapSummary, canUseTrack3dAnalysis } from '@/lib/roles';
+import { findingFactsSchema } from '@/lib/track3d/findingSchema';
 import { getUnits } from '@/lib/unitsServer';
 
 // Focus-area text for one track is a few KB; anything much bigger isn't a lap comparison
@@ -34,6 +35,11 @@ export async function POST(request: Request) {
     if (!lines.success || !areaNames.success) {
       return NextResponse.json({ error: t.invalidDrivingLines }, { status: 400 });
     }
+    // 3D Track Analysis's measured findings (docs/track-3d-analysis.md, phase 6), for the paragraphs' Show on 3D Map
+    const findings = findingFactsSchema.safeParse(body.findings ?? []);
+    if (!findings.success) {
+      return NextResponse.json({ error: t.invalidDrivingLines }, { status: 400 });
+    }
 
     if (!process.env.OPENAI_API_KEY) {
       console.error('OPENAI_API_KEY is not configured');
@@ -52,7 +58,7 @@ export async function POST(request: Request) {
     limit = await aiRateLimit(request, 'lapSummary', user);
     if (limit.response) return limit.response;
     const [language, units, recent] = await Promise.all([getLanguage(user), getUnits(user), readRecentLapSummaries(user.id, 'lap', track)]);
-    const summary = await limit.track(() =>
+    const { summary, references } = await limit.track(() =>
       summarizeLapComparison(
         comparison,
         track,
@@ -60,7 +66,9 @@ export async function POST(request: Request) {
         units,
         lines.data,
         areaNames.data.length > 0 ? areaNames.data : lines.data.map((l) => l.area),
-        recent
+        recent,
+        // Only for those 3D Track Analysis is open to (the feature flag); for anyone else the summary is as before
+        canUseTrack3dAnalysis(user) ? findings.data : []
       )
     );
 
@@ -72,7 +80,7 @@ export async function POST(request: Request) {
       console.error('Save lap summary error:', error);
     }
 
-    return NextResponse.json({ success: true, summary }, { status: 200 });
+    return NextResponse.json({ success: true, summary, references }, { status: 200 });
   } catch (error) {
     console.error('Lap summary error:', error);
     await limit?.refund();

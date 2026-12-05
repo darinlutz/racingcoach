@@ -782,3 +782,137 @@ test('corners: both laps measured as Lap Compare measures them, delta Compare mi
   assert.ok(Math.abs(analysis.pctDistance(0.98, 0.02, 1000) - 40) < 1e-9, 'the short way round the line');
   assert.deepEqual(analysis.cornerZoom({ start: 0.95, end: 0.05 }, 0), { from: 0.95, to: 1.05 });
 });
+
+// Phase 6: the findings the AI Race Engineer may point at, and Show on 3D Map
+const findingsLib = await import('../src/lib/track3d/findings.ts');
+const findingSchema = await import('../src/lib/track3d/findingSchema.ts');
+
+// A 1000 m straight north through one corner (focus area 400-600 m): braking from brakeAt to release, down to minSpeed,
+// the steering on from 470 m to 560 m, back on the throttle at throttleAt; ABS on while braking when abs
+function cornerLap({ brakeAt = 0.45, release = 0.5, throttleAt = 0.55, minSpeed = 25, steer = 0.3, abs = false } = {}) {
+  const n = 1200;
+  const rows = ['LapDistPct,Speed,Brake,Throttle,SteeringWheelAngle,Gear,RPM,Lat,Lon,Alt,ABSActive'];
+  let seconds = 0;
+  for (let i = 0; i < n; i++) {
+    const p = i / n;
+    const braking = p >= brakeAt && p < release;
+    let speed = 50;
+    if (braking) speed = 50 - ((50 - minSpeed) * (p - brakeAt)) / (release - brakeAt);
+    else if (p >= release && p < throttleAt) speed = minSpeed;
+    else if (p >= throttleAt && p < 0.65) speed = minSpeed + ((50 - minSpeed) * (p - throttleAt)) / (0.65 - throttleAt);
+    seconds += 1000 / n / speed;
+    rows.push([p, speed, braking ? 0.8 : 0, braking || (p >= release && p < throttleAt) ? 0 : 1, p >= 0.47 && p < 0.56 ? steer : 0, 3, 6000, 39.79 + (p * 1000) / 111195, -86.23, 100, braking && abs ? 'true' : 'false'].join(','));
+  }
+  return { samples: lapSamplesFromText(rows.join('\n')), seconds };
+}
+const AREA = [{ name: 'T1', start: 0.4, end: 0.6 }];
+function findingsOf(target, compare, extra = {}) {
+  const lap = (l) => ({ samples: l.samples, seconds: l.seconds, channels: lapChannels3D(l.samples, l.seconds) });
+  return findingsLib.lapFindings({ areas: AREA, target: lap(target), compare: lap(compare), lapLengthM: 1000, ...extra });
+}
+
+test('findings: two identical laps have none; every finding is measured on the laps, with IDs in order', () => {
+  assert.deepEqual(findingsOf(cornerLap(), cornerLap()), []);
+  const found = findingsOf(cornerLap(), cornerLap({ brakeAt: 0.44, throttleAt: 0.57 }));
+  assert.deepEqual(found.map((f) => f.id), found.map((_, i) => `F${i + 1}`));
+  assert.ok(found.every((f) => f.area === 'T1' && f.start >= 0 && f.start < 1 && f.end >= 0 && f.end < 1));
+});
+
+test('findings: early braking and late throttle, the places on each lap and the braking zone highlighted', () => {
+  const found = findingsOf(cornerLap(), cornerLap({ brakeAt: 0.44, throttleAt: 0.57 }));
+  const brake = found.find((f) => f.kind === 'brakeEarly');
+  assert.ok(brake, JSON.stringify(found.map((f) => f.kind)));
+  close(brake.diff, -10, 1, 'brakepoint difference (m)');
+  close(brake.at.target, 0.45, 0.002, 'Target brakepoint');
+  close(brake.at.compare, 0.44, 0.002, 'Compare brakepoint');
+  close(brake.start, 0.44, 0.002, 'braking zone start');
+  assert.ok(brake.end >= 0.5 - 0.002, `braking zone end ${brake.end}`);
+  assert.equal(brake.metric, 'brake');
+  assert.equal(brake.highlight, 'brakingZone');
+  assert.equal(brake.camera, 'corner');
+  const throttle = found.find((f) => f.kind === 'throttleLate');
+  assert.ok(throttle);
+  close(throttle.diff, 20, 1.5, 'throttle pickup difference (m)');
+  assert.equal(throttle.metric, 'throttle');
+  // Later braking is the other kind, and differences under the threshold are no finding
+  assert.ok(findingsOf(cornerLap(), cornerLap({ brakeAt: 0.46 })).some((f) => f.kind === 'brakeLate'));
+  assert.ok(!findingsOf(cornerLap(), cornerLap({ brakeAt: 0.448 })).some((f) => f.kind.startsWith('brake')));
+});
+
+test('findings: trail braking, minimum speed, ABS and the driving line; time lost first', () => {
+  const trail = findingsOf(cornerLap(), cornerLap({ release: 0.53, throttleAt: 0.55 }));
+  const t = trail.find((f) => f.kind === 'trailBraking');
+  assert.ok(t, JSON.stringify(trail.map((f) => f.kind)));
+  assert.ok(t.diff >= findingsLib.THRESHOLDS.trailM);
+  const slow = findingsOf(cornerLap(), cornerLap({ minSpeed: 22 }));
+  const m = slow.find((f) => f.kind === 'minSpeed');
+  close(m.diff, -3, 0.2, 'minimum speed difference (m/s)');
+  assert.equal(slow[0].kind, 'timeLoss', 'the area’s time loss comes first');
+  const abs = findingsOf(cornerLap(), cornerLap({ abs: true })).find((f) => f.kind === 'abs');
+  assert.ok(abs && abs.compare > abs.target && abs.unit === 'share');
+  const line = findingsOf(cornerLap(), cornerLap({ minSpeed: 22 }), { lines: [{ area: 'T1', secondsDiff: 0.2, maxOffsetM: 1.5, maxOffsetAtPct: 50 }] }).find((f) => f.kind === 'line');
+  close(line.at.compare, 0.5, 1e-9, 'where the lines are furthest apart');
+  // A faster Compare lap is never told to change its line
+  assert.ok(!findingsOf(cornerLap(), cornerLap(), { lines: [{ area: 'T1', secondsDiff: -0.2, maxOffsetM: 3, maxOffsetAtPct: 50 }] }).some((f) => f.kind === 'line'));
+  // Traction control is never a finding: no lap file has it
+  assert.ok(!findingsLib.FINDING_KINDS.includes('tc'));
+});
+
+test('findings: the AI’s facts give no place on the track, and the reference has the spec’s fields', () => {
+  const found = findingsOf(cornerLap(), cornerLap({ brakeAt: 0.44, minSpeed: 22, throttleAt: 0.57 }));
+  const facts = findingsLib.findingFacts(found, 'standard');
+  assert.equal(facts.length, found.length);
+  for (const f of facts) {
+    assert.match(f.text, /^F\d+ \(T1, Compare [+-]\d+\.\d{3} s in the area\): /);
+    assert.doesNotMatch(f.text, /start\/finish|from the line|% of the lap|into the lap/);
+  }
+  assert.match(facts.find((f) => f.text.includes('braked')).text, /33 ft earlier/);
+  const ref = findingsLib.findingReference(found[0], { trackKey: 'monza full', targetLapId: 'a', compareLapId: 'b', lapLengthM: 1000 });
+  assert.deepEqual(Object.keys(ref).sort(), ['cornerId', 'endDistance', 'focusAreaId', 'highlightType', 'lapIds', 'layoutId', 'recommendedCameraMode', 'startDistance', 'telemetryMetric', 'trackId']);
+});
+
+test('findings: the AI’s references keep only IDs that were sent, of the paragraph’s own area', () => {
+  const facts = [
+    { id: 'F1', area: 'T1', text: 'x' },
+    { id: 'F2', area: 'T1', text: 'x' },
+    { id: 'F3', area: 'T2', text: 'x' },
+  ];
+  const refs = findingSchema.checkedReferences(
+    [
+      { area: 'T1', findings: ['F1', 'F3', 'F9', 'F1', 'F2'] },
+      { area: 'T2', findings: ['F3'] },
+      { area: 'T3', findings: ['F1'] },
+      'nonsense',
+    ],
+    facts
+  );
+  assert.deepEqual(refs, [
+    { area: 'T1', findings: ['F1', 'F2'] },
+    { area: 'T2', findings: ['F3'] },
+    { area: 'T3', findings: [] },
+  ]);
+  assert.deepEqual(findingSchema.checkedReferences('x', facts), []);
+  // A paragraph labelled with an area its text doesn't name keeps none (T12 is not T1-2)
+  assert.deepEqual(
+    findingSchema.checkedReferences([{ area: 'T1', findings: ['F1'] }, { area: 'T2', findings: ['F3'] }], facts, ['In T1-2 you braked early.', 'In T2 the speed was low.']),
+    [{ area: 'T1', findings: [] }, { area: 'T2', findings: ['F3'] }]
+  );
+  assert.equal(findingsLib.namesArea('In T1-2, brake later.', 'T1-2'), true);
+  assert.equal(findingsLib.namesArea('In T12, brake later.', 'T1'), false);
+  assert.equal(findingsLib.namesArea('Through s1 (the esses).', 'S1'), true);
+  assert.equal(findingSchema.findingFactsSchema.safeParse([{ id: 'F1; drop', area: 'T1', text: 'x' }]).success, false);
+  // IDs written into the text are taken out, never a paragraph break or the words around them
+  assert.equal(findingSchema.withoutFindingIds('Brake later (F1).\n\n(F2, F3) In T2 the F1 car [F4] lost time.'), 'Brake later.\n\n In T2 the F1 car lost time.');
+});
+
+test('phase 6: findings only for 3D Track Analysis users, no zod in the browser, the summary can’t invent places', () => {
+  const route = readFileSync(new URL('../src/app/api/lap-summary/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /canUseTrack3dAnalysis\(user\) \? findings\.data : \[\]/);
+  for (const file of ['../src/components/LapCompare.tsx', '../src/components/track3d/FindingsList.tsx', '../src/components/track3d/Track3DAnalysis.tsx', '../src/lib/track3d/findings.ts']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /from 'zod'|import \{[^}]*\} from '@\/lib\/track3d\/findingSchema'/, `${file} must not load zod`);
+  }
+  const summary = readFileSync(new URL('../src/lib/lapSummary.ts', import.meta.url), 'utf8');
+  assert.match(summary, /never make one up/);
+  assert.match(summary, /checkedReferences\(references, findings, paragraphTexts\)/);
+});

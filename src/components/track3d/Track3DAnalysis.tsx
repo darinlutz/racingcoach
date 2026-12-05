@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronDown, ChevronUp, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
+import { Camera, ChevronDown, ChevronUp, Maximize2, Minimize2, SlidersHorizontal, X } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
 import { BASE_LAP_COLOR, COMPARE_LAP_COLOR } from '@/lib/lapCharts';
@@ -38,6 +38,8 @@ import CameraControls, { CameraModeBar } from './CameraControls';
 import Track3DCharts, { chartUnit, displayValues } from './Track3DCharts';
 import ElevationAnalysis from './ElevationAnalysis';
 import CornerAnalysis from './CornerAnalysis';
+import FindingsList, { findingText, findingTitle } from './FindingsList';
+import type { LapFinding } from '@/lib/track3d/findings';
 
 // Lap Compare's 3D Track Analysis section (docs/track-3d-analysis.md): the toolbar, the viewport and its floating lap
 // panel around the 3D engine (Track3DViewer). It takes the laps Lap Compare already analyzed, so nothing is picked
@@ -107,6 +109,8 @@ export default function Track3DAnalysis({
   areas,
   lengthFeet,
   onPick,
+  findings = [],
+  show = null,
 }: {
   trackName: string;
   trackKey: string;
@@ -119,6 +123,10 @@ export default function Track3DAnalysis({
   lengthFeet: number | null;
   // A click on a lap line: where on the lap, and the focus area it's in (null outside every one), for the charts
   onPick?: (pct: number, area: string | null) => void;
+  // Phase 6: the laps' measured findings (findings.ts), and a Show on 3D Map from Lap Compare's AI summary (seq changes
+  // with each press)
+  findings?: LapFinding[];
+  show?: { finding: LapFinding; seq: number } | null;
 }) {
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d;
@@ -154,6 +162,11 @@ export default function Track3DAnalysis({
   const [marked, setMarked] = useState<number | null>(null);
   const [charts, setCharts] = useState<ChartChannel[]>(DEFAULT_CHARTS);
   const [compactOpen, setCompactOpen] = useState(false);
+  // Phase 6: the finding shown (Show on 3D Map), and a lap position to move the cars to once the lines are drawn
+  const [activeFinding, setActiveFinding] = useState<LapFinding | null>(null);
+  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const [scrollSeq, setScrollSeq] = useState(0);
+  const section = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -225,14 +238,19 @@ export default function Track3DAnalysis({
     areas,
     hover,
     picked: marked ?? picked?.pct ?? null,
+    evidence: useMemo(
+      () => (activeFinding ? { ...activeFinding.at, label: findingTitle(activeFinding, t.findings) } : null),
+      [activeFinding, t.findings]
+    ),
   });
   const setWallMode = (m: WallMode) => setWallSettings((s) => ({ ...s, mode: m }));
   const anyApproximate = lines.some((l) => l.line.approximate);
   const services = useMemo(() => (config ? servicesForTrack(config, config.trackMap) : null), [config]);
   // The corner picked in Corner analysis is highlighted, else Lap Compare's focus area
   const cornerArea = selectedCorner ? areas.find((a) => a.name === selectedCorner) ?? null : null;
-  const focusStart = (cornerArea ?? focusArea)?.start;
-  const focusEnd = (cornerArea ?? focusArea)?.end;
+  // A finding shown highlights its own stretch (the braking zone, the corner phase, ...)
+  const focusStart = activeFinding?.start ?? (cornerArea ?? focusArea)?.start;
+  const focusEnd = activeFinding?.end ?? (cornerArea ?? focusArea)?.end;
   const focus = useMemo(
     () => (focusStart !== undefined && focusEnd !== undefined ? { start: focusStart, end: focusEnd } : null),
     [focusStart, focusEnd]
@@ -292,17 +310,51 @@ export default function Track3DAnalysis({
     setMarked(wrap(pct));
     seekPct(pct);
   };
+  // A finding's start, once there's a line to move the cars on (the section may only just have opened). Done while
+  // rendering, as React's guide has state that follows other state adjusted
+  if (pendingSeek !== null && referenceLap) {
+    setPendingSeek(null);
+    seekPct(pendingSeek);
+  }
   // Picking a corner: the camera turns to it, the line is highlighted, the charts zoom and playback loops through it
   const selectCorner = (name: string | null) => {
+    setActiveFinding(null);
     setSelectedCorner(name);
     setMarked(null);
     playback.actions.setLoopCorner(name);
     if (name) setCameraSettings((c) => ({ ...c, mode: 'corner' }));
   };
-  const chartZoom = useMemo(
-    () => (cornerArea ? { ...cornerZoom(cornerArea), name: cornerArea.name, wraps: cornerArea.end < cornerArea.start } : null),
-    [cornerArea]
-  );
+  // The charts zoom to the finding's stretch, else the corner
+  const chartZoom = useMemo(() => {
+    if (activeFinding) {
+      return { ...cornerZoom(activeFinding, 0.004), name: activeFinding.area, wraps: activeFinding.end < activeFinding.start };
+    }
+    return cornerArea ? { ...cornerZoom(cornerArea), name: cornerArea.name, wraps: cornerArea.end < cornerArea.start } : null;
+  }, [activeFinding, cornerArea]);
+  // Show on 3D Map (phase 6): the section opens, the camera turns to the corner, the stretch is highlighted, the wall and
+  // chart show the finding's telemetry, each lap's place is marked, the charts zoom to it and playback loops the corner
+  const showFinding = (f: LapFinding) => {
+    setWebgl(webglAvailable());
+    setOpen(true);
+    selectCorner(f.area);
+    setActiveFinding(f);
+    setMarked(null);
+    setPicked(null);
+    setWallSettings((s) => ({ ...s, mode: f.metric, showWalls: true, showTarget: true, showCompare: true }));
+    setCharts((c) => (c.includes(f.chart) ? c : [f.chart, ...c]));
+    setPendingSeek(f.start);
+    setScrollSeq((n) => n + 1);
+  };
+  // A press in Lap Compare's summary, taken once (while rendering, like the seek above)
+  const [shownSeq, setShownSeq] = useState<number | null>(null);
+  if (show && show.seq !== shownSeq) {
+    setShownSeq(show.seq);
+    showFinding(show.finding);
+  }
+  // Each Show on 3D Map brings the section into view
+  useEffect(() => {
+    if (scrollSeq > 0) section.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [scrollSeq]);
   const comparison = useMemo(
     () =>
       cornerArea
@@ -464,7 +516,7 @@ export default function Track3DAnalysis({
     }`;
 
   return (
-    <section className="space-y-3" aria-labelledby="track3d-title" data-scroll-anchor="track3d">
+    <section ref={section} className="scroll-mt-4 space-y-3" aria-labelledby="track3d-title" data-scroll-anchor="track3d">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h3 id="track3d-title" className="text-sm font-medium text-foreground">
@@ -845,8 +897,27 @@ export default function Track3DAnalysis({
               </div>
             )}
 
+            {/* The finding shown (Show on 3D Map) */}
+            {activeFinding && (
+              <div className="absolute right-3 bottom-3 z-10 max-w-sm rounded-lg border border-primary/50 bg-black/70 px-3 py-2 text-[11px] leading-snug text-slate-100 shadow-xl backdrop-blur" data-track="track3d-finding">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-semibold">
+                    {t.findings.active}: {findingTitle(activeFinding, t.findings)} · {activeFinding.area}
+                  </p>
+                  <button type="button" onClick={() => setActiveFinding(null)} className="text-slate-300 hover:text-white" aria-label={t.findings.clear} title={t.findings.clear}>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-slate-200">{findingText(activeFinding, t.findings, units, locale, fmt)}</p>
+                {activeFinding.estimated && <p className="text-amber-200/90">{t.findings.estimated}</p>}
+              </div>
+            )}
+
             {hover && <TrackHoverTooltip hit={hover} info={walls.info(hover)} />}
           </div>
+
+          {/* Phase 6: what was measured, each with Show on 3D Map */}
+          <FindingsList findings={findings} active={activeFinding?.id ?? null} onShow={showFinding} />
 
           {/* Phase 5: the charts, the corners and the elevation, all on the same playback */}
           <Track3DCharts

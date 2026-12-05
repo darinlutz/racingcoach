@@ -11,10 +11,12 @@ type SummaryPanelProps = {
   pending?: boolean;
   // Shown under the heading, e.g. the coach's progress
   children?: ReactNode;
+  // Something under each paragraph, given them all (e.g. 3D Track Analysis's Show on 3D Map buttons)
+  paragraphActions?: (paragraphs: string[]) => ReactNode[];
 };
 
 // The coach's written summary (Lap Compare), as easy-to-read paragraphs under a heading rather than in a text box
-export default function SummaryPanel({ title, text, placeholder, pending = false, children }: SummaryPanelProps) {
+export default function SummaryPanel({ title, text, placeholder, pending = false, children, paragraphActions }: SummaryPanelProps) {
   const paragraphs = text
     .split(/\n\s*\n/)
     .map((p) => p.trim())
@@ -33,11 +35,15 @@ export default function SummaryPanel({ title, text, placeholder, pending = false
         <p className="mt-3 text-base text-muted-foreground animate-pulse">{paragraphs.join(' ')}</p>
       ) : (
         <div className="mt-3 space-y-4 text-base leading-relaxed text-foreground">
-          {paragraphs.map((paragraph, i) => (
-            <p key={i} className="whitespace-pre-line">
-              {paragraph}
-            </p>
-          ))}
+          {(() => {
+            const actions = paragraphActions?.(paragraphs) ?? [];
+            return paragraphs.map((paragraph, i) => (
+              <div key={i}>
+                <p className="whitespace-pre-line">{paragraph}</p>
+                {actions[i]}
+              </div>
+            ));
+          })()}
         </div>
       )}
     </section>

@@ -350,6 +350,13 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       if (overrides.length) await addCsv('logs/ai_limit_overrides.csv', 'aiUsage', overrides);
+      const maps = await query(
+        `SELECT kind, started_at, last_seen_at, ended_at, tier, mode, provider, track_key, simulator, graphics, imagery_tiles,
+                terrain_tiles, photoreal_tiles, photoreal, fallback_to, message
+         FROM racingcoach."MapUsageEvents" WHERE user_id = $1 ORDER BY started_at`,
+        [userId]
+      );
+      if (maps.length) await addCsv('logs/map_usage.csv', 'aiUsage', maps);
     }
 
     if (want('billing')) {
@@ -563,7 +570,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
         + (SELECT count(*) FROM racingcoach."LightingDevices" WHERE user_id = $1))::int AS devices,
        (SELECT count(*) FROM racingcoach."CollectorLogs" WHERE user_id = $1)::int AS "collectorLogs",
        (SELECT count(*) FROM racingcoach."ActivityLog" WHERE user_id = $1)::int AS "activityLog",
-       (SELECT count(*) FROM racingcoach."AiUsage" WHERE user_id = $1)::int AS "aiUsage"`,
+       ((SELECT count(*) FROM racingcoach."AiUsage" WHERE user_id = $1)
+        + (SELECT count(*) FROM racingcoach."MapUsageEvents" WHERE user_id = $1))::int AS "aiUsage"`,
     [userId]
   );
   return Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Number(value ?? 0)]));

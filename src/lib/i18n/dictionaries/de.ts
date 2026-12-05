@@ -4385,6 +4385,10 @@ export const de: Dictionary = {
     // Track maps
     logInMaps: 'Melde dich an, um Streckenkarten zu sehen',
     failedMapSettings: 'Karteneinstellungen konnten nicht geladen werden',
+    invalidMapUsage: 'Ungültiger Kartennutzungsbericht',
+    tooManyMapReports: 'Zu viele Kartenberichte; bitte gleich noch einmal versuchen',
+    invalidMapServices: 'Prüfe die Einstellungen der 3D-Kartendienste: Jede Zahl muss im gültigen Bereich liegen',
+    failedMapServices: 'Einstellungen der 3D-Kartendienste konnten nicht gespeichert werden',
     // AI features
     debriefSessionInvalid: 'Sessiondaten fehlen oder sind ungültig (mindestens 2 Runden und 1 Fokusbereich nötig)',
     nothingMeasured: 'Keine der Runden konnte in einem Fokusbereich gemessen werden',

@@ -36,6 +36,7 @@ import { lapLine3D, type LapLine3D } from '@/lib/track3d/geometry';
 import { findingFacts, lapFindings, namesArea, type LapFinding } from '@/lib/track3d/findings';
 import type { SummaryReference } from '@/lib/track3d/findingSchema';
 import { lapChannels3D } from '@/lib/track3d/telemetryWalls';
+import type { MapFeature } from '@/lib/track3d/mapAccess';
 import { ShowOnMapButton } from '@/components/track3d/FindingsList';
 
 // 3D Track Analysis (docs/track-3d-analysis.md): its code loads only for those it's turned on for, and CesiumJS only
@@ -613,19 +614,20 @@ function viewTopUnder(header: HTMLElement | null): number {
 // user may ask for the AI summary (canUseLapSummary); otherwise (Bronze members) Provide summary is disabled, and
 // hovering it says why. autoAnalyze: press Analyze Laps for the initial laps as soon as the tracks have loaded
 // (Provide summary stays unchecked); onAutoAnalyzed is called once it has started. track3d: the 3D Track Analysis
-// section is shown (canUseTrack3dAnalysis)
+// section is shown when it holds anything (the viewer's 3D Map Services features, mapFeaturesOf); its
+// aiMapIntegration feature adds the summary's Show on 3D Map buttons
 export default function LapCompare({
   initialLaps = null,
   lapSummary = false,
   autoAnalyze = false,
   onAutoAnalyzed,
-  track3d = false,
+  track3d = [],
 }: {
   initialLaps?: { base: LapFile; compare: LapFile } | null;
   lapSummary?: boolean;
   autoAnalyze?: boolean;
   onAutoAnalyzed?: () => void;
-  track3d?: boolean;
+  track3d?: MapFeature[];
 }) {
   const { t: dictionary, locale } = useLanguage();
   const units = useUnits();
@@ -660,6 +662,8 @@ export default function LapCompare({
   } | null>(null);
   // Phase 6 of 3D Track Analysis: the laps' measured findings, the summary's references to them, and a Show on 3D Map
   // press for the section
+  const has3d = track3d.length > 0;
+  const aiMap = track3d.includes('aiMapIntegration');
   const [findings, setFindings] = useState<LapFinding[]>([]);
   const [summaryReferences, setSummaryReferences] = useState<SummaryReference[]>([]);
   const [showRequest, setShowRequest] = useState<{ finding: LapFinding; seq: number } | null>(null);
@@ -906,7 +910,7 @@ export default function LapCompare({
         setAreaRows(rows);
         setTraces(areaTraces);
         let measuredFindings: LapFinding[] = [];
-        if (track3d) {
+        if (has3d) {
           const target3d = lapLine3D(baseSamples, baseSeconds);
           const compare3d = lapLine3D(compareSamples, compareSeconds);
           setLaps3d({ target: target3d, compare: compare3d, targetSamples: baseSamples, compareSamples: compareSamples });
@@ -918,7 +922,8 @@ export default function LapCompare({
             lapLengthM: selectedTrack.lengthFeet ? selectedTrack.lengthFeet * 0.3048 : (target3d?.lengthMeters ?? compare3d?.lengthMeters ?? 0),
             lines: drivingLines,
           });
-          setFindings(measuredFindings);
+          if (aiMap) setFindings(measuredFindings);
+          else measuredFindings = [];
         }
         const lapLine = lapPositions(baseSamples) ?? lapPositions(compareSamples);
         setLapOutline(lapLine ?? []);
@@ -1113,7 +1118,7 @@ export default function LapCompare({
             placeholder={!baseLap || !compareLap ? t.summaryPlaceholderNoLaps : t.summaryPlaceholder}
             pending={analyzing && analysis === t.writing}
             paragraphActions={
-              track3d && laps3d && summaryReferences.length > 0
+              aiMap && laps3d && summaryReferences.length > 0
                 ? (paragraphs) =>
                     paragraphFindings(paragraphs, summaryReferences, findings).map((list, i) =>
                       list.length ? (
@@ -1129,7 +1134,7 @@ export default function LapCompare({
           />
         )}
 
-        {track3d && laps3d && selectedTrack && baseLap && compareLap && (
+        {has3d && laps3d && selectedTrack && baseLap && compareLap && (
           <Track3DAnalysis
             trackName={selectedTrack.fileName}
             trackKey={selectedTrack.name}
@@ -1145,6 +1150,7 @@ export default function LapCompare({
             }}
             findings={findings}
             show={showRequest}
+            features={track3d}
             focusArea={(() => {
               const area = selectedTrack.areas.find((a) => a.name === selectedTrace?.name);
               return area && area.start !== null && area.end !== null ? { name: area.name, start: area.start, end: area.end } : null;

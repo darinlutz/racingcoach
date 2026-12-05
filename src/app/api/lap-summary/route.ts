@@ -8,8 +8,9 @@ import { apiText, getLanguage } from '@/lib/i18n/server';
 import { getCurrentUser } from '@/lib/session';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { readJsonLimited } from '@/lib/requestBody';
-import { canUseLapSummary, canUseTrack3dAnalysis } from '@/lib/roles';
+import { canUseLapSummary } from '@/lib/roles';
 import { findingFactsSchema } from '@/lib/track3d/findingSchema';
+import { mapFeaturesOf } from '@/lib/track3d/mapServices';
 import { getUnits } from '@/lib/unitsServer';
 
 // Focus-area text for one track is a few KB; anything much bigger isn't a lap comparison
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
     if (!canUseLapSummary(user)) {
       return NextResponse.json({ error: t.lapSummaryMembersOnly, code: 'membershipRequired' }, { status: 403 });
     }
+    const aiMap = (await mapFeaturesOf(user)).includes('aiMapIntegration');
     limit = await aiRateLimit(request, 'lapSummary', user);
     if (limit.response) return limit.response;
     const [language, units, recent] = await Promise.all([getLanguage(user), getUnits(user), readRecentLapSummaries(user.id, 'lap', track)]);
@@ -67,8 +69,9 @@ export async function POST(request: Request) {
         lines.data,
         areaNames.data.length > 0 ? areaNames.data : lines.data.map((l) => l.area),
         recent,
-        // Only for those 3D Track Analysis is open to (the feature flag); for anyone else the summary is as before
-        canUseTrack3dAnalysis(user) ? findings.data : []
+        // Only for those whose level has AI Race Engineer map integration (3D Map Services); for anyone else the
+        // summary is as before
+        aiMap ? findings.data : []
       )
     );
 

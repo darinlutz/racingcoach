@@ -180,6 +180,15 @@ export default async function AdminPage({
               {t.track3d.manager.open}
             </Link>
           </div>
+          <div className="mt-4 bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.track3d.mapServices.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.track3d.mapServices.adminLinkHint}</p>
+            </div>
+            <Link href="/admin/map-services" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.track3d.mapServices.open}
+            </Link>
+          </div>
         </AdminSection>
 
         <AdminSection section="siteSettings">

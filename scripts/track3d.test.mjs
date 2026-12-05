@@ -142,14 +142,13 @@ test('a focus area over the start/finish line takes both ends of the lap', () =>
   assert.ok(b.north > b.south && b.east > b.west);
 });
 
-test('3D Track Analysis is Admins only while it is built', () => {
-  // roles.ts's imports can't load in Node, so the rule is checked as written
+test('3D Track Analysis follows 3D Map Services’ access, never a hardcoded role', () => {
   const roles = readFileSync(new URL('../src/lib/roles.ts', import.meta.url), 'utf8');
-  assert.match(roles, /export const canUseTrack3dAnalysis = \(user: \{ role: string \} \| null \| undefined\) => !!user && isAdmin\(user\.role\);/);
+  assert.doesNotMatch(roles, /canUseTrack3dAnalysis/);
   const page = readFileSync(new URL('../src/app/racing/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /track3d=\{canUseTrack3dAnalysis\(user\)\}/);
+  assert.match(page, /track3d=\{await mapFeaturesOf\(user\)\}/);
   const route = readFileSync(new URL('../src/app/api/track3d/config/route.ts', import.meta.url), 'utf8');
-  assert.match(route, /canUseTrack3dAnalysis\(user\)\) return NextResponse\.json\([^)]*\{ status: 404 \}/);
+  assert.match(route, /\(await mapFeaturesOf\(user\)\)\.length === 0\) return NextResponse\.json\([^)]*\{ status: 404 \}/);
 });
 
 test('no Cesium ion default token: the browser only gets the configured restricted one', () => {
@@ -907,7 +906,8 @@ test('findings: the AI’s references keep only IDs that were sent, of the parag
 
 test('phase 6: findings only for 3D Track Analysis users, no zod in the browser, the summary can’t invent places', () => {
   const route = readFileSync(new URL('../src/app/api/lap-summary/route.ts', import.meta.url), 'utf8');
-  assert.match(route, /canUseTrack3dAnalysis\(user\) \? findings\.data : \[\]/);
+  assert.match(route, /const aiMap = \(await mapFeaturesOf\(user\)\)\.includes\('aiMapIntegration'\);/);
+  assert.match(route, /aiMap \? findings\.data : \[\]/);
   for (const file of ['../src/components/LapCompare.tsx', '../src/components/track3d/FindingsList.tsx', '../src/components/track3d/Track3DAnalysis.tsx', '../src/lib/track3d/findings.ts']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /from 'zod'|import \{[^}]*\} from '@\/lib\/track3d\/findingSchema'/, `${file} must not load zod`);
@@ -915,4 +915,130 @@ test('phase 6: findings only for 3D Track Analysis users, no zod in the browser,
   const summary = readFileSync(new URL('../src/lib/lapSummary.ts', import.meta.url), 'utf8');
   assert.match(summary, /never make one up/);
   assert.match(summary, /checkedReferences\(references, findings, paragraphTexts\)/);
+});
+
+// Phase 7: 3D Map Services (src/lib/track3d/mapAccess.ts, pure)
+const mapAccess = await import('../src/lib/track3d/mapAccess.ts');
+const viewPrefs = await import('../src/lib/track3d/viewPreferences.ts');
+
+test('phase 7: access is per membership level, Admins only by default, no mode means nothing', () => {
+  const d = mapAccess.DEFAULT_MAP_SERVICES;
+  assert.deepEqual(d.access, { Bronze: [], Silver: [], Gold: [] });
+  assert.equal(d.providers.google, false);
+  const admin = { role: 'Admin', membershipLevel: 'Bronze' };
+  const gold = { role: 'User', membershipLevel: 'Gold' };
+  const coach = { role: 'Coach', membershipLevel: 'Silver' };
+  assert.deepEqual(mapAccess.mapFeaturesFor(admin, d), [...mapAccess.MAP_FEATURES]);
+  assert.deepEqual(mapAccess.mapFeaturesFor(gold, d), []);
+  assert.deepEqual(mapAccess.mapFeaturesFor(null, d), []);
+  const open = mapAccess.parseMapServices({ access: { Silver: ['satellite3d', 'animatedCars'], Gold: ['animatedCars', 'aiMapIntegration'] } });
+  // A coach counts as their level
+  assert.deepEqual(mapAccess.mapFeaturesFor(coach, open), ['satellite3d', 'animatedCars']);
+  // Extras without a map mode give nothing
+  assert.deepEqual(mapAccess.mapFeaturesFor(gold, open), []);
+  // An unknown level counts as Bronze
+  assert.equal(mapAccess.tierOf({ membershipLevel: 'Platinum' }), 'Bronze');
+});
+
+test('phase 7: settings read back are checked, unknown features dropped, numbers in range', () => {
+  const s = mapAccess.parseMapServices({
+    providers: { google: true, esri: 'yes' },
+    defaults: { mode: 'hologram', imagery: 'none' },
+    access: { Bronze: ['satellite2d', 'teleport', 'satellite2d'] },
+    limits: { sessionsPerUserMonth: 0, photorealPerMonth: null, monthlyBudgetUsd: -5 },
+    prices: { googlePer1000Roots: 7, esriPer1000Tiles: null },
+    fallback: 'photoreal',
+  });
+  assert.equal(s.providers.google, true);
+  assert.equal(s.providers.esri, true);
+  assert.equal(s.defaults.mode, 'satellite3d');
+  assert.equal(s.defaults.imagery, 'none');
+  assert.deepEqual(s.access.Bronze, ['satellite2d']);
+  assert.equal(s.limits.sessionsPerUserMonth, null);
+  assert.equal(s.limits.photorealPerMonth, null);
+  assert.equal(s.limits.monthlyBudgetUsd, 50);
+  assert.equal(s.prices.googlePer1000Roots, 7);
+  assert.equal(s.fallback, 'satellite3d');
+  assert.deepEqual(mapAccess.parseMapServices('garbage'), mapAccess.DEFAULT_MAP_SERVICES);
+});
+
+test('phase 7: cost safeguards stop photorealistic tiles at each limit, with the reason', () => {
+  const s = mapAccess.parseMapServices({ providers: { google: true }, limits: { photorealPerMonth: 10, photorealPerUserMonth: 2, monthlyBudgetUsd: 20, sessionsPerUserMonth: 5 } });
+  const all = [...mapAccess.MAP_FEATURES];
+  const usage = { esriTiles: 0, sessions: 0, photorealSessions: 0, userSessions: 0, userPhotorealSessions: 0 };
+  assert.equal(mapAccess.photorealAllowed(s, all, usage, 0, true), null);
+  assert.equal(mapAccess.photorealAllowed({ ...s, providers: { ...s.providers, google: false } }, all, usage, 0, true), 'off');
+  assert.equal(mapAccess.photorealAllowed(s, all, usage, 0, false), 'notConfigured');
+  assert.equal(mapAccess.photorealAllowed(s, ['satellite3d'], usage, 0, true), 'notAllowed');
+  assert.equal(mapAccess.photorealAllowed(s, all, { ...usage, photorealSessions: 10 }, 0, true), 'siteLimit');
+  assert.equal(mapAccess.photorealAllowed(s, all, { ...usage, userPhotorealSessions: 2 }, 0, true), 'userLimit');
+  assert.equal(mapAccess.photorealAllowed(s, all, usage, 20, true), 'budget');
+  assert.equal(mapAccess.sessionAllowed(s, { ...usage, userSessions: 4 }), null);
+  assert.equal(mapAccess.sessionAllowed(s, { ...usage, userSessions: 5 }), 'userLimit');
+  // Estimates: Google per root request, Esri per tile (the server default when no price is set), Cesium's plan
+  const cost = mapAccess.estimatedMonthCost({ photorealSessions: 2000, esriTiles: 10000 }, s, 0.15);
+  assert.equal(cost.google, 12);
+  assert.equal(cost.esri, 1.5);
+  assert.equal(cost.total, 13.5);
+  assert.equal(mapAccess.monthStart(new Date('2026-12-05T13:00:00Z')).toISOString(), '2026-12-01T00:00:00.000Z');
+});
+
+test('phase 7: graphics presets, Automatic from the device, saved with the preferences', () => {
+  assert.deepEqual(mapAccess.graphicsSettings('ultra', { cores: 2, memoryGb: 2, pixelRatio: 1, mobile: true }).msaa, 8);
+  assert.equal(mapAccess.graphicsSettings('auto', { cores: 4, memoryGb: 8, pixelRatio: 1, mobile: false }).resolutionScale, 0.6);
+  assert.equal(mapAccess.graphicsSettings('auto', { cores: 6, memoryGb: 8, pixelRatio: 1, mobile: false }).screenSpaceError, 4);
+  assert.equal(mapAccess.graphicsSettings('auto', { cores: 12, memoryGb: null, pixelRatio: 2, mobile: false }).resolutionScale, 0.9);
+  assert.equal(viewPrefs.parsePreferences(null).graphics, 'auto');
+  assert.equal(viewPrefs.parsePreferences(JSON.stringify({ graphics: 'ultra' })).graphics, 'ultra');
+  assert.equal(viewPrefs.parsePreferences(JSON.stringify({ graphics: 'insane' })).graphics, 'auto');
+});
+
+test('phase 7: stored provider errors hold no key, token, query or email', () => {
+  const out = mapAccess.scrubMapError('GET https://tile.googleapis.com/v1/3dtiles/root.json?key=AIzaSyA1234567890abcdefghijklmnop failed for a@b.com');
+  assert.doesNotMatch(out, /AIza|key=|a@b\.com/);
+  assert.equal(mapAccess.scrubMapError('no tile '.repeat(80)).length, 300);
+});
+
+test('phase 7: routes are guarded, keys stay server-side, usage table is additive and covered by privacy', () => {
+  const admin = readFileSync(new URL('../src/app/api/admin/map-services/route.ts', import.meta.url), 'utf8');
+  assert.equal((admin.match(/if \(!user \|\| !isAdmin\(user\.role\)\) return NextResponse\.json\(\{ error: t\.adminOnly \}, \{ status: 404 \}\)/g) ?? []).length, 2);
+  assert.doesNotMatch(admin, /process\.env\.(CESIUM_ION_TOKEN|GOOGLE_MAP_TILES_API_KEY)\b(?!\?\.trim\(\)\))/);
+  assert.doesNotMatch(admin, /readJsonLimited\(request, [^)]+\)[^;]*\n[^]*request\.json\(\)/);
+  const page = readFileSync(new URL('../src/app/admin/map-services/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /if \(!user \|\| !isAdmin\(user\.role\)\) notFound\(\);/);
+  const usage = readFileSync(new URL('../src/app/api/track3d/usage/route.ts', import.meta.url), 'utf8');
+  assert.match(usage, /features\.length === 0\) return NextResponse\.json\(\{ error: t\.adminOnly \}, \{ status: 404 \}\)/);
+  assert.match(usage, /readJsonLimited\(request, 4 \* 1024\)/);
+  assert.match(usage, /limitReached\(key, ABUSE_LIMITS\.mapUsageReportsPerUser\)/);
+  assert.doesNotMatch(usage, /request\.json\(\)/);
+  // The Google key is sent only when every safeguard is clear
+  const services = readFileSync(new URL('../src/lib/track3d/mapServices.ts', import.meta.url), 'utf8');
+  assert.match(services, /photoreal: \{ key: blocked \? null : key, blocked \}/);
+  assert.match(services, /if \(!\(await meteredServicesOn\(\)\)\)/);
+  // Google's tiles are fetched by the browser from Google, never proxied or stored by the site
+  assert.match(reportOnlyCsp(), /connect-src [^;]*https:\/\/tile\.googleapis\.com/);
+  const schema = readFileSync(new URL('../src/lib/track3d/mapUsageSchema.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(schema, /\b(DROP|ALTER|TRUNCATE)\b|DELETE FROM/);
+  assert.match(schema, /user_id INTEGER REFERENCES racingcoach\."Users"\(id\) ON DELETE CASCADE/);
+  assert.doesNotMatch(schema, /ip_address|user_agent/);
+  const inventory = readFileSync(new URL('../src/lib/personalDataInventory.ts', import.meta.url), 'utf8');
+  assert.match(inventory, /tables: \['AiUsage', 'RateLimitOverrides', 'MapUsageEvents'\]/);
+  const erasure = readFileSync(new URL('../src/lib/dataErasure.ts', import.meta.url), 'utf8');
+  assert.match(erasure, /DELETE FROM racingcoach\."MapUsageEvents" WHERE user_id = \$1/);
+  const exportSrc = readFileSync(new URL('../src/lib/personalDataExport.ts', import.meta.url), 'utf8');
+  assert.match(exportSrc, /FROM racingcoach\."MapUsageEvents" WHERE user_id = \$1/);
+});
+
+test('phase 7: the 3D view follows the features: modes, walls, cars and the AI’s Show on 3D Map', () => {
+  const view = readFileSync(new URL('../src/components/track3d/Track3DAnalysis.tsx', import.meta.url), 'utf8');
+  assert.match(view, /MAP_MODES\.filter\(\(m\) => features\.includes\(m\)\)/);
+  assert.match(view, /advancedWalls \|\| \(BASIC_WALL_MODES as readonly string\[\]\)\.includes\(m\)/);
+  assert.match(view, /carDisplay\.show && animatedCars/);
+  assert.match(view, /\{aiMap && <FindingsList/);
+  const compare = readFileSync(new URL('../src/components/LapCompare.tsx', import.meta.url), 'utf8');
+  assert.match(compare, /aiMap && laps3d && summaryReferences/);
+  // Photorealistic tiles: Google's own logo and credits on screen, no other geocoder
+  const providers = readFileSync(new URL('../src/components/track3d/providers.ts', import.meta.url), 'utf8');
+  assert.match(providers, /onlyUsingWithGoogleGeocoder: true/);
+  assert.match(providers, /showCreditsOnScreen: true/);
 });

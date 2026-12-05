@@ -52,6 +52,9 @@ export const ABUSE_LIMITS = {
   liveVideoStreamsPerUser: { max: 30, windowMs: MINUTE },
   liveVideoReportsPerTv: { max: 20, windowMs: MINUTE },
   liveVideoInputsPerAdmin: { max: 10, windowMs: HOUR },
+  // 3D Map Services' usage reports (/api/track3d/usage): a map session's start, a heartbeat a minute, its end and its
+  // provider errors; a few open views at once are well under it
+  mapUsageReportsPerUser: { max: 60, windowMs: 10 * MINUTE },
 } as const;
 
 // A form submitted sooner than this after the page showed it was filled by a script

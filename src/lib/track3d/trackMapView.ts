@@ -1,5 +1,5 @@
 import type { MapTransform, TrackMapStatus } from './calibration';
-import type { Track3dConfig } from './mapServices';
+import type { Track3dConfig, Track3dServices } from './mapServices';
 
 // Client-safe types and rules of a track's map configuration (no server imports, unlike mapServices.ts)
 
@@ -21,9 +21,10 @@ export type TrackMapView = {
 export type Track3dTrackConfig = Track3dConfig & { trackMap: TrackMapView | null; precise: boolean };
 
 // The services as a track's configuration narrows them: imagery or terrain turned off for that track
-export function servicesForTrack(config: Track3dConfig, trackMap: Pick<TrackMapView, 'imagery' | 'terrain'> | null): Track3dConfig {
+export function servicesForTrack<C extends Track3dServices>(config: C, trackMap: Pick<TrackMapView, 'imagery' | 'terrain'> | null): C {
   if (!trackMap) return config;
   return {
+    ...config,
     imagery: trackMap.imagery === 'none' ? { available: false, attribution: null } : config.imagery,
     terrain: trackMap.terrain === 'none' ? { ionToken: null } : config.terrain,
   };

@@ -75,7 +75,10 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."ActivityLog" WHERE ($2::timestamptz IS NULL OR logged_at <= $2) AND (user_id = $1 OR (user_id IS NULL AND visitor_id IN (
        SELECT DISTINCT visitor_id FROM racingcoach."ActivityLog" WHERE user_id = $1)))`,
   ],
-  aiUsage: [`DELETE FROM racingcoach."AiUsage" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR occurred_at <= $2)`],
+  aiUsage: [
+    `DELETE FROM racingcoach."AiUsage" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR occurred_at <= $2)`,
+    `DELETE FROM racingcoach."MapUsageEvents" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
+  ],
 };
 
 // The Target Lap's columns are added by src/lib/targetLap.ts on first use, so they may not be there. A Target Lap in the

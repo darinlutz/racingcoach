@@ -144,6 +144,12 @@ export type LapSamples = {
   rideHeights: Record<TireCorner, number[]>;
   // Water and oil temperatures (°C), fuel left (kg) and fuel use (kg/h), NaN when the lap file has no such column
   engine: EngineSamples;
+  // LatAccel and LongAccel (m/s², the lap file's own, including gravity) and ABSActive (1 while ABS works, 0 when
+  // not), NaN when the lap file has no such column or the simulator doesn't give it (AC's ABS). Optional so a
+  // LapSamples built by hand (tests) needn't have them
+  latAccels?: number[];
+  longAccels?: number[];
+  absActive?: number[];
 };
 
 export type EngineSamples = { waterTemps: number[]; oilTemps: number[]; fuelKgs: number[]; fuelKgPerHour: number[] };
@@ -204,6 +210,12 @@ export function lapSamplesFromText(text: string): LapSamples {
   const velocityXColumn = header.indexOf('VelocityX');
   const velocityYColumn = header.indexOf('VelocityY');
   const sessionTimeColumn = header.indexOf('SessionTime');
+  const latAccelColumn = header.indexOf('LatAccel');
+  const longAccelColumn = header.indexOf('LongAccel');
+  const absColumn = header.indexOf('ABSActive');
+  const latAccels: number[] = [];
+  const longAccels: number[] = [];
+  const absActive: number[] = [];
   const pcts: number[] = [];
   const brakes: number[] = [];
   const speeds: number[] = [];
@@ -276,6 +288,9 @@ export function lapSamplesFromText(text: string): LapSamples {
     velocityXs.push(velocityXColumn < 0 ? NaN : parseFloat(cells[velocityXColumn]));
     velocityYs.push(velocityYColumn < 0 ? NaN : parseFloat(cells[velocityYColumn]));
     sessionTimes.push(sessionTimeColumn < 0 ? NaN : parseFloat(cells[sessionTimeColumn]));
+    latAccels.push(latAccelColumn < 0 ? NaN : parseFloat(cells[latAccelColumn]));
+    longAccels.push(longAccelColumn < 0 ? NaN : parseFloat(cells[longAccelColumn]));
+    absActive.push(absColumn < 0 ? NaN : absValue(cells[absColumn]));
     for (const { values, column } of tireColumns) values.push(column < 0 ? NaN : parseFloat(cells[column]));
     const density = densityColumn < 0 ? NaN : parseFloat(cells[densityColumn]);
     engine.fuelKgs.push(fuelLiters[fuelLiters.length - 1] * (density > 0 ? density : DEFAULT_FUEL_KG_PER_LTR));
@@ -285,8 +300,16 @@ export function lapSamplesFromText(text: string): LapSamples {
   for (const values of [brakes, speeds, throttles]) fillGaps(values);
   return {
     pcts, brakes, speeds, throttles, steerings, lats, lons, alts, yaws, rpms, gears, yawRates, velocityXs, velocityYs,
-    tireTemps, tireLayers, sessionTimes, tirePressures, rideHeights, engine,
+    tireTemps, tireLayers, sessionTimes, tirePressures, rideHeights, engine, latAccels, longAccels, absActive,
   };
+}
+
+// The collector writes ABSActive as true/false (empty when the simulator doesn't give it); other exports may use 1/0
+function absValue(cell: string | undefined): number {
+  const v = cell?.trim().toLowerCase();
+  if (v === 'true') return 1;
+  if (v === 'false') return 0;
+  return v ? parseFloat(v) : NaN;
 }
 
 // Fills NaNs in place: each takes the value before it (the first ones the first value), as a sample a simulator
@@ -539,7 +562,7 @@ const MIN_SLIP_SPEED = 10;
 
 // The sideslip angle from VelocityX/VelocityY when the lap has them, otherwise from where the car points
 // (lapHeadings, from Yaw) against the direction it travels (from Lat/Lon, TRAVEL_SPAN samples either side)
-function lapSideslips(samples: LapSamples): number[] {
+export function lapSideslips(samples: LapSamples): number[] {
   const { speeds, velocityXs, velocityYs, lats, lons } = samples;
   if (velocityXs.some(Number.isFinite)) {
     return velocityXs.map((vx, i) =>

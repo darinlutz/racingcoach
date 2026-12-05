@@ -13,6 +13,7 @@ import {
   type LapLine3D,
   type LapPoint3D,
 } from '@/lib/track3d/geometry';
+import { wallRuns } from '@/lib/track3d/telemetryWalls';
 import type { Track3dConfig } from '@/lib/track3d/mapServices';
 
 // The 3D track engine (docs/track-3d-analysis.md): CesiumJS with the provider layer's imagery and terrain, the laps'
@@ -21,12 +22,18 @@ import type { Track3dConfig } from '@/lib/track3d/mapServices';
 // a mode change swaps imagery and terrain in it without rebuilding the scene, and a change of exaggeration or focus
 // only moves the lines' positions.
 
-// dashed: drawn dashed (an approximate line, or the outline as a line); width overrides LINE_WIDTH
-export type ViewerLine = { id: string; color: string; line: LapLine3D; dashed?: boolean; width?: number };
+// dashed: drawn dashed (an approximate line, or the outline as a line); width overrides LINE_WIDTH; opacity 0-1
+export type ViewerLine = { id: string; color: string; line: LapLine3D; dashed?: boolean; width?: number; opacity?: number };
+// A translucent telemetry wall standing on a line's drawn points (src/lib/track3d/telemetryWalls.ts): each point's
+// height (m above the line) and color, drawn in runs of one color
+export type ViewerWall = { id: string; lineId: string; points: LapPoint3D[]; heights: number[]; colors: string[]; opacity: number };
+// What the pointer is on: a drawn point of a line (or of its wall), and where on the screen it is
+export type ViewerHit = { lineId: string; point: LapPoint3D; x: number; y: number };
 export type CameraCommand = { kind: 'overview' | 'overhead' | 'focus'; seq: number };
 // A point drawn on the ground (the Track Map Manager's control points) and a straight line between two (a point's
 // residual), always visible over the imagery
-export type ViewerMarker = { id: string; lat: number; lon: number; color: string; label?: string; size?: number };
+// alt: a lap point's altitude, so the marker sits on that lap's drawn line (else on the ground)
+export type ViewerMarker = { id: string; lat: number; lon: number; color: string; label?: string; size?: number; alt?: number };
 export type ViewerSegment = { id: string; from: [number, number]; to: [number, number]; color: string };
 // A saved view: heading and pitch in degrees, range in meters from the lines' middle (TrackMapConfigurations' default
 // camera)
@@ -43,6 +50,8 @@ export type ViewerStatus = { phase: 'loading' | 'ready' | 'failed'; error?: stri
 const LIFT = { flat: 0.4, terrain: 1.5 };
 const LINE_WIDTH = 4;
 const FOCUS_WIDTH = 9;
+// How near the pointer (screen pixels) a line or wall point must be to be hovered or clicked
+const HIT_PIXELS = 14;
 
 type Viewer = InstanceType<CesiumModule['Viewer']>;
 type Entity = InstanceType<CesiumModule['Entity']>;
@@ -115,6 +124,10 @@ export default function Track3DViewer({
   dragMode = 'none',
   onDrag,
   viewRef,
+  walls = [],
+  offset = 0,
+  onHover,
+  onLineClick,
   className = '',
 }: {
   lines: ViewerLine[];
@@ -135,6 +148,12 @@ export default function Track3DViewer({
   dragMode?: 'none' | 'drag';
   onDrag?: (phase: 'start' | 'move' | 'end', at: GroundPick) => void;
   viewRef?: RefObject<ViewerHandle | null>;
+  walls?: ViewerWall[];
+  // Lifts the lines, walls and markers this far (m) above where they'd be drawn: display only
+  offset?: number;
+  // The line point under the pointer (within HIT_PIXELS), or null; and a click on one
+  onHover?: (hit: ViewerHit | null) => void;
+  onLineClick?: (hit: ViewerHit) => void;
   className?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -155,7 +174,18 @@ export default function Track3DViewer({
   const dragModeRef = useRef(dragMode);
   const centerRef = useRef<InstanceType<CesiumModule['Cartesian3']> | null>(null);
   const inputRef = useRef<{ destroy(): void; isDestroyed(): boolean } | null>(null);
+  // What hit-testing looks through: each line's drawn points with their world positions (at the line and, with a
+  // wall, at its top too)
+  const lineTargets = useRef<{ lineId: string; points: LapPoint3D[]; positions: InstanceType<CesiumModule['Cartesian3']>[] }[]>([]);
+  const wallTargets = useRef(new Map<string, InstanceType<CesiumModule['Cartesian3']>[][]>());
+  const hoverRef = useRef(onHover);
+  const lineClickRef = useRef(onLineClick);
+  const wallPrimitives = useRef<unknown[]>([]);
+  // The terrain under each line's drawn points (m), so a wall's foot never sinks into the ground
+  const [wallGround, setWallGround] = useState<Map<string, number[]>>(new Map());
   useEffect(() => {
+    hoverRef.current = onHover;
+    lineClickRef.current = onLineClick;
     statusRef.current = onStatus;
     configRef.current = config;
     pickRef.current = onPick;
@@ -229,6 +259,40 @@ export default function Track3DViewer({
         const input = new Cesium.ScreenSpaceEventHandler(scene.canvas);
         inputRef.current = input;
         let dragging = false;
+        // The drawn line point nearest the pointer on screen, within HIT_PIXELS
+        const hitAt = (x: number, y: number): ViewerHit | null => {
+          let best: ViewerHit | null = null;
+          let bestD = HIT_PIXELS;
+          const scratch = new Cesium.Cartesian2();
+          for (const target of lineTargets.current) {
+            for (const layer of [target.positions, ...(wallTargets.current.get(target.lineId) ?? [])]) {
+              if (layer.length !== target.points.length) continue;
+              for (let i = 0; i < layer.length; i++) {
+                const w = Cesium.SceneTransforms.worldToWindowCoordinates(scene, layer[i], scratch);
+                if (!w) continue;
+                const d = Math.hypot(w.x - x, w.y - y);
+                if (d < bestD) {
+                  bestD = d;
+                  best = { lineId: target.lineId, point: target.points[i], x: w.x, y: w.y };
+                }
+              }
+            }
+          }
+          return best;
+        };
+        let hoverFrame = 0;
+        let hoverAt: { x: number; y: number } | null = null;
+        input.setInputAction((e: { endPosition: InstanceType<CesiumModule['Cartesian2']> }) => {
+          if (dragging || !hoverRef.current) return;
+          hoverAt = { x: e.endPosition.x, y: e.endPosition.y };
+          if (hoverFrame) return;
+          hoverFrame = requestAnimationFrame(() => {
+            hoverFrame = 0;
+            if (!hoverAt || viewer.isDestroyed()) return;
+            hoverRef.current?.(hitAt(hoverAt.x, hoverAt.y));
+          });
+        }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+        scene.canvas.addEventListener('pointerleave', () => hoverRef.current?.(null));
         input.setInputAction((e: { position: InstanceType<CesiumModule['Cartesian2']> }) => {
           if (dragModeRef.current !== 'drag' || !dragRef.current) return;
           const at = groundAt(e.position);
@@ -237,8 +301,13 @@ export default function Track3DViewer({
           scene.screenSpaceCameraController.enableInputs = false;
           dragRef.current('start', at);
         }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+        // (one MOUSE_MOVE action per handler: dragging is handled here too)
+        const hoverAction = input.getInputAction(Cesium.ScreenSpaceEventType.MOUSE_MOVE) as (e: { endPosition: InstanceType<CesiumModule['Cartesian2']> }) => void;
         input.setInputAction((e: { endPosition: InstanceType<CesiumModule['Cartesian2']> }) => {
-          if (!dragging) return;
+          if (!dragging) {
+            hoverAction(e);
+            return;
+          }
           const at = groundAt(e.endPosition);
           if (at) dragRef.current?.('move', at);
         }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
@@ -250,7 +319,15 @@ export default function Track3DViewer({
           if (at) dragRef.current?.('end', at);
         }, Cesium.ScreenSpaceEventType.LEFT_UP);
         input.setInputAction((e: { position: InstanceType<CesiumModule['Cartesian2']> }) => {
-          if (dragModeRef.current === 'drag' || !pickRef.current) return;
+          if (dragModeRef.current === 'drag') return;
+          if (lineClickRef.current) {
+            const hit = hitAt(e.position.x, e.position.y);
+            if (hit) {
+              lineClickRef.current(hit);
+              return;
+            }
+          }
+          if (!pickRef.current) return;
           const at = groundAt(e.position);
           if (at) pickRef.current(at);
         }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -342,17 +419,52 @@ export default function Track3DViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terrain, lines]);
 
+  // How heights are drawn now: the lift above the ground (with the display's vertical offset), whether the scene is
+  // flat (2D), and a lap point's drawn height
+  const drawing = () => {
+    const lift = (terrain === 'on' ? LIFT.terrain : LIFT.flat) + Math.max(0, offset);
+    const flat = mode === 'satellite2d';
+    const heightOf = (p: Pick<LapPoint3D, 'alt'>) => (flat ? lift : drawnHeight(p.alt, model, exaggeration, base, lift));
+    return { lift, flat, heightOf };
+  };
+
+  // With terrain, the ground under every drawn point of the lines that have walls, so a wall's foot stays above it
+  // (the lines themselves are drawn at the laps' altitude on the median ground, and dip under the terrain's coarse
+  // cells now and then, where they're drawn fainter)
+  const wallLineIds = walls.map((w) => w.lineId).sort().join(',');
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium || terrain !== 'on' || !wallLineIds) {
+      setWallGround(new Map());
+      return;
+    }
+    let cancelled = false;
+    const wanted = lines.filter((l) => wallLineIds.split(',').includes(l.id));
+    const cartographics = wanted.flatMap((l) => l.line.points.map((p) => Cesium.Cartographic.fromDegrees(p.lon, p.lat)));
+    Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, cartographics)
+      .then((sampled) => {
+        if (cancelled) return;
+        const map = new Map<string, number[]>();
+        let k = 0;
+        for (const l of wanted) {
+          map.set(l.id, l.line.points.map(() => sampled[k++]?.height ?? NaN));
+        }
+        setWallGround(map);
+      })
+      .catch(() => !cancelled && setWallGround(new Map()));
+    return () => {
+      cancelled = true;
+    };
+  }, [terrain, lines, wallLineIds]);
+
   // The lines, the focus area's stretch and the outline
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!ready || !viewer || !Cesium) return;
-    const lift = terrain === 'on' ? LIFT.terrain : LIFT.flat;
-    const flat = mode === 'satellite2d';
-    const toPositions = (points: LapPoint3D[]) =>
-      Cesium.Cartesian3.fromDegreesArrayHeights(
-        points.flatMap((p) => [p.lon, p.lat, flat ? lift : drawnHeight(p.alt, model, exaggeration, base, lift)])
-      );
+    const { lift, heightOf } = drawing();
+    const toPositions = (points: LapPoint3D[]) => Cesium.Cartesian3.fromDegreesArrayHeights(points.flatMap((p) => [p.lon, p.lat, heightOf(p)]));
     const seen = new Set<string>();
     const upsert = (id: string, positions: InstanceType<CesiumModule['Cartesian3']>[], make: () => Entity) => {
       seen.add(id);
@@ -365,9 +477,17 @@ export default function Track3DViewer({
       entities.current.set(id, entity);
     };
 
-    for (const { id, color, line, dashed, width } of lines) {
-      const css = Cesium.Color.fromCssColorString(color);
+    const targets: typeof lineTargets.current = [];
+    for (const { id, color, line, dashed, width, opacity } of lines) {
+      const css = Cesium.Color.fromCssColorString(color).withAlpha(opacity ?? 1);
       const positions = toPositions(line.points);
+      targets.push({ lineId: id, points: line.points, positions });
+      // Width, opacity and dashes change in place
+      const existingLine = entities.current.get(`line:${id}`);
+      if (existingLine?.polyline) {
+        existingLine.polyline.width = new Cesium.ConstantProperty(width ?? LINE_WIDTH);
+        existingLine.polyline.material = dashed ? new Cesium.PolylineDashMaterialProperty({ color: css, dashLength: 16 }) : new Cesium.ColorMaterialProperty(css);
+      }
       upsert(`line:${id}`, positions, () => ({
         polyline: {
           positions,
@@ -375,7 +495,7 @@ export default function Track3DViewer({
           arcType: Cesium.ArcType.NONE,
           material: dashed ? new Cesium.PolylineDashMaterialProperty({ color: css, dashLength: 16 }) : css,
           // Still seen, fainter, where it dips under the terrain's coarse ground
-          depthFailMaterial: css.withAlpha(0.35),
+          depthFailMaterial: css.withAlpha(0.35 * (opacity ?? 1)),
         },
       }) as unknown as Entity);
       if (focus) {
@@ -408,8 +528,52 @@ export default function Track3DViewer({
       }) as unknown as Entity);
     }
 
+
+    // The lines' middle, which a saved view is about
+    const all = lines.flatMap((l) => l.line.points);
+    if (all.length > 1) {
+      centerRef.current = Cesium.BoundingSphere.fromPoints(
+        all.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, drawnHeight(p.alt, model, exaggeration, base, lift)))
+      ).center;
+    }
+
+    lineTargets.current = targets;
+    for (const [id, entity] of entities.current) {
+      if (!seen.has(id) && !id.startsWith('marker:') && !id.startsWith('segment:')) {
+        viewer.entities.remove(entity);
+        entities.current.delete(id);
+      }
+    }
+    viewer.scene.requestRender();
+
+    // The first time there's something to show, on its ground, frame it
+    if (!framed.current && grounded && lines.length > 0) {
+      framed.current = true;
+      flyTo(Cesium, viewer, 'overview', 0, { lines, focus, model, exaggeration, base, lift, home });
+    }
+    // model follows lines
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lines, outline, focus, exaggeration, base, terrain, mode, grounded, offset]);
+
+  // Markers and residual segments, on their own so a moving hover marker redraws nothing else
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!ready || !viewer || !Cesium) return;
+    const { lift, heightOf } = drawing();
+    const seen = new Set<string>();
+    const upsert = (id: string, positions: InstanceType<CesiumModule['Cartesian3']>[], make: () => Entity) => {
+      seen.add(id);
+      const existing = entities.current.get(id);
+      if (existing?.polyline) {
+        existing.polyline.positions = new Cesium.ConstantProperty(positions);
+        return;
+      }
+      const entity = viewer.entities.add(make());
+      entities.current.set(id, entity);
+    };
     for (const m of markers) {
-      const position = Cesium.Cartesian3.fromDegrees(m.lon, m.lat, base + lift);
+      const position = Cesium.Cartesian3.fromDegrees(m.lon, m.lat, m.alt === undefined ? base + lift : heightOf({ alt: m.alt }));
       const id = `marker:${m.id}`;
       seen.add(id);
       const existing = entities.current.get(id);
@@ -453,30 +617,71 @@ export default function Track3DViewer({
       if (existing?.polyline) existing.polyline.material = new Cesium.ColorMaterialProperty(css);
     }
 
-    // The lines' middle, which a saved view is about
-    const all = lines.flatMap((l) => l.line.points);
-    if (all.length > 1) {
-      centerRef.current = Cesium.BoundingSphere.fromPoints(
-        all.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat, drawnHeight(p.alt, model, exaggeration, base, lift)))
-      ).center;
-    }
-
     for (const [id, entity] of entities.current) {
-      if (!seen.has(id)) {
+      if (!seen.has(id) && (id.startsWith('marker:') || id.startsWith('segment:'))) {
         viewer.entities.remove(entity);
         entities.current.delete(id);
       }
     }
     viewer.scene.requestRender();
-
-    // The first time there's something to show, on its ground, frame it
-    if (!framed.current && grounded && lines.length > 0) {
-      framed.current = true;
-      flyTo(Cesium, viewer, 'overview', 0, { lines, focus, model, exaggeration, base, lift, home });
-    }
-    // model follows lines
+    // drawing() follows these
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, lines, outline, focus, exaggeration, base, terrain, mode, markers, segments, grounded]);
+  }, [ready, markers, segments, exaggeration, base, terrain, mode, offset, lines]);
+
+  // The telemetry walls, rebuilt only when they or what they stand on change
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!ready || !viewer || !Cesium) return;
+    const { flat, heightOf } = drawing();
+    const tops = new Map<string, InstanceType<CesiumModule['Cartesian3']>[][]>();
+    // The telemetry walls: one primitive per wall, a wall piece per run of one color, rebuilt when anything changes
+    for (const p of wallPrimitives.current) viewer.scene.primitives.remove(p);
+    wallPrimitives.current = [];
+    for (const wall of walls) {
+      const ground = wallGround.get(wall.lineId);
+      // The foot: the line's drawn height, raised to the terrain (plus a little) where the terrain is higher
+      const foot = wall.points.map((p, i) => {
+        const h = heightOf(p);
+        const g = ground?.[i];
+        return !flat && Number.isFinite(g) ? Math.max(h, (g as number) + 0.3 + Math.max(0, offset)) : h;
+      });
+      const instances = [];
+      for (const run of wallRuns({ heights: wall.heights, colors: wall.colors })) {
+        const pts = wall.points.slice(run.from, run.to + 1);
+        const minimumHeights = foot.slice(run.from, run.to + 1);
+        const maximumHeights = minimumHeights.map((h, i) => h + Math.max(0.05, wall.heights[run.from + i]));
+        instances.push(
+          new Cesium.GeometryInstance({
+            geometry: new Cesium.WallGeometry({
+              positions: Cesium.Cartesian3.fromDegreesArray(pts.flatMap((p) => [p.lon, p.lat])),
+              minimumHeights,
+              maximumHeights,
+              vertexFormat: Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
+            }),
+            attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(Cesium.Color.fromCssColorString(run.color).withAlpha(wall.opacity)) },
+          })
+        );
+      }
+      if (instances.length > 0) {
+        const primitive = viewer.scene.primitives.add(
+          new Cesium.Primitive({
+            geometryInstances: instances,
+            appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: true, closed: false }),
+            asynchronous: false,
+          })
+        );
+        wallPrimitives.current.push(primitive);
+      }
+      // The wall's top is hoverable too
+      const wallTops = Cesium.Cartesian3.fromDegreesArrayHeights(wall.points.flatMap((p, i) => [p.lon, p.lat, foot[i] + wall.heights[i]]));
+      tops.set(wall.lineId, [...(tops.get(wall.lineId) ?? []), wallTops]);
+    }
+    wallTargets.current = tops;
+    viewer.scene.requestRender();
+    // drawing() follows these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, walls, wallGround, exaggeration, base, terrain, mode, offset, lines]);
 
   // Camera commands
   useEffect(() => {

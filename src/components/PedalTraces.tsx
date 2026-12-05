@@ -152,6 +152,7 @@ export default function PedalTraces({
   chartSettings,
   onChartSettingsChange,
   playbackSlot = null,
+  cursorRequest = null,
 }: {
   id: string;
   areaName: string;
@@ -165,13 +166,15 @@ export default function PedalTraces({
   onChartSettingsChange: (settings: ChartSettings) => void;
   // Where to put the playback controls instead of under the charts
   playbackSlot?: HTMLElement | null;
+  // A place picked elsewhere (3D Track Analysis) to lock the crosshair at
+  cursorRequest?: { pct: number; seq: number } | null;
 }) {
   const [containerRef, width] = useWidth();
 
   return (
     <div ref={containerRef} className="space-y-4">
       {width > 0 && (
-        <TelemetryCursor base={base} compare={compare} lengthFeet={lengthFeet} settings={chartSettings} onSettingsChange={onChartSettingsChange}>
+        <TelemetryCursor base={base} compare={compare} lengthFeet={lengthFeet} settings={chartSettings} onSettingsChange={onChartSettingsChange} cursorRequest={cursorRequest}>
           <TelemetryDashboard id={id} areaName={areaName} width={width} dataTab={dataTab} onDataTabChange={onDataTabChange} playbackSlot={playbackSlot} />
         </TelemetryCursor>
       )}

@@ -1,22 +1,29 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Maximize2, Minimize2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { BASE_LAP_COLOR, COMPARE_LAP_COLOR } from '@/lib/lapCharts';
+import type { LapSamples } from '@/lib/lapData';
 import { transformer } from '@/lib/track3d/calibration';
-import { approximateLine, calibratedLine, clampExaggeration, type LapLine3D, type LapSamplesLike } from '@/lib/track3d/geometry';
+import { approximateLine, calibratedLine, clampExaggeration, type LapLine3D } from '@/lib/track3d/geometry';
 import { servicesForTrack, type Track3dTrackConfig } from '@/lib/track3d/trackMapView';
+import { lapChannels3D, timeDeltas, type WallMode } from '@/lib/track3d/telemetryWalls';
 import { webglAvailable } from './cesiumLoader';
 import { AVAILABLE_MODES, MAP_MODES, type MapMode } from './providers';
-import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerLine, type ViewerStatus } from './Track3DViewer';
+import Track3DViewer, { type CameraCommand, type TerrainState, type ViewerHit, type ViewerLine, type ViewerStatus } from './Track3DViewer';
+import TelemetryWallControls, { DEFAULT_WALL_SETTINGS, type WallSettings } from './TelemetryWallControls';
+import { useTelemetryWalls } from './useTelemetryWalls';
+import TrackHoverTooltip from './TrackHoverTooltip';
 
 // Lap Compare's 3D Track Analysis section (docs/track-3d-analysis.md): the toolbar, the viewport and its floating lap
 // panel around the 3D engine (Track3DViewer). It takes the laps Lap Compare already analyzed, so nothing is picked
 // again. Nothing heavy loads until Open 3D view is pressed: CesiumJS, imagery tiles and terrain are fetched only then.
 
-// line: the lap's own positions (null without them); samples: the lap, for the approximate line on the centerline
-export type Track3DLap = { line: LapLine3D | null; samples: LapSamplesLike; lapTime: string; seconds: number };
+// line: the lap's own positions (null without them); samples: the lap (its walls, and the approximate line on the
+// centerline); driver: who drove it
+export type Track3DLap = { line: LapLine3D | null; samples: LapSamples; lapTime: string; seconds: number; driver: string };
+export type Track3DArea = { name: string; start: number; end: number };
 
 const HEIGHTS = { small: 'h-[22rem]', medium: 'h-[34rem]', large: 'h-[48rem]' } as const;
 type HeightKey = keyof typeof HEIGHTS;
@@ -51,13 +58,21 @@ export default function Track3DAnalysis({
   target,
   compare,
   focusArea,
+  areas,
+  lengthFeet,
+  onPick,
 }: {
   trackName: string;
   trackKey: string;
   simulator: string;
   target: Track3DLap;
   compare: Track3DLap;
-  focusArea: { name: string; start: number; end: number } | null;
+  focusArea: Track3DArea | null;
+  // The track's focus areas (corner labels, reference points, the tooltip's area) and Track Data's length
+  areas: Track3DArea[];
+  lengthFeet: number | null;
+  // A click on a lap line: where on the lap, and the focus area it's in (null outside every one), for the charts
+  onPick?: (pct: number, area: string | null) => void;
 }) {
   const { t: dictionary, fmt, locale } = useLanguage();
   const t = dictionary.track3d;
@@ -73,6 +88,10 @@ export default function Track3DAnalysis({
   const [status, setStatus] = useState<ViewerStatus>({ phase: 'loading', terrain: 'off' });
   const [panelOpen, setPanelOpen] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [wallSettings, setWallSettings] = useState<WallSettings>(DEFAULT_WALL_SETTINGS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hover, setHover] = useState<ViewerHit | null>(null);
+  const [picked, setPicked] = useState<{ pct: number; area: string | null } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -115,6 +134,38 @@ export default function Track3DAnalysis({
     // target/compare are new objects each render; their lines and samples are what matter
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.line, compare.line, target.samples, compare.samples, precise, transform, drawnOutline]);
+  // The lines as shown: the display settings' laps, thickness and opacity
+  const { showTarget, showCompare, lineWidth, lineOpacity } = wallSettings;
+  const shownLines = useMemo(
+    () =>
+      lines
+        .filter((l) => (l.id === 'target' ? showTarget : showCompare))
+        .map((l) => ({ ...l, width: lineWidth, opacity: lineOpacity })),
+    [lines, showTarget, showCompare, lineWidth, lineOpacity]
+  );
+  // Each lap's channels for the walls and the tooltip, worked out once per lap
+  const targetSamples = target.samples;
+  const compareSamples = compare.samples;
+  const targetChannels = useMemo(() => lapChannels3D(targetSamples, target.seconds), [targetSamples, target.seconds]);
+  const compareChannels = useMemo(() => lapChannels3D(compareSamples, compare.seconds), [compareSamples, compare.seconds]);
+  const compareDeltas = useMemo(() => timeDeltas(compareChannels, targetChannels), [compareChannels, targetChannels]);
+  const lapLengthM = lengthFeet ? lengthFeet * 0.3048 : (lines[0]?.line.lengthMeters ?? 0);
+  const walls = useTelemetryWalls({
+    lines: shownLines,
+    laps: useMemo(
+      () => ({
+        target: { channels: targetChannels, samples: targetSamples, seconds: target.seconds, driver: target.driver, lapTime: target.lapTime },
+        compare: { channels: compareChannels, samples: compareSamples, seconds: compare.seconds, deltas: compareDeltas, driver: compare.driver, lapTime: compare.lapTime },
+      }),
+      [targetChannels, targetSamples, target.seconds, target.driver, target.lapTime, compareChannels, compareSamples, compare.seconds, compareDeltas, compare.driver, compare.lapTime]
+    ),
+    settings: wallSettings,
+    lapLengthM,
+    areas,
+    hover,
+    picked: picked?.pct ?? null,
+  });
+  const setWallMode = (m: WallMode) => setWallSettings((s) => ({ ...s, mode: m }));
   const anyApproximate = lines.some((l) => l.line.approximate);
   const services = useMemo(() => (config ? servicesForTrack(config, config.trackMap) : null), [config]);
   const focusStart = focusArea?.start;
@@ -147,6 +198,7 @@ export default function Track3DAnalysis({
     if (!services.terrain.ionToken) notices.push(config?.trackMap?.terrain === 'none' ? t.notices.terrainOffForTrack : t.notices.noTerrain);
     else if (status.terrain === 'failed') notices.push(t.notices.terrainFailed);
   }
+  if (wallSettings.showWalls) notices.push(...walls.notices);
   const alignment = !config
     ? null
     : !config.trackMap || config.trackMap.status === 'notConfigured'
@@ -257,11 +309,63 @@ export default function Track3DAnalysis({
             </button>
           </div>
 
+          {/* Telemetry walls and the display settings */}
+          <div className="rounded-lg border border-border bg-card px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <label className="flex items-center gap-2 text-xs">
+                <span className="tele-label">{t.walls.mode}</span>
+                <select
+                  value={wallSettings.mode}
+                  onChange={(e) => setWallMode(e.target.value as WallMode)}
+                  className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+                  data-track="track3d-wall-mode"
+                >
+                  {walls.modes.map(({ mode: m, unavailable }) => (
+                    <option key={m} value={m}>
+                      {unavailable ? fmt(t.walls.notAvailable, { mode: t.walls.modes[m] }) : t.walls.modes[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={wallSettings.showWalls}
+                  onChange={(e) => setWallSettings((s) => ({ ...s, showWalls: e.target.checked }))}
+                  className="accent-primary"
+                />
+                {t.walls.settings.showWalls}
+              </label>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((v) => !v)}
+                aria-expanded={settingsOpen}
+                className={`${button(settingsOpen)} ml-auto flex items-center gap-1`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                {settingsOpen ? t.walls.settings.close : t.walls.settings.open}
+              </button>
+            </div>
+            {walls.unavailableReason && <p className="mt-1.5 text-xs text-amber-200/90">{walls.unavailableReason}</p>}
+            {settingsOpen && (
+              <TelemetryWallControls settings={wallSettings} onChange={setWallSettings} />
+            )}
+          </div>
+
           {/* The viewport */}
           <div ref={stage} className={`relative overflow-hidden rounded-lg border border-border bg-[#0b0d10] ${fullscreen ? 'h-screen' : HEIGHTS[height]}`}>
             {config && services && outline !== undefined && lines.length > 0 && (
               <Track3DViewer
-                lines={lines}
+                lines={shownLines}
+                walls={walls.walls}
+                markers={walls.markers}
+                offset={wallSettings.offset}
+                onHover={setHover}
+                onLineClick={(hit) => {
+                  const area = walls.areaOf(hit.point.pct);
+                  setPicked({ pct: hit.point.pct, area });
+                  onPick?.(hit.point.pct, area);
+                }}
                 outline={drawnOutline}
                 focus={focus}
                 mode={mode}
@@ -338,8 +442,42 @@ export default function Track3DAnalysis({
                 </div>
               )}
             </div>
+
+            {/* The telemetry mode's legend */}
+            {wallSettings.showWalls && walls.legend && (
+              <div className="absolute bottom-3 left-3 z-10 max-w-md rounded-lg border border-white/10 bg-black/60 px-3 py-2 text-[11px] leading-snug text-slate-100 shadow-xl backdrop-blur">
+                <p className="mb-1 font-semibold">{t.walls.modes[wallSettings.mode]}</p>
+                {walls.legend.gradient && (
+                  <div className="mb-1 h-1.5 w-40 rounded-full" style={{ background: `linear-gradient(to right, ${walls.legend.gradient.join(', ')})` }} />
+                )}
+                {walls.legend.chips && (
+                  <div className="mb-1 flex flex-wrap gap-1">
+                    {walls.legend.chips.map((c) => (
+                      <span key={c.label} className="flex items-center gap-1">
+                        <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: c.color }} />
+                        {c.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {walls.legend.lines.map((line) => (
+                  <p key={line} className="text-slate-300">
+                    {line}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {hover && <TrackHoverTooltip hit={hover} info={walls.info(hover)} />}
           </div>
 
+          {picked && (
+            <p className="text-xs text-muted-foreground" role="status">
+              {picked.area
+                ? fmt(t.walls.picked, { place: walls.placeLabel(picked.pct), area: picked.area })
+                : fmt(t.walls.pickedOutside, { place: walls.placeLabel(picked.pct) })}
+            </p>
+          )}
           {notices.length > 0 && (
             <ul className="space-y-1 text-xs text-amber-200/90">
               {notices.map((n) => (

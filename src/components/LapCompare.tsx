@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import FocusAreaTabs, { formatAreaSeconds } from '@/components/FocusAreaTabs';
@@ -32,7 +32,7 @@ import {
 import { useUnits } from '@/components/UnitsProvider';
 import { DISTANCE_UNIT, distanceFromFeet, roundBrakeChange, SPEED_UNIT, speedFromMetersPerSecond, type Units } from '@/lib/units';
 import { reportRateLimit } from '@/lib/rateLimitClient';
-import { lapLine3D, type LapLine3D, type LapSamplesLike } from '@/lib/track3d/geometry';
+import { lapLine3D, type LapLine3D } from '@/lib/track3d/geometry';
 
 // 3D Track Analysis (docs/track-3d-analysis.md): its code loads only for those it's turned on for, and CesiumJS only
 // once its Open 3D view is pressed
@@ -634,8 +634,8 @@ export default function LapCompare({
   const [laps3d, setLaps3d] = useState<{
     target: LapLine3D | null;
     compare: LapLine3D | null;
-    targetSamples: LapSamplesLike;
-    compareSamples: LapSamplesLike;
+    targetSamples: LapSamples;
+    compareSamples: LapSamples;
   } | null>(null);
   // Provide summary: off, Analyze Laps still measures every focus area but skips the AI summary
   // Off until the user checks it, even when Debrief Coach's Compare button presses Analyze Laps for them
@@ -657,7 +657,10 @@ export default function LapCompare({
   // top of what's in view and how far from that top it was
   const keptScroll = useRef<{ anchor: string | null; offset: number } | null>(null);
 
+  // A place picked on a lap line in 3D Track Analysis: the charts' crosshair is locked there (TelemetryCursor)
+  const [cursorRequest, setCursorRequest] = useState<{ pct: number; seq: number } | null>(null);
   const selectArea = (name: string) => {
+    setCursorRequest(null);
     if (name === selectedTrace?.name) return;
     const content = areaContentRef.current;
     if (content) {
@@ -759,6 +762,14 @@ export default function LapCompare({
   const selectedTrace = traces[selectedIndex];
 
   const selectedTrack = tracks.find((track) => track.name === trackName);
+  // The track's focus areas for 3D Track Analysis (corner labels, reference points, picks), kept the same object
+  const areas3d = useMemo(
+    () =>
+      (selectedTrack?.areas ?? [])
+        .filter((a) => a.start !== null && a.end !== null)
+        .map((a) => ({ name: a.name, start: a.start as number, end: a.end as number })),
+    [selectedTrack]
+  );
   const mismatchedLaps = selectedTrack
     ? [baseLap, compareLap].filter(
         (lap) => lap && !sameTrackName(lap.trackName, selectedTrack.fileName)
@@ -1071,8 +1082,15 @@ export default function LapCompare({
             trackName={selectedTrack.fileName}
             trackKey={selectedTrack.name}
             simulator={baseLap.simulator ?? compareLap.simulator ?? 'iracing'}
-            target={{ line: laps3d.target, samples: laps3d.targetSamples, lapTime: formatLapTime(baseLap.lapTime), seconds: lapTimeToSeconds(baseLap.lapTime) }}
-            compare={{ line: laps3d.compare, samples: laps3d.compareSamples, lapTime: formatLapTime(compareLap.lapTime), seconds: lapTimeToSeconds(compareLap.lapTime) }}
+            target={{ line: laps3d.target, samples: laps3d.targetSamples, lapTime: formatLapTime(baseLap.lapTime), seconds: lapTimeToSeconds(baseLap.lapTime), driver: baseLap.driverName }}
+            compare={{ line: laps3d.compare, samples: laps3d.compareSamples, lapTime: formatLapTime(compareLap.lapTime), seconds: lapTimeToSeconds(compareLap.lapTime), driver: compareLap.driverName }}
+            areas={areas3d}
+            lengthFeet={selectedTrack.lengthFeet ?? null}
+            onPick={(pct, area) => {
+              if (!area || !traces.some((tr) => tr.name === area)) return;
+              selectArea(area);
+              setCursorRequest((r) => ({ pct, seq: (r?.seq ?? 0) + 1 }));
+            }}
             focusArea={(() => {
               const area = selectedTrack.areas.find((a) => a.name === selectedTrace?.name);
               return area && area.start !== null && area.end !== null ? { name: area.name, start: area.start, end: area.end } : null;
@@ -1128,6 +1146,7 @@ export default function LapCompare({
                   onDataTabChange={setDataTab}
                   chartSettings={chartSettings}
                   onChartSettingsChange={setChartSettings}
+                  cursorRequest={cursorRequest}
                   playbackSlot={playbackSlot}
                 />
               </div>

@@ -205,22 +205,23 @@ export function residuals(points: CalibrationPoint[], t: MapTransform): Residual
   return { perPoint, rms, max: Math.max(...perPoint) };
 }
 
-// Whether the control points are spread round the circuit: span a good share of the track's extent and don't lie on
-// one line. `extent` is the track's outline (or line) the points are on
-export function pointsSpread(points: CalibrationPoint[], extent: LatLon[], origin: GeoPoint): boolean {
-  if (points.length < MIN_CALIBRATION_POINTS || extent.length < 2) return false;
+// How spread round the circuit the control points are, for pointsSpread and the Track Map Manager's warning:
+// spanShare, the two points farthest apart as a share of the diagonal of the track's extent (at least MIN_SPAN_SHARE);
+// spreadRatio, their spread across their main direction as a share of their spread along it (the square roots of their
+// covariance's eigenvalues; at least MIN_SPREAD_RATIO, 0 when they lie on one line). Null with fewer than
+// MIN_CALIBRATION_POINTS points or no extent. `extent` is the track's outline (or line) the points are on
+export type PointSpread = { spanShare: number; spreadRatio: number };
+
+export function pointSpread(points: CalibrationPoint[], extent: LatLon[], origin: GeoPoint): PointSpread | null {
+  if (points.length < MIN_CALIBRATION_POINTS || extent.length < 2) return null;
   const frame = enuFrame(origin.lat, origin.lon);
   const pts = points.map((p) => frame.toEnu(p.source[0], p.source[1], 0));
   const ext = extent.map(([lat, lon]) => frame.toEnu(lat, lon, 0));
-  const diag = (xs: [number, number, number][]) => {
-    const e = xs.map((p) => p[0]), n = xs.map((p) => p[1]);
-    return Math.hypot(Math.max(...e) - Math.min(...e), Math.max(...n) - Math.min(...n));
-  };
+  const e = ext.map((p) => p[0]), n = ext.map((p) => p[1]);
+  const diag = Math.hypot(Math.max(...e) - Math.min(...e), Math.max(...n) - Math.min(...n));
   let span = 0;
   for (let i = 0; i < pts.length; i++)
     for (let j = i + 1; j < pts.length; j++) span = Math.max(span, Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]));
-  if (span < MIN_SPAN_SHARE * diag(ext)) return false;
-  // Spread across the points' main direction: the square roots of their covariance's eigenvalues
   const k = pts.length;
   const me = pts.reduce((s, p) => s + p[0], 0) / k, mn = pts.reduce((s, p) => s + p[1], 0) / k;
   let sxx = 0, syy = 0, sxy = 0;
@@ -232,7 +233,14 @@ export function pointsSpread(points: CalibrationPoint[], extent: LatLon[], origi
   const tr = sxx + syy, det = sxx * syy - sxy * sxy;
   const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
   const big = tr / 2 + disc, small = Math.max(0, tr / 2 - disc);
-  return big > 0 && Math.sqrt(small / big) >= MIN_SPREAD_RATIO;
+  return { spanShare: diag > 0 ? span / diag : 0, spreadRatio: big > 0 ? Math.sqrt(small / big) : 0 };
+}
+
+// Whether the control points are spread round the circuit: span a good share of the track's extent and don't lie on
+// one line (pointSpread)
+export function pointsSpread(points: CalibrationPoint[], extent: LatLon[], origin: GeoPoint): boolean {
+  const m = pointSpread(points, extent, origin);
+  return !!m && m.spanShare >= MIN_SPAN_SHARE && m.spreadRatio >= MIN_SPREAD_RATIO;
 }
 
 // ---- Status ----------------------------------------------------------------------------------------------------

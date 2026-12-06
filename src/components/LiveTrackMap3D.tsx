@@ -33,8 +33,8 @@ import {
 import { useMapSettings } from '@/lib/satelliteImagery';
 import type { Mesh } from '@/lib/mesh3d';
 
-// The Live Racing page's 3D map: the track's exact outline (Lat/Lon) as a flat road on the satellite imagery, and
-// every car on it in its driver's color, as its own approved 3D model (docs/car-models.md, found by the car's exact
+// The Live Racing page's 3D map: the track's exact outline (Lat/Lon) as a flat road on the satellite imagery, with the focus areas' names (no
+// lines along the road), and every car on it in its driver's color, as its own approved 3D model (docs/car-models.md, found by the car's exact
 // name) or the generic GT3 car. Cars go round by LapDistPct like the 2D map (useLiveCarPositions) and point along the
 // track there, as live telemetry has no positions, heading or attitude for them. Further out they're drawn larger than
 // real so a whole circuit's cars can be seen (carScaleAt), and the caption says by how much. Overview fits the track,
@@ -50,7 +50,6 @@ type LoadedModel = { model: ResolvedCarModel; scenegraph: unknown; normalization
 const ROAD_WIDTH = 14; // m
 const ROAD_COLOR: Rgba = [58, 63, 72, 235];
 const EDGE_COLOR: Rgba = [230, 232, 236, 230];
-const AREA_COLOR: Rgba = [225, 6, 0, 200];
 const START_FINISH_COLOR: Rgba = [255, 255, 255, 255];
 const WHITE: Rgba = [255, 255, 255, 255];
 const HEADLIGHT_COLOR: Rgba = [255, 247, 222, 255];
@@ -70,16 +69,18 @@ const GENERIC_PARTS: { id: string; mesh: Mesh; color: (p: Placed) => Rgba; mater
 
 const OVERVIEW_PITCH = 50;
 const FOLLOW = { pitch: 68, zoom: 18.6 };
+// In Follow the cars are drawn this much larger again, so the chased car isn't lost in the picture
+const FOLLOW_CAR_SCALE = 2;
 // Meters each way the Follow camera's direction is taken over (the cars' own is 8)
 const CHASE_HEADING_SPAN = 40;
 const VIEW_LIMITS = { minZoom: 11, maxZoom: 21, maxPitch: 80 };
 // How much taller than real the hills are drawn (0 flat): elevation changes are small next to a circuit's size
-const HEIGHT_SCALES = [0, 1, 2, 3];
-const DEFAULT_HEIGHT_SCALE = 2;
+const HEIGHT_SCALES = [0, 1, 2];
+const DEFAULT_HEIGHT_SCALE = 1;
 // The see-through wall under a raised road, down to the imagery (at the track's lowest point), so its height reads
 const CURTAIN_COLOR: Rgba = [148, 163, 184, 70];
 const CURTAIN_HALF_THICKNESS = 0.4; // m
-// The lines on the road, above it so they aren't hidden in it
+// The start/finish line on the road, above it so they aren't hidden in it
 const LIFT = 0.15; // m
 
 function rgba(hex: string, alpha = 255): Rgba {
@@ -214,7 +215,7 @@ export default function LiveTrackMap3D({
   };
   const following = follow && followed !== null;
   const viewState = following ? chase(followed) : saved && saved.outline === outline ? saved.view : overview();
-  const scale = carScaleAt(viewState.zoom, viewState.latitude);
+  const scale = carScaleAt(viewState.zoom, viewState.latitude) * (following ? FOLLOW_CAR_SCALE : 1);
 
   const modelled = new Map<string, Placed[]>();
   for (const p of placed) if (p.model) modelled.set(p.model.model.url, [...(modelled.get(p.model.model.url) ?? []), p]);
@@ -294,17 +295,6 @@ export default function LiveTrackMap3D({
       widthUnits: 'meters',
       widthMinPixels: 5,
       jointRounded: true,
-      ...offsets,
-    }),
-    new PathLayer<Area>({
-      id: 'focus-areas',
-      data: areas,
-      getPath: (a) => lifted(area(a), LIFT),
-      getColor: AREA_COLOR,
-      getWidth: 2,
-      widthUnits: 'meters',
-      widthMinPixels: 2,
-      capRounded: true,
       ...offsets,
     }),
     new PathLayer<Vec3[]>({

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DeckGL from '@deck.gl/react';
-import { COORDINATE_SYSTEM, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
+import { COORDINATE_SYSTEM, FlyToInterpolator, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
 import { BitmapLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
 import { ScenegraphLayer, SimpleMeshLayer } from '@deck.gl/mesh-layers';
 
@@ -18,6 +18,9 @@ import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules'
 import { BRAKE_LIGHT_MESH, CAR_BODY_MESH, CAR_DETAIL_MESH, HEADLIGHT_MESH, WHEEL_MESH } from '@/lib/carModel3d';
 import { wheelsOf } from '@/lib/lapModel3d';
 import {
+  areaCamera,
+  CAMERA_AREAS,
+  cameraArea,
   carScaleAt,
   headingAt,
   heightRange,
@@ -38,8 +41,10 @@ import type { Mesh } from '@/lib/mesh3d';
 // name) or the generic GT3 car. Cars go round by LapDistPct like the 2D map (useLiveCarPositions) and point along the
 // track there, as live telemetry has no positions, heading or attitude for them. Further out they're drawn larger than
 // real so a whole circuit's cars can be seen (carScaleAt), and the caption says by how much. Overview fits the track,
-// tilted; Follow chases the followed driver's car from behind. Loaded with next/dynamic (ssr: false) only when 3D is
-// picked, so deck.gl downloads only then.
+// tilted; Follow chases the followed driver's car from behind. In Overview, Cam 1-4 look across a quarter of the lap
+// each (areaCamera), and Auto Switch moves to the camera of the quarter the session's leader is in as they go round,
+// gliding from one to the next. Loaded with next/dynamic (ssr: false) only when 3D is picked, so deck.gl downloads only
+// then.
 
 type Rgba = [number, number, number, number];
 type Area = { name: string; start: number; end: number };
@@ -69,6 +74,12 @@ const GENERIC_PARTS: { id: string; mesh: Mesh; color: (p: Placed) => Rgba; mater
 ];
 
 const OVERVIEW_PITCH = 50;
+// Overview's cameras: Auto Switch (follow the leader round the quarters) or one quarter's camera (0-3)
+type CameraMode = 'auto' | number;
+// How the view glides to a camera's quarter (ms)
+const CAMERA_GLIDE_MS = 1800;
+const CAMERA_TRANSITION = new FlyToInterpolator();
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const FOLLOW = { pitch: 68, zoom: 18.6 };
 // Meters each way the Follow camera's direction is taken over (the cars' own is 8)
 const CHASE_HEADING_SPAN = 40;
@@ -127,6 +138,7 @@ export default function LiveTrackMap3D({
   lengthMeters,
   imageryOpacity,
   followId,
+  leaderId = null,
 }: {
   // The exact outline's [lat, lon] points (point i at LapDistPct i / points.length), and their altitudes (m) when known
   outline: LatLon[];
@@ -138,6 +150,8 @@ export default function LiveTrackMap3D({
   imageryOpacity: number;
   // The car Follow chases (MapCar.id): the page's focused driver
   followId: string | null;
+  // The session's leader (MapCar.id), whom Auto Switch's cameras follow round the lap; null: the followed car
+  leaderId?: string | null;
 }) {
   const { t: dictionary, fmt } = useLanguage();
   const t = dictionary.liveRacing.map3d;
@@ -163,6 +177,10 @@ export default function LiveTrackMap3D({
   const [saved, setSaved] = useState<{ view: MapViewState; outline: LatLon[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [heightScale, setHeightScale] = useState(DEFAULT_HEIGHT_SCALE);
+  // Overview's camera (null: the whole track, or where the viewer moved it), and the view part way through gliding to
+  // it, as deck.gl reports it (keyed by the camera view it's going to, so a new one starts a new glide)
+  const [camera, setCamera] = useState<CameraMode | null>(null);
+  const [glide, setGlide] = useState<{ key: string; view: MapViewState } | null>(null);
 
   if (!geometry) return <p className="p-4 text-sm text-muted-foreground">{t.needsExactMap}</p>;
   const origin = geometry.origin;
@@ -213,7 +231,31 @@ export default function LiveTrackMap3D({
     };
   };
   const following = follow && followed !== null;
-  const viewState = following ? chase(followed) : saved && saved.outline === outline ? saved.view : overview();
+  // The camera's quarter: the one picked, or with Auto Switch the leader's (the followed car's without a leader)
+  const leaderPct = (leaderId ? shown[leaderId] : undefined) ?? (followId ? shown[followId] : undefined) ?? null;
+  const cameraQuarter = camera === null ? null : camera === 'auto' ? (leaderPct === null ? null : cameraArea(leaderPct)) : camera;
+  const cameraKey = !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}` : null;
+  const cameraView = (quarter: number): MapViewState => {
+    const cam = areaCamera(geometry, quarter, { width: size?.width || 800, height: size?.height || 600, heightScale: hs });
+    const [longitude, latitude] = toLngLat(origin, cam.center);
+    return { longitude, latitude, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, position: [0, 0, cam.height], ...VIEW_LIMITS };
+  };
+  // A new camera view glides there (deck.gl's transition, whose steps come back through onViewStateChange as glide)
+  const viewState: MapViewState = following
+    ? chase(followed)
+    : cameraKey !== null
+      ? glide?.key === cameraKey
+        ? glide.view
+        : {
+            ...cameraView(cameraQuarter!),
+            transitionDuration: CAMERA_GLIDE_MS,
+            transitionInterpolator: CAMERA_TRANSITION,
+            transitionEasing: easeInOut,
+            transitionInterruption: TRANSITION_EVENTS.BREAK,
+          }
+      : saved && saved.outline === outline
+        ? saved.view
+        : overview();
   const scale = carScaleAt(viewState.zoom, viewState.latitude);
 
   const modelled = new Map<string, Placed[]>();
@@ -427,8 +469,18 @@ export default function LiveTrackMap3D({
           viewState={viewState}
           controller={{ dragRotate: true, touchRotate: true }}
           onViewStateChange={({ viewState: next, interactionState }) => {
-            // Moving the view by hand leaves Follow
-            if (interactionState.isDragging || interactionState.isZooming || interactionState.isRotating) setFollow(false);
+            const byHand = interactionState.isDragging || interactionState.isZooming || interactionState.isRotating || interactionState.isPanning;
+            // A step of the glide to a camera's view
+            if (interactionState.inTransition && !byHand) {
+              if (cameraKey !== null) setGlide({ key: cameraKey, view: { ...(next as MapViewState), ...VIEW_LIMITS } });
+              return;
+            }
+            // Moving the view by hand leaves Follow and the cameras
+            if (byHand) {
+              setFollow(false);
+              setCamera(null);
+              setGlide(null);
+            }
             setSaved({ view: { ...(next as MapViewState), ...VIEW_LIMITS }, outline });
           }}
           getTooltip={({ object }: PickingInfo<Placed>) =>
@@ -439,6 +491,52 @@ export default function LiveTrackMap3D({
       )}
       {failed && <p className="absolute inset-x-4 top-4 rounded-md bg-black/70 px-3 py-2 text-sm text-white">{t.failed}</p>}
 
+      {!following && (
+        <div
+          role="group"
+          aria-label={t.cameras}
+          className="absolute top-12 right-2 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 shadow"
+          data-testid="live-map-3d-cameras"
+        >
+          <button
+            type="button"
+            aria-pressed={camera === 'auto'}
+            title={t.autoSwitchHelp}
+            className={`${buttonClass} ${camera === 'auto' ? pressedClass : ''}`}
+            data-track="liveRacing.map3d.autoSwitch"
+            onClick={() => {
+              setCamera(camera === 'auto' ? null : 'auto');
+              setGlide(null);
+            }}
+          >
+            {t.autoSwitch}
+          </button>
+          {Array.from({ length: CAMERA_AREAS }, (_, quarter) => {
+            const picked = camera === quarter;
+            // With Auto Switch, the camera it's on now is marked too
+            const live = camera === 'auto' && cameraQuarter === quarter;
+            return (
+              <button
+                key={quarter}
+                type="button"
+                aria-pressed={picked}
+                aria-current={live ? 'true' : undefined}
+                title={fmt(t.cameraHelp, { n: quarter + 1, from: quarter * 25, to: (quarter + 1) * 25 })}
+                className={`${buttonClass} ${picked ? pressedClass : live ? 'text-primary underline underline-offset-4' : ''}`}
+                data-track={`liveRacing.map3d.cam${quarter + 1}`}
+                onClick={() => {
+                  setFollow(false);
+                  setCamera(picked ? null : quarter);
+                  setGlide(null);
+                }}
+              >
+                {fmt(t.camera, { n: quarter + 1 })}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 shadow">
         <button
           type="button"
@@ -448,6 +546,8 @@ export default function LiveTrackMap3D({
           onClick={() => {
             setFollow(false);
             setSaved(null);
+            setCamera(null);
+            setGlide(null);
           }}
         >
           {t.overview}

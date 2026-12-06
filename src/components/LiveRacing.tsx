@@ -737,6 +737,13 @@ export default function LiveRacing({
         };
         // By account, as a track synchronized with the video lists the drivers as they were, not the live objects
         const focusedHere = focused && group.some((d) => d.userId === focused.userId) ? focused : null;
+        // The leader of the focused driver's session (else the first session's), whom the 3D map's Auto Switch cameras follow
+        const leaderSession =
+          sessions.find((session) => focusedHere && [...driversInSession(group, session).values()].some((d) => d.userId === focusedHere.userId)) ??
+          sessions[0];
+        const leaderCar = leaderSession ? runningOrder(leaderSession.field.cars)[0] : undefined;
+        const leaderOurs = leaderSession && leaderCar ? driversInSession(group, leaderSession).get(leaderCar.idx) : undefined;
+        const leaderId = leaderSession && leaderCar ? (leaderOurs ? `driver:${leaderOurs.userId}` : `car:${leaderSession.key}:${leaderCar.idx}`) : null;
         const wetHere = wetDriver(group);
         // The 3D map needs the exact outline (Lat/Lon); with only an approximate one, or none, the track map is shown
         const exactOutline = track?.outline?.kind === 'latlon' && !track.approximate ? track.outline.points : null;
@@ -843,6 +850,7 @@ export default function LiveRacing({
                         lengthMeters={track?.lengthFeet ? track.lengthFeet * METERS_PER_FOOT : null}
                         imageryOpacity={imageryOpacity / 100}
                         followId={focusedHere ? `driver:${focusedHere.userId}` : null}
+                        leaderId={leaderId}
                       />
                     ) : (
                     <LiveTrackMap

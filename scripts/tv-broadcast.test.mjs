@@ -14,7 +14,7 @@ import {
 import { isBackKey, isPlayPauseKey, keyDirection, nextFocus } from '../src/lib/tvRemote.ts';
 import { CommentaryQueue, MAX_LINE_WAIT_MS, toneWav } from '../src/lib/tvAudio.ts';
 import { ME_COLOR, paletteColor, sessionCarColors, textOn, watchedDriverColors } from '../src/lib/driverColors.ts';
-import { damageStatus, fittedTire, fuelStatus, isWetSession, paceLapTime, radarShowing, RADAR_EVERY_MS, RADAR_SHOW_MS } from '../src/lib/liveCarStatus.ts';
+import { damageBand, damageStatus, fittedTire, fuelStatus, isWetSession, paceLapTime, radarShowing, RADAR_EVERY_MS, RADAR_SHOW_MS } from '../src/lib/liveCarStatus.ts';
 
 const random = () => {
   const bytes = randomBytes(64);
@@ -172,6 +172,8 @@ describe('tires, fuel and the weather radar', () => {
       areas: null,
       repairSeconds: 23.4,
       optionalRepairSeconds: 8,
+      zones: null,
+      severity: null,
     });
     assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 0 }).damaged, false);
     assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 5 }).damaged, true);
@@ -188,6 +190,29 @@ describe('tires, fuel and the weather radar', () => {
     // nothing reported
     assert.equal(damageStatus(null), null);
     assert.equal(damageStatus({}), null);
+  });
+
+  test('impact damage from the accelerations: zones worst first, by severity band', () => {
+    const hit = damageStatus({
+      repairSeconds: 0,
+      impacts: { severity: 8, zones: { left: 2, frontRight: 8, rear: 5 }, lastHit: { zone: 'frontRight', severity: 8, peakG: 22.1 } },
+    });
+    assert.equal(hit.damaged, true);
+    assert.equal(hit.severity, 8);
+    assert.deepEqual(hit.zones, [
+      { zone: 'frontRight', severity: 8 },
+      { zone: 'rear', severity: 5 },
+      { zone: 'left', severity: 2 },
+    ]);
+    // measured, nothing hit: no damage rather than not reported
+    const clean = damageStatus({ impacts: { severity: 0, zones: {}, lastHit: null } });
+    assert.deepEqual(clean, { damaged: false, areas: null, repairSeconds: null, optionalRepairSeconds: null, zones: [], severity: 0 });
+    assert.equal(damageBand(1), 'minor');
+    assert.equal(damageBand(3), 'minor');
+    assert.equal(damageBand(4), 'moderate');
+    assert.equal(damageBand(6), 'moderate');
+    assert.equal(damageBand(7), 'severe');
+    assert.equal(damageBand(10), 'severe');
   });
 
   test('rain or wet tires make it wet', () => {

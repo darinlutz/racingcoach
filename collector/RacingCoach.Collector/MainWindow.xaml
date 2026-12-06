@@ -720,13 +720,13 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- The car's damage (LiveRacing.Damage): the areas hit shaded red (ACC), or iRacing's repair time -->
+                        <!-- The car's damage (LiveRacing.Damage): the zones hit shaded by severity, the simulator's areas, or iRacing's repair time -->
                         <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <local:CarDamageView x:Name="DamageView" Width="40" Height="80" />
+                            <local:CarDamageView x:Name="DamageView" Width="50" Height="100" />
                             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource Label}" local:Loc.Key="main.damage" />
                                 <TextBlock x:Name="DamageText" Style="{StaticResource Value}" TextWrapping="Wrap" local:Loc.Key="main.damageNa" />

@@ -94,6 +94,9 @@ public sealed record TelemetryFrame
     public bool? LapValid { get; init; }
     /// <summary>Set on the frame after a lap ends, by an adapter whose simulator says when that is.</summary>
     public NativeLapEvent? LapJustEnded { get; init; }
+    /// <summary>The damage the accelerations say the car has taken (ImpactDamageEstimator), stamped on each frame by
+    /// the collector's lap pipeline, never by an adapter; null when not worked out.</summary>
+    public ImpactDamageState? Damage { get; init; }
 
     // Weather
     public float? TrackTempC { get; init; }

@@ -5,15 +5,16 @@ import FuelGauge from '@/components/FuelGauge';
 import { useLanguage } from '@/components/LanguageProvider';
 import TireBadge from '@/components/TireBadge';
 import { useUnits } from '@/components/UnitsProvider';
-import { clockText, type DamageStatus, type FittedTire, type FuelStatus, type TireKind } from '@/lib/liveCarStatus';
+import { clockText, DAMAGE_BAND_COLORS, damageBand, type DamageStatus, type FittedTire, type FuelStatus, type TireKind } from '@/lib/liveCarStatus';
 import type { Units } from '@/lib/units';
 
 // The followed driver's tires and fuel beside their name, on TV Broadcast Mode (variant tv, its dark graphics at TV
 // size) and the Live Racing page: the fitted compound as a tire in its color, and a fuel gauge with the laps and the
 // driving time the fuel left lasts (src/lib/liveCarStatus.ts). lapsNeeded, the laps left in the session, lights the
 // gauge's warning when the fuel won't reach the end. Under them (beside them on the TV) the car's damage
-// (CarDamageDiagram): the areas hit shaded red (ACC's, or iRacing's damage variables'), with iRacing's repair time,
-// or only the repair time when iRacing doesn't say where.
+// (CarDamageDiagram): the zones the collector's impact estimate says were hit, shaded yellow, orange or red by severity
+// (1-10) and kept until the car is reset to the pits, the simulator's own areas, iRacing's repair time, or only the
+// repair time when iRacing doesn't say where.
 
 const LETTERS: Record<TireKind, string> = { soft: 'S', medium: 'M', hard: 'H', dry: 'D', intermediate: 'I', wet: 'W', unknown: '?' };
 const LITERS_PER_GALLON = 3.78541;
@@ -45,10 +46,14 @@ export default function DriverCarStatus({
   const timeText = fuel?.secondsLeft != null ? clockText(fuel.secondsLeft) : null;
   const w = t.carWeather;
   const seconds = (n: number) => n.toFixed(1);
+  const zones = damage?.zones?.length ? damage.zones : null;
+  const band = zones && damage?.severity ? damageBand(damage.severity) : null;
   const damageText = !damage
     ? w.damageNotReported
     : !damage.damaged
       ? w.damageNone
+      : band
+        ? fmt(w.damageBands[band], { n: damage.severity! })
       : damage.areas?.length && !((damage.repairSeconds ?? 0) > 0)
         ? w.damaged
         : (damage.repairSeconds ?? 0) > 0
@@ -56,12 +61,21 @@ export default function DriverCarStatus({
           : fmt(w.damageOptionalOnly, { s: seconds(damage.optionalRepairSeconds ?? 0) });
   const damageDetail = !damage?.damaged
     ? null
+    : zones
+      ? [
+          zones.map(({ zone, severity }) => `${w.damageZones[zone]} ${severity}`).join(', '),
+          (damage.repairSeconds ?? 0) > 0 ? fmt(w.damageRepair, { s: seconds(damage.repairSeconds!) }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
     : damage.areas?.length
       ? damage.areas.map((area) => w.damageAreas[area]).join(', ')
       : [(damage.repairSeconds ?? 0) > 0 && (damage.optionalRepairSeconds ?? 0) > 0 ? fmt(w.damageOptional, { s: seconds(damage.optionalRepairSeconds!) }) : null, w.damageWhereUnknown]
           .filter(Boolean)
           .join(' · ');
-  const damageLabel = [w.damage, damageText, damageDetail].filter(Boolean).join(': ');
+  const damageLabel = [w.damage, damageText, damageDetail, zones ? w.damageFromImpacts : null].filter(Boolean).join(': ');
+  // The worst zone's color (yellow, orange, red), else red for damage the simulator reports
+  const damageColor = band ? DAMAGE_BAND_COLORS[band] : damage?.damaged ? DAMAGE_BAND_COLORS.severe : null;
 
   if (tv) {
     return (
@@ -88,11 +102,14 @@ export default function DriverCarStatus({
           )}
         </div>
         <div
-          className={`flex shrink-0 items-center gap-2 rounded-full bg-black/35 py-0.5 pl-2 pr-3 ring-1 ${damage?.damaged ? 'ring-[#ef4444]/70' : 'ring-white/10'}`}
+          className="flex shrink-0 items-center gap-2 rounded-full bg-black/35 py-0.5 pl-2 pr-3 ring-1 ring-white/10"
+          style={damageColor ? { boxShadow: `0 0 0 1px ${damageColor}b3` } : undefined}
           title={damageLabel}
         >
           <CarDamageDiagram damage={damage} label={damageLabel} dark className="h-[40px] w-[20px] shrink-0" />
-          <span className={`text-[17px] font-bold leading-none ${damage?.damaged ? 'text-[#ef4444]' : 'text-[#a7b0bd]'}`}>{damageText}</span>
+          <span className="text-[17px] font-bold leading-none" style={{ color: damageColor ?? '#a7b0bd' }}>
+            {damageText}
+          </span>
         </div>
       </div>
     );
@@ -127,12 +144,22 @@ export default function DriverCarStatus({
           )}
         </div>
       </div>
-      <div className={`col-span-2 flex items-center gap-3 rounded-lg border bg-secondary/60 p-2.5 ${damage?.damaged ? 'border-red-500/70' : 'border-border'}`}>
+      <div
+        className="col-span-2 flex items-center gap-3 rounded-lg border border-border bg-secondary/60 p-2.5"
+        style={damageColor ? { borderColor: `${damageColor}b3` } : undefined}
+        title={damageLabel}
+      >
         <CarDamageDiagram damage={damage} label={damageLabel} className="h-16 w-8 shrink-0 text-foreground" />
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">{w.damage}</p>
-          <p className={`truncate text-lg font-bold leading-tight ${damage?.damaged ? 'text-red-500' : damage ? 'text-foreground' : 'text-muted-foreground'}`}>{damageText}</p>
+          <p
+            className={`truncate text-lg font-bold leading-tight ${damageColor ? '' : damage ? 'text-foreground' : 'text-muted-foreground'}`}
+            style={damageColor ? { color: damageColor } : undefined}
+          >
+            {damageText}
+          </p>
           {damageDetail && <p className="truncate text-xs text-muted-foreground">{damageDetail}</p>}
+          {zones && <p className="truncate text-[11px] text-muted-foreground">{w.damageFromImpacts}</p>}
         </div>
       </div>
     </div>

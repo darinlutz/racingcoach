@@ -320,6 +320,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             _hasLatest = false;
             PitLimiterActive = null;
             _simulatorDamage = null;
+            _impacts.Reset();
+            _impactsMeasured = false;
             ResetPath();
             _fieldPrevious.Clear();
             _racingCoachColors = [];
@@ -335,6 +337,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             _latest = d;
             _hasLatest = true;
             TrackPitLimiter(d);
+            TrackImpacts(d);
             TrackPath(d);
             RecordInputs(d);
             TrackFuel(d);
@@ -356,12 +359,34 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     /// <summary>Where iRacing's own damage variables say the car is damaged (<see cref="IRacingDamage"/>), or null.</summary>
     public Func<CarDamageAreas?>? IRacingDamageAreas { get; set; }
 
-    // Called under _lock
-    private CarDamageReading? DamageOf(in TelemetryData d) =>
-        _simulatorDamage is { } areas && DateTime.UtcNow - _simulatorDamageAt < SimulatorDamageStale
+    // Impacts in the live accelerations, kept until the car is reset to the pits (ImpactDamageEstimator in Core); fed
+    // every sample, under _lock
+    private readonly ImpactDamageEstimator _impacts = new();
+    private bool _impactsMeasured;
+
+    private void TrackImpacts(in TelemetryData d)
+    {
+        var before = _impacts.Current;
+        _impacts.Update(ImpactInputs.From(d));
+        _impactsMeasured |= d.LatAccel is not null && d.LongAccel is not null;
+        if (!ReferenceEquals(before, _impacts.Current) && _impacts.Current.LastHit is { } hit)
+            ImpactDetected?.Invoke(hit);
+    }
+
+    /// <summary>A hit the accelerations show (on the thread reading telemetry, under the lock: keep it short).</summary>
+    public event Action<ImpactHit>? ImpactDetected;
+
+    // Called under _lock: the simulator's own damage, with the estimate from the accelerations
+    private CarDamageReading? DamageOf(in TelemetryData d)
+    {
+        var simulator = _simulatorDamage is { } areas && DateTime.UtcNow - _simulatorDamageAt < SimulatorDamageStale
             ? areas
             : CarDamage.FromIRacing(d.PitRepairLeft, d.PitOptRepairLeft, d.IsReplayPlaying,
                 d.IsReplayPlaying == true ? null : IRacingDamageAreas?.Invoke());
+        if (!_impactsMeasured)
+            return simulator;
+        return (simulator ?? new CarDamageReading(null, null, null)) with { Impacts = _impacts.Current };
+    }
 
     private object? DamagePayload(in TelemetryData d) => DamageOf(d) is { } damage
         ? new
@@ -369,6 +394,15 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             repairSeconds = damage.RepairSeconds,
             optionalRepairSeconds = damage.OptionalRepairSeconds,
             areas = damage.Areas is { } a ? new { front = a.Front, rear = a.Rear, left = a.Left, right = a.Right, centre = a.Centre } : null,
+            // The estimate from the accelerations: each zone hit with its severity (1-10), the worst, and the latest hit
+            impacts = damage.Impacts is { } i
+                ? new
+                {
+                    severity = i.Severity,
+                    zones = i.Zones.ToDictionary(z => ImpactDamage.Name(z.Key), z => z.Value),
+                    lastHit = i.LastHit is { } h ? new { zone = ImpactDamage.Name(h.Zone), severity = h.Severity, peakG = h.PeakG } : null,
+                }
+                : null,
         }
         : null;
 

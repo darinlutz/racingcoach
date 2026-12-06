@@ -164,9 +164,13 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     private Pending? _pending;
     private TelemetryData? _prev;
     private readonly StandstillWatch _still = new();
+    // Impacts in the accelerations (ImpactDamageEstimator in Core), fed every sample; a copy just after each lap's
+    // first sample goes with the lap, which replays it over its samples for the lap file's damage columns
+    private readonly ImpactDamageEstimator _damage = new();
+    private ImpactDamageEstimator? _lapDamageStart;
 
     // A lap broken off at the line, waiting for iRacing's lap time (LapLastLapTime) to say it was completed
-    private sealed record Pending(List<TelemetryData> Samples, double LapStart, double Estimate, float? Before, int MissingSamples, bool OutLap, string Reason)
+    private sealed record Pending(List<TelemetryData> Samples, double LapStart, double Estimate, float? Before, int MissingSamples, bool OutLap, string Reason, ImpactDamageEstimator? DamageStart)
     {
         public int Waited;
         public uint Flags;
@@ -183,6 +187,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     {
         var prev = _prev;
         _prev = d;
+        _damage.Update(ImpactInputs.From(d));
         if (_pending is not null)
             CheckPending(d);
 
@@ -260,6 +265,8 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         {
             _missingSamples += _lap.Count > 0 ? tick - prevTick - 1 : 0;
             _lap.Add(d); // on a crossing this is the first sample of the next lap
+            if (_lap.Count == 1)
+                _lapDamageStart = _damage.Clone(); // an out lap's first sample
         }
         if (!crossedForward)
             return;
@@ -272,10 +279,11 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         {
             var lapTime = crossingTime - _lapStartTime;
             if (lapTime >= MinLapSeconds)
-                onLapCompleted(Complete(_lap, _lapStartTime, lapTime, _missingSamples, _outLap, 0));
+                onLapCompleted(Complete(_lap, _lapStartTime, lapTime, _missingSamples, _outLap, 0, _lapDamageStart));
         }
 
         _lap = [d];
+        _lapDamageStart = _damage.Clone();
         _lapStartTime = crossingTime;
         _missingSamples = 0;
         _outLap = false;
@@ -293,7 +301,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         {
             _pending = null;
             if (lapTime >= MinLapSeconds)
-                onLapCompleted(Complete(pending.Samples, pending.LapStart, lapTime, pending.MissingSamples, pending.OutLap, pending.Flags));
+                onLapCompleted(Complete(pending.Samples, pending.LapStart, lapTime, pending.MissingSamples, pending.OutLap, pending.Flags, pending.DamageStart));
             return;
         }
         if (pending.Waited >= PendingSamples)
@@ -303,7 +311,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         }
     }
 
-    private CompletedLap Complete(List<TelemetryData> samples, double lapStart, double lapTime, int missingSamples, bool outLap, uint extraFlags)
+    private CompletedLap Complete(List<TelemetryData> samples, double lapStart, double lapTime, int missingSamples, bool outLap, uint extraFlags, ImpactDamageEstimator? damageStart)
     {
         var session = Session;
         var first = samples[0];
@@ -315,7 +323,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             LapNumber: samples[samples.Count / 2].Lap ?? 0,
             SessionNum: first.SessionNum ?? 0,
             LapTimeSeconds: lapTime,
-            Samples: new IRacingLapSamples(samples),
+            Samples: new IRacingLapSamples(samples, damageStart),
             MissingSamples: missingSamples,
             Incidents: incidents,
             OnPitRoad: samples.Any(s => s.OnPitRoad == true),
@@ -349,7 +357,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             return;
         if (current is { } d && _pending is null && lap.Count > 1 && lap[^1] is { LapDistPct: >= NearLinePct, SessionTime: { } lastTime })
         {
-            _pending = new Pending(lap, _lapStartTime, lastTime - _lapStartTime, lap[^1].LapLastLapTime, _missingSamples, outLap, reason);
+            _pending = new Pending(lap, _lapStartTime, lastTime - _lapStartTime, lap[^1].LapLastLapTime, _missingSamples, outLap, reason, _lapDamageStart);
             CheckPending(d);
             return;
         }

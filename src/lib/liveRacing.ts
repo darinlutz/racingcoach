@@ -4,7 +4,7 @@ import type { DirectorContext } from './broadcastDirector';
 import { BroadcastTracker, type BroadcastEvent, type RaceMoments, type TrackerPitCar, type TrackerSnapshot } from './broadcastTracker';
 import { flagCodeForFlair } from './countryFlags';
 import { watchedDriverColors } from './driverColors';
-import { fittedTire, isWetSession, type FittedTire } from './liveCarStatus';
+import { DAMAGE_ZONES, fittedTire, isWetSession, type FittedTire } from './liveCarStatus';
 import { query } from './db';
 import { WEATHER_SAMPLE_MS, TREND_MS, weatherSample, weatherTrend, type WeatherSample, type WeatherTrend } from './liveWeather';
 import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
@@ -201,6 +201,18 @@ export const liveUpdateSchema = z.object({
       optionalRepairSeconds: z.number().min(0).max(36_000).nullish(),
       areas: z
         .object({ front: z.boolean(), rear: z.boolean(), left: z.boolean(), right: z.boolean(), centre: z.boolean() })
+        .nullish(),
+      // The collector's own estimate from the lateral and longitudinal accelerations (from 1.117.0;
+      // ImpactDamageEstimator in its Core): each zone hit with its severity, 1-10, kept until the car is reset to the
+      // pits; the worst zone's severity; and the latest hit with its jolt in g
+      impacts: z
+        .object({
+          severity: z.number().int().min(0).max(10),
+          zones: z.partialRecord(z.enum(DAMAGE_ZONES), z.number().int().min(1).max(10)),
+          lastHit: z
+            .object({ zone: z.enum(DAMAGE_ZONES), severity: z.number().int().min(1).max(10), peakG: z.number().min(0).max(1000) })
+            .nullish(),
+        })
         .nullish(),
     })
     .nullish(),

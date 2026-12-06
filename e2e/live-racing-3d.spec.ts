@@ -98,8 +98,24 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await page.waitForTimeout(1500);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-overview.png') });
 
+  // Overview's cameras: each looks across a quarter of the lap; Auto Switch picks the leader's (P1 is at 10%: Cam 1)
+  const cameras = map.getByTestId('live-map-3d-cameras');
+  await expect(cameras).toBeVisible();
+  await cameras.getByRole('button', { name: 'Cam 3' }).click();
+  await expect(cameras.getByRole('button', { name: 'Cam 3' })).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(2200);
+  await map.screenshot({ path: test.info().outputPath('live-map-3d-cam3.png') });
+  await cameras.getByRole('button', { name: 'Auto Switch' }).click();
+  await expect(cameras.getByRole('button', { name: 'Auto Switch' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(cameras.getByRole('button', { name: 'Cam 1' })).toHaveAttribute('aria-current', 'true');
+  await expect(cameras.getByRole('button', { name: 'Cam 3' })).toHaveAttribute('aria-pressed', 'false');
+  await page.waitForTimeout(2200);
+  await map.screenshot({ path: test.info().outputPath('live-map-3d-auto.png') });
+
   await map.getByRole('button', { name: 'Follow' }).click();
   await expect(map.getByRole('button', { name: 'Follow' })).toHaveAttribute('aria-pressed', 'true');
+  // The cameras are Overview's, so they go while following
+  await expect(map.getByTestId('live-map-3d-cameras')).toHaveCount(0);
   await page.waitForTimeout(1500);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-follow.png') });
 

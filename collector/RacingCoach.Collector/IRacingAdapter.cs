@@ -75,6 +75,35 @@ internal sealed class IRacingAdapter(string? ibtFile = null, int speed = 1) : IS
         }
     }
 
+    /// <summary>How many telemetry variables iRacing has, and the names of those about damage (any whose name says so, e.g. front or rear
+    /// damage, which iRacing added with its Car Damage widget and doesn't document), found at run time as they aren't
+    /// in the SDK's generated list; empty before the first sample.</summary>
+    public (int Variables, IReadOnlyList<string> Damage) DamageVariableNames()
+    {
+        try
+        {
+            var names = _client?.GetTelemetryVariables().Select(v => v.Name).ToList() ?? [];
+            return (names.Count, names.Where(CarDamage.IsDamageVariable).ToList());
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
+        {
+            return (0, []);
+        }
+    }
+
+    /// <summary>A telemetry variable's value by name (a scalar or an array, boxed), or null.</summary>
+    public object? Value(string name)
+    {
+        try
+        {
+            return _client?.GetValue(name);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Asks iRacing to record an .ibt file (what Alt+L does).</summary>
     public void StartDiskRecording() => _client?.SimControl.TelemetryRecording.Start();
 

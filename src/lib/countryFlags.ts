@@ -80,8 +80,8 @@ function normalize(name: string): string {
 
 let byName: Map<string, string> | null = null;
 
-// Every region's English name (Intl's, e.g. "Czechia", "Hong Kong SAR China") by its normalized name, plus ALIASES
-function names(): Map<string, string> {
+// Every region's English name (scripts/exportCollectorBadges.mjs copies them into the collector) (Intl's, e.g. "Czechia", "Hong Kong SAR China") by its normalized name, plus ALIASES
+export function names(): Map<string, string> {
   if (byName) return byName;
   byName = new Map();
   try {

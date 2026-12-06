@@ -48,3 +48,27 @@ describe('route guards', () => {
     assert.match(route, /getCoachVoice\(user\.id\)/);
   });
 });
+
+describe('speed units spoken in words', () => {
+  let v;
+  before(async () => {
+    const { register } = await import('node:module');
+    register(new URL('./ts-resolve-hooks.mjs', import.meta.url).href);
+    v = await import(new URL('../src/lib/coachVoice.ts', import.meta.url).href);
+  });
+
+  test('mph after a number, and on its own', () => {
+    assert.equal(v.spokenUnits('Min speed 95 mph, 1 mph slower'), 'Min speed 95 miles per hour, 1 mile per hour slower');
+    assert.equal(v.spokenUnits('Speeds are in mph.'), 'Speeds are in miles per hour.');
+  });
+
+  test('kmh, kph and km/h, with a number and on its own', () => {
+    assert.equal(v.spokenUnits('120 kmh, 130kph and 140 km/h'), '120 kilometers per hour, 130 kilometers per hour and 140 kilometers per hour');
+    assert.equal(v.spokenUnits('Speeds are in kmh.'), 'Speeds are in kilometers per hour.');
+  });
+
+  test("in the driver's language", () => {
+    assert.equal(v.spokenUnits('95 mph', 'de'), '95 Meilen pro Stunde');
+    assert.equal(v.spokenUnits('120 km/h', 'pt'), '120 quilômetros por hora');
+  });
+});

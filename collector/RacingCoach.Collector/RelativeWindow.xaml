@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RacingCoach.Collector"
         Title="Relative"
-        Width="460" Height="330" MinWidth="300" MinHeight="160"
+        Width="560" Height="330" MinWidth="300" MinHeight="160"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Opacity="0.92" Topmost="True" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="Manual" Left="80" Top="520"
@@ -16,7 +16,7 @@
          gaps in seconds. No RacingCoach branding in the title: it's the driver's own race screen. Drag anywhere to move
          it; it scales to whatever size it's dragged to (the Viewbox), and Manage Overlays saves where it's left -->
     <Viewbox Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Left">
-        <Border Width="460" CornerRadius="14" BorderThickness="1.5" Padding="0,0,0,8">
+        <Border Width="560" CornerRadius="14" BorderThickness="1.5" Padding="0,0,0,8">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                     <GradientStop Color="#F00B1220" Offset="0" />

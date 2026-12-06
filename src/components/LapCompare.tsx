@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import FocusAreaTabs, { formatAreaSeconds } from '@/components/FocusAreaTabs';
@@ -684,6 +684,18 @@ export default function LapCompare({
   // Where the pinned playback controls go, under the focus areas, and the focus areas' header they're pinned in
   const [playbackSlot, setPlaybackSlot] = useState<HTMLDivElement | null>(null);
   const areaHeaderRef = useRef<HTMLDivElement>(null);
+  // The pinned header's height: the data tabs (LapDataTabs) pin just under it while their section scrolls by
+  const [areaHeaderHeight, setAreaHeaderHeight] = useState(0);
+  const hasTraces = traces.length > 0;
+  useEffect(() => {
+    const header = areaHeaderRef.current;
+    if (!header) return;
+    const measure = () => setAreaHeaderHeight(Math.ceil(header.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [hasTraces]);
   // The chart wrapper under it, which stays mounted from area to area while the area's charts are remounted
   const areaContentRef = useRef<HTMLDivElement>(null);
   // What the user was looking at when another area was picked: the section ([data-scroll-anchor]) nearest above the
@@ -1170,9 +1182,11 @@ export default function LapCompare({
             <h3 className="text-sm font-medium text-foreground">{t.pedalTraces}</h3>
             <p className="text-xs text-muted-foreground">{t.pedalTracesIntro}</p>
             {/* On large screens the focus areas and playback stick to the top of the window while the page scrolls
-                through the area's telemetry under them (below lg the nav bar is the sticky top bar) */}
-            <div className="flex flex-col gap-2">
-            <div ref={areaHeaderRef} className="space-y-2 lg:sticky lg:top-0 lg:z-30 lg:bg-secondary lg:py-2">              <FocusAreaTabs
+                through the area's telemetry under them (below lg the nav bar is the sticky top bar), and the data
+                tabs (Balance, Tire Temp, ...) stick under them while their section is in view */}
+            <div className="flex flex-col gap-2" style={{ '--lap-compare-header': `${areaHeaderHeight}px` } as CSSProperties}>
+            <div ref={areaHeaderRef} className="space-y-2 lg:sticky lg:top-0 lg:z-30 lg:bg-secondary lg:py-2">
+              <FocusAreaTabs
                 areas={traces.map(({ name, diff }) => ({ name, diff }))}
                 selected={selectedTrace.name}
                 onSelect={selectArea}

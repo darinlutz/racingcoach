@@ -3,8 +3,9 @@ import type { DamageArea, DamageStatus } from '@/lib/liveCarStatus';
 
 // The followed driver's car from above, nose up, beside their tires and fuel on the Live Racing page and TV Broadcast
 // Mode (DriverCarStatus): each area the simulator reports damaged is shaded red (ACC's front, rear, left, right and
-// centre), so a hit to the right rear lights the rear and the right side. iRacing only gives the repair time, not
-// where, so a damaged iRacing car gets a red outline and no area shaded. The same drawing as the collector's Live
+// centre, or iRacing's damage variables' front and rear), so a hit to the right rear lights the rear and the right
+// side. A damaged car with no area named (iRacing without those variables gives only the repair time) gets a red
+// outline and no area shaded. The same drawing as the collector's Live
 // Racing tab (CarDamageView.cs), in a 60 by 120 box.
 
 const BODY =
@@ -38,7 +39,7 @@ export default function CarDamageDiagram({
   className?: string;
 }) {
   const clip = useId();
-  const outlineOnly = !!damage?.damaged && !damage.areas;
+  const outlineOnly = !!damage?.damaged && !damage.areas?.length;
   return (
     <svg viewBox="0 0 60 120" className={className} role="img" aria-label={label}>
       <title>{label}</title>

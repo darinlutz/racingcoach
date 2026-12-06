@@ -4,7 +4,7 @@ using System.Windows.Threading;
 namespace RacingCoach.Collector;
 
 /// <summary>
-/// The overlays the Manage Overlays tab lists (Target Telemetry, Rotation, Steering and Relative): which are open,
+/// The overlays the Manage Overlays tab lists (Target Telemetry, Rotation, Steering, Relative, Standings and Radar): which are open,
 /// each one's Enabled switch, and where each was left. Launch Overlays (the main window's top right) opens every
 /// enabled overlay the account may have (Rotation is for Coaches and Admins). Each overlay window is placed where it
 /// was last left, as long as that's still on a screen, and its position, size and opacity are saved in collector.json

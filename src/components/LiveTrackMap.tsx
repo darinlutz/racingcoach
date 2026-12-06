@@ -36,7 +36,7 @@ export type MapCar = {
   // Pit road or off track: drawn faded
   dim?: boolean;
   // iRacing's folder for the car (e.g. ferrari296gt3) and its name, which pick its 3D model on the 3D map: by the
-  // folder when the collector sent it (from 1.115.0), else by the exact name (the generic car without one)
+  // folder when the collector sent it (from 1.116.0), else by the exact name (the generic car without one)
   carKey?: string | null;
   carName?: string | null;
 };

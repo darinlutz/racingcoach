@@ -91,7 +91,7 @@ const fieldDriverSchema = z.object({
   license: z.string().trim().max(20).nullish(),
   flair: z.string().trim().max(100).nullish(),
   // iRacing's folder for the car (e.g. ferrari296gt3), which the Live Racing 3D map finds its 3D model by (collectors
-  // from 1.115.0)
+  // from 1.116.0)
   carPath: z.string().trim().max(100).nullish(),
 });
 

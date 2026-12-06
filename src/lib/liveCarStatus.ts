@@ -80,7 +80,7 @@ export type DamageInput = {
 };
 
 // The car's damage as the simulator reported it (the collector's live update, from 1.114.0): areas, the parts hit
-// (ACC), or null when the simulator doesn't say where (iRacing, which gives only the repair times); damaged, whether
+// (ACC; iRacing from collector 1.116.0, by its damage variables), or null when the simulator doesn't say where; damaged, whether
 // there's anything to repair or any area hit
 export type DamageStatus = {
   damaged: boolean;
@@ -97,7 +97,7 @@ export function damageStatus(input: DamageInput | null | undefined): DamageStatu
   const optionalRepairSeconds = seconds(input.optionalRepairSeconds);
   const areas = input.areas ? DAMAGE_AREAS.filter((area) => input.areas![area]) : null;
   if (!areas && repairSeconds === null && optionalRepairSeconds === null) return null;
-  const damaged = areas ? areas.length > 0 : (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0;
+  const damaged = (areas?.length ?? 0) > 0 || (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0;
   return { damaged, areas, repairSeconds, optionalRepairSeconds };
 }
 

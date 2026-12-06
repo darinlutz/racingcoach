@@ -93,7 +93,7 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   // The hill, drawn twice as tall as real by default (the units are the account's, feet by default)
   // (smoothing trims the 40 m, 131 ft, peak a little)
   await expect(map).toContainText(/Hills drawn 2× real height \(1[23]\d ft from lowest to highest\)/);
-  // Models are asked for by iRacing's car folder, which the collector sends from 1.115.0
+  // Models are asked for by iRacing's car folder, which the collector sends from 1.116.0
   expect(modelLookups.some((url) => url.includes('carKey=ferrari296gt3'))).toBe(true);
   await page.waitForTimeout(1500);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-overview.png') });

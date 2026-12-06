@@ -71,7 +71,7 @@ internal sealed class CarDamageView : FrameworkElement
         }
         dc.DrawGeometry(GlassFill, null, Glass);
         dc.DrawGeometry(GlassFill, null, RearGlass);
-        dc.DrawGeometry(null, _damage is { Areas: null, Damaged: true } ? DamagedPen : BodyPen, Body);
+        dc.DrawGeometry(null, _damage is { Damaged: true } d && d.Areas is not { Any: true } ? DamagedPen : BodyPen, Body);
         dc.Pop();
         dc.Pop();
     }

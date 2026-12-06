@@ -32,7 +32,7 @@ internal sealed record RelativeField(IReadOnlyList<FieldDriver> Drivers, int? My
     IReadOnlySet<int> RacingCoachCars, double? EstimatedLap, int Version);
 
 /// <summary>A car in the session from session info. CarPath is iRacing's folder for the car (e.g. ferrari296gt3), which the
-/// website's Live Racing 3D map finds the car's 3D model by (from 1.115.0), as the car's name varies.</summary>
+/// website's Live Racing 3D map finds the car's 3D model by (from 1.116.0), as the car's name varies.</summary>
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
     int? IRating, string? License, string? Flair, string? CarPath = null);
 
@@ -121,6 +121,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     // The other RacingCoach.app drivers' cars in the session, in their colors on the website (the live answer's)
     private Dictionary<int, string> _racingCoachColors = [];
     private double? _estimatedLap;
+    private int? _incidentLimit;
+    private double? _trackMeters;
 
     // Dead reckoning: the car's heading and position since the lap started, and each sample's (LapDistPct, x, y)
     private double? _prevPct;
@@ -277,6 +279,25 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
         }
     }
 
+    /// <summary>The session's details the Standings and Radar overlays need: the incident limit (WeekendOptions'
+    /// IncidentLimit, null when unlimited) and the track's length in meters.</summary>
+    public void SetOverlaySession(string? incidentLimit, double? trackMeters)
+    {
+        lock (_lock)
+        {
+            _incidentLimit = int.TryParse(incidentLimit?.Trim(), out var limit) && limit > 0 ? limit : null;
+            _trackMeters = trackMeters is > 100 ? trackMeters : null;
+        }
+    }
+
+    /// <summary>The overlays' session details: the incident limit, the track's length (m), and each session's type and
+    /// name by number.</summary>
+    public (int? IncidentLimit, double? TrackMeters, IReadOnlyDictionary<int, string> Types, IReadOnlyDictionary<int, string> Names) OverlaySession()
+    {
+        lock (_lock)
+            return (_incidentLimit, _trackMeters, _sessionTypes, _sessionNames);
+    }
+
     /// <summary>Session info's estimate of the driver's car's lap (DriverInfo.DriverCarEstLapTime), for the Relative
     /// overlay's gaps before the driver has a lap time.</summary>
     public void SetEstimatedLap(double? seconds)
@@ -332,11 +353,15 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
         }
     }
 
+    /// <summary>Where iRacing's own damage variables say the car is damaged (<see cref="IRacingDamage"/>), or null.</summary>
+    public Func<CarDamageAreas?>? IRacingDamageAreas { get; set; }
+
     // Called under _lock
     private CarDamageReading? DamageOf(in TelemetryData d) =>
         _simulatorDamage is { } areas && DateTime.UtcNow - _simulatorDamageAt < SimulatorDamageStale
             ? areas
-            : CarDamage.FromIRacing(d.PitRepairLeft, d.PitOptRepairLeft, d.IsReplayPlaying);
+            : CarDamage.FromIRacing(d.PitRepairLeft, d.PitOptRepairLeft, d.IsReplayPlaying,
+                d.IsReplayPlaying == true ? null : IRacingDamageAreas?.Invoke());
 
     private object? DamagePayload(in TelemetryData d) => DamageOf(d) is { } damage
         ? new

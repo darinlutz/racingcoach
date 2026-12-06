@@ -7,8 +7,9 @@ using System.Windows.Input;
 namespace RacingCoach.Collector;
 
 // The Manage Overlays tab and the header's Launch Overlays button (OverlayManager): a card per overlay with its Enabled
-// switch, Open/Close, Reset position, where it is (typed X and Y, applied with Enter) and its opacity, and for the
-// Relative overlay how many cars it shows ahead and behind. The Rotation overlay's card only shows to Coaches and
+// switch, Open/Close, Reset position, where it is (typed X and Y, applied with Enter) and its opacity, and its own
+// options: the Relative overlay's cars ahead and behind, the Standings overlay's cars of the driver's class and of
+// each other class, and the Radar overlay's range. The Rotation overlay's card only shows to Coaches and
 // Admins, as the overlay is theirs.
 public partial class MainWindow
 {
@@ -16,6 +17,8 @@ public partial class MainWindow
     private const string RotationId = "rotation";
     private const string SteeringId = "steering";
     private const string RelativeId = "relative";
+    private const string StandingsId = "standings";
+    private const string RadarId = "radar";
 
     private OverlayManager _overlays = null!;
     private readonly List<OverlayCard> _overlayCards = [];
@@ -41,12 +44,46 @@ public partial class MainWindow
         public required TextBlock OpacityLabel;
         public required Slider Opacity;
         public required TextBlock OpacityText;
-        public TextBlock? AheadLabel;
-        public ComboBox? Ahead;
-        public TextBlock? BehindLabel;
-        public ComboBox? Behind;
+        public readonly List<CardOption> Options = [];
         public string? PositionNoteKey;
     }
+
+    // One of an overlay's own choices: its label, the choices, and how it's read from and saved to collector.json
+    private sealed record CardOption(string LabelKey, int[] Values, Func<CollectorSettings, int> Get, Action<CollectorSettings, int> Set)
+    {
+        public TextBlock Label { get; } = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        public ComboBox? Combo { get; set; }
+    }
+
+    private static CardOption[] OptionsFor(string id) => id switch
+    {
+        RelativeId =>
+        [
+            new("overlays.carsAhead", [1, 2, 3, 4, 5, 6], s => s.RelativeAhead, (s, n) => s.RelativeAhead = n),
+            new("overlays.carsBehind", [1, 2, 3, 4, 5, 6], s => s.RelativeBehind, (s, n) => s.RelativeBehind = n),
+        ],
+        StandingsId =>
+        [
+            new("overlays.myClassCars", [3, 5, 8, 10, 12, 15, 20], s => s.StandingsMyClass, (s, n) => s.StandingsMyClass = n),
+            new("overlays.otherClassCars", [0, 1, 2, 3, 4, 5, 6], s => s.StandingsOtherClasses, (s, n) => s.StandingsOtherClasses = n),
+        ],
+        RadarId => [new("overlays.radarRange", [20, 30, 40, 60, 80], s => s.RadarRange, (s, n) => s.RadarRange = n)],
+        _ => [],
+    };
+
+    // An open overlay takes its options at once
+    private void ApplyOverlayOptions(CollectorSettings settings)
+    {
+        if (_overlays.Get(RelativeId) is RelativeWindow relative)
+            relative.SetRows(settings.RelativeAhead, settings.RelativeBehind);
+        if (_overlays.Get(StandingsId) is StandingsWindow standings)
+            standings.SetRows(settings.StandingsMyClass, settings.StandingsOtherClasses);
+        if (_overlays.Get(RadarId) is RadarWindow radar)
+            radar.SetRange(settings.RadarRange);
+    }
+
+    // The saved value, or the nearest choice to it
+    private static int Nearest(int[] values, int value) => values.OrderBy(v => Math.Abs(v - value)).First();
 
     private OverlayManager CreateOverlayManager()
     {
@@ -66,6 +103,13 @@ public partial class MainWindow
                 var settings = CollectorSettings.Load();
                 return new RelativeWindow(_engine, settings.RelativeAhead, settings.RelativeBehind);
             }),
+            new(StandingsId, "overlays.standings", "overlays.standingsDesc", true, 0.92, () => true, () =>
+            {
+                var settings = CollectorSettings.Load();
+                return new StandingsWindow(_engine, settings.StandingsMyClass, settings.StandingsOtherClasses);
+            }),
+            new(RadarId, "overlays.radar", "overlays.radarDesc", true, 0.9, () => true,
+                () => new RadarWindow(_engine, CollectorSettings.Load().RadarRange)),
         ]);
         manager.Changed += RefreshOverlayCards;
         return manager;
@@ -211,35 +255,29 @@ public partial class MainWindow
         body.Children.Add(header);
         body.Children.Add(controls);
 
-        // The Relative overlay: how many cars ahead and behind
-        if (id == RelativeId)
+        // The overlay's own options (cars ahead and behind, cars per class, range)
+        if (OptionsFor(id) is { Length: > 0 } options)
         {
             var rows = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
-            ComboBox Counts(Action<CollectorSettings, int> save)
+            foreach (var option in options)
             {
-                var combo = new ComboBox { Style = (Style)FindResource("Combo"), Width = 56, Margin = new Thickness(8, 0, 16, 0) };
-                for (var n = 1; n <= 6; n++)
-                    combo.Items.Add(n);
+                var combo = new ComboBox { Style = (Style)FindResource("Combo"), Width = 60, Margin = new Thickness(8, 0, 16, 0) };
+                foreach (var value in option.Values)
+                    combo.Items.Add(value);
                 combo.SelectionChanged += (_, _) =>
                 {
-                    if (_fillingOverlayCards || combo.SelectedItem is not int count)
+                    if (_fillingOverlayCards || combo.SelectedItem is not int value)
                         return;
                     var settings = CollectorSettings.Load();
-                    save(settings, count);
+                    option.Set(settings, value);
                     settings.Save();
-                    if (_overlays.Get(RelativeId) is RelativeWindow window)
-                        window.SetRows(settings.RelativeAhead, settings.RelativeBehind);
+                    ApplyOverlayOptions(settings);
                 };
-                return combo;
+                option.Combo = combo;
+                card.Options.Add(option);
+                rows.Children.Add(option.Label);
+                rows.Children.Add(combo);
             }
-            card.AheadLabel = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-            card.Ahead = Counts((s, n) => s.RelativeAhead = n);
-            card.BehindLabel = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-            card.Behind = Counts((s, n) => s.RelativeBehind = n);
-            rows.Children.Add(card.AheadLabel);
-            rows.Children.Add(card.Ahead);
-            rows.Children.Add(card.BehindLabel);
-            rows.Children.Add(card.Behind);
             body.Children.Add(rows);
         }
 
@@ -282,12 +320,11 @@ public partial class MainWindow
                 card.OpacityLabel.Text = T("overlays.opacity");
                 card.Opacity.Value = Math.Round(Math.Clamp(placement.Opacity ?? card.Kind.DefaultOpacity, OverlayManager.MinOpacity, 1) * 100);
                 card.OpacityText.Text = $"{card.Opacity.Value:0}%";
-                if (card.Ahead is not null && card.Behind is not null && card.AheadLabel is not null && card.BehindLabel is not null)
+                foreach (var option in card.Options)
                 {
-                    card.AheadLabel.Text = T("overlays.carsAhead");
-                    card.BehindLabel.Text = T("overlays.carsBehind");
-                    card.Ahead.SelectedItem = Math.Clamp(settings.RelativeAhead, 1, 6);
-                    card.Behind.SelectedItem = Math.Clamp(settings.RelativeBehind, 1, 6);
+                    option.Label.Text = T(option.LabelKey);
+                    if (option.Combo is not null)
+                        option.Combo.SelectedItem = Nearest(option.Values, option.Get(settings));
                 }
             }
         }

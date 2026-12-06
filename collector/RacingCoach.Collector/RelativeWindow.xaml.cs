@@ -10,8 +10,8 @@ namespace RacingCoach.Collector;
 
 /// <summary>
 /// The Relative overlay (Manage Overlays): the drivers just ahead of the driver on the road, above them, and just
-/// behind, below, each with their place in class, car number (in the color the Live Racing map gives the car), name,
-/// license and iRating, and how many seconds ahead or behind on the road they are (RelativeTable in collector Core,
+/// behind, below, each with their place in class, car number (in the color the Live Racing map gives the car), country
+/// flag, car maker's logo, name, license class and safety rating, and iRating (DriverBadgeCells), and how many seconds ahead or behind on the road they are (RelativeTable in collector Core,
 /// from iRacing's CarIdxEstTime). A car a lap or more up on the driver is named in orange, one a lap or more down in
 /// blue, as in iRacing's own relative; a car on pit road is faded with a PIT tag; the gap turns pink under half a
 /// second and amber under a second and a half. Updated ten times a second from live telemetry and session info's
@@ -23,7 +23,6 @@ public partial class RelativeWindow : Window
     private const double CloseGap = 0.5;
     private const double NearGap = 1.5;
 
-    private static readonly Dictionary<string, SolidColorBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Brush PlainName = Hex("#F3F4F6");
     private static readonly Brush LapsUpName = Hex("#FF8A65");
     private static readonly Brush LapsDownName = Hex("#6CB8FF");
@@ -151,39 +150,9 @@ public partial class RelativeWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private static SolidColorBrush Hex(string hex)
-    {
-        if (BrushCache.TryGetValue(hex, out var cached))
-            return cached;
-        SolidColorBrush brush;
-        try
-        {
-            brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        }
-        catch (FormatException)
-        {
-            brush = new SolidColorBrush(Colors.Gray);
-        }
-        brush.Freeze();
-        BrushCache[hex] = brush;
-        return brush;
-    }
+    private static SolidColorBrush Hex(string hex) => DriverBadgeViews.Hex(hex);
 
-    // Dark text on a light badge, white on a dark one
-    private static Brush TextOn(Brush background) =>
-        background is SolidColorBrush { Color: var c } && (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 150 ? Hex("#0B1220") : Brushes.White;
-
-    // A license's color by its class letter: R red, D orange, C yellow, B green, A blue, P (Pro) black
-    private static Brush LicenseBrush(string? license) => (license?.Trim().FirstOrDefault() ?? ' ') switch
-    {
-        'R' => Hex("#E0464B"),
-        'D' => Hex("#F28C28"),
-        'C' => Hex("#F5C518"),
-        'B' => Hex("#2EB872"),
-        'A' => Hex("#3B8BFF"),
-        'P' => Hex("#1F2230"),
-        _ => Hex("#3A3F52"),
-    };
+    private static Brush TextOn(Brush background) => DriverBadgeViews.TextOn(background);
 
     /// <summary>One row's elements, made once and updated in place.</summary>
     private sealed class RowView
@@ -210,11 +179,7 @@ public partial class RelativeWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = "PIT", FontSize = 10, FontWeight = FontWeights.Black, Foreground = Hex("#1A1200") },
         };
-        private readonly Border _license = new()
-        {
-            CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1, 7, 1), Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
-        };
-        private readonly TextBlock _licenseText = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
+        private readonly DriverBadgeCells _badges = new();
         private readonly TextBlock _gap = new()
         {
             Width = 64, FontSize = 15, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Consolas"), TextAlignment = TextAlignment.Right,
@@ -225,14 +190,13 @@ public partial class RelativeWindow : Window
         {
             _background = background;
             _badge.Child = _number;
-            _license.Child = _licenseText;
             var grid = new Grid();
-            foreach (var width in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+            foreach (var width in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
             var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             name.Children.Add(_name);
             name.Children.Add(_pit);
-            var cells = new UIElement[] { _stripe, _place, _badge, name, _license, _gap };
+            var cells = new UIElement[] { _stripe, _place, _badge, _badges.Leading, name, _badges.Trailing, _gap };
             for (var i = 0; i < cells.Length; i++)
             {
                 Grid.SetColumn(cells[i], i);
@@ -269,13 +233,7 @@ public partial class RelativeWindow : Window
             _name.Foreground = row.IsPlayer ? Brushes.White : row.LapDelta > 0 ? LapsUpName : row.LapDelta < 0 ? LapsDownName : PlainName;
             _pit.Visibility = row.OnPitRoad ? Visibility.Visible : Visibility.Collapsed;
 
-            var license = driver?.License;
-            var rating = driver?.IRating is { } ir ? (ir / 1000.0).ToString("0.0", culture) + "k" : null;
-            var licenseText = string.Join(" · ", new[] { license, rating }.Where(s => !string.IsNullOrEmpty(s)));
-            _license.Visibility = licenseText.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            _license.Background = LicenseBrush(license);
-            _licenseText.Foreground = TextOn(_license.Background);
-            _licenseText.Text = licenseText;
+            _badges.Show(driver, culture);
 
             if (row.IsPlayer)
             {

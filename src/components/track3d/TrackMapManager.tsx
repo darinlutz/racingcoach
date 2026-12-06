@@ -32,6 +32,7 @@ import {
 import { calibratedLine, lapLine3D, outlineLine, type LapLine3D } from '@/lib/track3d/geometry';
 import type { Track3dServices } from '@/lib/track3d/mapServices';
 import type { DefaultCamera, TrackMapConfig, TrackMapDetail, TrackMapListItem } from '@/lib/track3d/trackMapStore';
+import { DEFAULT_TRACK_CATEGORY, trackCategoriesOf } from '@/lib/trackCategories';
 import { webglAvailable } from './cesiumLoader';
 import type { MapMode } from './providers';
 import Track3DViewer, { type CameraCommand, type GroundPick, type ViewerHandle, type ViewerLine, type ViewerMarker, type ViewerSegment } from './Track3DViewer';
@@ -90,6 +91,8 @@ export default function TrackMapManager({ services }: { services: Track3dService
   const [simulators, setSimulators] = useState<string[]>(['iracing']);
   const [simulator, setSimulator] = useState('iracing');
   const [search, setSearch] = useState('');
+  // The Track Types listed ("Tracks".track_category; a track without one counts as Road Course), any number at once
+  const [types, setTypes] = useState<string[]>([DEFAULT_TRACK_CATEGORY]);
   const [trackId, setTrackId] = useState<number | null>(null);
   const [detail, setDetail] = useState<TrackMapDetail | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -317,9 +320,13 @@ export default function TrackMapManager({ services }: { services: Track3dService
     setPreview(line);
   };
 
+  const typeOf = (tk: TrackMapListItem) => tk.category ?? DEFAULT_TRACK_CATEGORY;
+  const trackTypes = trackCategoriesOf((tracks ?? []).map((tk) => ({ category: typeOf(tk) })));
+  const typeLabel = (value: string) => dictionary.tracks.categories[value] ?? value;
+  const toggleType = (value: string) => setTypes((ts) => (ts.includes(value) ? ts.filter((x) => x !== value) : [...ts, value]));
   const shown = (tracks ?? []).filter((tk) => {
     const q = search.trim().toLowerCase();
-    return !q || tk.name.toLowerCase().includes(q) || tk.trackKey.toLowerCase().includes(q);
+    return types.includes(typeOf(tk)) && (!q || tk.name.toLowerCase().includes(q) || tk.trackKey.toLowerCase().includes(q));
   });
   const number = (x: number, digits = 2) => x.toLocaleString(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale) : '—');
@@ -379,6 +386,23 @@ export default function TrackMapManager({ services }: { services: Track3dService
             </button>
           ))}
         </div>
+        <fieldset>
+          <legend className="mb-1.5 text-xs font-medium text-muted-foreground">{dictionary.tracks.trackType}</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {trackTypes.map((value) => (
+              <label key={value} className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  checked={types.includes(value)}
+                  onChange={() => toggleType(value)}
+                  data-track={`track-map-type-${value}`}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span className="font-semibold">{typeLabel(value)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <label className="relative block">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <input

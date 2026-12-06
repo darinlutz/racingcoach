@@ -11,9 +11,12 @@ import {
   fitTransform,
   identityTransform,
   MAX_POINTS_STORED,
+  MIN_SPAN_SHARE,
+  MIN_SPREAD_RATIO,
   nearestOnPolyline,
   normalizeDeg,
   pointAlong,
+  pointSpread,
   residuals,
   rotatedBy,
   SCALE_RANGE,
@@ -245,7 +248,35 @@ export default function TrackMapManager({ services }: { services: Track3dService
     setMessage(null);
   };
 
-  const problemText = (problems: VerifyProblem[]) => problems.map((p) => t.problems[p]).join(' ');
+  // The problems' text, with the saved calibration's measured figures beside what Verify needs (the same pure
+  // functions the server checks with), so an Admin can see how far off each one is
+  const problemText = (problems: VerifyProblem[]) =>
+    problems
+      .map((p) => {
+        const saved = detail?.config;
+        if (p === 'pointsNotSpread' && saved) {
+          const m = pointSpread(saved.points, outline, { lat: saved.transform.originLat, lon: saved.transform.originLon });
+          if (m)
+            return `${t.problems[p]} ${fmt(t.problemMeasures.spread, {
+              span: number(m.spanShare * 100, 0),
+              spanMin: number(MIN_SPAN_SHARE * 100, 0),
+              ratio: number(m.spreadRatio * 100, 1),
+              ratioMin: number(MIN_SPREAD_RATIO * 100, 0),
+            })}`;
+        }
+        if (p === 'errorTooLarge' && saved) {
+          const r = residuals(saved.points, saved.transform);
+          if (r.rms !== null && r.max !== null)
+            return `${t.problems[p]} ${fmt(t.problemMeasures.error, {
+              rms: number(r.rms, 2),
+              rmsMax: number(VERIFY_MAX_RMS_M, 1),
+              max: number(r.max, 2),
+              maxMax: number(VERIFY_MAX_ERROR_M, 1),
+            })}`;
+        }
+        return t.problems[p];
+      })
+      .join(' ');
 
   const send = async (body: Record<string, unknown>, done: string) => {
     if (!detail || trackId === null) return;

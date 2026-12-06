@@ -27,6 +27,7 @@ import {
   identityTransform,
   nearestOnPolyline,
   pointAlong,
+  pointSpread,
   pointsSpread,
   preciseLinesAllowed,
   residuals,
@@ -250,6 +251,14 @@ test('control points must be spread round the circuit, not clustered or on one l
   assert.equal(pointsSpread(at([0, 5, 10]), outline, SPA), false, 'clustered');
   assert.equal(pointsSpread(at([0, 250, 0]), outline, SPA), false, 'on one line');
   assert.equal(pointsSpread(at([0, 250]), outline, SPA), false, 'too few');
+
+  // The figures behind it, which the Track Map Manager's warning shows
+  assert.equal(pointSpread(at([0, 250]), outline, SPA), null);
+  const line = pointSpread(at([0, 250, 0]), outline, SPA);
+  assert.ok(line.spanShare > 0.4 && line.spreadRatio < 0.01, JSON.stringify(line));
+  const spread = pointSpread(at([0, 160, 330]), outline, SPA);
+  assert.ok(spread.spanShare >= 0.4 && spread.spreadRatio >= 0.1, JSON.stringify(spread));
+  assert.ok(pointSpread(at([0, 5, 10]), outline, SPA).spanShare < 0.4);
 });
 
 test('verification needs 3 spread points within tolerance; status follows verification and enabling', () => {

@@ -623,6 +623,10 @@ export const track3dIt: Track3dText = {
       pointsNotSpread: 'Distribuisci i punti di controllo lungo il circuito, non in una sola zona né lungo una linea.',
       errorTooLarge: 'L’errore nei punti di controllo supera la tolleranza: regola l’allineamento o i punti.',
     },
+    problemMeasures: {
+      spread: 'Distanza massima: {span}% della dimensione del circuito (serve {spanMin}%). Larghezza rispetto alla loro linea principale: {ratio}% della loro lunghezza (serve {ratioMin}%).',
+      error: 'RMS {rms} m (al massimo {rmsMax} m); punto peggiore {max} m (al massimo {maxMax} m).',
+    },
     actions: {
       save: 'Salva',
       discard: 'Annulla le modifiche',

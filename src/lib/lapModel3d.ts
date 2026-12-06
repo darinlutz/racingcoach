@@ -228,7 +228,7 @@ export function poseAt(line: ModelLine, f: number): CarPose {
 }
 
 // The four wheels' centers and orientations for a car pose (the front ones steered)
-export function wheelsOf(pose: CarPose) {
+export function wheelsOf(pose: Pick<CarPose, 'position' | 'yaw' | 'pitch' | 'steer'>) {
   const [yaw, pitch] = [pose.yaw / DEGREES, -pose.pitch / DEGREES];
   return WHEELS.map(({ x, y, front }) => {
     // Pitch the offset (nose up is positive here), then turn it to the car's heading

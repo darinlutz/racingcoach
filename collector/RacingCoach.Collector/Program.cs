@@ -137,6 +137,8 @@ namespace RacingCoach.Collector;
     // Driver Radio (DriverRadio.cs): the car transmitting on iRacing's radio, the driver's own while they hold its button
     TelemetryVar.RadioTransmitCarIdx,
     TelemetryVar.PlayerCarIdx,
+    // The spotter's cars beside the driver, for the Radar overlay
+    TelemetryVar.CarLeftRight,
     // the in-car brake bias adjustment, for the Setup Engineer (LiveRacing.cs; null in cars without one)
     TelemetryVar.dcBrakeBias,
     // the fitted tire compound and the one picked for the next stop (indexes into session info's DriverTires), for

@@ -55,7 +55,7 @@ internal sealed class DriverRadio : IDisposable
     private DateTime _sampleAt = DateTime.MinValue;
     private WheelButton? _button;
     // Set Wheel Button: waiting for any controller button to be pressed, with what was held when it started
-    private Dictionary<PedalDevice, int[]>? _picking;
+    private bool _picking;
     private Action<WheelButton?>? _picked;
     private DateTime _pickUntil;
 
@@ -84,9 +84,14 @@ internal sealed class DriverRadio : IDisposable
     /// on the Driver Radio thread.</summary>
     public void PickButton(Action<WheelButton?> picked)
     {
+        var controllers = WheelButtons.StartPicking();
+        _log(controllers.Count == 0
+            ? "Driver Radio: no game controllers with buttons were found. Check the wheel is connected and shows in Windows' Game Controllers (joy.cpl)."
+            : $"Driver Radio: press the wheel button to use (10 s). Controllers: {string.Join(", ", controllers.Select(c => $"{c.Name} ({c.Buttons} buttons)"))}.",
+            controllers.Count == 0);
         lock (_lock)
         {
-            _picking = WheelButtons.Snapshot();
+            _picking = true;
             _picked = picked;
             _pickUntil = DateTime.UtcNow.AddSeconds(10);
         }
@@ -192,19 +197,19 @@ internal sealed class DriverRadio : IDisposable
     // Set Wheel Button: true while it's waiting for a button
     private bool Picking()
     {
-        Dictionary<PedalDevice, int[]>? before;
         lock (_lock)
-            before = _picking;
-        if (before is null)
-            return false;
-        var pressed = WheelButtons.NewlyPressed(before);
+        {
+            if (!_picking)
+                return false;
+        }
+        var pressed = WheelButtons.NewlyPressed();
         if (pressed is null && DateTime.UtcNow < _pickUntil)
             return true;
         Action<WheelButton?>? picked;
         lock (_lock)
         {
             picked = _picked;
-            _picking = null;
+            _picking = false;
             _picked = null;
         }
         picked?.Invoke(pressed);

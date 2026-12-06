@@ -179,6 +179,7 @@ internal sealed class CollectorEngine
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
+        Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
         MicRecorder.DeviceName = settings.Microphone;
         Radio = new DriverRadio(() => Api, _coach.SessionLaps, Log, settings.RadioButton);
         Voice.UseSite(() => Api, () => Language, message => Log(message)); // speech in the user's coach voice
@@ -850,6 +851,8 @@ internal sealed class CollectorEngine
                 string.IsNullOrWhiteSpace(weekend?.TrackWeatherType) ? null : weekend.TrackWeatherType.Trim());
             Live.SetField(weekend?.SubSessionID ?? 0, driverIdx, FieldDrivers(session));
             Live.SetEstimatedLap(session.DriverInfo?.DriverCarEstLapTime);
+            Live.SetOverlaySession(weekend?.WeekendOptions?.IncidentLimit?.ToString(),
+                BrakeBeeps.IRacingLengthFeet(weekend?.TrackLength) is > 0 and var lengthFeet ? lengthFeet * 0.3048 : null);
             Live.SetSetup(session.DriverInfo?.DriverSetupName, session.DriverInfo?.DriverSetupLoadTypeName,
                 session.DriverInfo?.DriverSetupIsModified is { } modified ? modified != 0 : null,
                 session.DriverInfo?.DriverSetupPassedTech,
@@ -970,6 +973,7 @@ internal sealed class CollectorEngine
                 d.CarClassColor > 0 ? $"#{d.CarClassColor & 0xFFFFFF:x6}" : null,
                 d.IRating > 0 ? d.IRating : null,
                 string.IsNullOrWhiteSpace(d.LicString) ? null : d.LicString.Trim(),
-                string.IsNullOrWhiteSpace(d.FlairName) ? null : d.FlairName.Trim()))
+                string.IsNullOrWhiteSpace(d.FlairName) ? null : d.FlairName.Trim(),
+                string.IsNullOrWhiteSpace(d.CarPath) ? null : d.CarPath.Trim()))
             .ToList() ?? [];
 }

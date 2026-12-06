@@ -29,6 +29,16 @@ internal sealed class PedalDevice : IDisposable
     private Thread? _thread;
     private volatile bool _stopping;
     private volatile bool _failed;
+    private volatile bool _hasReport;
+
+    /// <summary>True once the first report has arrived, so the buttons' state is known.</summary>
+    public bool HasReport => _hasReport;
+
+    /// <summary>The highest button number the device has.</summary>
+    public int MaxButtonNumber => _buttons.Length - 1;
+
+    /// <summary>How many buttons the device has.</summary>
+    public int ButtonCount => _buttonRanges.Sum(r => r.Last - r.First + 1);
 
     private PedalDevice(string name, int vendorId, int productId, SafeFileHandle handle, IntPtr preparsed, int reportLength,
         List<PedalAxis> axes, List<ButtonRange> buttonRanges)
@@ -114,6 +124,7 @@ internal sealed class PedalDevice : IDisposable
                 }
                 if (_buttonRanges.Count > 0)
                     ReadButtons(report, read);
+                _hasReport = true;
             }
         }
         finally
@@ -203,9 +214,7 @@ internal sealed class PedalDevice : IDisposable
         var keep = false;
         try
         {
-            if (Native.HidP_GetCaps(preparsed, out var caps) != Native.HIDP_STATUS_SUCCESS
-                || caps.UsagePage != Native.GenericDesktop
-                || caps.Usage is not (Native.Joystick or Native.Gamepad or Native.MultiAxisController))
+            if (Native.HidP_GetCaps(preparsed, out var caps) != Native.HIDP_STATUS_SUCCESS || !IsGameController(caps))
                 return null;
 
             var count = caps.NumberInputValueCaps;
@@ -261,6 +270,17 @@ internal sealed class PedalDevice : IDisposable
 
     private const int MaxButton = 1024;
 
+    // Joysticks, gamepads and multi-axis controllers, and the wheels, wheel rims and button plates that call
+    // themselves a Simulation Controls (e.g. an Automobile Simulation Device) or Game Controls device instead; never
+    // keyboards, mice or system controls (which mostly refuse to open anyway)
+    private static bool IsGameController(Native.HIDP_CAPS caps) =>
+        caps.UsagePage switch
+        {
+            Native.GenericDesktop => caps.Usage is Native.Joystick or Native.Gamepad or Native.MultiAxisController,
+            Native.SimulationControls or Native.GameControls => true,
+            _ => false,
+        };
+
     // A run of buttons (Button page usages) in one report and collection
     private sealed record ButtonRange(byte ReportId, ushort LinkCollection, int First, int Last);
 
@@ -280,6 +300,8 @@ internal sealed class PedalDevice : IDisposable
         public const ushort Gamepad = 0x05;
         public const ushort MultiAxisController = 0x08;
         public const ushort ButtonPage = 0x09;
+        public const ushort SimulationControls = 0x02;
+        public const ushort GameControls = 0x05;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct HIDD_ATTRIBUTES

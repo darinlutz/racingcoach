@@ -48,6 +48,19 @@ export function outlinePlausible(points: LatLon[], trackLengthFeet: number | nul
   return distanceFeet(center, location) <= trackLengthFeet;
 }
 
+// Whether an outline's altitudes (m, one per point, evenly spaced round the lap) can be the track's: all there, on
+// earth's surface, no more than MAX_ALTITUDE_SPAN from lowest to highest (the Nordschleife's is about 300 m), and no
+// steeper between neighbours than MAX_GRADE (with a little allowance for noise in Alt)
+const MAX_ALTITUDE_SPAN = 500; // m
+const MAX_GRADE = 0.3;
+const ALTITUDE_NOISE = 1; // m
+export function altitudesPlausible(alts: number[], trackLengthFeet: number | null): boolean {
+  if (!trackLengthFeet || alts.length < 10 || !alts.every((a) => Number.isFinite(a) && a > -500 && a < 6000)) return false;
+  if (Math.max(...alts) - Math.min(...alts) > MAX_ALTITUDE_SPAN) return false;
+  const spacing = (trackLengthFeet * 0.3048) / alts.length;
+  return alts.every((a, i) => Math.abs(alts[(i + 1) % alts.length] - a) <= spacing * MAX_GRADE + ALTITUDE_NOISE);
+}
+
 export type Bounds = { south: number; west: number; north: number; east: number };
 
 // Whether a lap's extent fits the track: its diagonal no more than half the track's length (and a little), and near

@@ -331,7 +331,14 @@ export default function LapDataTabs({
 
   return (
     <div className="rounded-lg border border-border bg-secondary/40">
-      <div role="tablist" aria-label={t.tireDataLabel} className="flex flex-wrap gap-2 px-4 pt-3 border-b border-border">
+      {/* On large screens the tabs stick under Lap Compare's pinned focus areas and playback (its
+          --lap-compare-header) while this section scrolls by, and go back to their place when it's scrolled away */}
+      <div
+        role="tablist"
+        aria-label={t.tireDataLabel}
+        data-testid="lap-data-tabs"
+        className="flex flex-wrap gap-2 px-4 pt-3 border-b border-border lg:sticky lg:top-[var(--lap-compare-header,0px)] lg:z-20 lg:rounded-t-lg lg:bg-secondary"
+      >
         {TABS.map((key) => (
           <button
             key={key}

@@ -39,4 +39,41 @@ public class CarDamageTests
         Assert.True(reading.Damaged);
         Assert.False(CarDamage.FromAcc(new AccCarDamage(0, 0, 0, 0, float.NaN)).Damaged);
     }
+
+    [Fact]
+    public void IRacingDamageVariablesFoundByName()
+    {
+        Assert.True(CarDamage.IsDamageVariable("FrontDamage"));
+        Assert.True(CarDamage.IsDamageVariable("PlayerCarDamageRear"));
+        Assert.False(CarDamage.IsDamageVariable("CarIdxDamage"));
+        Assert.False(CarDamage.IsDamageVariable("PitRepairLeft"));
+        Assert.False(CarDamage.IsDamageVariable("dcDamageMode"));
+    }
+
+    [Fact]
+    public void IRacingDamageVariablesPlacedByTheirNames()
+    {
+        var areas = CarDamage.AreasFromIRacing(new Dictionary<string, object?>
+        {
+            ["FrontDamage"] = 0.4f,
+            ["RearDamage"] = 0f,
+            ["LRDamage"] = new[] { 0f, 0.2f },
+            ["EngineDamage"] = false,
+        });
+        Assert.Equal(new CarDamageAreas(true, true, true, false, false), areas);
+        Assert.Null(CarDamage.AreasFromIRacing(new Dictionary<string, object?> { ["FrontDamage"] = null }));
+        Assert.Equal(new CarDamageAreas(false, false, false, false, true),
+            CarDamage.AreasFromIRacing(new Dictionary<string, object?> { ["Damage"] = 1 }));
+    }
+
+    [Fact]
+    public void IRacingAreasWithRepairTimes()
+    {
+        var reading = CarDamage.FromIRacing(12f, 0f, false, new CarDamageAreas(true, false, false, false, false))!;
+        Assert.True(reading.Damaged);
+        Assert.True(reading.Areas!.Front);
+        // repairs to make but no area named still counts as damaged
+        Assert.True(CarDamage.FromIRacing(12f, 0f, false, new CarDamageAreas(false, false, false, false, false))!.Damaged);
+        Assert.NotNull(CarDamage.FromIRacing(null, null, false, new CarDamageAreas(false, true, false, false, false)));
+    }
 }

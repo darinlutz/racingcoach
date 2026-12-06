@@ -630,9 +630,10 @@ public partial class MainWindow : Window
             DamageText.Text = T("main.damageNa");
         else if (!damaged)
             DamageText.Text = T("main.damageNone");
-        else if (damage.Areas is { } a)
+        else if (damage.Areas is { Any: true } a)
         {
-            DamageText.Text = T("main.damaged");
+            // iRacing's damage variables give the areas, its repair time how bad
+            DamageText.Text = (damage.RepairSeconds ?? 0) > 0 ? T("main.damageRepair", damage.RepairSeconds!.Value) : T("main.damaged");
             detail = string.Join(", ", new[] { (a.Front, "main.damageFront"), (a.Rear, "main.damageRear"), (a.Left, "main.damageLeft"), (a.Right, "main.damageRight"), (a.Centre, "main.damageCentre") }
                 .Where(x => x.Item1).Select(x => T(x.Item2)));
         }

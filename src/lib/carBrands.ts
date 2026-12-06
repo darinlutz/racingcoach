@@ -36,8 +36,9 @@ const MERCEDES_PATH =
 
 const icon = (si: { title: string; path: string }): CarBrand => ({ name: si.title, path: si.path });
 
-// Checked in order; the words are matched whole, ignoring case and accents
-const BRANDS: [RegExp, CarBrand][] = [
+// Checked in order; the words are matched whole, ignoring case and accents. scripts/exportCollectorBadges.mjs copies
+// them, and the logos, into the collector (DriverBadgesData.g.cs, Assets/Makers) for its Relative and Standings overlays
+export const BRANDS: [RegExp, CarBrand][] = [
   [/\b(mercedes|amg)\b/, { name: 'Mercedes-Benz', path: MERCEDES_PATH }],
   [/\bporsche\b/, icon(siPorsche)],
   [/\bmclaren\b/, icon(siMclaren)],

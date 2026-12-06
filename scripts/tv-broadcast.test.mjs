@@ -180,6 +180,11 @@ describe('tires, fuel and the weather radar', () => {
     assert.deepEqual(acc.areas, ['rear', 'right']);
     assert.equal(acc.damaged, true);
     assert.equal(damageStatus({ areas: { front: false, rear: false, left: false, right: false, centre: false } }).damaged, false);
+    // iRacing's damage variables (collector 1.116.0): the front hit, with its repair time
+    const iracing = damageStatus({ repairSeconds: 30, optionalRepairSeconds: 0, areas: { front: true, rear: false, left: false, right: false, centre: false } });
+    assert.deepEqual(iracing.areas, ['front']);
+    assert.equal(iracing.repairSeconds, 30);
+    assert.equal(damageStatus({ repairSeconds: 12, areas: { front: false, rear: false, left: false, right: false, centre: false } }).damaged, true);
     // nothing reported
     assert.equal(damageStatus(null), null);
     assert.equal(damageStatus({}), null);

@@ -12,7 +12,8 @@ import type { Units } from '@/lib/units';
 // size) and the Live Racing page: the fitted compound as a tire in its color, and a fuel gauge with the laps and the
 // driving time the fuel left lasts (src/lib/liveCarStatus.ts). lapsNeeded, the laps left in the session, lights the
 // gauge's warning when the fuel won't reach the end. Under them (beside them on the TV) the car's damage
-// (CarDamageDiagram): the areas hit shaded red, or, as iRacing doesn't say where, its repair time.
+// (CarDamageDiagram): the areas hit shaded red (ACC's, or iRacing's damage variables'), with iRacing's repair time,
+// or only the repair time when iRacing doesn't say where.
 
 const LETTERS: Record<TireKind, string> = { soft: 'S', medium: 'M', hard: 'H', dry: 'D', intermediate: 'I', wet: 'W', unknown: '?' };
 const LITERS_PER_GALLON = 3.78541;
@@ -48,14 +49,14 @@ export default function DriverCarStatus({
     ? w.damageNotReported
     : !damage.damaged
       ? w.damageNone
-      : damage.areas
+      : damage.areas?.length && !((damage.repairSeconds ?? 0) > 0)
         ? w.damaged
         : (damage.repairSeconds ?? 0) > 0
           ? fmt(w.damageRepair, { s: seconds(damage.repairSeconds!) })
           : fmt(w.damageOptionalOnly, { s: seconds(damage.optionalRepairSeconds ?? 0) });
   const damageDetail = !damage?.damaged
     ? null
-    : damage.areas
+    : damage.areas?.length
       ? damage.areas.map((area) => w.damageAreas[area]).join(', ')
       : [(damage.repairSeconds ?? 0) > 0 && (damage.optionalRepairSeconds ?? 0) > 0 ? fmt(w.damageOptional, { s: seconds(damage.optionalRepairSeconds!) }) : null, w.damageWhereUnknown]
           .filter(Boolean)

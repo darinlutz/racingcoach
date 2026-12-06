@@ -77,11 +77,52 @@ export function streamDeckAppName(key: StreamDeckKey): string {
   return `${n} ${key.title.replace(/[/:]/g, '-')}`;
 }
 
-// The AppleScript of a button app: runs the command with no Terminal window. RC_LIGHTING_BUTTON=1 makes a failure a
-// macOS notification (there's no window to print it in); --notify does the same for the answer. Every argument is
-// quoted for the shell, then the whole command for AppleScript, so a zone or scene id can never become a second command
-export function streamDeckAppleScript(commandPath: string, args: string[]): string {
-  const shell = 'RC_LIGHTING_BUTTON=1 ' + [commandPath, ...args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
-  const applescript = shell.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return `try\n  do shell script "${applescript}"\nend try\n`;
+// The button app's bundle identifier, by position, e.g. app.racingcoach.lighting.button.07: the same app each time the
+// buttons are made again, so macOS keeps what was allowed
+export function streamDeckBundleId(key: StreamDeckKey): string {
+  return `app.racingcoach.lighting.button.${String(key.row * STREAM_DECK_COLS + key.col + 1).padStart(2, '0')}`;
+}
+
+// The AppleScript of a button app. It runs no Node and nothing from the repository, which may be in ~/Desktop or
+// ~/Documents, folders macOS asks each app's permission for: curl gives the command to the running agent's local API
+// (POST /command), the local token going to curl on its standard input, never in a command line. A failure is always
+// a macOS notification (there's no window to print it in), and the answer is too for keys with --notify. Every
+// argument is JSON, then quoted for the shell, then the whole command for AppleScript, so a zone or scene id can never
+// become a second command.
+export function streamDeckAppleScript(args: string[], local: { port: number; tokenFile: string }): string {
+  const sh = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
+  const as = (text: string) => `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  const token = `"$(/bin/cat ${sh(local.tokenFile)})"`;
+  const base = `http://127.0.0.1:${local.port}`;
+  const notifyAnswer = args.includes('--notify');
+  const command = args.filter((a) => a !== '--notify');
+  const notice = (text: string) => `display notification ${text} with title "RacingCoach Lighting"`;
+  const notRunning = notice(as("The lighting agent isn't running (racingcoach-lighting run, or its LaunchAgent)."));
+
+  if (command[0] === 'ui') {
+    return ['try', `  do shell script ${as(`/usr/bin/open ${base}/#token=${token}`)}`, 'on error', `  ${notRunning}`, 'end try', ''].join('\n');
+  }
+  const shell = [
+    `printf 'header = "Authorization: Bearer %s"\\n' ${token} |`,
+    `/usr/bin/curl -sS --max-time 8 -K - -H 'Content-Type: application/json'`,
+    `--data-binary ${sh(JSON.stringify({ args: command }))}`,
+    `-w '\\n%{http_code}' ${sh(`${base}/command`)}`,
+  ].join(' ');
+  return [
+    'try',
+    `  set answer to do shell script ${as(shell)}`,
+    'on error',
+    `  ${notRunning}`,
+    '  return',
+    'end try',
+    'set code to last paragraph of answer',
+    'set message to ""',
+    'if (count of paragraphs of answer) > 1 then set message to paragraph 1 of answer',
+    'if code is not "200" then',
+    '  if message is "" then set message to "The lighting agent answered " & code',
+    `  ${notice('message')}`,
+    ...(notifyAnswer ? ['else', `  ${notice('message')}`] : []),
+    'end if',
+    '',
+  ].join('\n');
 }

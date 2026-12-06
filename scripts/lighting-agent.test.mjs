@@ -23,7 +23,7 @@ const { LightingRuntime } = await import('../lighting-agent/lib/runtime.ts');
 const { startLocalApi, hexColor } = await import('../lighting-agent/lib/localApi.ts');
 const { backoffMs } = await import('../lighting-agent/lib/site.ts');
 const { keyIconPng, KEY_ICON_SIZE } = await import('../lighting-agent/lib/keyIcon.ts');
-const { streamDeckLayout, streamDeckAppName, streamDeckAppleScript, FLAG_TESTS, STREAM_DECK_ROWS, STREAM_DECK_COLS } = await import('../src/lib/lighting/streamDeckLayout.ts');
+const { streamDeckLayout, streamDeckAppName, streamDeckAppleScript, streamDeckBundleId, FLAG_TESTS, STREAM_DECK_ROWS, STREAM_DECK_COLS } = await import('../src/lib/lighting/streamDeckLayout.ts');
 const { inflateSync } = await import('node:zlib');
 
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -400,10 +400,27 @@ describe('the Stream Deck profile', () => {
   });
 
   test('the button app’s script can’t be made to run anything else', () => {
-    const script = streamDeckAppleScript('/Users/me/rc/bin/racingcoach-lighting', ['zone', `x'; rm -rf ~; echo "`, 'toggle']);
-    // Shell quoting first ('\'' ends, escapes and reopens a quote), then AppleScript's (\ and " escaped)
-    const line = String.raw`  do shell script "RC_LIGHTING_BUTTON=1 '/Users/me/rc/bin/racingcoach-lighting' 'zone' 'x'\\''; rm -rf ~; echo \"' 'toggle'"`;
-    assert.equal(script, `try\n${line}\nend try\n`);
+    const script = streamDeckAppleScript(['zone', `x'; rm -rf ~; echo "`, 'toggle'], { port: 8750, tokenFile: "/Users/me/Library/Application Support/RacingCoachLighting/local-token" });
+    // The arguments go as JSON in one shell-quoted argument ('\'' ends, escapes and reopens a quote), then AppleScript's
+    // quoting (\ and " escaped)
+    assert.ok(script.includes(String.raw`--data-binary '{\"args\":[\"zone\",\"x'\\''; rm -rf ~; echo \\\"\",\"toggle\"]}'`), script);
+    assert.equal(script.split('do shell script').length, 2, 'one shell command');
+  });
+
+  test('the button app never runs the repository’s code, nor puts the token on a command line', () => {
+    const local = { port: 8750, tokenFile: '/Users/me/Library/Application Support/RacingCoachLighting/local-token' };
+    for (const key of keys) {
+      const script = streamDeckAppleScript(key.args, local);
+      assert.ok(!/racingcoach-lighting'|agent\.ts|node/.test(script.replace(/\(racingcoach-lighting run/g, '')), key.title);
+      if (key.args[0] !== 'ui') {
+        assert.match(script, /printf 'header = \\"Authorization: Bearer %s\\"\\\\n' \\"\$\(\/bin\/cat '[^']+local-token'\)\\" \| \/usr\/bin\/curl -sS --max-time 8 -K - /, key.title);
+        assert.match(script, /'http:\/\/127\.0\.0\.1:8750\/command'/);
+        assert.equal(script.includes('else\n  display notification message'), key.args.includes('--notify'), key.title);
+        assert.ok(!script.includes('--notify'), 'the flag isn’t sent');
+      }
+    }
+    assert.deepEqual(new Set(keys.map(streamDeckBundleId)).size, 32);
+    assert.equal(streamDeckBundleId(keys[6]), 'app.racingcoach.lighting.button.07');
   });
 
   test('key icons are 144x144 PNGs in the key’s color', () => {
@@ -462,6 +479,24 @@ describe('the local API', () => {
     assert.deepEqual(await pit.json(), { ok: true, active: true, ruleEnabled: true });
     assert.equal((await call('/color', { method: 'POST', headers: auth, body: JSON.stringify({ color: 'FFB400' }) })).status, 200);
     assert.equal((await call('/color', { method: 'POST', headers: auth, body: JSON.stringify({ color: 'amber' }) })).status, 400);
+  });
+
+  test('a whole command, as the button apps send it', async () => {
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const command = async (args, headers = auth) => {
+      const res = await call('/command', { method: 'POST', headers, body: JSON.stringify({ args }) });
+      return [res.status, await res.text()];
+    };
+    assert.deepEqual(await command(['scene', 'garage']), [200, 'Scene garage']);
+    assert.deepEqual(await command(['color', 'ffb400']), [200, 'Color FFB400']);
+    assert.deepEqual(await command(['test', 'pit-limiter', 'on']), [200, 'Test pit limiter on']);
+    assert.deepEqual(await command(['test', 'pit-limiter', 'off']), [200, 'Test pit limiter off']);
+    assert.match((await command(['status']))[1], /^Manual · scene garage · \d+% · site /);
+    assert.deepEqual(await command(['scene', 'nope']), [400, 'No such scene']);
+    assert.deepEqual(await command(['color', 'blue']), [400, 'color RRGGBB[WW]']);
+    assert.deepEqual(await command(['pair']), [400, 'Unknown command pair'], 'only the lighting commands');
+    assert.deepEqual(await command(['ui']), [400, 'Unknown command ui']);
+    assert.equal((await command(['status'], { 'Content-Type': 'application/json' }))[0], 401);
   });
 
   test('colors', () => {

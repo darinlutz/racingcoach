@@ -28,13 +28,14 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LIGHTING_COMMANDS, runLightingCommand, statusLine, type AgentStatus } from './lib/commands.ts';
 import { keyIconPng } from './lib/keyIcon.ts';
-import { LOCAL_PORT, hexColor, startLocalApi } from './lib/localApi.ts';
+import { LOCAL_PORT, startLocalApi } from './lib/localApi.ts';
 import { deleteDeviceToken, homeDir, isMac, localToken, logDir, makeLogger, readDeviceToken, readJson } from './lib/platform.ts';
 import { MockProvider } from './lib/providers.ts';
 import { cacheConfig, LightingRuntime, loadConfig } from './lib/runtime.ts';
 import { defaultConfig, parseLightingConfig, type LightingConfig, type Zone } from '../src/lib/lighting/model.ts';
-import { FLAG_TESTS, streamDeckAppleScript, streamDeckAppName, streamDeckLayout } from '../src/lib/lighting/streamDeckLayout.ts';
+import { streamDeckAppleScript, streamDeckAppName, streamDeckBundleId, streamDeckLayout } from '../src/lib/lighting/streamDeckLayout.ts';
 import { pairDevice, SiteConnection } from './lib/site.ts';
 import { WledProvider } from './lib/wled.ts';
 
@@ -73,7 +74,9 @@ async function installButtons(dir: string, print: (text: string) => void) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, 'Icons'), { recursive: true });
   writeFileSync(join(dir, BUTTONS_MARKER), `Made by racingcoach-lighting streamdeck install; removed by streamdeck uninstall\n`);
-  const commandPath = join(import.meta.dirname, 'bin', 'racingcoach-lighting');
+  // The apps talk to the running agent, never run this folder's code (which may be in ~/Desktop, see streamDeckAppleScript)
+  localToken();
+  const local = { port: LOCAL_PORT, tokenFile: join(homeDir(), 'local-token') };
   const keys = streamDeckLayout(await zonesForButtons());
   const work = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
   const lines: string[] = [];
@@ -82,10 +85,14 @@ async function installButtons(dir: string, print: (text: string) => void) {
       const name = streamDeckAppName(key);
       const app = join(dir, `${name}.app`);
       const script = join(work, `${name}.applescript`);
-      writeFileSync(script, streamDeckAppleScript(commandPath, key.args));
+      writeFileSync(script, streamDeckAppleScript(key.args, local));
       execFileSync('/usr/bin/osacompile', ['-o', app, script]);
-      // No Dock icon while it runs; editing Info.plist breaks the applet's signature, so it's signed again (ad hoc)
-      execFileSync('/usr/bin/plutil', ['-replace', 'LSUIElement', '-bool', 'YES', join(app, 'Contents', 'Info.plist')]);
+      // No Dock icon while it runs, and a bundle identifier of its own so macOS remembers what it allowed the app (its
+      // notifications) rather than asking again as "applet"; editing Info.plist breaks the applet's signature, so it's
+      // signed again (ad hoc)
+      const plist = join(app, 'Contents', 'Info.plist');
+      execFileSync('/usr/bin/plutil', ['-replace', 'LSUIElement', '-bool', 'YES', plist]);
+      execFileSync('/usr/bin/plutil', ['-replace', 'CFBundleIdentifier', '-string', streamDeckBundleId(key), plist]);
       execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', app], { stdio: 'ignore' });
       writeFileSync(join(dir, 'Icons', `${name}.png`), keyIconPng(key.icon));
       lines.push(`Row ${key.row + 1}, key ${key.col + 1}: ${key.title.padEnd(22)} ${name}.app   racingcoach-lighting ${key.args.join(' ')}`);
@@ -101,32 +108,6 @@ async function installButtons(dir: string, print: (text: string) => void) {
 
 function printLayout(zones: Pick<Zone, 'id' | 'name'>[], print: (text: string) => void) {
   for (const key of streamDeckLayout(zones)) print(`Row ${key.row + 1}, key ${key.col + 1}: ${key.title.padEnd(22)} racingcoach-lighting ${key.args.join(' ')}`);
-}
-
-type Status = {
-  mode: string;
-  scene: string;
-  allOff: boolean;
-  masterBrightness: number;
-  site: string;
-  telemetryFresh: boolean;
-  activeOverride: string | null;
-  controllers: { id: string; online: boolean }[];
-};
-
-// One line for a notification: mode, scene, override, brightness, site, controllers
-function statusLine(s: Status): string {
-  const online = s.controllers.filter((c) => c.online).length;
-  return [
-    s.mode[0] + s.mode.slice(1).toLowerCase(),
-    s.allOff ? 'all off' : `scene ${s.scene}`,
-    s.activeOverride ? `event ${s.activeOverride}` : null,
-    `${Math.round(s.masterBrightness * 100)}%`,
-    `site ${s.site}`,
-    `${online}/${s.controllers.length} controllers online`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 }
 
 async function local(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
@@ -224,21 +205,6 @@ function run(mock: boolean) {
   process.on('SIGTERM', shutdown);
 }
 
-function zoneChange(action: string | undefined, value: string | undefined): Record<string, unknown> {
-  if (action === 'toggle') return { toggle: true };
-  if (action === 'on' || action === 'off') return { on: action === 'on' };
-  if (action === 'color' && value && hexColor(value)) return { color: value };
-  if (action === 'brightness' && value && /^\d{1,3}$/.test(value) && Number(value) <= 255) return { brightness: Number(value) };
-  throw new Error('zone <id> toggle|on|off|color RRGGBB[WW]|brightness 0-255');
-}
-
-const onOffToggle = (value: string | undefined) => (value === 'on' ? { active: true } : value === 'off' ? { active: false } : { toggle: true });
-
-function testAnswer(name: string, answer: { active: boolean; ruleEnabled: boolean }, ruleHint: string): string {
-  const text = `Test ${name} ${answer.active ? 'on' : 'off'}`;
-  return answer.ruleEnabled ? text : `${text}, but no enabled rule follows it: turn on the ${ruleHint} rule on the Admin page (Lighting Control > Configuration)`;
-}
-
 async function main() {
   const print = (text: string) => {
     console.log(text);
@@ -267,45 +233,9 @@ async function main() {
       return print('Unpaired. Restart the agent, then run pair to connect it again.');
     }
     case 'status': {
-      const status = (await local('GET', '/status')) as Status;
+      const status = (await local('GET', '/status')) as AgentStatus;
       if (notifyAnswer) notify(statusLine(status));
       return console.log(JSON.stringify(status, null, 2));
-    }
-    case 'color': {
-      if (!args[0] || !hexColor(args[0])) throw new Error('color RRGGBB[WW]');
-      await local('POST', '/color', { color: args[0] });
-      return print(`Color ${args[0].toUpperCase()}`);
-    }
-    case 'scene':
-      if (!args[0]) throw new Error('scene <id>');
-      await local('POST', `/scenes/${encodeURIComponent(args[0])}/activate`, {});
-      return print(`Scene ${args[0]}`);
-    case 'zone':
-      if (!args[0]) throw new Error('zone <id> ...');
-      await local('POST', `/zones/${encodeURIComponent(args[0])}/state`, zoneChange(args[1], args[2]));
-      return print('OK');
-    case 'brightness': {
-      const action = args[0];
-      const answer = (await local(
-        'POST',
-        '/brightness',
-        action === 'increase' || action === 'decrease' ? { action } : /^\d{1,3}$/.test(action ?? '') ? { percent: Number(action) } : {}
-      )) as { masterBrightness: number };
-      return print(`Brightness ${Math.round(answer.masterBrightness * 100)}%`);
-    }
-    case 'mode':
-      await local('POST', '/mode', { mode: args[0] });
-      return print(`Mode ${String(args[0]).toUpperCase()}`);
-    case 'test': {
-      const usage = 'test pit-limiter on|off|toggle, or test flag yellow|red|green|checkered [on|off|toggle]';
-      if (args[0] === 'pit-limiter' && ['on', 'off', 'toggle'].includes(args[1])) {
-        const answer = (await local('POST', '/test/pit-limiter', onOffToggle(args[1]))) as { active: boolean; ruleEnabled: boolean };
-        return print(testAnswer('pit limiter', answer, 'Pit limiter'));
-      }
-      const flag = args[0] === 'flag' ? FLAG_TESTS[args[1] as keyof typeof FLAG_TESTS] : undefined;
-      if (!flag || (args[2] !== undefined && !['on', 'off', 'toggle'].includes(args[2]))) throw new Error(usage);
-      const answer = (await local('POST', '/test/event', { event: flag, ...onOffToggle(args[2]) })) as { active: boolean; ruleEnabled: boolean };
-      return print(testAnswer(`${args[1]} flag`, answer, `${args[1][0].toUpperCase()}${args[1].slice(1)} flag`));
     }
     case 'streamdeck': {
       const dir = args[1] ?? BUTTONS_DIR;
@@ -318,13 +248,6 @@ async function main() {
       }
       throw new Error('streamdeck list|install|uninstall [folder]');
     }
-    case 'all-off':
-    case 'all-on':
-      await local('POST', `/${command}`, {});
-      return print(command === 'all-off' ? 'All off' : 'All on');
-    case 'restore':
-      await local('POST', '/restore', { what: args[0] === 'defaults' ? 'defaults' : 'baseline' });
-      return print(`Restored ${args[0] === 'defaults' ? 'defaults' : 'baseline'}`);
     case 'controllers':
       return print(JSON.stringify(await local('GET', '/controllers'), null, 2));
     case 'controller-test':
@@ -338,6 +261,7 @@ async function main() {
       return;
     }
     default:
+      if ((LIGHTING_COMMANDS as readonly string[]).includes(command)) return print(await runLightingCommand(command, args, local));
       print('RacingCoach Lighting Agent ' + AGENT_VERSION);
       print('Commands: run [--mock], pair, unpair, status, scene, zone, color, brightness, mode, test, all-off, all-on, restore, controllers, controller-test, diagnostics, ui, streamdeck');
       print(`Files: ${homeDir()} (config.json, state.json); log: ${join(logDir(), 'agent.log')}`);

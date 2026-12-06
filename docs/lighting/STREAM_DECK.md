@@ -16,8 +16,11 @@ The agent must be installed and running first (`docs/lighting/MAC_INSTALL.md`, s
    ```
 
    This creates `~/Applications/RacingCoach Lighting Buttons/` with:
-   - 32 small apps, `01 Automatic.app` to `32 Lighting Page.app`. Each is an AppleScript applet that runs its command
-     with no Terminal window and no Dock icon.
+   - 32 small apps, `01 Automatic.app` to `32 Lighting Page.app`. Each is an AppleScript applet that gives its command
+     to the running agent (`curl` to `POST /command` on 127.0.0.1:8750) with no Terminal window and no Dock icon. They
+     run no Node and nothing from the repository, so a repository in `~/Desktop` or `~/Documents` never makes macOS
+     ask whether each app may open that folder. Each has its own bundle identifier
+     (`app.racingcoach.lighting.button.01` to `.32`), so macOS remembers what it allowed it.
    - `Icons/`, with a 144×144 key icon for each key in its color.
    - `Layout.txt`, which says which app goes on which key.
 
@@ -34,7 +37,10 @@ The agent must be installed and running first (`docs/lighting/MAC_INSTALL.md`, s
 4. Press **Status**. A notification shows the mode, scene, any racing event in force, the brightness, the site
    connection and how many controllers are online.
 
-The first time a button app runs, macOS may ask whether to allow it. Allow it once. If a key does nothing, run its
+The first time a button app shows a notification, macOS may ask whether to allow its notifications. Allow it once.
+Apps made before this change ran the command from the repository, and macOS asked each one for the folder it's in:
+run `racingcoach-lighting streamdeck install` again (after restarting the agent, see MAC_INSTALL.md) to replace them;
+the Stream Deck keys keep working, as the apps keep their names. If a key does nothing, run its
 command in Terminal (see `Layout.txt`) to see the error.
 
 To remove the apps, run `racingcoach-lighting streamdeck uninstall`. It only deletes a folder that

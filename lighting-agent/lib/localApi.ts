@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isRgbw, RULE_EVENTS, type Rgbw, type RuleEvent } from '../../src/lib/lighting/model.ts';
+import { LIGHTING_COMMANDS, runLightingCommand, type LocalCall } from './commands.ts';
 import type { LightingProvider } from './providers.ts';
 import type { LightingRuntime } from './runtime.ts';
 import { MODES, type Mode } from './stateMachine.ts';
@@ -73,6 +74,34 @@ export function startLocalApi(runtime: LightingRuntime, token: string, version: 
 
       const input = req.method === 'POST' ? await body(req) : {};
       const segments = path.split('/').filter(Boolean);
+
+      // A whole command, e.g. { args: ['scene', 'race'] }, for the Stream Deck button apps (curl, no Node): answers
+      // the line to show as plain text, on one line, so AppleScript can read it
+      if (req.method === 'POST' && path === '/command') {
+        const args = Array.isArray(input.args) && input.args.every((a) => typeof a === 'string') ? (input.args as string[]) : [];
+        const [command = '', ...rest] = args;
+        const reply = (status: number, text: string) => {
+          res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          res.end(text.replace(/\s+/g, ' ').trim());
+        };
+        if (!(LIGHTING_COMMANDS as readonly string[]).includes(command)) return reply(400, `Unknown command ${command}`.trim());
+        const call: LocalCall = async (method, callPath, data) => {
+          const answer = await fetch(`http://127.0.0.1:${port}${callPath}`, {
+            method,
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: data === undefined ? undefined : JSON.stringify(data),
+            signal: AbortSignal.timeout(5000),
+          });
+          const parsed = (await answer.json()) as { error?: string };
+          if (!answer.ok) throw new Error(parsed.error ?? `HTTP ${answer.status}`);
+          return parsed;
+        };
+        try {
+          return reply(200, await runLightingCommand(command, rest, call));
+        } catch (error) {
+          return reply(400, error instanceof Error ? error.message : 'Bad request');
+        }
+      }
 
       if (req.method === 'GET' && path === '/status') return send(res, 200, { version, ...runtime.status() });
       if (req.method === 'GET' && path === '/zones') return send(res, 200, { zones: runtime.status().zones });

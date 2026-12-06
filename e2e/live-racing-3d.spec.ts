@@ -90,9 +90,9 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await expect(map.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
   // Further out than true size, the caption says how much larger the cars are drawn
   await expect(map).toContainText('real size');
-  // The hill, drawn twice as tall as real by default (the units are the account's, feet by default)
+  // The hill, drawn at real height by default (the units are the account's, feet by default)
   // (smoothing trims the 40 m, 131 ft, peak a little)
-  await expect(map).toContainText(/Hills drawn 2× real height \(1[23]\d ft from lowest to highest\)/);
+  await expect(map).toContainText(/Hills drawn 1× real height \(1[23]\d ft from lowest to highest\)/);
   // Models are asked for by iRacing's car folder, which the collector sends from 1.116.0
   expect(modelLookups.some((url) => url.includes('carKey=ferrari296gt3'))).toBe(true);
   await page.waitForTimeout(1500);
@@ -114,6 +114,8 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
 
   await map.getByRole('button', { name: 'Follow' }).click();
   await expect(map.getByRole('button', { name: 'Follow' })).toHaveAttribute('aria-pressed', 'true');
+  // The chased cars are drawn twice as large again
+  await expect(map).toContainText(/Cars drawn \d+× real size/);
   // The cameras are Overview's, so they go while following
   await expect(map.getByTestId('live-map-3d-cameras')).toHaveCount(0);
   await page.waitForTimeout(1500);

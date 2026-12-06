@@ -623,6 +623,10 @@ export const track3dDe: Track3dText = {
       pointsNotSpread: 'Verteile die Passpunkte über die Strecke, nicht in einem Bereich oder entlang einer Linie.',
       errorTooLarge: 'Der Fehler an den Passpunkten liegt über der Toleranz: passe die Ausrichtung oder die Punkte an.',
     },
+    problemMeasures: {
+      spread: 'Größter Abstand: {span} % der Streckengröße (nötig: {spanMin} %). Breite quer zu ihrer Hauptlinie: {ratio} % ihrer Länge (nötig: {ratioMin} %).',
+      error: 'RMS {rms} m (höchstens {rmsMax} m); schlechtester Punkt {max} m (höchstens {maxMax} m).',
+    },
     actions: {
       save: 'Speichern',
       discard: 'Änderungen verwerfen',

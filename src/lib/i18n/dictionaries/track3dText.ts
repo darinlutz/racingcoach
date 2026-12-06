@@ -622,6 +622,10 @@ export const track3dEn = {
       pointsNotSpread: 'Spread the control points around the circuit, not in one area or along one line.',
       errorTooLarge: 'The error at the control points is over the tolerance: adjust the alignment or the points.',
     },
+    problemMeasures: {
+      spread: 'Farthest apart: {span}% of the track’s size (needs {spanMin}%). Width across their main line: {ratio}% of their length (needs {ratioMin}%).',
+      error: 'RMS {rms} m (needs {rmsMax} m or less); worst point {max} m (needs {maxMax} m or less).',
+    },
     actions: {
       save: 'Save',
       discard: 'Discard changes',

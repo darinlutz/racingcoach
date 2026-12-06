@@ -623,6 +623,10 @@ export const track3dFr: Track3dText = {
       pointsNotSpread: 'Répartissez les points de calage autour du circuit, pas dans une seule zone ni le long d’une ligne.',
       errorTooLarge: 'L’erreur aux points de calage dépasse la tolérance : ajustez l’alignement ou les points.',
     },
+    problemMeasures: {
+      spread: 'Plus grand écart : {span} % de la taille du circuit (il faut {spanMin} %). Largeur par rapport à leur ligne principale : {ratio} % de leur longueur (il faut {ratioMin} %).',
+      error: 'RMS {rms} m ({rmsMax} m au plus) ; pire point {max} m ({maxMax} m au plus).',
+    },
     actions: {
       save: 'Enregistrer',
       discard: 'Annuler les modifications',

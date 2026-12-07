@@ -1,5 +1,5 @@
 import { MAX_LAP_CSV_BYTES, MAX_LAP_GZIP_BYTES } from './lapSizeLimits';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { isUniqueViolation, query, transaction } from './db';
 import { getLapObject, mapLimited, putLapObject, telemetryStorageMode, telemetryStore, type StoredLapObject } from './telemetryStorage';
@@ -7,6 +7,7 @@ import { LAP_COMPRESSION, LAP_CONTENT_TYPE, lapObjectKey, sha256Hex, STORAGE_PRO
 import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { canSeeAllLaps, ROLES } from './roles';
 import { lapCsvTrackLengthFeet, saveTrackLength } from './trackLengths';
+import { sameTrackName } from './lapData';
 import { altitudesPlausible, boundsPlausible, outlineLengthFeet, outlinePlausible } from './trackDataTrust';
 import { lapCsvBounds, saveTrackBounds, saveTrackLocation, trackNeedsBounds, type TrackBounds } from './trackLocations';
 import {
@@ -971,6 +972,53 @@ export async function keepExpiringTrackLines(): Promise<number> {
     await saveTrackShapeFromKeptLines(trackKey);
   }
   return kept;
+}
+
+// The Track Data track a lap file's track name (an Expert Lap's, from its Garage 61 / RacingCoach file name) names,
+// by its track key: the track of that name, ignoring case, punctuation and plurals (sameTrackName), else, for a name
+// with a layout in parentheses Track Data doesn't have (e.g. "Barber Motorsports Park (Full Course)"), the track of
+// that name without a layout of its own (config_name Default or none). Several matches: those with focus areas;
+// still more than one, none, as the file can't say which.
+async function trackKeyForFileTrack(fileTrack: string): Promise<string | null> {
+  const tracks = await query<{ track_name: string; config_name: string | null; track_key: string; areas: boolean }>(
+    `SELECT t.track_name, t.config_name, t.track_key,
+            EXISTS (SELECT 1 FROM racingcoach."TrackFocusAreas" f WHERE f.track_id = t.id) AS areas
+     FROM racingcoach."Tracks" t WHERE t.track_key IS NOT NULL`
+  );
+  const pick = (matches: typeof tracks) => {
+    const withAreas = matches.filter((track) => track.areas);
+    const choice = withAreas.length > 0 ? withAreas : matches;
+    return choice.length === 1 ? choice[0].track_key : null;
+  };
+  const named = tracks.filter((track) => sameTrackName(track.track_name, fileTrack));
+  if (named.length > 0) return pick(named);
+  const base = fileTrack.replace(/\s*\([^)]*\)\s*$/, '');
+  if (base === fileTrack) return null;
+  return pick(
+    tracks.filter(
+      (track) => sameTrackName(track.track_name, base) && (!track.config_name || track.config_name.toLowerCase() === 'default')
+    )
+  );
+}
+
+// Teaches the track an Expert Lap names whatever of its bounds, outline and altitudes it's still missing, from the
+// lap's track positions (a Garage 61 export has Lat/Lon but no altitudes), like a collector lap: only what's missing,
+// and only when it fits the track's length and location. Expert Laps are chosen laps, so it's taken as clean. Answers
+// the track key it found, or null when its name matches no one track. A failure is only logged.
+export async function learnTrackShapeFromExpertLap(fileTrack: string, csv: string): Promise<string | null> {
+  try {
+    await ensureUserSchema();
+    const trackKey = await trackKeyForFileTrack(fileTrack);
+    if (!trackKey) {
+      console.warn(`Expert Lap teaches no track: no one Track Data track is named ${fileTrack}`);
+      return null;
+    }
+    await saveTrackShapeFromLap(trackKey, gzipSync(csv), true);
+    return trackKey;
+  } catch (error) {
+    console.error('Learn track shape from Expert Lap error:', error);
+    return null;
+  }
 }
 
 // Teaches a track still missing its bounds, outline or altitudes from the lines kept from its expired laps: the

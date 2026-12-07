@@ -18,6 +18,10 @@ import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules'
 import { BRAKE_LIGHT_MESH, CAR_BODY_MESH, CAR_DETAIL_MESH, HEADLIGHT_MESH, WHEEL_MESH } from '@/lib/carModel3d';
 import { wheelsOf } from '@/lib/lapModel3d';
 import {
+  AREA_CAMERA_PITCH,
+  AREA_CAMERA_PITCH_RANGE,
+  AREA_CAMERA_SHARE,
+  AREA_CAMERA_SHARE_RANGE,
   areaCamera,
   CAMERA_AREAS,
   cameraArea,
@@ -79,6 +83,25 @@ const GENERIC_PARTS: { id: string; mesh: Mesh; color: (p: Placed) => Rgba; mater
 const OVERVIEW_PITCH = 50;
 // Overview's cameras: Auto Switch (follow the leader round the quarters) or one quarter's camera (0-3)
 type CameraMode = 'auto' | number;
+// The camera bar's Pitch and Area share sliders, kept in the browser
+const PITCH_KEY = 'liveRacing.cameraPitch';
+const SHARE_KEY = 'liveRacing.cameraShare';
+function storedNumber(key: string, fallback: number, { min, max }: { min: number; max: number }): number {
+  try {
+    const stored = window.localStorage.getItem(key);
+    const value = Number(stored);
+    return stored !== null && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function storeNumber(key: string, value: number) {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // private browsing: the slider still works for this visit
+  }
+}
 // How the view glides to a camera's quarter (ms)
 const CAMERA_GLIDE_MS = 2400;
 // Going to one of Cam 1-4, the camera glides from where it stood to the camera's place (glideCamera): no flying up and
@@ -208,6 +231,8 @@ export default function LiveTrackMap3D({
   // it, as deck.gl reports it (keyed by the camera view it's going to, so a new one starts a new glide)
   const [camera, setCamera] = useState<CameraMode | null>(null);
   const [glide, setGlide] = useState<{ key: string; view: MapViewState } | null>(null);
+  const [cameraPitch, setCameraPitch] = useState(() => storedNumber(PITCH_KEY, AREA_CAMERA_PITCH, AREA_CAMERA_PITCH_RANGE));
+  const [cameraShare, setCameraShare] = useState(() => storedNumber(SHARE_KEY, AREA_CAMERA_SHARE, AREA_CAMERA_SHARE_RANGE));
 
   if (!geometry) return <p className="p-4 text-sm text-muted-foreground">{t.needsExactMap}</p>;
   const origin = geometry.origin;
@@ -261,9 +286,15 @@ export default function LiveTrackMap3D({
   // The camera's quarter: the one picked, or with Auto Switch the leader's (the followed car's without a leader)
   const leaderPct = (leaderId ? shown[leaderId] : undefined) ?? (followId ? shown[followId] : undefined) ?? null;
   const cameraQuarter = camera === null ? null : camera === 'auto' ? (leaderPct === null ? null : cameraArea(leaderPct)) : camera;
-  const cameraKey = !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}` : null;
+  const cameraKey = !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}:${cameraPitch}:${cameraShare}` : null;
   const cameraView = (quarter: number): MapViewState => {
-    const cam = areaCamera(geometry, quarter, { width: size?.width || 800, height: size?.height || 600, heightScale: hs });
+    const cam = areaCamera(geometry, quarter, {
+      width: size?.width || 800,
+      height: size?.height || 600,
+      heightScale: hs,
+      pitch: cameraPitch,
+      share: cameraShare,
+    });
     const [longitude, latitude] = toLngLat(origin, cam.center);
     return { longitude, latitude, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, position: [0, 0, cam.height], ...VIEW_LIMITS };
   };
@@ -511,45 +542,86 @@ export default function LiveTrackMap3D({
         <div
           role="group"
           aria-label={t.cameras}
-          className="absolute top-12 right-2 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 shadow"
+          className="absolute top-12 right-2 flex flex-col items-stretch gap-1 rounded-lg border border-border bg-card/90 p-1 shadow"
           data-testid="live-map-3d-cameras"
         >
-          <button
-            type="button"
-            aria-pressed={camera === 'auto'}
-            title={t.autoSwitchHelp}
-            className={`${buttonClass} ${camera === 'auto' ? pressedClass : ''}`}
-            data-track="liveRacing.map3d.autoSwitch"
-            onClick={() => {
-              setCamera(camera === 'auto' ? null : 'auto');
-              setGlide(null);
-            }}
-          >
-            {t.autoSwitch}
-          </button>
-          {Array.from({ length: CAMERA_AREAS }, (_, quarter) => {
-            const picked = camera === quarter;
-            // With Auto Switch, the camera it's on now is marked too
-            const live = camera === 'auto' && cameraQuarter === quarter;
-            return (
-              <button
-                key={quarter}
-                type="button"
-                aria-pressed={picked}
-                aria-current={live ? 'true' : undefined}
-                title={fmt(t.cameraHelp, { n: quarter + 1, from: quarter * 25, to: (quarter + 1) * 25 })}
-                className={`${buttonClass} ${picked ? pressedClass : live ? 'text-primary underline underline-offset-4' : ''}`}
-                data-track={`liveRacing.map3d.cam${quarter + 1}`}
-                onClick={() => {
-                  setFollow(false);
-                  setCamera(picked ? null : quarter);
-                  setGlide(null);
-                }}
-              >
-                {fmt(t.camera, { n: quarter + 1 })}
-              </button>
-            );
-          })}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-pressed={camera === 'auto'}
+              title={t.autoSwitchHelp}
+              className={`${buttonClass} ${camera === 'auto' ? pressedClass : ''}`}
+              data-track="liveRacing.map3d.autoSwitch"
+              onClick={() => {
+                setCamera(camera === 'auto' ? null : 'auto');
+                setGlide(null);
+              }}
+            >
+              {t.autoSwitch}
+            </button>
+            {Array.from({ length: CAMERA_AREAS }, (_, quarter) => {
+              const picked = camera === quarter;
+              // With Auto Switch, the camera it's on now is marked too
+              const live = camera === 'auto' && cameraQuarter === quarter;
+              return (
+                <button
+                  key={quarter}
+                  type="button"
+                  aria-pressed={picked}
+                  aria-current={live ? 'true' : undefined}
+                  title={fmt(t.cameraHelp, { n: quarter + 1, from: quarter * 25, to: (quarter + 1) * 25 })}
+                  className={`${buttonClass} ${picked ? pressedClass : live ? 'text-primary underline underline-offset-4' : ''}`}
+                  data-track={`liveRacing.map3d.cam${quarter + 1}`}
+                  onClick={() => {
+                    setFollow(false);
+                    setCamera(picked ? null : quarter);
+                    setGlide(null);
+                  }}
+                >
+                  {fmt(t.camera, { n: quarter + 1 })}
+                </button>
+              );
+            })}
+          </div>
+          {/* How the cameras look: their tilt and how much of the quarter's width they take in */}
+          <label className="flex items-center gap-2 px-2 text-xs font-semibold text-muted-foreground" title={t.cameraPitchHelp}>
+            <span className="w-24 shrink-0">{t.cameraPitch}</span>
+            <input
+              type="range"
+              min={AREA_CAMERA_PITCH_RANGE.min}
+              max={AREA_CAMERA_PITCH_RANGE.max}
+              step={1}
+              value={cameraPitch}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                setCameraPitch(value);
+                storeNumber(PITCH_KEY, value);
+              }}
+              className="flex-1 accent-primary"
+              data-track="liveRacing.map3d.cameraPitch"
+              data-testid="live-map-3d-camera-pitch"
+            />
+            <span className="w-10 text-right tabular-nums">{cameraPitch}°</span>
+          </label>
+          <label className="flex items-center gap-2 px-2 pb-1 text-xs font-semibold text-muted-foreground" title={t.cameraShareHelp}>
+            <span className="w-24 shrink-0">{t.cameraShare}</span>
+            <input
+              type="range"
+              min={AREA_CAMERA_SHARE_RANGE.min}
+              max={AREA_CAMERA_SHARE_RANGE.max}
+              step={0.01}
+              value={cameraShare}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                setCameraShare(value);
+                storeNumber(SHARE_KEY, value);
+              }}
+              className="flex-1 accent-primary"
+              data-track="liveRacing.map3d.cameraShare"
+              data-testid="live-map-3d-camera-share"
+            />
+            <span className="w-10 text-right tabular-nums">{Math.round(cameraShare * 100)}%</span>
+          </label>
         </div>
       )}
 

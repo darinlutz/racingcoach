@@ -88,14 +88,14 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     purpose: 'The Standard or Metric units you chose.',
   },
   {
-    name: 'liveRacing.leadAnnouncer, liveRacing.colorAnnouncer, liveRacing.satelliteOpacity, liveRacing.circleMap, liveRacing.videoView, liveRacing.syncMapToVideo',
+    name: 'liveRacing.leadAnnouncer, liveRacing.colorAnnouncer, liveRacing.satelliteOpacity, liveRacing.circleMap, liveRacing.videoView, liveRacing.syncMapToVideo, liveRacing.cameraPitch, liveRacing.cameraShare',
     kind: 'localStorage',
     category: 'necessary',
     provider: 'RacingCoach.app',
     firstParty: true,
     duration: 'Until you clear your browser data',
     purpose:
-      'The Lead Announcer and Color Announcer checkboxes you ticked, how see-through you set the satellite map, whether the map is shown as the track, a circle or in 3D, and the live video view (track map, video or both) and whether the map follows the video, on the Live Racing page (signed-in users only).',
+      'The Lead Announcer and Color Announcer checkboxes you ticked, how see-through you set the satellite map, whether the map is shown as the track, a circle or in 3D, and the live video view (track map, video or both) whether the map follows the video, and the pitch and area share of the 3D map cameras, on the Live Racing page (signed-in users only).',
   },
   {
     name: 'setups.drawingDebug',

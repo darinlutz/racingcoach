@@ -10,7 +10,7 @@ import type { DashboardData } from '@/lib/dashboard';
 import { hasManageableSubscription, longDistance, maskEmail, splitDriverName, TRACK_MAP_VIEW_BOX, type SubscriptionState } from '@/lib/dashboardRules';
 import { fmt, LANGUAGE_LOCALES, LANGUAGE_NAMES, plural } from '@/lib/i18n/languages';
 import { getDictionary } from '@/lib/i18n/server';
-import { retentionDays } from '@/lib/lapRetentionRules';
+import { retentionClass, retentionDays } from '@/lib/lapRetentionRules';
 import type { User } from '@/lib/users';
 
 const TIER_CLASS: Record<string, string> = {
@@ -207,7 +207,7 @@ export default function MyDashboard({ user, data, viewPlans, pictureVersion }: {
             />
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            {fmt(t.statisticsNote, { tier, days: retentionDays(user.membershipLevel) })}{' '}
+            {fmt(t.statisticsNote, { tier, days: retentionDays(retentionClass(user.membershipLevel, user.role)) })}{' '}
             <Link href="/privacy#lap-telemetry-retention" className={`text-foreground underline hover:text-primary ${focusRing}`}>{t.learnMore}</Link>
           </p>
         </section>

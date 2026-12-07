@@ -9,7 +9,7 @@
 //
 // Legal bases and retention periods follow the Privacy Policy as it stands; they are not legal advice, and the ones
 // marked for review in docs/gdpr-gap-analysis.md need counsel.
-import { RETENTION_DAYS, MAX_RETENTION_DAYS } from './lapRetentionRules.ts';
+import { ADMIN_RETENTION_DAYS, RETENTION_DAYS, MAX_RETENTION_DAYS } from './lapRetentionRules.ts';
 import type { ErasableCategory } from './privacyRules.ts';
 
 export type LegalBasis = 'contract' | 'legitimateInterests' | 'consent' | 'legalObligation';
@@ -45,7 +45,7 @@ const AI_PROVIDERS =
 const LAP_FILE_STORAGE = `${HOSTING}; the lap files themselves in Cloudflare R2 object storage (a private bucket only the web server reads)`;
 const SPEECH_PROVIDERS = 'Google Cloud Text-to-Speech, ElevenLabs or OpenAI (speech only, United States)';
 
-const lapPeriods = `Bronze ${RETENTION_DAYS.Bronze} days, Silver ${RETENTION_DAYS.Silver} days, Gold ${RETENTION_DAYS.Gold} days from each lap's completion, never more than ${MAX_RETENTION_DAYS} days (Privacy Policy, Section 8)`;
+const lapPeriods = `Bronze ${RETENTION_DAYS.Bronze} days, Silver ${RETENTION_DAYS.Silver} days, Gold ${RETENTION_DAYS.Gold} days from each lap's completion, never more than ${MAX_RETENTION_DAYS} days (Privacy Policy, Section 8); accounts with the Admin role (the site's staff) ${ADMIN_RETENTION_DAYS} days`;
 
 export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
   {
@@ -444,6 +444,9 @@ export const NON_PERSONAL_TABLES = [
   'DatabaseEnvironment',
   'Tracks',
   'TrackFocusAreas',
+  // Driving lines kept from laps about to expire (collectorLaps.ts' keepExpiringTrackLines), so Track Data can still
+  // learn a track's outline: the track and the line only, with no user, lap or time of driving
+  'TrackLines',
   'TracksNumberOfCorners',
   'Cars',
   'SimulatorTracks',

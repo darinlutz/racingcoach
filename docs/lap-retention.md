@@ -11,8 +11,9 @@ How the lap retention policy is enforced, deployed and rolled back. The rules an
 | Bronze (free) | 30 days |
 | Silver | 60 days |
 | Gold | 90 days |
+| Admin role (any level; the site's staff) | 365 days |
 | Any level not listed | 30 days (the shortest, until it's added) |
-| Absolute maximum | 90 days |
+| Absolute maximum | 90 days for members, 365 for the Admin role |
 
 - The clock starts at the lap's completion: the collector's `recordedAt`, but never later than the time the site
   received it. Saved Debrief Coach runs and lap summaries count from when they were saved. Re-uploads never restart it.
@@ -34,11 +35,12 @@ How the lap retention policy is enforced, deployed and rolled back. The rules an
 | `"CollectorLaps"` (the row, and its CSV in `csv_gzip` or the R2 telemetry bucket) | Raw lap telemetry, every 60 Hz sample | Expires by the rules above, then deleted; its R2 object is queued in the same statement and deleted by the cleanup worker (docs/telemetry-storage.md) |
 | `"DebriefSessions"` (`session`, `debrief`) | Per-lap measurements and the AI's debrief | Same rules, from `created_at` |
 | `"LapSummaries"` (`input`, `summary`) | Lap Compare, Multi-Lap and Stint measurements and the AI's summary | Same rules, from `created_at`; counted with debriefs in `"LapRetentionRuns"` |
-| `"ExpiredLaps"` | User ID, collector lap ID and completion time of deleted laps; no telemetry | Purged 90 days after completion |
+| `"ExpiredLaps"` | User ID, collector lap ID and completion time of deleted laps; no telemetry | Purged 365 days after completion |
 | `"LapRetentionRuns"` | Counts and error messages of cleanup runs | Kept 365 days |
 | `"Users"."TargetLap"` | One lap the user chose as their target | User-chosen reference content: kept until replaced or removed, or the account is deleted |
 | `"ExpertLaps"` | Coaches' reference laps, shared with everyone | Coaching content, kept |
 | `"Tracks"` bounds and outline | Track geometry from one lap, with no user | Not personal data, kept |
+| `"TrackLines"` | The driving line of a lap about to expire, kept hourly while its track still lacks bounds, an outline or altitudes (`keepExpiringTrackLines` in `src/lib/collectorLaps.ts`); the track and line only, no user, lap or time of driving; at most 7 per track, deleted by Reset Learned Map | Not personal data, kept |
 | `"RaceResults"`, Stripe tables, `"CancellationReason"` | Results and billing, no telemetry | Separate retention (Privacy Policy section 7) |
 | `"CollectorLogs"` | Collector activity text, no telemetry | 90 days (existing) |
 | Live Racing | Position in server memory | Gone 5 minutes after the last update |

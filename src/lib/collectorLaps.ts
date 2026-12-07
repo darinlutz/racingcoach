@@ -8,7 +8,7 @@ import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { canSeeAllLaps, ROLES } from './roles';
 import { lapCsvTrackLengthFeet, saveTrackLength } from './trackLengths';
 import { altitudesPlausible, boundsPlausible, outlineLengthFeet, outlinePlausible } from './trackDataTrust';
-import { lapCsvBounds, saveTrackBounds, saveTrackLocation, trackNeedsBounds } from './trackLocations';
+import { lapCsvBounds, saveTrackBounds, saveTrackLocation, trackNeedsBounds, type TrackBounds } from './trackLocations';
 import {
   lapCsvOutline,
   medianOutline,
@@ -570,7 +570,7 @@ export async function saveCollectorLap(
   // The retention clock starts when the lap was completed, never later than now (lapCompletedAt)
   const completedAt = lapCompletedAt(new Date(lap.recordedAt), new Date());
   const [check] = await query<{ expired: boolean; deleted: boolean }>(
-    `SELECT racingcoach.lap_expires_at($3, u.membership_level) <= now() AS expired,
+    `SELECT racingcoach.lap_expires_at($3, racingcoach.lap_retention_class(u.membership_level, u.role)) <= now() AS expired,
             EXISTS (SELECT 1 FROM racingcoach."ExpiredLaps" e WHERE e.user_id = u.id AND e.client_lap_id = $2) AS deleted
      FROM racingcoach."Users" u WHERE u.id = $1`,
     [userId, lap.clientLapId, completedAt]
@@ -602,7 +602,7 @@ export async function saveCollectorLap(
              storage_provider, storage_status, storage_bucket, storage_key, stored_bytes, checksum_sha256, content_type,
              compression, stored_at, verified_at, pit_out, flags, sector_times, setup_name, setup_fixed, tire_reading)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-                  racingcoach.lap_expires_at($23, membership_level), $24, $25, $26, $27, $28,
+                  racingcoach.lap_expires_at($23, racingcoach.lap_retention_class(membership_level, role)), $24, $25, $26, $27, $28,
                   $29, $30, $31, $32, $33, $34, $35, $36, $37, NULL, $38, $39, $40, $41, $42, $43
            FROM racingcoach."Users" WHERE id = $1
            RETURNING id`,
@@ -815,13 +815,7 @@ async function saveTrackShapeFromLap(trackKey: string | null, csvGzip: Buffer, c
     // An outline saved before altitudes were kept gets them from the next lap with them (the Live Racing 3D map's hills)
     const needsAltitudes = !needsOutline && (await trackNeedsAltitudes(trackKey));
     if (!needsBounds && !needsOutline && !needsAltitudes) return;
-    const [track] = await query<{ length: number | null; lat: number | null; lon: number | null }>(
-      `SELECT track_length_feet AS length, track_latitude AS lat, track_longitude AS lon
-       FROM racingcoach."Tracks" WHERE lower(track_key) = lower($1) LIMIT 1`,
-      [trackKey]
-    );
-    const length = track?.length != null ? Number(track.length) : null;
-    const location: [number, number] | null = track?.lat != null && track?.lon != null ? [Number(track.lat), Number(track.lon)] : null;
+    const { length, location } = await trackLengthAndLocation(trackKey);
     const csv = gunzipCsv(csvGzip).toString('utf8');
     if (needsBounds) {
       const bounds = lapCsvBounds(csv);
@@ -858,14 +852,29 @@ async function saveTrackShapeFromLap(trackKey: string | null, csvGzip: Buffer, c
   }
 }
 
-// The median outline (medianOutline) of the track's latest laps with track positions, off pit road, of anyone's;
-// null with too few. Their outlines are each lap's own (lapCsvOutline); laps without enough positions are left out.
+// The track's length and iRacing location, which a lap's bounds and outline must fit (trackDataTrust.ts)
+async function trackLengthAndLocation(trackKey: string): Promise<{ length: number | null; location: [number, number] | null }> {
+  const [track] = await query<{ length: number | null; lat: number | null; lon: number | null }>(
+    `SELECT track_length_feet AS length, track_latitude AS lat, track_longitude AS lon
+     FROM racingcoach."Tracks" WHERE lower(track_key) = lower($1) LIMIT 1`,
+    [trackKey]
+  );
+  return {
+    length: track?.length != null ? Number(track.length) : null,
+    location: track?.lat != null && track?.lon != null ? [Number(track.lat), Number(track.lon)] : null,
+  };
+}
+
+// The median outline (medianOutline) of the track's latest laps with track positions, off pit road, of anyone's,
+// and of the lines kept from its expired laps (keepExpiringTrackLines); null with too few. Each lap's outline is its
+// own (lapCsvOutline); laps without enough positions are left out, and so are laps whose line was kept, which count
+// through their kept line.
 const MEDIAN_LAPS = 7;
 async function outlineFromRecentLaps(trackKey: string): Promise<TrackOutline | null> {
   const rows = await query<StorageRow>(
     `SELECT ${STORAGE_COLUMNS} FROM racingcoach."CollectorLaps" l
      WHERE lower(l.track_key) = lower($1) AND l.has_position AND NOT l.pit_road AND l.expires_at > now()
-       AND l.simulator = '${DEFAULT_SIMULATOR}'
+       AND l.simulator = '${DEFAULT_SIMULATOR}' AND NOT l.track_line_kept
      ORDER BY l.recorded_at DESC LIMIT ${MEDIAN_LAPS}`,
     [trackKey]
   );
@@ -875,7 +884,130 @@ async function outlineFromRecentLaps(trackKey: string): Promise<TrackOutline | n
     const outline = gzip ? lapCsvOutline(gunzipCsv(gzip).toString('utf8')) : null;
     if (outline) outlines.push(outline);
   }
+  for (const line of await keptTrackLines(trackKey)) {
+    if (outlines.length >= MEDIAN_LAPS) break;
+    outlines.push(line.outline);
+  }
   return medianOutline(outlines);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Driving lines kept past lap retention (racingcoach."TrackLines", schema in lapRetentionDb.ts). A track learns its
+// bounds, outline and altitudes from uploaded laps with track positions, but a track whose laps never gave them (too
+// few clean laps for one, or laps from before the track had a length) would lose its only source when those laps
+// expire. So, hourly, before an iRacing lap with track positions expires at a track still missing any of them, its
+// driving line is kept: the outline of the lap (500 points) and the extent of its positions, with no user, lap or
+// time of driving, like the track outlines themselves (the Privacy Policy: track maps and outlines derived from laps
+// don't identify the driver and are kept). The track then learns from those kept lines as it would from its laps.
+// ---------------------------------------------------------------------------------------------------------------
+
+// How long before its expiry a lap's line is kept: a day, so a server down for hours still keeps it
+const KEEP_LINES_BEFORE = "interval '1 day'";
+// Laps looked at per hourly run (each one's CSV is read)
+const KEEP_LINES_PER_RUN = 100;
+// Lines kept per track, newest first: as many as the median takes
+export const KEPT_LINES_PER_TRACK = MEDIAN_LAPS;
+
+// A track still missing its bounds, outline or the outline's altitudes (t is racingcoach."Tracks")
+const TRACK_NEEDS_SHAPE_SQL = `(t.track_south IS NULL OR t.track_outline IS NULL
+  OR (t.track_outline->>'kind' = 'latlon' AND NOT (t.track_outline ? 'alts')))`;
+
+type KeptLine = { clean: boolean; outline: TrackOutline; bounds: TrackBounds | null };
+
+// The lines kept from the track's expired laps, newest first
+async function keptTrackLines(trackKey: string): Promise<KeptLine[]> {
+  return query<KeptLine>(
+    `SELECT clean, outline, bounds FROM racingcoach."TrackLines" WHERE lower(track_key) = lower($1)
+     ORDER BY kept_at DESC, id DESC LIMIT ${KEPT_LINES_PER_TRACK}`,
+    [trackKey]
+  );
+}
+
+// Keeps the driving lines of iRacing laps with track positions (off pit road) that expire within KEEP_LINES_BEFORE,
+// at tracks still missing their bounds, outline or altitudes, then teaches those tracks from them. Each lap is looked
+// at once (track_line_kept); a lap whose object can't be read now is tried again next hour. Answers how many lines
+// were kept. Run hourly by the lap retention schedule (lapRetention.ts), dry run or not.
+export async function keepExpiringTrackLines(): Promise<number> {
+  await ensureUserSchema();
+  const laps = await query<StorageRow & { track_key: string }>(
+    `SELECT ${STORAGE_COLUMNS}, l.track_key FROM racingcoach."CollectorLaps" l
+     WHERE l.has_position AND NOT l.pit_road AND NOT l.track_line_kept AND l.simulator = '${DEFAULT_SIMULATOR}'
+       AND l.expires_at > now() AND l.expires_at <= now() + ${KEEP_LINES_BEFORE}
+       AND EXISTS (SELECT 1 FROM racingcoach."Tracks" t WHERE lower(t.track_key) = lower(l.track_key) AND ${TRACK_NEEDS_SHAPE_SQL})
+     ORDER BY l.expires_at LIMIT ${KEEP_LINES_PER_RUN}`
+  );
+  let kept = 0;
+  const tracks = new Map<string, string>();
+  for (const lap of laps) {
+    try {
+      const gzip = await lapGzip(lap);
+      if (!gzip) continue;
+      const csv = gunzipCsv(gzip).toString('utf8');
+      const outline = lapCsvOutline(csv);
+      await transaction(async (client) => {
+        if (outline?.kind === 'latlon') {
+          await client.query(
+            `INSERT INTO racingcoach."TrackLines" (track_key, clean, outline, bounds) VALUES ($1, $2, $3, $4)`,
+            [lap.track_key, lap.storage_clean, JSON.stringify(outline), JSON.stringify(lapCsvBounds(csv))]
+          );
+        }
+        await client.query(`UPDATE racingcoach."CollectorLaps" SET track_line_kept = true WHERE id = $1`, [lap.storage_row_id]);
+      });
+      if (outline?.kind === 'latlon') {
+        kept++;
+        tracks.set(lap.track_key.toLowerCase(), lap.track_key);
+      }
+    } catch (error) {
+      console.error('Keep track line error:', error instanceof Error ? error.message : error);
+    }
+  }
+  for (const trackKey of tracks.values()) {
+    await query(
+      `DELETE FROM racingcoach."TrackLines" WHERE lower(track_key) = lower($1) AND id NOT IN (
+         SELECT id FROM racingcoach."TrackLines" WHERE lower(track_key) = lower($1)
+         ORDER BY kept_at DESC, id DESC LIMIT ${KEPT_LINES_PER_TRACK})`,
+      [trackKey]
+    );
+    await saveTrackShapeFromKeptLines(trackKey);
+  }
+  return kept;
+}
+
+// Teaches a track still missing its bounds, outline or altitudes from the lines kept from its expired laps: the
+// newest kept bounds that fit the track, a clean line's outline (else the median of the kept lines and the track's
+// laps), and altitudes the same way. Like a lap, only fills in what's missing. A failure is only logged.
+async function saveTrackShapeFromKeptLines(trackKey: string): Promise<void> {
+  try {
+    const needsBounds = await trackNeedsBounds(trackKey);
+    const needsOutline = await trackNeedsOutline(trackKey);
+    const needsAltitudes = !needsOutline && (await trackNeedsAltitudes(trackKey));
+    if (!needsBounds && !needsOutline && !needsAltitudes) return;
+    const lines = await keptTrackLines(trackKey);
+    if (lines.length === 0) return;
+    const { length, location } = await trackLengthAndLocation(trackKey);
+    if (needsBounds) {
+      const bounds = lines.find((line) => line.bounds && boundsPlausible(line.bounds, length, location))?.bounds;
+      if (bounds) await saveTrackBounds(trackKey, bounds);
+    }
+    if (needsOutline) {
+      const clean = lines.find((line) => line.clean && outlinePlausible(line.outline.points, length, location))?.outline;
+      const outline = clean ?? (await outlineFromRecentLaps(trackKey));
+      if (outline && outlinePlausible(outline.points, length, location)) {
+        await saveTrackOutline(trackKey, outline);
+        console.log(`Saved the Live Racing outline of ${trackKey} from kept driving lines`);
+      }
+    }
+    if (needsAltitudes) {
+      const clean = lines.find((line) => line.clean && line.outline.alts)?.outline;
+      const outline = clean ?? (await outlineFromRecentLaps(trackKey));
+      if (outline?.alts && altitudesPlausible(outline.alts, length)) {
+        await saveOutlineAltitudes(trackKey, outline.alts);
+        console.log(`Saved the Live Racing outline's altitudes of ${trackKey} from kept driving lines`);
+      }
+    }
+  } catch (error) {
+    console.error('Save track shape from kept lines error:', error);
+  }
 }
 
 // Gives tracks without bounds or an outline theirs from laps already stored with track positions: the latest lap of
@@ -906,6 +1038,13 @@ export function backfillTrackBounds(): Promise<void> {
         const gzip = row ? await lapGzip(row) : null;
         if (gzip) await saveTrackShapeFromLap(lap.track_key, gzip, lap.clean);
       }
+      // Tracks whose laps have expired, from the driving lines kept from them
+      const keptTracks = await query<{ track_key: string }>(
+        `SELECT DISTINCT ON (lower(k.track_key)) k.track_key FROM racingcoach."TrackLines" k
+         WHERE EXISTS (SELECT 1 FROM racingcoach."Tracks" t WHERE lower(t.track_key) = lower(k.track_key) AND ${TRACK_NEEDS_SHAPE_SQL})
+         ORDER BY lower(k.track_key)`
+      );
+      for (const { track_key } of keptTracks) await saveTrackShapeFromKeptLines(track_key);
     } catch (error) {
       console.error('Backfill track shapes error:', error);
     }

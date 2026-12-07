@@ -11,7 +11,7 @@ export async function saveDebrief(userId: number, session: DebriefSession, debri
   const bestLapSeconds = Math.min(...session.laps.map((lap) => lap.lapTime));
   await query(
     `INSERT INTO racingcoach."DebriefSessions" (user_id, track, car, lap_count, best_lap_seconds, session, debrief, expires_at)
-     SELECT $1, $2, $3, $4, $5, $6, $7, racingcoach.lap_expires_at(now(), membership_level)
+     SELECT $1, $2, $3, $4, $5, $6, $7, racingcoach.lap_expires_at(now(), racingcoach.lap_retention_class(membership_level, role))
      FROM racingcoach."Users" WHERE id = $1`,
     [userId, session.track, session.car, session.laps.length, bestLapSeconds, JSON.stringify(session), JSON.stringify(debrief)]
   );

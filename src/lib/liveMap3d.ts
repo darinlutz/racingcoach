@@ -194,8 +194,10 @@ export function cameraArea(pct: number): number {
 export const AREA_CAMERA_PITCH = 74;
 const AREA_CAMERA_ZOOM = { min: 12, max: 19.5 };
 // The view's width at the track takes in this share of the quarter's width across the camera's line (at least
-// AREA_CAMERA_MIN_WIDTH meters)
-const AREA_CAMERA_SHARE = 0.28;
+// AREA_CAMERA_MIN_WIDTH meters). The Live Racing page's camera bar sets both within these ranges
+export const AREA_CAMERA_SHARE = 0.28;
+export const AREA_CAMERA_PITCH_RANGE = { min: 40, max: 80 };
+export const AREA_CAMERA_SHARE_RANGE = { min: 0.1, max: 0.6 };
 const AREA_CAMERA_MIN_WIDTH = 80;
 // deck.gl's MapView: the camera is 1.5 view heights from the point it looks at
 const CAMERA_ALTITUDE = 1.5;
@@ -256,7 +258,13 @@ export function eyeOf(
 export function areaCamera(
   geometry: OutlineGeometry,
   area: number,
-  { width, height, heightScale = 0, pitch = AREA_CAMERA_PITCH }: { width: number; height: number; heightScale?: number; pitch?: number }
+  {
+    width,
+    height,
+    heightScale = 0,
+    pitch = AREA_CAMERA_PITCH,
+    share = AREA_CAMERA_SHARE,
+  }: { width: number; height: number; heightScale?: number; pitch?: number; share?: number }
 ): AreaCamera {
   const quarter = Math.min(CAMERA_AREAS - 1, Math.max(0, Math.floor(area)));
   const path = stretch(geometry, quarter / CAMERA_AREAS, (quarter + 1) / CAMERA_AREAS, heightScale);
@@ -286,7 +294,7 @@ export function areaCamera(
   }
   const span = Math.max(...us) - Math.min(...us);
   // Zoomed so the view's width at the track takes in AREA_CAMERA_SHARE of that
-  const metersPerPixel = Math.max(AREA_CAMERA_MIN_WIDTH, span * AREA_CAMERA_SHARE) / Math.max(1, width);
+  const metersPerPixel = Math.max(AREA_CAMERA_MIN_WIDTH, span * share) / Math.max(1, width);
   const wanted = Math.log2(metersPerPixelAtZoom0(geometry) / metersPerPixel);
   const zoom = Number.isFinite(wanted) ? Math.min(AREA_CAMERA_ZOOM.max, Math.max(AREA_CAMERA_ZOOM.min, wanted)) : AREA_CAMERA_ZOOM.min;
   // Standing back from the track along the line, never behind the middle and always inside the circuit (stepping in

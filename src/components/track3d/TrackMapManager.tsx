@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Hand, MapPin, Move, RotateCw, Search, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { useNoSwipeBack } from '@/components/useNoSwipeBack';
 import { BASE_LAP_COLOR } from '@/lib/lapCharts';
 import { lapSamplesFromText } from '@/lib/lapData';
 import {
@@ -108,6 +109,8 @@ export default function TrackMapManager({ services }: { services: Track3dService
   const [message, setMessage] = useState<Message>(null);
   const viewerHandle = useRef<ViewerHandle | null>(null);
   const dragStart = useRef<{ at: [number, number]; transform: MapTransform } | null>(null);
+  // A trackpad scroll down this long page that drifts sideways would otherwise swipe back to the Admin page
+  useNoSwipeBack();
 
   const loadList = useCallback(async () => {
     const res = await fetch('/api/admin/track-maps');

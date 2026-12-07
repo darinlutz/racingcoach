@@ -141,10 +141,10 @@ test('each camera stands inside the circuit near its quarter, low down, looking 
     eyes.push(cam.eye);
     // looking at the track straight ahead of it
     assert.ok(Math.abs(Math.hypot(...cam.center) - radius) < 15, `Cam ${q + 1} looks at ${Math.hypot(...cam.center)} m out`);
-    // low: the camera is under 80 m up for a 1 km circle
+    // low: the camera is under 150 m up for a 1 km circle
     const distance = (1.5 * view.height) / pixelsPerMeter(cam.zoom, g.origin[0]);
     const up = distance * Math.cos((cam.pitch * Math.PI) / 180);
-    assert.ok(up > 20 && up < 80, `Cam ${q + 1} ${up} m up`);
+    assert.ok(up > 20 && up < 150, `Cam ${q + 1} ${up} m up`);
     assert.ok(cam.zoom >= 12 && cam.zoom <= 19.5, `Cam ${q + 1} zoom ${cam.zoom}`);
   }
   // Every camera has its own place

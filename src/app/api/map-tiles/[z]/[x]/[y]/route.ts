@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { MAX_TILE_ZOOM, satelliteTileUrl } from '@/lib/mapTiles';
 import { cachedTile, cacheTile, returnTileFetch, takeTileFetch } from '@/lib/mapTileBudget';
 import { meteredServicesOn } from '@/lib/meteredServices';
+import { isAdmin } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 import { getTvSession } from '@/lib/tvAuth';
 import { authenticateCollectorCached } from '@/lib/collectorKeys';
@@ -16,7 +17,8 @@ export async function GET(
 ) {
   const t = await apiText();
   try {
-    const user = (await getCurrentUser())?.id ?? (await getTvSession())?.user.id ?? (await authenticateCollectorCached(request));
+    const account = (await getCurrentUser()) ?? (await getTvSession())?.user ?? null;
+    const user = account?.id ?? (await authenticateCollectorCached(request));
     if (user == null) {
       return NextResponse.json({ error: t.logInMaps }, { status: 401 });
     }
@@ -50,7 +52,8 @@ export async function GET(
       return NextResponse.json({ error: 'Satellite imagery is paused' }, { status: 503, headers: { 'Retry-After': '300' } });
     }
     // The provider bills per tile: only so many fetches a day per user and for the site (src/lib/mapTileBudget.ts)
-    const budget = takeTileFetch(user);
+    // (Admins only against the site's: src/lib/mapTileBudget.ts)
+    const budget = takeTileFetch(user, Date.now(), { exemptFromUserLimit: isAdmin(account?.role) });
     if (budget !== 'ok') {
       console.error(`Map tile ${key} refused: ${budget === 'user' ? `user ${user}'s` : "the site's"} daily tile budget is used up`);
       return NextResponse.json({ error: 'Tile limit reached for today' }, { status: 429, headers: { 'Retry-After': '3600' } });

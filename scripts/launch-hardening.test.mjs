@@ -56,6 +56,17 @@ describe('map tile budget (F-06)', () => {
     assert.equal(tiles.takeTileFetch(2, now), 'ok', 'other users are not affected');
   });
 
+  test('Admins have no per-user limit, but still count against the site budget', () => {
+    process.env.MAP_TILE_DAILY_LIMIT_PER_USER = '2';
+    process.env.MAP_TILE_DAILY_LIMIT = '4';
+    const now = Date.UTC(2026, 10, 7, 12);
+    const admin = { exemptFromUserLimit: true };
+    for (let i = 0; i < 3; i++) assert.equal(tiles.takeTileFetch(1, now, admin), 'ok');
+    assert.equal(tiles.takeTileFetch(2, now), 'ok');
+    assert.equal(tiles.takeTileFetch(1, now, admin), 'site');
+    assert.equal(tiles.takeTileFetch(3, now), 'site');
+  });
+
   test('the budget starts over the next UTC day', () => {
     process.env.MAP_TILE_DAILY_LIMIT_PER_USER = '1';
     assert.equal(tiles.takeTileFetch(1, Date.UTC(2026, 10, 7, 23, 59)), 'ok');

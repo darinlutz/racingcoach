@@ -68,13 +68,19 @@ function rollDay(now: number) {
   }
 }
 
-// Takes one fetch from the user's and the site's budgets for today; false (nothing taken) when either is used up
-export function takeTileFetch(userId: number, now = Date.now()): 'ok' | 'user' | 'site' {
+// Takes one fetch from the user's and the site's budgets for today; false (nothing taken) when either is used up.
+// Admins (exemptFromUserLimit) have no per-user limit, as calibrating tracks in the Track Map Manager and 3D Track
+// Analysis fetch thousands of tiles; their fetches still count against, and stop at, the site's budget.
+export function takeTileFetch(
+  userId: number,
+  now = Date.now(),
+  { exemptFromUserLimit = false }: { exemptFromUserLimit?: boolean } = {}
+): 'ok' | 'user' | 'site' {
   rollDay(now);
   const limits = tileLimits();
   if (total >= limits.total) return 'site';
   const used = perUser.get(userId) ?? 0;
-  if (used >= limits.perUser) return 'user';
+  if (!exemptFromUserLimit && used >= limits.perUser) return 'user';
   perUser.set(userId, used + 1);
   total += 1;
   return 'ok';

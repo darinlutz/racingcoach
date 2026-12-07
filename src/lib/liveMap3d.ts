@@ -191,11 +191,11 @@ export function cameraArea(pct: number): number {
 }
 
 // Tilted this far from looking straight down, so the camera is low over the ground (deck.gl's MapView, maxPitch 80)
-export const AREA_CAMERA_PITCH = 74;
+export const AREA_CAMERA_PITCH = 65;
 const AREA_CAMERA_ZOOM = { min: 12, max: 19.5 };
 // The view's width at the track takes in this share of the quarter's width across the camera's line (at least
 // AREA_CAMERA_MIN_WIDTH meters). The Live Racing page's camera bar sets both within these ranges
-export const AREA_CAMERA_SHARE = 0.28;
+export const AREA_CAMERA_SHARE = 0.35;
 export const AREA_CAMERA_PITCH_RANGE = { min: 40, max: 80 };
 export const AREA_CAMERA_SHARE_RANGE = { min: 0.1, max: 0.6 };
 const AREA_CAMERA_MIN_WIDTH = 80;

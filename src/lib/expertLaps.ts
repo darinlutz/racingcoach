@@ -1,4 +1,5 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { learnTrackShapeFromExpertLap } from './collectorLaps';
 import { query, transaction } from './db';
 import { dropPending, moveError, storeLapObjectPending, type LapObjectMove } from './lapObjects';
 import { checkTargetLap, lapFileNameParts } from './targetLap';
@@ -208,8 +209,10 @@ export async function saveExpertLap(
     if (rows[0] && stored) await dropPending(client, stored);
     return rows[0];
   });
-  if (row) return { saved: toInfo(row) };
-  return { existing: (await findExpertLap(parts.car, parts.track))! };
+  if (!row) return { existing: (await findExpertLap(parts.car, parts.track))! };
+  // Its driving line teaches its track an outline, bounds or altitudes it's still missing (collectorLaps.ts)
+  await learnTrackShapeFromExpertLap(parts.track, csv);
+  return { saved: toInfo(row) };
 }
 
 type StorageRow = {

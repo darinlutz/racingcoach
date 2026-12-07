@@ -47,7 +47,7 @@ How the lap retention policy is enforced, deployed and rolled back. The rules an
 | Render database backups | Everything | Render's backup window; expired rows in a restore are hidden at once and deleted by the next run |
 | AI and speech providers | Lap measurements in prompts | The providers' own retention; disclosed, not claimed deleted |
 | Collector PC: `Documents\RacingCoach\Laps` | Lap CSVs and `session.json` | Deleted once uploaded with track positions; at once if the site refuses the lap as expired; at 90 days in any case |
-| Collector PC: `Documents\iRacing\telemetry\*.ibt` | iRacing's recordings, which the collector turns on | Deleted at 90 days, at collector startup |
+| Collector PC: `Documents\iRacing\telemetry\*.ibt` | iRacing's recordings | Only the ones the collector caused to be recorded (from 1.118.0, `OwnedIbtFiles.cs`): deleted once their laps have positions, else at 90 days, at collector startup. The driver's own recordings are never deleted |
 
 ## Database changes
 

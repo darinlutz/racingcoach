@@ -70,6 +70,8 @@ internal sealed class CollectorEngine
     private readonly PitStallTires _pitStallTires;
     private readonly LapRecorder _recorder;
     private readonly IbtEnricher? _enricher;
+    // The .ibt files the collector recorded itself, the only ones it deletes (OwnedIbtFiles)
+    private readonly OwnedIbtFiles _ownedIbt = new(OwnedIbtFiles.DefaultStorePath);
     private readonly SessionDebrief _debrief;
     private readonly InCarCoach _coach;
     private readonly BrakeBeeps _brakeBeeps;
@@ -103,6 +105,8 @@ internal sealed class CollectorEngine
     // .ibt recording: asked for once per connection (so turning it off with Alt+L sticks), and
     // a finished recording is the cue to add track positions to the stint's laps
     private bool _askedForIbt;
+    // iRacing has shown the recording the collector turned on as on (so its going off is the driver's doing)
+    private bool _ibtOnSinceAsked;
     private bool _wasRecordingIbt;
     // Getting back in the car in the same iRacing session can leave recording turned on but not recording (no
     // .ibt file, so the stint's laps never get positions): then it's started again, once per time in the car
@@ -161,7 +165,7 @@ internal sealed class CollectorEngine
         // them from there after each stint. Played-back laps have them already.
         _enricher = options.Playback || options.NoPositions
             ? null
-            : new IbtEnricher(Path.Combine(documents, "iRacing", "telemetry"), message => Log(message));
+            : new IbtEnricher(Path.Combine(documents, "iRacing", "telemetry"), _ownedIbt, message => Log(message));
         _writer = new LapWriter(LapsFolder, _enricher, message => Log(message))
         {
             LapsChanged = lapsChanged,
@@ -528,7 +532,7 @@ internal sealed class CollectorEngine
         if (!playback)
         {
             var ibtFolder = Path.Combine(_documents, "iRacing", "telemetry");
-            _ = Task.Run(() => IbtEnricher.DeleteOldIbtFiles(ibtFolder, message => Log(message)));
+            _ = Task.Run(() => IbtEnricher.DeleteOldIbtFiles(ibtFolder, _ownedIbt));
         }
         // Raw recordings (--record-raw, for checking an adapter against its simulator) are never uploaded; a run
         // without the option clears what an earlier one left, so the folder stays empty. Not logged
@@ -623,6 +627,8 @@ internal sealed class CollectorEngine
         if (simulator == IRacingAdapter.Id)
         {
             RecordingIbt = _wasRecordingIbt = false;
+            if (_enricher is not null)
+                _ownedIbt.EndOwnership(_enricher.IbtFolder);
             _writer.AddPositionsFromIbt();
             _races?.SaveUnfinished();
         }
@@ -775,6 +781,8 @@ internal sealed class CollectorEngine
                 Session = null;
                 RecordingIbt = _wasRecordingIbt = false;
                 Log("Disconnected from iRacing. Waiting for iRacing…");
+                if (_enricher is not null)
+                    _ownedIbt.EndOwnership(_enricher.IbtFolder); // the recording the collector turned on ends with it
                 _writer.AddPositionsFromIbt(); // iRacing closed its .ibt file
                 _races?.SaveUnfinished(); // left a race before its result was official
                 _setups?.OnDisconnected();
@@ -883,8 +891,19 @@ internal sealed class CollectorEngine
                 if (!_askedForIbt && data.IsOnTrack == true && data.IsDiskLoggingEnabled == false)
                 {
                     _askedForIbt = true;
+                    _ownedIbt.BeginOwnership(now); // only recordings the collector turned on are ever deleted
+                    _ibtOnSinceAsked = false;
                     _iRacing.StartDiskRecording();
                     Log("Turned on iRacing's telemetry recording (.ibt) for track positions.");
+                }
+                else if (_ownedIbt.Owning)
+                {
+                    // The driver turned recording off (Alt+L) after iRacing had it on: what's recorded from now on is
+                    // theirs. Not before it's on, as iRacing takes a few samples to show the start command
+                    if (data.IsDiskLoggingEnabled == true)
+                        _ibtOnSinceAsked = true;
+                    else if (data.IsDiskLoggingEnabled == false && _ibtOnSinceAsked)
+                        _ownedIbt.EndOwnership(_enricher.IbtFolder);
                 }
                 var recordingIbt = data.IsDiskLoggingActive == true;
                 if (data.IsOnTrack == true)
@@ -903,7 +922,10 @@ internal sealed class CollectorEngine
                     _restartedIbt = false;
                 }
                 if (_wasRecordingIbt && !recordingIbt)
+                {
+                    _ownedIbt.Claim(_enricher.IbtFolder); // before the clean-up looks at it
                     _writer.AddPositionsFromIbt(); // left the car: the stint's .ibt file is done
+                }
                 RecordingIbt = _wasRecordingIbt = recordingIbt;
             }
             return Task.CompletedTask;

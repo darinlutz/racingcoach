@@ -133,26 +133,21 @@ test('the four cameras stand at the circuit\'s middle and look out at their quar
     const off = Math.abs(((cam.bearing - expected[q] + 540) % 360) - 180);
     assert.ok(off < 2, `Cam ${q + 1} bearing ${cam.bearing}`);
     assert.equal(cam.pitch, AREA_CAMERA_PITCH);
-    // Every camera stands at the same point
-    assert.deepEqual(cam.eye, middle);
-    // and looks at a point on its quarter's side of that point, along its bearing
+    // Every camera stands on its bearing out from the same point, the middle, between it and the track
     const b = (cam.bearing * Math.PI) / 180;
+    const [ex, ey] = [cam.eye[0] - middle[0], cam.eye[1] - middle[1]];
+    const out = ex * Math.sin(b) + ey * Math.cos(b);
+    assert.ok(Math.abs(ex * Math.cos(b) - ey * Math.sin(b)) < 1e-6, `Cam ${q + 1} eye off its bearing`);
+    const radius = 0.0045 * 110_540;
+    assert.ok(out > 0 && out < radius, `Cam ${q + 1} eye ${out} m out`);
+    // and looks at the track straight ahead of the middle
     const [dx, dy] = [cam.center[0] - middle[0], cam.center[1] - middle[1]];
-    assert.ok(dx * Math.sin(b) + dy * Math.cos(b) > 50, `Cam ${q + 1} center ${cam.center}`);
     assert.ok(Math.abs(dx * Math.cos(b) - dy * Math.sin(b)) < 1e-6, `Cam ${q + 1} off its bearing`);
-    // From the middle, at the camera's height, the whole quarter is in its wider lens: inside the top and bottom, and
-    // the sides at each point's depth
+    assert.ok(Math.abs(Math.hypot(dx, dy) - radius) < 15, `Cam ${q + 1} looks at ${Math.hypot(dx, dy)} m out`);
+    // closer than fitting the whole quarter from the middle
     const half = (CAMERA_FOVY / 2) * (Math.PI / 180);
-    const tilt = (cam.pitch * Math.PI) / 180;
     const distance = ((0.5 / Math.tan(half)) * view.height) / pixelsPerMeter(cam.zoom, g.origin[0]);
-    const lift = distance * Math.cos(tilt);
-    for (let i = Math.round(q * 125); i < (q + 1) * 125; i += 5) {
-      const [x, y] = g.points[i];
-      const [u, v] = [(x - middle[0]) * Math.cos(b) - (y - middle[1]) * Math.sin(b), (x - middle[0]) * Math.sin(b) + (y - middle[1]) * Math.cos(b)];
-      const angle = Math.atan2(v, lift);
-      assert.ok(angle > tilt - half && angle < tilt + half, `Cam ${q + 1} point ${i} out of the top or bottom`);
-      assert.ok(Math.abs(u) < (v * Math.sin(tilt) + lift * Math.cos(tilt)) * Math.tan(half) * (view.width / view.height), `Cam ${q + 1} point ${i} out of the side`);
-    }
+    assert.ok(distance < radius / 2, `Cam ${q + 1} ${distance} m from what it looks at`);
     assert.ok(cam.zoom >= 12 && cam.zoom <= 19, `Cam ${q + 1} zoom ${cam.zoom}`);
   }
   // Each switch is a quarter turn

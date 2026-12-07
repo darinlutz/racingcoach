@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AREA_CAMERA_PITCH, CAMERA_AREAS, CAR_LENGTH, MAX_CAR_SCALE, MIN_CAR_PIXELS, areaCamera, cameraArea, carScaleAt, headingAt, heightAt, heightRange, pixelsPerMeter, imageryTiles, outlineGeometry, placeCar, stretch, toLngLat, toLocal } from '../src/lib/liveMap3d.ts';
+import { AREA_CAMERA_PITCH, CAMERA_AREAS, CAR_LENGTH, MAX_CAR_SCALE, MIN_CAR_PIXELS, areaCamera, CAMERA_FOVY, cameraArea, cameraBearings, carScaleAt, headingAt, heightAt, heightRange, pixelsPerMeter, imageryTiles, outlineGeometry, placeCar, stretch, toLngLat, toLocal } from '../src/lib/liveMap3d.ts';
 
 const POINTS = 500;
 const CENTER = [45.62, 9.28];
@@ -121,27 +121,50 @@ test('Overview\'s four cameras: a quarter of the lap each, and Auto Switch by wh
   assert.equal(cameraArea(-0.1), 3);
 });
 
-test('each camera looks in across its quarter from outside the circuit, zoomed to fit it', () => {
+test('the four cameras stand at the circuit\'s middle and look out at their quarters, a quarter turn apart', () => {
   const g = outlineGeometry(circle);
   const view = { width: 800, height: 600 };
-  // The circle runs counterclockwise from its east side: the first quarter is the north-east, seen looking south-west
-  const expected = [225, 135, 45, 315];
+  // The circle runs counterclockwise from its east side: the first quarter is the north-east, then north-west,
+  // south-west and south-east, so the cameras turn 90° counterclockwise each time
+  const expected = [45, 315, 225, 135];
+  const middle = cameraBearings(g).middle;
   for (let q = 0; q < 4; q++) {
     const cam = areaCamera(g, q, view);
     const off = Math.abs(((cam.bearing - expected[q] + 540) % 360) - 180);
     assert.ok(off < 2, `Cam ${q + 1} bearing ${cam.bearing}`);
     assert.equal(cam.pitch, AREA_CAMERA_PITCH);
-    // Looking at the quarter: its middle is on the quarter's side of the circuit
-    const mid = (2 * Math.PI * (q + 0.5)) / 4;
-    assert.ok(cam.center[0] * Math.cos(mid) + cam.center[1] * Math.sin(mid) > 100, `Cam ${q + 1} center ${cam.center}`);
-    // The quarter fits across the view at that zoom
-    const ppm = pixelsPerMeter(cam.zoom, g.origin[0]);
-    const radius = 0.0045 * 110_540;
-    assert.ok(radius * Math.SQRT2 * ppm <= view.width * 0.81, `Cam ${q + 1} zoom ${cam.zoom}`);
-    assert.ok(cam.zoom > 13 && cam.zoom < 18, `Cam ${q + 1} zoom ${cam.zoom}`);
+    // Every camera stands at the same point
+    assert.deepEqual(cam.eye, middle);
+    // and looks at a point on its quarter's side of that point, along its bearing
+    const b = (cam.bearing * Math.PI) / 180;
+    const [dx, dy] = [cam.center[0] - middle[0], cam.center[1] - middle[1]];
+    assert.ok(dx * Math.sin(b) + dy * Math.cos(b) > 50, `Cam ${q + 1} center ${cam.center}`);
+    assert.ok(Math.abs(dx * Math.cos(b) - dy * Math.sin(b)) < 1e-6, `Cam ${q + 1} off its bearing`);
+    // From the middle, at the camera's height, the whole quarter is in its wider lens: inside the top and bottom, and
+    // the sides at each point's depth
+    const half = (CAMERA_FOVY / 2) * (Math.PI / 180);
+    const tilt = (cam.pitch * Math.PI) / 180;
+    const distance = ((0.5 / Math.tan(half)) * view.height) / pixelsPerMeter(cam.zoom, g.origin[0]);
+    const lift = distance * Math.cos(tilt);
+    for (let i = Math.round(q * 125); i < (q + 1) * 125; i += 5) {
+      const [x, y] = g.points[i];
+      const [u, v] = [(x - middle[0]) * Math.cos(b) - (y - middle[1]) * Math.sin(b), (x - middle[0]) * Math.sin(b) + (y - middle[1]) * Math.cos(b)];
+      const angle = Math.atan2(v, lift);
+      assert.ok(angle > tilt - half && angle < tilt + half, `Cam ${q + 1} point ${i} out of the top or bottom`);
+      assert.ok(Math.abs(u) < (v * Math.sin(tilt) + lift * Math.cos(tilt)) * Math.tan(half) * (view.width / view.height), `Cam ${q + 1} point ${i} out of the side`);
+    }
+    assert.ok(cam.zoom >= 12 && cam.zoom <= 19, `Cam ${q + 1} zoom ${cam.zoom}`);
   }
-  // Closer than Overview, which fits the whole circuit
-  assert.ok(areaCamera(g, 0, view).zoom > Math.log2((800 * 0.8 * 40_075_016.686 * Math.cos((g.origin[0] * Math.PI) / 180)) / (512 * 2 * 0.0045 * 110_540 * 1.2)));
+  // Each switch is a quarter turn
+  for (let q = 0; q < 4; q++) {
+    const a = areaCamera(g, q, view).bearing;
+    const b = areaCamera(g, (q + 1) % 4, view).bearing;
+    assert.ok(Math.abs(Math.abs(((b - a + 540) % 360) - 180) - 90) < 1e-6, `Cam ${q + 1} to ${((q + 1) % 4) + 1}`);
+  }
+  // A track going round the other way turns the other way
+  const reversed = outlineGeometry([...circle].reverse());
+  const turn = (areaCamera(reversed, 1, view).bearing - areaCamera(reversed, 0, view).bearing + 360) % 360;
+  assert.ok(Math.abs(turn - 90) < 1e-6, `reversed turn ${turn}`);
   // A smaller view zooms out, never past the limits
   assert.ok(areaCamera(g, 0, { width: 400, height: 300 }).zoom < areaCamera(g, 0, view).zoom);
   assert.ok(areaCamera(g, 0, { width: 1, height: 1 }).zoom >= 12);

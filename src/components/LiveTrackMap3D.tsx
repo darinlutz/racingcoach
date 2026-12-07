@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DeckGL from '@deck.gl/react';
-import { COORDINATE_SYSTEM, FlyToInterpolator, LinearInterpolator, MapView, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
+import { COORDINATE_SYSTEM, LinearInterpolator, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
 import { BitmapLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
 import { ScenegraphLayer, SimpleMeshLayer } from '@deck.gl/mesh-layers';
 
@@ -18,12 +18,10 @@ import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules'
 import { BRAKE_LIGHT_MESH, CAR_BODY_MESH, CAR_DETAIL_MESH, HEADLIGHT_MESH, WHEEL_MESH } from '@/lib/carModel3d';
 import { wheelsOf } from '@/lib/lapModel3d';
 import {
-  AREA_CAMERA_PITCH,
   areaCamera,
-  CAMERA_FOVY,
   CAMERA_AREAS,
   cameraArea,
-  lookAtFrom,
+  glideCamera,
   carScaleAt,
   headingAt,
   heightRange,
@@ -32,8 +30,11 @@ import {
   placeCar,
   stretch,
   toLngLat,
+  toLocal,
+  type CameraPose,
   type CarPlacement,
   type LatLon,
+  type OutlineGeometry,
   type Vec3,
 } from '@/lib/liveMap3d';
 import { useMapSettings } from '@/lib/satelliteImagery';
@@ -44,9 +45,9 @@ import type { Mesh } from '@/lib/mesh3d';
 // name) or the generic GT3 car. Cars go round by LapDistPct like the 2D map (useLiveCarPositions) and point along the
 // track there, as live telemetry has no positions, heading or attitude for them. Further out they're drawn larger than
 // real so a whole circuit's cars can be seen (carScaleAt), and the caption says by how much. Overview fits the track,
-// tilted; Follow chases the followed driver's car from behind. In Overview, Cam 1-4 face out from the circuit's middle at
-// a quarter of the lap each, a quarter turn apart, moved out toward the track to see it closer (areaCamera), and Auto Switch moves to the camera of the quarter the session's leader is in as they go round,
-// gliding from one to the next. Loaded with next/dynamic (ssr: false) only when 3D is picked, so deck.gl downloads only
+// tilted; Follow chases the followed driver's car from behind. In Overview, Cam 1-4 each stand inside the circuit near
+// their quarter of the lap, low down, looking out at it (areaCamera), and Auto Switch moves to the camera of the
+// quarter the session's leader is in as they go round, the camera gliding from one place to the next (glideCamera). Loaded with next/dynamic (ssr: false) only when 3D is picked, so deck.gl downloads only
 // then.
 
 type Rgba = [number, number, number, number];
@@ -79,22 +80,28 @@ const OVERVIEW_PITCH = 50;
 // Overview's cameras: Auto Switch (follow the leader round the quarters) or one quarter's camera (0-3)
 type CameraMode = 'auto' | number;
 // How the view glides to a camera's quarter (ms)
-const CAMERA_GLIDE_MS = 1800;
-const CAMERA_TRANSITION = new FlyToInterpolator();
-// Overview and Follow use deck.gl's usual lens; Cam 1-4 a wider one
-const NORMAL_VIEW = new MapView({ id: 'live-map-3d' });
-const CAMERA_LENS = new MapView({ id: 'live-map-3d', fovy: CAMERA_FOVY });
-// From one of Cam 1-4 to another the camera turns 90° while it moves from one camera's place to the other's (both on
-// their bearings out from the circuit's middle): the bearing, zoom and place glide, and the point it looks at follows
-// them (lookAt), rather than flying across the middle
-class TurnInterpolator extends LinearInterpolator {
-  constructor(private lookAt: (bearing: number, zoom: number, t: number) => [number, number]) {
-    super({ transitionProps: { compare: ['longitude', 'latitude', 'zoom', 'bearing', 'pitch'], required: ['bearing', 'zoom'] } });
+const CAMERA_GLIDE_MS = 2400;
+// Going to one of Cam 1-4, the camera glides from where it stood to the camera's place (glideCamera): no flying up and
+// back down between cameras
+class GlideInterpolator extends LinearInterpolator {
+  constructor(
+    private geometry: OutlineGeometry,
+    private viewHeight: number
+  ) {
+    super({ transitionProps: { compare: ['longitude', 'latitude', 'zoom', 'bearing', 'pitch', 'position'], required: ['longitude', 'latitude', 'zoom'] } });
   }
-  interpolateProps(start: Record<string, number>, end: Record<string, number>, t: number) {
-    const props = super.interpolateProps(start, end, t) as Record<string, number>;
-    const [longitude, latitude] = this.lookAt(props.bearing, props.zoom, t);
-    return { ...props, longitude, latitude };
+  interpolateProps(start: Record<string, unknown>, end: Record<string, unknown>, t: number) {
+    const origin = this.geometry.origin;
+    const pose = (v: Record<string, unknown>): CameraPose => ({
+      center: toLocal(origin, [v.latitude as number, v.longitude as number]),
+      bearing: (v.bearing as number) ?? 0,
+      zoom: v.zoom as number,
+      pitch: (v.pitch as number) ?? 0,
+      height: ((v.position as number[] | undefined) ?? [0, 0, 0])[2] ?? 0,
+    });
+    const p = glideCamera(this.geometry, pose(start), pose(end), t, this.viewHeight);
+    const [longitude, latitude] = toLngLat(origin, p.center);
+    return { longitude, latitude, zoom: p.zoom, bearing: p.bearing, pitch: p.pitch, position: [0, 0, p.height] };
   }
 }
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -255,16 +262,6 @@ export default function LiveTrackMap3D({
   const leaderPct = (leaderId ? shown[leaderId] : undefined) ?? (followId ? shown[followId] : undefined) ?? null;
   const cameraQuarter = camera === null ? null : camera === 'auto' ? (leaderPct === null ? null : cameraArea(leaderPct)) : camera;
   const cameraKey = !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}` : null;
-  // From one camera to another the view turns while the camera moves from one's place to the other's
-  const turning = cameraKey !== null && glide !== null && glide.key !== cameraKey && glide.key.slice(glide.key.indexOf(':')) === cameraKey.slice(cameraKey.indexOf(':'));
-  const turn = (from: number, to: number): TurnInterpolator => {
-    const viewHeight = size?.height || 600;
-    const options = { width: size?.width || 800, height: viewHeight, heightScale: hs };
-    const [a, b] = [areaCamera(geometry, from, options).eye, areaCamera(geometry, to, options).eye];
-    return new TurnInterpolator((bearing, zoom, t) =>
-      toLngLat(origin, lookAtFrom(geometry, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], bearing, zoom, AREA_CAMERA_PITCH, viewHeight))
-    );
-  };
   const cameraView = (quarter: number): MapViewState => {
     const cam = areaCamera(geometry, quarter, { width: size?.width || 800, height: size?.height || 600, heightScale: hs });
     const [longitude, latitude] = toLngLat(origin, cam.center);
@@ -279,7 +276,7 @@ export default function LiveTrackMap3D({
         : {
             ...cameraView(cameraQuarter!),
             transitionDuration: CAMERA_GLIDE_MS,
-            transitionInterpolator: turning ? turn(Number(glide!.key.split(':')[0]), cameraQuarter!) : CAMERA_TRANSITION,
+            transitionInterpolator: new GlideInterpolator(geometry, size?.height || 600),
             transitionEasing: easeInOut,
             transitionInterruption: TRANSITION_EVENTS.BREAK,
           }
@@ -485,7 +482,6 @@ export default function LiveTrackMap3D({
           width={size.width}
           height={size.height}
           layers={layers}
-          views={cameraKey !== null && !following ? CAMERA_LENS : NORMAL_VIEW}
           viewState={viewState}
           controller={{ dragRotate: true, touchRotate: true }}
           onViewStateChange={({ viewState: next, interactionState }) => {

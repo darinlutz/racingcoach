@@ -179,9 +179,10 @@ export function carScaleAt(zoom: number, latitude: number): number {
 }
 
 // Overview's four cameras (Cam 1-4): the lap cut into CAMERA_AREAS equal shares from the start/finish line (Cam 1 the
-// first quarter, the start/finish line to 25%), each seen from outside the circuit looking in across its quarter,
-// tilted and zoomed to fill the view, so the rest of the track is the backdrop. Auto Switch picks the camera of the
-// quarter the session's leader is in.
+// first quarter, the start/finish line to 25%). All four stand at the same point, above the middle of the circuit, and
+// look outward, each a quarter turn (90°) from the one before, in the direction the lap goes round, so Cam 1 faces the
+// first quarter, Cam 2 the second and so on; switching cameras turns the view 90° about that point. Auto Switch picks
+// the camera of the quarter the session's leader is in.
 export const CAMERA_AREAS = 4;
 
 // The camera (0 to CAMERA_AREAS - 1) whose quarter of the lap a car at a LapDistPct is in
@@ -189,14 +190,61 @@ export function cameraArea(pct: number): number {
   return Math.min(CAMERA_AREAS - 1, Math.floor(wrap(pct) * CAMERA_AREAS));
 }
 
-export const AREA_CAMERA_PITCH = 55;
-// The quarter fills this share of the view each way, the rest a margin
-const AREA_CAMERA_FILL = 0.8;
+export const AREA_CAMERA_PITCH = 50;
 const AREA_CAMERA_ZOOM = { min: 12, max: 19 };
+// Standing over the middle, a quarter of the lap spreads over about 90° around the camera, more than deck.gl's usual
+// lens (36.9° high) takes in, so the cameras use a wider one: CAMERA_FOVY degrees high (the MapView's fovy). The camera
+// is then CAMERA_ALTITUDE view heights from the point it looks at; the quarter is kept CAMERA_MARGIN inside the view
+export const CAMERA_FOVY = 70;
+const HALF_FOV = CAMERA_FOVY / 2 / DEGREES;
+const CAMERA_ALTITUDE = 0.5 / Math.tan(HALF_FOV);
+const CAMERA_MARGIN = 0.9;
 
-// A camera's view of its quarter: the point it looks at (meters east and north of the origin, and its height), the way
-// it faces (deck.gl's bearing: degrees clockwise from north), its tilt and its map zoom for a view width × height px
-export type AreaCamera = { center: [number, number]; height: number; bearing: number; pitch: number; zoom: number };
+// A camera's view: the point it looks at (meters east and north of the origin, and its height), the way it faces
+// (deck.gl's bearing: degrees clockwise from north), its tilt and its map zoom for a view width × height px, and where
+// it stands (eye, meters east and north: the circuit's middle for every camera)
+export type AreaCamera = { center: [number, number]; height: number; bearing: number; pitch: number; zoom: number; eye: [number, number] };
+
+const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
+
+// The four cameras' bearings: from the circuit's middle, a quarter turn apart in the direction the lap goes round,
+// turned as a whole to face each quarter as nearly as can be (the circular mean of each quarter's own direction less
+// its quarter turns)
+export function cameraBearings(geometry: OutlineGeometry): { middle: [number, number]; bearings: number[] } {
+  const middle: [number, number] = [mean(geometry.points.map((p) => p[0])), mean(geometry.points.map((p) => p[1]))];
+  const toward = Array.from({ length: CAMERA_AREAS }, (_, k) => {
+    const path = stretch(geometry, k / CAMERA_AREAS, (k + 1) / CAMERA_AREAS, 0);
+    return Math.atan2(mean(path.map((p) => p[0])) - middle[0], mean(path.map((p) => p[1])) - middle[1]);
+  });
+  // Clockwise (bearings rising) or counterclockwise, by how the quarters' directions turn
+  let turn = 0;
+  for (let k = 0; k < CAMERA_AREAS; k++) {
+    const d = toward[(k + 1) % CAMERA_AREAS] - toward[k];
+    turn += Math.atan2(Math.sin(d), Math.cos(d));
+  }
+  const step = ((turn < 0 ? -1 : 1) * 2 * Math.PI) / CAMERA_AREAS;
+  const base = Math.atan2(
+    mean(toward.map((a, k) => Math.sin(a - k * step))),
+    mean(toward.map((a, k) => Math.cos(a - k * step)))
+  );
+  return { middle, bearings: toward.map((_, k) => (((base + k * step) * DEGREES) % 360 + 360) % 360) };
+}
+
+// The point (meters east and north) a camera standing over `eye` looks at, facing `bearing` at `pitch` and `zoom` in a
+// view `viewHeight` px high: what keeps the camera over the same point as the cameras turn between quarters
+export function lookAtFrom(
+  geometry: OutlineGeometry,
+  eye: [number, number],
+  bearing: number,
+  zoom: number,
+  pitch: number,
+  viewHeight: number
+): [number, number] {
+  const metersPerPixelAtZoom0 = (EARTH_CIRCUMFERENCE * Math.cos((geometry.origin[0] * Math.PI) / 180)) / 512;
+  const ahead = ((CAMERA_ALTITUDE * viewHeight * metersPerPixelAtZoom0) / 2 ** zoom) * Math.sin(pitch / DEGREES);
+  const b = bearing / DEGREES;
+  return [eye[0] + Math.sin(b) * ahead, eye[1] + Math.cos(b) * ahead];
+}
 
 export function areaCamera(
   geometry: OutlineGeometry,
@@ -204,36 +252,37 @@ export function areaCamera(
   { width, height, heightScale = 0, pitch = AREA_CAMERA_PITCH }: { width: number; height: number; heightScale?: number; pitch?: number }
 ): AreaCamera {
   const quarter = Math.min(CAMERA_AREAS - 1, Math.max(0, Math.floor(area)));
-  const path = stretch(geometry, quarter / CAMERA_AREAS, (quarter + 1) / CAMERA_AREAS, heightScale);
-  const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
-  const q: [number, number] = [mean(path.map((p) => p[0])), mean(path.map((p) => p[1]))];
-  const middle: [number, number] = [mean(geometry.points.map((p) => p[0])), mean(geometry.points.map((p) => p[1]))];
-  // Facing from the quarter toward the circuit's middle, i.e. standing outside it looking in; a quarter around the
-  // middle itself (a figure eight's crossing) faces across the track there instead
-  let [fx, fy] = [middle[0] - q[0], middle[1] - q[1]];
-  if (Math.hypot(fx, fy) < Math.max(10, geometry.length * 0.01)) {
-    const yaw = (headingAt(geometry, (quarter + 0.5) / CAMERA_AREAS, 40) * Math.PI) / 180;
-    [fx, fy] = [-Math.sin(yaw), Math.cos(yaw)];
-  }
-  const norm = Math.hypot(fx, fy) || 1;
-  [fx, fy] = [fx / norm, fy / norm];
+  const { middle, bearings } = cameraBearings(geometry);
+  const bearing = bearings[quarter];
+  const b = bearing / DEGREES;
+  const [fx, fy] = [Math.sin(b), Math.cos(b)]; // forward
   const [rx, ry] = [fy, -fx]; // to the camera's right
-  const us = path.map((p) => (p[0] - q[0]) * rx + (p[1] - q[1]) * ry);
-  const vs = path.map((p) => (p[0] - q[0]) * fx + (p[1] - q[1]) * fy);
-  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
-  const [cu, cv] = [(u0 + u1) / 2, (v0 + v1) / 2];
-  const center: [number, number] = [q[0] + rx * cu + fx * cv, q[1] + ry * cu + fy * cv];
-  // Tilted, the ground's depth takes about cos(pitch) of its length on screen
-  const across = Math.max(u1 - u0, 50);
-  const deep = Math.max((v1 - v0) * Math.cos((pitch * Math.PI) / 180), 30);
-  const ppm = Math.min((width * AREA_CAMERA_FILL) / across, (height * AREA_CAMERA_FILL) / deep);
+  const path = stretch(geometry, quarter / CAMERA_AREAS, (quarter + 1) / CAMERA_AREAS, heightScale);
+  const tilt = pitch / DEGREES;
+  const aspect = width / Math.max(1, height);
+  // How high above the middle the camera must be for the quarter's points ahead of it to fit: the farthest under the
+  // view's top edge, the widest inside its sides (a point's half-width room is its depth along the view times the
+  // horizontal lens)
+  const across = Math.tan(HALF_FOV) * aspect * CAMERA_MARGIN;
+  const top = tilt + HALF_FOV * CAMERA_MARGIN;
+  let lift = 40;
+  for (const p of path) {
+    const u = (p[0] - middle[0]) * rx + (p[1] - middle[1]) * ry;
+    const v = (p[0] - middle[0]) * fx + (p[1] - middle[1]) * fy;
+    if (v <= 0) continue;
+    if (top < Math.PI / 2) lift = Math.max(lift, v / Math.tan(top));
+    lift = Math.max(lift, (Math.abs(u) / across - v * Math.sin(tilt)) / Math.cos(tilt));
+  }
+  // The camera is CAMERA_ALTITUDE view heights from what it looks at: lift / cos(pitch) meters
   const metersPerPixelAtZoom0 = (EARTH_CIRCUMFERENCE * Math.cos((geometry.origin[0] * Math.PI) / 180)) / 512;
-  const zoom = Math.log2(ppm * metersPerPixelAtZoom0);
+  const wanted = Math.log2(((CAMERA_ALTITUDE * height) / (lift / Math.cos(tilt))) * metersPerPixelAtZoom0);
+  const zoom = Number.isFinite(wanted) ? Math.min(AREA_CAMERA_ZOOM.max, Math.max(AREA_CAMERA_ZOOM.min, wanted)) : AREA_CAMERA_ZOOM.min;
   return {
-    center,
+    center: lookAtFrom(geometry, middle, bearing, zoom, pitch, height),
     height: mean(path.map((p) => p[2])),
-    bearing: (Math.atan2(fx, fy) * DEGREES + 360) % 360,
+    bearing,
     pitch,
-    zoom: Number.isFinite(zoom) ? Math.min(AREA_CAMERA_ZOOM.max, Math.max(AREA_CAMERA_ZOOM.min, zoom)) : AREA_CAMERA_ZOOM.min,
+    zoom,
+    eye: middle,
   };
 }

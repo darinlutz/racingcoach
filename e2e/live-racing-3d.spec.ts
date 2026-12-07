@@ -98,7 +98,7 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await page.waitForTimeout(1500);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-overview.png') });
 
-  // Overview's cameras: each looks across a quarter of the lap; Auto Switch picks the leader's (P1 is at 10%: Cam 1)
+  // Overview's cameras: from the circuit's middle, each looks out at a quarter of the lap; Auto Switch picks the leader's (P1 is at 10%: Cam 1)
   const cameras = map.getByTestId('live-map-3d-cameras');
   await expect(cameras).toBeVisible();
   await cameras.getByRole('button', { name: 'Cam 3' }).click();

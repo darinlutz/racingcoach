@@ -12,13 +12,15 @@ namespace RacingCoach.Collector.Simulators;
 /// ACC's physics page has carDamage[5] (front, rear, left, right, centre), whose scale isn't documented, so an area
 /// counts as damaged when its value is above 0, never how badly. AC's live features aren't supported yet.
 /// </summary>
-public sealed record CarDamageReading(double? RepairSeconds, double? OptionalRepairSeconds, CarDamageAreas? Areas)
+/// Impacts is the collector's own estimate from the accelerations (ImpactDamageEstimator): the zones hit and how
+/// badly, 1-10, kept until the car is reset to the pits; null when it wasn't worked out.
+public sealed record CarDamageReading(double? RepairSeconds, double? OptionalRepairSeconds, CarDamageAreas? Areas, ImpactDamageState? Impacts = null)
 {
-    /// <summary>Anything to repair, or any area damaged; null when the simulator said nothing.</summary>
+    /// <summary>Anything to repair, any area damaged or any impact; null when nothing was said or measured.</summary>
     public bool? Damaged =>
-        Areas is null && RepairSeconds is null && OptionalRepairSeconds is null
+        Areas is null && RepairSeconds is null && OptionalRepairSeconds is null && Impacts is null
             ? null
-            : (Areas?.Any ?? false) || (RepairSeconds ?? 0) > 0 || (OptionalRepairSeconds ?? 0) > 0;
+            : (Areas?.Any ?? false) || (RepairSeconds ?? 0) > 0 || (OptionalRepairSeconds ?? 0) > 0 || (Impacts?.Any ?? false);
 }
 
 /// <summary>Which areas of the car are damaged.</summary>

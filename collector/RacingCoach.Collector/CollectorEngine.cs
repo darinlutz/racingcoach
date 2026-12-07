@@ -179,6 +179,7 @@ internal sealed class CollectorEngine
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
+        Live.ImpactDetected += hit => Log($"Impact: {ImpactDamage.Name(hit.Zone)}, severity {hit.Severity}/10 ({hit.PeakG:0.0} g)");
         Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
         MicRecorder.DeviceName = settings.Microphone;
         Radio = new DriverRadio(() => Api, _coach.SessionLaps, Log, settings.RadioButton);

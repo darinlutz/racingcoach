@@ -7,6 +7,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using SVappsLAB.iRacingTelemetrySDK;
+using DamageBand = RacingCoach.Collector.Simulators.DamageBand;
+using DamageZone = RacingCoach.Collector.Simulators.DamageZone;
+using ImpactDamage = RacingCoach.Collector.Simulators.ImpactDamage;
 
 namespace RacingCoach.Collector;
 
@@ -630,6 +633,19 @@ public partial class MainWindow : Window
             DamageText.Text = T("main.damageNa");
         else if (!damaged)
             DamageText.Text = T("main.damageNone");
+        else if (damage.Impacts is { Any: true } impacts)
+        {
+            // The collector's estimate from the accelerations: the worst zone's severity, then every zone hit, worst first
+            var severity = impacts.Severity;
+            var band = ImpactDamage.Band(severity);
+            DamageText.Text = T(band switch { DamageBand.Severe => "main.damageSevere", DamageBand.Moderate => "main.damageModerate", _ => "main.damageMinor" }, severity);
+            DamageText.Foreground = CarDamageView.BandBrush(band);
+            var zones = string.Join(", ", impacts.Zones.OrderByDescending(z => z.Value).ThenBy(z => z.Key).Select(z => $"{T(ZoneKey(z.Key))} {z.Value}"));
+            var repair = (damage.RepairSeconds ?? 0) > 0 ? " · " + T("main.damageRepair", damage.RepairSeconds!.Value) : "";
+            DamageDetail.Text = zones + repair + "\n" + T("main.damageFromImpacts");
+            DamageDetail.Visibility = Visibility.Visible;
+            return;
+        }
         else if (damage.Areas is { Any: true } a)
         {
             // iRacing's damage variables give the areas, its repair time how bad
@@ -650,6 +666,18 @@ public partial class MainWindow : Window
         DamageDetail.Text = detail ?? "";
         DamageDetail.Visibility = detail is null ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private static string ZoneKey(DamageZone zone) => zone switch
+    {
+        DamageZone.Front => "main.damageFront",
+        DamageZone.FrontRight => "main.damageFrontRight",
+        DamageZone.Right => "main.damageRight",
+        DamageZone.RearRight => "main.damageRearRight",
+        DamageZone.Rear => "main.damageRear",
+        DamageZone.RearLeft => "main.damageRearLeft",
+        DamageZone.Left => "main.damageLeft",
+        _ => "main.damageFrontLeft",
+    };
 
     private void OnLiveRacingFrame(object? sender, EventArgs e)
     {

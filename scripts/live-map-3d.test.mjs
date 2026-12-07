@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAR_LENGTH, MAX_CAR_SCALE, MIN_CAR_PIXELS, carScaleAt, headingAt, heightAt, heightRange, pixelsPerMeter, imageryTiles, outlineGeometry, placeCar, stretch, toLngLat, toLocal } from '../src/lib/liveMap3d.ts';
+import { AREA_CAMERA_PITCH, CAMERA_AREAS, CAR_LENGTH, MAX_CAR_SCALE, MIN_CAR_PIXELS, areaCamera, cameraArea, carScaleAt, headingAt, heightAt, heightRange, pixelsPerMeter, imageryTiles, outlineGeometry, placeCar, stretch, toLngLat, toLocal } from '../src/lib/liveMap3d.ts';
 
 const POINTS = 500;
 const CENTER = [45.62, 9.28];
@@ -108,4 +108,44 @@ test('heights are above the lowest point, and a car is pitched with the road', (
   assert.equal(outlineGeometry(circle).heights, null);
   assert.equal(outlineGeometry(circle, alts.slice(1)).heights, null);
   assert.equal(placeCar(outlineGeometry(circle), 0.2).pitch === 0 || Object.is(placeCar(outlineGeometry(circle), 0.2).pitch, -0), true);
+});
+
+test('Overview\'s four cameras: a quarter of the lap each, and Auto Switch by where the leader is', () => {
+  assert.equal(CAMERA_AREAS, 4);
+  assert.equal(cameraArea(0), 0);
+  assert.equal(cameraArea(0.2499), 0);
+  assert.equal(cameraArea(0.25), 1);
+  assert.equal(cameraArea(0.6), 2);
+  assert.equal(cameraArea(0.99), 3);
+  assert.equal(cameraArea(1), 0); // back over the line
+  assert.equal(cameraArea(-0.1), 3);
+});
+
+test('each camera looks in across its quarter from outside the circuit, zoomed to fit it', () => {
+  const g = outlineGeometry(circle);
+  const view = { width: 800, height: 600 };
+  // The circle runs counterclockwise from its east side: the first quarter is the north-east, seen looking south-west
+  const expected = [225, 135, 45, 315];
+  for (let q = 0; q < 4; q++) {
+    const cam = areaCamera(g, q, view);
+    const off = Math.abs(((cam.bearing - expected[q] + 540) % 360) - 180);
+    assert.ok(off < 2, `Cam ${q + 1} bearing ${cam.bearing}`);
+    assert.equal(cam.pitch, AREA_CAMERA_PITCH);
+    // Looking at the quarter: its middle is on the quarter's side of the circuit
+    const mid = (2 * Math.PI * (q + 0.5)) / 4;
+    assert.ok(cam.center[0] * Math.cos(mid) + cam.center[1] * Math.sin(mid) > 100, `Cam ${q + 1} center ${cam.center}`);
+    // The quarter fits across the view at that zoom
+    const ppm = pixelsPerMeter(cam.zoom, g.origin[0]);
+    const radius = 0.0045 * 110_540;
+    assert.ok(radius * Math.SQRT2 * ppm <= view.width * 0.81, `Cam ${q + 1} zoom ${cam.zoom}`);
+    assert.ok(cam.zoom > 13 && cam.zoom < 18, `Cam ${q + 1} zoom ${cam.zoom}`);
+  }
+  // Closer than Overview, which fits the whole circuit
+  assert.ok(areaCamera(g, 0, view).zoom > Math.log2((800 * 0.8 * 40_075_016.686 * Math.cos((g.origin[0] * Math.PI) / 180)) / (512 * 2 * 0.0045 * 110_540 * 1.2)));
+  // A smaller view zooms out, never past the limits
+  assert.ok(areaCamera(g, 0, { width: 400, height: 300 }).zoom < areaCamera(g, 0, view).zoom);
+  assert.ok(areaCamera(g, 0, { width: 1, height: 1 }).zoom >= 12);
+  // On hills, the camera looks at the quarter's height
+  const alts = Array.from({ length: POINTS }, (_, i) => 300 + 40 * (i < 250 ? i / 250 : (500 - i) / 250));
+  assert.ok(areaCamera(outlineGeometry(circle, alts), 1, { ...view, heightScale: 2 }).height > 40);
 });

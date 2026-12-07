@@ -22,9 +22,34 @@ internal abstract class LapSamples
     public abstract LapConditions? Conditions(string? trackUsage, IReadOnlyDictionary<int, string>? tireTypes = null);
 }
 
-/// <summary>An iRacing lap, written from iRacing's own samples.</summary>
-internal sealed class IRacingLapSamples(List<TelemetryData> samples) : LapSamples
+/// <summary>An iRacing lap, written from iRacing's own samples. damageAtStart is the impact estimator as it was just
+/// after the lap's first sample (LapRecorder's), replayed over the rest for the damage columns; null leaves them out.</summary>
+internal sealed class IRacingLapSamples(List<TelemetryData> samples, ImpactDamageEstimator? damageAtStart = null) : LapSamples
 {
+    // Each sample's damage, replayed once from damageAtStart; null without it
+    private IReadOnlyList<ImpactDamageState>? _damage;
+    private bool _damageReplayed;
+
+    private IReadOnlyList<ImpactDamageState>? Damage
+    {
+        get
+        {
+            if (_damageReplayed)
+                return _damage;
+            _damageReplayed = true;
+            if (damageAtStart is null || samples.Count == 0)
+                return null;
+            var estimator = damageAtStart.Clone();
+            var states = new List<ImpactDamageState>(samples.Count) { estimator.Current };
+            for (var i = 1; i < samples.Count; i++)
+                states.Add(estimator.Update(ImpactInputs.From(samples[i])));
+            return _damage = states;
+        }
+    }
+
+    // The damage columns only in a lap driven with damage, so an undamaged lap's file is as it's always been
+    private bool HasDamage => Damage?.Any(d => d.Any) == true;
+
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     // Same names and units as iRacing: Speed in m/s, pedals 0..1, LapDistPct 0..1.
@@ -87,7 +112,8 @@ internal sealed class IRacingLapSamples(List<TelemetryData> samples) : LapSample
 
     public override int Count => samples.Count;
     // Last, the car's fuel density from session info, the same on every row
-    public override string Header => string.Join(',', Columns.Select(c => c.Name)) + ",FuelKgPerLtr";
+    public override string Header => string.Join(',', Columns.Select(c => c.Name)) + ",FuelKgPerLtr"
+        + (HasDamage ? "," + LapCsvFormat.DamageHeader : "");
     public override double? LastSessionTime => samples[^1].SessionTime;
     // Only played-back .ibt files have them already
     public override bool HasPosition => samples.All(s => s.Lat is { } lat && s.Lon is { } lon && (lat != 0 || lon != 0));
@@ -96,8 +122,12 @@ internal sealed class IRacingLapSamples(List<TelemetryData> samples) : LapSample
     public override void WriteRows(TextWriter writer, double? fuelKgPerLiter)
     {
         var fuelKgPerLtr = fuelKgPerLiter is { } density ? density.ToString(Inv) : "";
-        foreach (var sample in samples)
-            writer.WriteLine(string.Join(',', Columns.Select(c => c.Value(sample))) + "," + fuelKgPerLtr);
+        var damage = HasDamage ? Damage : null;
+        for (var i = 0; i < samples.Count; i++)
+        {
+            var row = string.Join(',', Columns.Select(c => c.Value(samples[i]))) + "," + fuelKgPerLtr;
+            writer.WriteLine(damage is null ? row : row + "," + LapCsvFormat.DamageCells(damage[i]));
+        }
     }
 
     public override LapConditions? Conditions(string? trackUsage, IReadOnlyDictionary<int, string>? tireTypes = null)
@@ -126,9 +156,12 @@ internal sealed class CanonicalLapSamples(IReadOnlyList<TelemetryFrame> rawFrame
     // World coordinates (ACC's) go in columns of their own after the rest, for the website to place on the earth
     private bool HasWorld => hasWorld ??= LapCsvFormat.HasWorld(frames);
     private bool? hasWorld;
+    // The damage columns, last, only in a lap driven with damage (the pipeline stamps each frame's)
+    private bool HasDamage => hasDamage ??= LapCsvFormat.HasDamage(frames);
+    private bool? hasDamage;
 
     public override int Count => frames.Count;
-    public override string Header => HasWorld ? LapCsvFormat.HeaderWithWorld : LapCsvFormat.Header;
+    public override string Header => LapCsvFormat.HeaderFor(HasWorld, HasDamage);
     public override double? LastSessionTime => frames[^1].SessionTimeSeconds;
     public override bool HasPosition => frames.All(f => f.Latitude is { } lat && f.Longitude is { } lon && (lat != 0 || lon != 0));
     public override bool PositionsMayFollow => false;
@@ -136,7 +169,7 @@ internal sealed class CanonicalLapSamples(IReadOnlyList<TelemetryFrame> rawFrame
     public override void WriteRows(TextWriter writer, double? fuelKgPerLiter)
     {
         foreach (var frame in frames)
-            writer.WriteLine(LapCsvFormat.Row(frame, fuelKgPerLiter, HasWorld));
+            writer.WriteLine(LapCsvFormat.Row(frame, fuelKgPerLiter, HasWorld, HasDamage));
     }
 
     public override LapConditions? Conditions(string? trackUsage, IReadOnlyDictionary<int, string>? tireTypes = null)

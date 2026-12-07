@@ -15,6 +15,8 @@ internal sealed class CanonicalLapPipeline : ITelemetrySink
     private readonly Action<string, bool> _log;
     private readonly FramePump _pump;
     private readonly FrameLapTracker _tracker;
+    // Impacts in the frames' accelerations, kept until the car is reset to the pits (ImpactDamageEstimator in Core)
+    private readonly ImpactDamageEstimator _impacts = new();
     private SessionContext? _session;
 
     /// <summary>Called with each new session the adapter sends, on its reading thread.</summary>
@@ -63,7 +65,8 @@ internal sealed class CanonicalLapPipeline : ITelemetrySink
     {
         if (frame.SimulatorId != _adapter.SimulatorId)
             throw new InvalidOperationException($"{_adapter.SimulatorId} adapter sent a {frame.SimulatorId} frame");
-        _pump.Post(frame);
+        // The damage the accelerations say the car has, for the lap file's damage columns (LapCsvFormat)
+        _pump.Post(frame with { Damage = _impacts.Update(ImpactInputs.From(frame)) });
     }
 
     public void OnError(string message) => _log($"{_adapter.DisplayName}: {message}", true);

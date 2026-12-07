@@ -73,32 +73,63 @@ export function fuelStatus(input: FuelInput): FuelStatus | null {
 export type DamageArea = 'front' | 'rear' | 'left' | 'right' | 'centre';
 export const DAMAGE_AREAS: DamageArea[] = ['front', 'rear', 'left', 'right', 'centre'];
 
+// The eight zones around the car the collector's impact estimate places hits in (ImpactDamage.cs in its Core), nose first,
+// clockwise from above
+export const DAMAGE_ZONES = ['front', 'frontRight', 'right', 'rearRight', 'rear', 'rearLeft', 'left', 'frontLeft'] as const;
+export type DamageZone = (typeof DAMAGE_ZONES)[number];
+
+// A severity's band: minor 1-3 (yellow), moderate 4-6 (orange), severe 7-10 (red)
+export type DamageBand = 'minor' | 'moderate' | 'severe';
+export function damageBand(severity: number): DamageBand {
+  return severity >= 7 ? 'severe' : severity >= 4 ? 'moderate' : 'minor';
+}
+export const DAMAGE_BAND_COLORS: Record<DamageBand, string> = { minor: '#facc15', moderate: '#f97316', severe: '#ef4444' };
+
 export type DamageInput = {
   repairSeconds?: number | null;
   optionalRepairSeconds?: number | null;
   areas?: Record<DamageArea, boolean> | null;
+  impacts?: {
+    severity: number;
+    zones: Partial<Record<DamageZone, number>>;
+    lastHit?: { zone: DamageZone; severity: number; peakG: number } | null;
+  } | null;
 };
 
-// The car's damage as the simulator reported it (the collector's live update, from 1.114.0): areas, the parts hit
-// (ACC; iRacing from collector 1.116.0, by its damage variables), or null when the simulator doesn't say where; damaged, whether
-// there's anything to repair or any area hit
+// The car's damage: as the simulator reported it (the collector's live update, from 1.114.0): areas, the parts hit
+// (ACC; iRacing from collector 1.116.0, by its damage variables), or null when the simulator doesn't say where; and the
+// collector's own estimate from the lateral and longitudinal accelerations (from 1.117.0): zones, each zone hit with its
+// severity 1-10, worst first, kept until the car is reset to the pits, and severity, the worst (null when not measured);
+// damaged, whether there's anything to repair, any area hit or any impact
 export type DamageStatus = {
   damaged: boolean;
   areas: DamageArea[] | null;
   repairSeconds: number | null;
   optionalRepairSeconds: number | null;
+  zones: { zone: DamageZone; severity: number }[] | null;
+  severity: number | null;
 };
 
 const seconds = (n: number | null | undefined): number | null => (n != null && Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null);
+
+function impactZones(impacts: DamageInput['impacts']): { zone: DamageZone; severity: number }[] | null {
+  if (!impacts?.zones) return null;
+  return DAMAGE_ZONES.flatMap((zone) => {
+    const severity = impacts.zones[zone];
+    return severity != null && Number.isFinite(severity) && severity >= 1 ? [{ zone, severity: Math.min(10, Math.round(severity)) }] : [];
+  }).sort((a, b) => b.severity - a.severity);
+}
 
 export function damageStatus(input: DamageInput | null | undefined): DamageStatus | null {
   if (!input) return null;
   const repairSeconds = seconds(input.repairSeconds);
   const optionalRepairSeconds = seconds(input.optionalRepairSeconds);
   const areas = input.areas ? DAMAGE_AREAS.filter((area) => input.areas![area]) : null;
-  if (!areas && repairSeconds === null && optionalRepairSeconds === null) return null;
-  const damaged = (areas?.length ?? 0) > 0 || (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0;
-  return { damaged, areas, repairSeconds, optionalRepairSeconds };
+  const zones = impactZones(input.impacts);
+  if (!areas && repairSeconds === null && optionalRepairSeconds === null && !zones) return null;
+  const severity = zones ? (zones[0]?.severity ?? 0) : null;
+  const damaged = (areas?.length ?? 0) > 0 || (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0 || (zones?.length ?? 0) > 0;
+  return { damaged, areas, repairSeconds, optionalRepairSeconds, zones, severity };
 }
 
 // Rain falling at the start/finish line (as liveWeather's skyCondition counts drizzle), or wet or intermediate tires

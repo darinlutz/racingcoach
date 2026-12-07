@@ -177,3 +177,63 @@ export function carScaleAt(zoom: number, latitude: number): number {
   if (wanted <= 1) return 1;
   return Math.min(MAX_CAR_SCALE, 2 ** Math.ceil(Math.log2(wanted) - 1e-9));
 }
+
+// Overview's four cameras (Cam 1-4): the lap cut into CAMERA_AREAS equal shares from the start/finish line (Cam 1 the
+// first quarter, the start/finish line to 25%), each seen from outside the circuit looking in across its quarter,
+// tilted and zoomed to fill the view, so the rest of the track is the backdrop. Auto Switch picks the camera of the
+// quarter the session's leader is in.
+export const CAMERA_AREAS = 4;
+
+// The camera (0 to CAMERA_AREAS - 1) whose quarter of the lap a car at a LapDistPct is in
+export function cameraArea(pct: number): number {
+  return Math.min(CAMERA_AREAS - 1, Math.floor(wrap(pct) * CAMERA_AREAS));
+}
+
+export const AREA_CAMERA_PITCH = 55;
+// The quarter fills this share of the view each way, the rest a margin
+const AREA_CAMERA_FILL = 0.8;
+const AREA_CAMERA_ZOOM = { min: 12, max: 19 };
+
+// A camera's view of its quarter: the point it looks at (meters east and north of the origin, and its height), the way
+// it faces (deck.gl's bearing: degrees clockwise from north), its tilt and its map zoom for a view width × height px
+export type AreaCamera = { center: [number, number]; height: number; bearing: number; pitch: number; zoom: number };
+
+export function areaCamera(
+  geometry: OutlineGeometry,
+  area: number,
+  { width, height, heightScale = 0, pitch = AREA_CAMERA_PITCH }: { width: number; height: number; heightScale?: number; pitch?: number }
+): AreaCamera {
+  const quarter = Math.min(CAMERA_AREAS - 1, Math.max(0, Math.floor(area)));
+  const path = stretch(geometry, quarter / CAMERA_AREAS, (quarter + 1) / CAMERA_AREAS, heightScale);
+  const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
+  const q: [number, number] = [mean(path.map((p) => p[0])), mean(path.map((p) => p[1]))];
+  const middle: [number, number] = [mean(geometry.points.map((p) => p[0])), mean(geometry.points.map((p) => p[1]))];
+  // Facing from the quarter toward the circuit's middle, i.e. standing outside it looking in; a quarter around the
+  // middle itself (a figure eight's crossing) faces across the track there instead
+  let [fx, fy] = [middle[0] - q[0], middle[1] - q[1]];
+  if (Math.hypot(fx, fy) < Math.max(10, geometry.length * 0.01)) {
+    const yaw = (headingAt(geometry, (quarter + 0.5) / CAMERA_AREAS, 40) * Math.PI) / 180;
+    [fx, fy] = [-Math.sin(yaw), Math.cos(yaw)];
+  }
+  const norm = Math.hypot(fx, fy) || 1;
+  [fx, fy] = [fx / norm, fy / norm];
+  const [rx, ry] = [fy, -fx]; // to the camera's right
+  const us = path.map((p) => (p[0] - q[0]) * rx + (p[1] - q[1]) * ry);
+  const vs = path.map((p) => (p[0] - q[0]) * fx + (p[1] - q[1]) * fy);
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const [cu, cv] = [(u0 + u1) / 2, (v0 + v1) / 2];
+  const center: [number, number] = [q[0] + rx * cu + fx * cv, q[1] + ry * cu + fy * cv];
+  // Tilted, the ground's depth takes about cos(pitch) of its length on screen
+  const across = Math.max(u1 - u0, 50);
+  const deep = Math.max((v1 - v0) * Math.cos((pitch * Math.PI) / 180), 30);
+  const ppm = Math.min((width * AREA_CAMERA_FILL) / across, (height * AREA_CAMERA_FILL) / deep);
+  const metersPerPixelAtZoom0 = (EARTH_CIRCUMFERENCE * Math.cos((geometry.origin[0] * Math.PI) / 180)) / 512;
+  const zoom = Math.log2(ppm * metersPerPixelAtZoom0);
+  return {
+    center,
+    height: mean(path.map((p) => p[2])),
+    bearing: (Math.atan2(fx, fy) * DEGREES + 360) % 360,
+    pitch,
+    zoom: Number.isFinite(zoom) ? Math.min(AREA_CAMERA_ZOOM.max, Math.max(AREA_CAMERA_ZOOM.min, zoom)) : AREA_CAMERA_ZOOM.min,
+  };
+}

@@ -16,7 +16,7 @@ export async function saveLapSummary(
   await ensureUserSchema();
   await query(
     `INSERT INTO racingcoach."LapSummaries" (user_id, kind, track, input, summary, expires_at)
-     SELECT $1, $2, $3, $4, $5, racingcoach.lap_expires_at(now(), membership_level)
+     SELECT $1, $2, $3, $4, $5, racingcoach.lap_expires_at(now(), racingcoach.lap_retention_class(membership_level, role))
      FROM racingcoach."Users" WHERE id = $1`,
     [userId, kind, track, input, summary]
   );

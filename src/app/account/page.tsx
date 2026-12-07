@@ -28,7 +28,7 @@ import {
   MAX_NAME_PRONUNCIATION,
   MAX_RACE_ANNOUNCER_INSTRUCTIONS,
 } from '@/lib/raceAnnouncer';
-import { retentionDays } from '@/lib/lapRetentionRules';
+import { retentionClass, retentionDays } from '@/lib/lapRetentionRules';
 import { readOwnAiLimits, readOwnAiUsage } from '@/lib/rateLimits';
 import { canUseInCarCoach, canUseRaceStrategist, canUseVoiceAi, isAdmin } from '@/lib/roles';
 import { getMemoryConsent } from '@/lib/memory/consent';
@@ -151,7 +151,7 @@ export default async function AccountPage({
             <dt className="text-sm font-medium text-muted-foreground">{t.account.lapHistory}</dt>
             <dd className="text-foreground font-medium text-right">
               <Link href="/privacy#lap-telemetry-retention" className="hover:text-primary hover:underline">
-                {fmt(t.account.lapHistoryValue, { days: retentionDays(user.membershipLevel) })}
+                {fmt(t.account.lapHistoryValue, { days: retentionDays(retentionClass(user.membershipLevel, user.role)) })}
               </Link>
             </dd>
           </div>

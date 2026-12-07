@@ -10,7 +10,7 @@ import {
   MAX_UPLOAD_BYTES,
   saveCollectorLap,
 } from '@/lib/collectorLaps';
-import { retentionDays } from '@/lib/lapRetentionRules';
+import { retentionClass, retentionDays } from '@/lib/lapRetentionRules';
 import { lapRefusal } from '@/lib/simulators';
 import { recordedStintLimit } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       drivers,
       currentUserId: user.id,
       stintLimit: recordedStintLimit(user),
-      retention: { level: user.membershipLevel, days: retentionDays(user.membershipLevel) },
+      retention: { level: user.membershipLevel, days: retentionDays(retentionClass(user.membershipLevel, user.role)) },
     });
   } catch (error) {
     console.error('Collector lap list error:', error);

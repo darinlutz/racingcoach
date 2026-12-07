@@ -6,7 +6,8 @@ import { getCurrentUser } from '@/lib/session';
 import { ensureUserSchema } from '@/lib/users';
 
 // The Coach page's Track Maintenance: Reset Learned Map clears what uploaded laps taught a track (its length,
-// location, bounds and outline; src/lib/trackDataTrust.ts), for a track taught wrong. Its next clean lap with track
+// location, bounds and outline; src/lib/trackDataTrust.ts), and the driving lines kept from its expired laps, for a
+// track taught wrong. Its next clean lap with track
 // positions teaches them again. Coach and Admin roles only; anyone else gets a 404, like the Coach page.
 type Params = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,11 @@ export async function DELETE(_request: Request, { params }: Params) {
       [Number(id)]
     );
     if (rows.length === 0) return NextResponse.json({ error: t.trackNotFound }, { status: 404 });
+    // And the driving lines kept from its expired laps (collectorLaps.ts), which could teach it the same again
+    await query(
+      `DELETE FROM racingcoach."TrackLines" WHERE lower(track_key) = (SELECT lower(track_key) FROM racingcoach."Tracks" WHERE id = $1)`,
+      [Number(id)]
+    );
     console.log(`Track Maintenance: learned map of track ${id} reset by user ${user.id}`);
     return NextResponse.json({ reset: true });
   } catch (error) {

@@ -17,6 +17,7 @@ export default function TrackManagement() {
   const [loaded, setLoaded] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [message, setMessage] = useState('');
+  const [calibrated3d, setCalibrated3d] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<number | null>(null);
   const [category, setCategory] = useState(DEFAULT_TRACK_CATEGORY);
   // The track whose name is hovered (or focused), and where its satellite picture goes. Fixed to the window, as
@@ -55,6 +56,7 @@ export default function TrackManagement() {
       .then((data) => {
         if (data.error) throw new Error(data.error);
         setTracks(data.tracks ?? []);
+        setCalibrated3d(new Set<number>(data.calibrated3d ?? []));
       })
       .catch(() => setMessage(t.failedLoad))
       .finally(() => setLoaded(true));
@@ -143,6 +145,11 @@ export default function TrackManagement() {
                             <span className="inline-block w-4 text-muted-foreground">{expanded === track.id ? '▾' : '▸'}</span>
                             {track.name}
                           </button>
+                          {calibrated3d.has(track.id) && (
+                            <span title={t.calibrated3d} className="ml-2 text-xs font-bold text-green-500">
+                              3D
+                            </span>
+                          )}
                           {track.key !== track.name && <span className="ml-3 text-xs font-normal text-muted-foreground">{track.key}</span>}
                         </th>
                         <td className="px-4 py-3 text-right tabular-nums">

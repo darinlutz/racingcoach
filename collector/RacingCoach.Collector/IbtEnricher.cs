@@ -11,8 +11,10 @@ namespace RacingCoach.Collector;
 /// temperatures, tire pressures and ride heights with the .ibt's: live telemetry only updates the carcass
 /// temperatures in the pit stall and leaves the others empty.
 /// Runs on the LapWriter's task (it rewrites lap CSVs and session.json), which then uploads the laps again.
+/// It reads any .ibt file in iRacing's telemetry folder, but deletes only the ones the collector itself caused to be
+/// recorded (OwnedIbtFiles): the driver's own recordings are theirs, and other tools read them.
 /// </summary>
-internal sealed class IbtEnricher(string ibtFolder, Action<string> log)
+internal sealed class IbtEnricher(string ibtFolder, OwnedIbtFiles owned, Action<string> log)
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly string[] PositionColumns = ["Lat", "Lon", "Alt"];
@@ -33,34 +35,33 @@ internal sealed class IbtEnricher(string ibtFolder, Action<string> log)
 
     public string IbtFolder => ibtFolder;
 
-    /// <summary>iRacing telemetry files older than this are deleted from iRacing's telemetry folder: the collector turns
-    /// iRacing's recording on, and they hold the same telemetry as the laps, which aren't kept longer than
-    /// LapWriter.MaxLocalAge either.</summary>
+    /// <summary>The collector's own .ibt files (OwnedIbtFiles) older than this are deleted from iRacing's telemetry
+    /// folder: they hold the same telemetry as the laps, which aren't kept longer than LapWriter.MaxLocalAge either.
+    /// Any other .ibt file there is never deleted.</summary>
     public static readonly TimeSpan MaxIbtAge = LapWriter.MaxLocalAge;
 
-    /// <summary>Deletes the .ibt files in the folder last written more than MaxIbtAge ago; answers how many. A file
-    /// that can't be deleted (e.g. open in another program) is left for the next time.</summary>
-    public static int DeleteOldIbtFiles(string folder, Action<string> log)
+    /// <summary>Deletes the collector's own .ibt files in the folder last written more than MaxIbtAge ago; answers how
+    /// many. Files the driver recorded are left alone, and so is one that can't be deleted (e.g. open in another
+    /// program), until the next time.</summary>
+    public static int DeleteOldIbtFiles(string folder, OwnedIbtFiles owned)
     {
         if (!Directory.Exists(folder))
             return 0;
+        owned.Prune(folder);
         var cutoff = DateTime.UtcNow - MaxIbtAge;
         var deleted = 0;
         foreach (var path in Directory.EnumerateFiles(folder, "*.ibt"))
         {
             try
             {
-                if (File.GetLastWriteTimeUtc(path) >= cutoff)
-                    continue;
-                File.Delete(path);
-                deleted++;
+                if (File.GetLastWriteTimeUtc(path) < cutoff && owned.TryDelete(path))
+                    deleted++;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                log($"Could not delete the old iRacing telemetry file {Path.GetFileName(path)}: {e.Message}");
             }
         }
-        // Not logged: the activity log doesn't announce the clean-up, only a file that couldn't be deleted
+        // Not logged: the activity log doesn't announce the clean-up
         return deleted;
     }
 
@@ -78,9 +79,9 @@ internal sealed class IbtEnricher(string ibtFolder, Action<string> log)
     private sealed record LapCsv(string Path, List<string> Header, List<string[]> Rows, (int Tick, double Time)[]? Samples);
 
     /// <summary>Fills in positions for every recent lap waiting for them whose .ibt file is finished, then deletes
-    /// every finished .ibt file no lap is still waiting on: its laps have their positions now (in their CSVs, which
-    /// upload from there) or never will, so nothing is left in iRacing's telemetry folder after a session. A file
-    /// still being recorded is left alone.</summary>
+    /// every finished .ibt file the collector recorded itself (OwnedIbtFiles) that no lap is still waiting on: its
+    /// laps have their positions now (in their CSVs, which upload from there) or never will. The driver's own
+    /// recordings, and a file still being recorded, are left alone.</summary>
     public Result Run(string lapsRoot)
     {
         var enriched = new List<EnrichedLap>();
@@ -116,13 +117,13 @@ internal sealed class IbtEnricher(string ibtFolder, Action<string> log)
                 if (waiting.Count > 0 && lastWrite + Slack >= since)
                     AddPositionsFrom(path, lastWrite, waiting, enriched, changed);
 
-                // Kept while a lap saved during its recording still waits for positions (e.g. another session's
-                // file overlapping in time); deleted once there's nothing more to take from it. Not logged, like
-                // the rest of the clean-up
+                // The collector's own recording is kept while a lap saved during it still waits for positions (e.g.
+                // another session's file overlapping in time) and deleted once there's nothing more to take from it;
+                // anyone else's is never deleted. Not logged, like the rest of the clean-up
                 var from = File.GetCreationTimeUtc(path) - Slack;
                 var to = lastWrite + Slack;
                 if (!waiting.Any(w => w.Lap.RecordedAt.UtcDateTime >= from && w.Lap.RecordedAt.UtcDateTime <= to))
-                    TryDelete(path);
+                    owned.TryDelete(path);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -133,18 +134,6 @@ internal sealed class IbtEnricher(string ibtFolder, Action<string> log)
         foreach (var (folder, manifest) in changed)
             manifest.Save(folder);
         return new Result(enriched, changed, stillWriting, waiting.Count);
-    }
-
-    // A file another program has open (e.g. a telemetry viewer) is left for the next run, silently
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 
     // Fills in the waiting laps an .ibt file covers, and takes them off the waiting list

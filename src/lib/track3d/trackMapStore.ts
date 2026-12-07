@@ -202,6 +202,16 @@ export async function listTrackMaps(): Promise<TrackMapListItem[]> {
   });
 }
 
+// The Track Data tracks with a calibrated 3D map: a configuration for any simulator that's verified and enabled (the
+// Cars & Tracks page's Tracks tab marks them 3D)
+export async function calibratedTrackIds(): Promise<number[]> {
+  await ensureUserSchema();
+  const rows = await query<{ track_id: number }>(
+    `SELECT DISTINCT track_id FROM racingcoach."TrackMapConfigurations" WHERE is_verified AND is_enabled AND disabled_at IS NULL`
+  );
+  return rows.map((r) => r.track_id);
+}
+
 export type TrackMapDetail = {
   track: { id: number; key: string; name: string; lengthFeet: number | null; outline: LatLon[] };
   config: TrackMapConfig | null;

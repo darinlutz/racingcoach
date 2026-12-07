@@ -1930,6 +1930,7 @@ export const de: Dictionary = {
     none: 'Noch keine Strecken.',
     startEnd: 'Start – Ende',
     trackType: 'Streckentyp',
+    calibrated3d: 'Kalibrierte 3D-Karte',
     noneOfType: 'Noch keine Strecken vom Typ {type}.',
     // Labels for "Tracks".track_category; a type without one shows as stored
     categories: {

@@ -1909,6 +1909,7 @@ export const pt: Dictionary = {
     none: 'Nenhuma pista ainda.',
     startEnd: 'Início – Fim',
     trackType: 'Tipo de pista',
+    calibrated3d: 'Mapa 3D calibrado',
     noneOfType: 'Nenhuma pista do tipo {type} ainda.',
     // Labels for "Tracks".track_category; a type without one shows as stored
     categories: {

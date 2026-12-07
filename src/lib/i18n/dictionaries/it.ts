@@ -1891,6 +1891,7 @@ export const it: Dictionary = {
     none: 'Ancora nessun circuito.',
     startEnd: 'Inizio – Fine',
     trackType: 'Tipo di circuito',
+    calibrated3d: 'Mappa 3D calibrata',
     noneOfType: 'Ancora nessun circuito di tipo {type}.',
     categories: {
       'Road Course': 'Circuito stradale',

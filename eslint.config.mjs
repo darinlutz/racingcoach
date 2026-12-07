@@ -26,6 +26,8 @@ const eslintConfig = defineConfig([
     ".venv/**",
     // CesiumJS's prebuilt runtime, copied by scripts/copyCesium.mjs (3D Track Analysis)
     "public/cesium/**",
+    // The Stream Deck plugin's build (npm run streamdeck:build)
+    "streamdeck-plugin/dist/**",
   ]),
 ]);
 

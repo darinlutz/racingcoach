@@ -84,3 +84,6 @@ local-ai/openwebui/backups/
 
 # CesiumJS runtime, copied from node_modules by scripts/copyCesium.mjs (3D Track Analysis)
 /public/cesium/
+
+# The Stream Deck plugin's build (npm run streamdeck:build)
+/streamdeck-plugin/dist/

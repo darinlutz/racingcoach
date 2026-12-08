@@ -145,6 +145,8 @@ internal static partial class Loc
             "solo imbardata"),
         ["rotation.noCalibration"] = ("pas de calibration pour cette voiture",
             "nessuna calibrazione per questa auto"),
+        ["rotation.liveBaseline"] = ("base en direct (approx.)",
+            "linea di base live (approx.)"),
         ["rotation.thisSession"] = ("Cette session : {0} sous-virage, {1} survirage",
             "Questa sessione: {0} sottosterzo, {1} sovrasterzo"),
         ["rotation.ofExpected"] = ("{0:0.0} sur {1:0.0} °/s",

@@ -221,6 +221,24 @@ laps record). On the sim PC, `Documents\RacingCoach\rotation-model\config.json` 
 and `calibrations.json` there adds or replaces cars, so both can be tuned without a new collector. The website
 only uses the files in this folder.
 
+## Uncalibrated cars
+
+A car without a calibration is no longer always UNKNOWN (from collector 1.121.0, and in `src/lib/rotationModel.ts`):
+
+- **Oversteer without a yaw reference**: with VelocityX/VelocityY, body sideslip past `sideslipStartDeg` (and its
+  rate, rear axle slip) is the core evidence, and countersteer confirms it outright; neither needs car geometry.
+- **Live baseline**: in the session's gentle corners (the same filters as the calibration script: no brakes, steady
+  steering and yaw, |LongAccel| < 3 m/s², 1.5 m/s² to half the lateral peak, under 3° sideslip) the model collects
+  `v·δ/r` against `v²` and, after 45 samples, uses their mean as `A` (with `B` fitted once it has 90 samples over a
+  12 m/s speed spread). That gives an approximate yaw reference, so understeer can be judged too. It's cleared with
+  the calibration (a new car) and never written to `calibrations.json`.
+- Without either (no velocity channels and no baseline yet) the reason stays `uncalibrated`.
+
+Everything said from it is labelled approximate: the Rotation window shows "live baseline (approx)", the Setup
+Engineer's facts say the car is uncalibrated, and the coaches' `get_balance_detail` tool (each focus area's
+slip-angle balance by phase, peak sideslip and steering-vs-yaw gain, `balanceDetail` in `src/lib/areaInputs.ts`)
+says its figures use generic GT3 geometry. A real calibration still replaces all of it.
+
 ## Calibration
 
 iRacing's telemetry and session info give neither the wheelbase nor the steering ratio. The Car Data tab has

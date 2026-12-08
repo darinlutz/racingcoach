@@ -77,6 +77,7 @@ const enginePrompt = (units: Units, hasTools: boolean) =>
   (hasTools
     ? 'For questions about where they lose time or what to change, use the Debrief Coach tools: start with ' +
       'get_session_overview, then get_area_detail for the focus area that loses the most, and give one change. ' +
+      'Use get_balance_detail when checking approximate understeer/oversteer or steering-vs-yaw response in an area. ' +
       'Any brakepoint advice must follow the brakepoint verdict. ' +
       brakeChangeRule(units) +
       ' For a question about a turn ("which gear in Turn 4", "how is my braking into Turn 7"), find the focus area ' +

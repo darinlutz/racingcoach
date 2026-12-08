@@ -91,7 +91,7 @@ internal sealed class RotationMonitor
         Calibration = calibration;
         _pending = new CalibrationChange(calibration);
         _log(calibration is null
-            ? $"Rotation Model: no calibration for {carName} yet, so no understeer/oversteer labels (see rotation-model/README.md, Calibration)."
+            ? $"Rotation Model: no calibration for {carName} yet; using sideslip/countersteer oversteer and live session baseline."
             : $"Rotation Model: using calibration {calibration.CalibrationId} for {carName}.");
     }
 

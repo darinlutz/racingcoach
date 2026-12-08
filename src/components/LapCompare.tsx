@@ -8,6 +8,8 @@ import type { Tab as LapDataTab } from '@/components/LapDataTabs';
 import LapDeltaMap, { type DeltaMapArea } from '@/components/LapDeltaMap';
 import PedalTraces, { type PedalTraceLap } from '@/components/PedalTraces';
 import { DEFAULT_CHART_SETTINGS, type ChartSettings } from '@/components/TelemetryCursor';
+import PracticeItems from '@/components/PracticeItems';
+import { practiceAreasFor, type PracticeItem } from '@/lib/practiceItems';
 import SummaryPanel from '@/components/SummaryPanel';
 import ReadAloudButton from '@/components/ReadAloudButton';
 import ThinkingProgress from '@/components/ThinkingProgress';
@@ -492,20 +494,21 @@ async function fetchSummary(
   lines: LapDrivingLine[],
   areaNames: string[],
   t: Dictionary,
-  findings: { id: string; area: string; text: string }[] = []
-): Promise<{ summary: string; references: SummaryReference[]; ok: boolean }> {
+  findings: { id: string; area: string; text: string }[] = [],
+  practiceAreas: string[] = []
+): Promise<{ summary: string; references: SummaryReference[]; practice: PracticeItem[]; ok: boolean }> {
   try {
     const res = await fetch('/api/lap-summary', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comparison, track, lines, areaNames, ...(findings.length ? { findings } : {}) }),
+      body: JSON.stringify({ comparison, track, lines, areaNames, practiceAreas, ...(findings.length ? { findings } : {}) }),
     });
     const data = await res.json();
     reportRateLimit(res, data);
     if (!res.ok) throw new Error(data.error || t.lapCompare.failedSummary);
-    return { summary: data.summary as string, references: Array.isArray(data.references) ? (data.references as SummaryReference[]) : [], ok: true };
+    return { summary: data.summary as string, references: Array.isArray(data.references) ? (data.references as SummaryReference[]) : [], practice: Array.isArray(data.practice) ? data.practice : [], ok: true };
   } catch (err) {
-    return { summary: fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError }), references: [], ok: false };
+    return { summary: fmt(t.lapCompare.summaryUnavailable, { error: err instanceof Error ? err.message : t.common.unknownError }), references: [], practice: [], ok: false };
   }
 }
 
@@ -641,6 +644,7 @@ export default function LapCompare({
   const [baseError, setBaseError] = useState('');
   const [compareError, setCompareError] = useState('');
   const [analysis, setAnalysis] = useState('');
+  const [practice, setPractice] = useState<PracticeItem[]>([]);
   const [areaRows, setAreaRows] = useState<AreaRow[]>([]);
   // The whole lap's [lat, lon] points for the track map beside the table: the Target lap's, else the Compare lap's
   const [lapOutline, setLapOutline] = useState<[number, number][]>([]);
@@ -841,6 +845,7 @@ export default function LapCompare({
     if (!baseLap || !compareLap) return;
     setAnalyzing(true);
     setAnalysis('');
+    setPractice([]);
     setAreaRows([]);
     setTraces([]);
     setLapOutline([]);
@@ -961,7 +966,7 @@ export default function LapCompare({
 
         // The table shows right away; the summary follows once the coach has written it
         setAnalysis(t.writing);
-        const { summary, references, ok } = await fetchSummary(
+        const { summary, references, practice, ok } = await fetchSummary(
           [
             lines.join('\n').trim(),
             '',
@@ -974,10 +979,12 @@ export default function LapCompare({
           drivingLines,
           selectedTrack.areas.map((a) => a.name),
           dictionary,
-          findingFacts(measuredFindings, units)
+          findingFacts(measuredFindings, units),
+          practiceAreasFor(rows.flatMap(row => row.comparison ? [{ name: row.name, secondsDiff: row.comparison.secondsDiff }] : []))
         );
         setAnalysis(summary.trim());
-        setSpokenSummary(ok ? summary.trim() : '');
+        setSpokenSummary(ok ? [summary.trim(), ...(practice.length ? [practice.length === 2 ? t.practiceTitle : t.practiceTitleOne, ...practice.map(p => `${p.area}: ${p.text}`)] : [])].join('\n\n') : '');
+        setPractice(ok ? practice : []);
         setSummaryReferences(references);
       }
     } catch (err) {
@@ -1132,6 +1139,7 @@ export default function LapCompare({
         {/* Without a summary the panel only shows a message, e.g. no focus areas or an error */}
         {(provideSummary || analysis) && (
           <SummaryPanel
+            footer={provideSummary && !analyzing ? <PracticeItems items={practice} /> : null}
             title={t.summary}
             text={analysis}
             placeholder={!baseLap || !compareLap ? t.summaryPlaceholderNoLaps : t.summaryPlaceholder}

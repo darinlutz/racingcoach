@@ -1,3 +1,4 @@
+import { practiceSchema, practiceRule, practiceProblem, checkedPractice, type PracticeItem } from './practiceItems';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import { createAgent, tool } from 'langchain';
@@ -8,7 +9,7 @@ import { LAP_TIME_RULE } from './lapData';
 import type { LapDrivingLine } from './lapDrivingLine';
 import { LAP_ANALYSIS_METHOD, varietyRule } from './coachingGuidance';
 import { TRACK_POSITION_RULE } from './trackPositions';
-import { checkedAnswer, languageCheck, type LanguageCheck } from './answerChecks';
+import { answerFeedback, checkedAnswer, languageCheck, type LanguageCheck } from './answerChecks';
 import { DEFAULT_UNITS, DISTANCE_NAME, DISTANCE_UNIT, distanceFromMeters, roundLineOffset, SPEED_UNIT, type Units } from './units';
 import { chatModel } from '@/lib/aiModels';
 import { checkedReferences, withoutFindingIds, type FindingFact, type SummaryReference } from '@/lib/track3d/findingSchema';
@@ -109,6 +110,7 @@ const lapSummarySchema = z.object({
   summary: z
     .string()
     .describe('The summary: 3 or 4 short paragraphs of plain prose, one per focus area, separated by a blank line'),
+  practice: practiceSchema,
 });
 
 const lapSummaryPrompt = (track: string, units: Units) =>
@@ -154,6 +156,7 @@ const lapSummaryParagraphsSchema = z.object({
       })
     )
     .describe('The summary: 3 or 4 paragraphs, one per focus area'),
+  practice: practiceSchema,
 });
 type SummaryParagraph = { area: string; text: string; findings: string[] };
 
@@ -175,8 +178,10 @@ export async function summarizeLapComparison(
   areaNames: string[] = lines.map((l) => l.area),
   // The driver's latest summaries of this kind at this track (lapSummaryHistory.ts), not to be written the same way
   recent: string[] = [],
-  findings: FindingFact[] = []
-): Promise<{ summary: string; references: SummaryReference[] }> {
+  findings: FindingFact[] = [],
+  // The two focus areas where the Compare lap was slowest, for the "2 things to work on"; none, and there are none
+  practiceAreas: string[] = []
+): Promise<{ summary: string; references: SummaryReference[]; practice: PracticeItem[] }> {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY is not configured');
   }
@@ -188,6 +193,7 @@ export async function summarizeLapComparison(
     systemPrompt:
       lapSummaryPrompt(track, units) +
       (withFindings ? FINDINGS_RULE : '') +
+      (practiceAreas.length > 0 ? practiceRule(practiceAreas) : ' Leave practice empty.') +
       LAP_TIME_RULE +
       LAP_ANALYSIS_METHOD +
       varietyRule(recent, RECENT_SUMMARIES) +
@@ -196,31 +202,37 @@ export async function summarizeLapComparison(
   });
   // The answer as text (paragraphs separated by a blank line), and the paragraphs' references when there are findings
   const read = (response: unknown) => {
-    if (!withFindings) return { text: (response as { summary: string }).summary.trim(), references: [] as unknown[] };
+    const practice = (response as { practice?: PracticeItem[] }).practice ?? [];
+    if (!withFindings) return { text: (response as { summary: string }).summary.trim(), references: [] as unknown[], practice };
     const paragraphs = ((response as { paragraphs?: SummaryParagraph[] }).paragraphs ?? []).filter((p) => p.text?.trim());
     return {
       // IDs the model wrote into the text anyway, as "(F3)" or "[F3, F4]", are taken out
       text: paragraphs.map((p) => withoutFindingIds(p.text).trim()).join('\n\n'),
       references: paragraphs.map((p) => ({ area: p.area, findings: p.findings })),
+      practice,
     };
   };
   const content = withFindings ? `${comparison}\n\nFindings:\n${findings.map((f) => f.text).join('\n')}` : comparison;
-  const result = await agent.invoke({ messages: [{ role: 'user', content }] }, { recursionLimit: 20 });
-  const first = read(result.structuredResponse);
-  let references = first.references;
-  const summary = await checkedAnswer(
-    first.text,
-    async (feedback) => {
-      const rewritten = await agent.invoke({ messages: [...result.messages, { role: 'user', content: feedback }] }, { recursionLimit: 20 });
-      const again = read(rewritten.structuredResponse);
-      references = again.references;
-      return again.text;
-    },
-    await languageCheck(language, [track, ...areaNames])
-  );
-  // Each paragraph's references only when it still names its area (the language check may have dropped sentences)
-  const paragraphTexts = summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  return { summary, references: checkedReferences(references, findings, paragraphTexts) };
+  let result = await agent.invoke({ messages: [{ role: 'user', content }] }, { recursionLimit: 20 });
+  let answer = read(result.structuredResponse);
+  const check = await languageCheck(language, [track, ...areaNames]);
+  const feedback = [
+    answerFeedback(answer.text, check),
+    practiceProblem(answer.practice, practiceAreas, language),
+    ...answer.practice.map(p => answerFeedback(p.text, check)),
+  ].filter(Boolean).join(' ');
+  if (feedback) {
+    result = await agent.invoke({ messages: [...result.messages, { role: 'user', content: feedback }] }, { recursionLimit: 20 });
+    answer = read(result.structuredResponse);
+  }
+  // The existing safety filter still runs after the one rewrite, then sentence/area validation runs again.
+  const summary = await checkedAnswer(answer.text, async () => answer.text, check);
+  const safePractice = await Promise.all(answer.practice.map(async p => ({
+    area: p.area, text: await checkedAnswer(p.text, async () => p.text, check),
+  })));
+  const practice = checkedPractice(safePractice, practiceAreas, language);
+  const paragraphTexts = summary.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  return { summary, references: checkedReferences(answer.references, findings, paragraphTexts), practice };
 }
 
 const MULTI_LAP_PROMPT_TEMPLATE = ChatPromptTemplate.fromMessages([

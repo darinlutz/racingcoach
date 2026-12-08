@@ -1262,6 +1262,8 @@ export const fr: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 points à travailler',
+    practiceTitleOne: '1 point à travailler',
     baseLap: 'Tour Cible',
     compareLap: 'Tour comparé',
     uploadBase: 'Envoie un fichier CSV de tour cible',

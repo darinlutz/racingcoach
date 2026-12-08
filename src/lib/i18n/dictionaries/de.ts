@@ -1292,6 +1292,8 @@ export const de: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 Dinge zum Üben',
+    practiceTitleOne: '1 Sache zum Üben',
     baseLap: 'Zielrunde',
     compareLap: 'Vergleichsrunde',
     uploadBase: 'CSV-Datei einer Zielrunde hochladen',

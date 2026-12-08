@@ -1262,6 +1262,8 @@ export const it: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 aspetti su cui lavorare',
+    practiceTitleOne: '1 aspetto su cui lavorare',
     baseLap: 'Giro Obiettivo',
     compareLap: 'Giro di confronto',
     uploadBase: 'Carica un file CSV del giro obiettivo',

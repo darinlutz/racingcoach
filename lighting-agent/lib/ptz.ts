@@ -23,6 +23,8 @@ import { homeDir, readJson, type Logger } from './platform.ts';
 //   visca-tcp  plain VISCA over TCP (port 5678): PTZOptics and others
 //   http       a URL per command ({host}, {preset} filled in), e.g. PTZOptics' /cgi-bin/ptzctrl.cgi
 // A preset number goes out as the preset plus presetOffset: cameras that count their presets from 0 need -1.
+// Which preset each of the site's shots recalls is presets ({ "sim": 4, "driver": 1, "wheel": 2 }), so a camera whose
+// presets are already saved for other uses (another Stream Deck's keys) keeps them; unset shots use SHOT_PRESETS (1-3).
 
 export type PtzProtocol = 'visca-ip' | 'visca-udp' | 'visca-tcp' | 'http';
 const PROTOCOLS: PtzProtocol[] = ['visca-ip', 'visca-udp', 'visca-tcp', 'http'];
@@ -33,6 +35,7 @@ export type PtzConfig = {
   host: string;
   port: number;
   presetOffset: number;
+  presets: Record<CameraShot, number>;
   timeoutMs: number;
   http: { recall: string; store: string; home: string; username: string; password: string };
 };
@@ -60,6 +63,15 @@ export function parsePtzConfig(value: unknown): { config: PtzConfig | null; erro
   if (!Number.isInteger(port) || port < 1 || port > 65535) return { config: null, error: 'port must be 1-65535' };
   const presetOffset = v.presetOffset === undefined ? 0 : Number(v.presetOffset);
   if (!Number.isInteger(presetOffset) || presetOffset < -1 || presetOffset > 1) return { config: null, error: 'presetOffset must be -1, 0 or 1' };
+  const presets = { ...SHOT_PRESETS };
+  if (v.presets !== undefined) {
+    if (!v.presets || typeof v.presets !== 'object' || Array.isArray(v.presets)) return { config: null, error: 'presets must be an object, e.g. { "sim": 4, "driver": 1, "wheel": 2 }' };
+    for (const [shot, n] of Object.entries(v.presets as Record<string, unknown>)) {
+      if (!Object.hasOwn(SHOT_PRESETS, shot)) return { config: null, error: `presets: unknown shot "${shot}" (sim, driver or wheel)` };
+      if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 254) return { config: null, error: `presets.${shot} must be a preset number, 1-254` };
+      presets[shot as CameraShot] = n as number;
+    }
+  }
   const timeoutMs = v.timeoutMs === undefined ? 3000 : Number(v.timeoutMs);
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200 || timeoutMs > 30_000) return { config: null, error: 'timeoutMs must be 200-30000' };
   const h = (v.http && typeof v.http === 'object' ? v.http : {}) as Record<string, unknown>;
@@ -70,6 +82,7 @@ export function parsePtzConfig(value: unknown): { config: PtzConfig | null; erro
       host,
       port,
       presetOffset,
+      presets,
       timeoutMs,
       http: {
         recall: str(h.recall, PTZOPTICS_HTTP.recall),
@@ -248,6 +261,10 @@ export class PtzCamera {
 
 // ---- Following the site's camera state ----
 
+// The preset a shot recalls on this camera: ptz.json's presets, else the site's numbering
+export const presetFor = (config: Pick<PtzConfig, 'presets'> | null | undefined, shot: CameraShot): number =>
+  config?.presets?.[shot] ?? SHOT_PRESETS[shot];
+
 const RETRY_MS = 10_000;
 
 // Moves the camera to the shot the site's camera state says: at once when a button is pressed, then at each of Auto's
@@ -321,7 +338,7 @@ export class PtzController {
     const now = this.serverNow();
     const shot = shotAt(this.state, now);
     if (force || shot !== this.shown) {
-      void this.send({ action: 'recall', preset: SHOT_PRESETS[shot] }, shot).then((ok) => {
+      void this.send({ action: 'recall', preset: presetFor(this.camera?.config, shot) }, shot).then((ok) => {
         if (!ok && !this.stopped && !this.timer) this.timer = setTimeout(() => this.sync(false), RETRY_MS);
       });
     }

@@ -17,7 +17,8 @@ Live Racing page (Admin)  ──POST /api/admin/ptz──▶  RacingCoach.app  �
 ## What it does
 
 - **Live Racing** (Admins only, while the OBS video shows, in OBS live or Split view): four sticky buttons above the
-  video, `PtzCameraButtons.tsx`. Sim is camera preset 1, Driver preset 2 and Wheel preset 3. Auto moves to the preset
+  video, `PtzCameraButtons.tsx`. Sim is camera preset 1, Driver preset 2 and Wheel preset 3. (`presets` in `ptz.json` changes
+  which preset each recalls.) Auto moves to the preset
   after the one showing, then to the next one every minute (Sim → Driver → Wheel → Sim ...). One button is active at a
   time; Sim is active until another is pressed. Pressing the active button sends its preset again (useful if someone
   moved the camera by hand). A line under the buttons says when the agent or camera can't be reached, and on Auto
@@ -53,7 +54,9 @@ Live Racing page (Admin)  ──POST /api/admin/ptz──▶  RacingCoach.app  �
 | `visca-tcp` | 5678 (TCP) | Plain VISCA over TCP: PTZOptics and others |
 | `http` | 80 | A URL per command; defaults are PTZOptics' `/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&{preset}` (`posset`, `home`) |
 
-Other fields: `host` (required), `port`, `presetOffset` (-1, 0 or 1; -1 for cameras that number presets from 0),
+Other fields: `host` (required), `port`, `presets` (which camera preset each shot recalls, e.g.
+`{ "sim": 4, "driver": 1, "wheel": 2 }`; a shot left out keeps the site's number, Sim 1, Driver 2, Wheel 3; use it when
+the camera's presets are already saved for something else, such as another Stream Deck's keys), `presetOffset` (-1, 0 or 1; -1 for cameras that number presets from 0),
 `timeoutMs` (default 3000), `enabled` (false turns the camera off), and for `http` an `http` object with `recall`,
 `store`, `home` URL templates (`{host}` and `{preset}` are filled in) and an optional `username`/`password` (HTTP Basic).
 

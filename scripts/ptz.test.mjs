@@ -109,6 +109,13 @@ describe('ptz.json', () => {
     assert.ok(ptz.parsePtzConfig({ protocol: 'onvif', host: 'x' }).error);
     assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'http://x/y' }).error);
     assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presetOffset: 5 }).error);
+    assert.deepEqual(ptz.parsePtzConfig({ protocol: 'http', host: 'x' }).config.presets, { sim: 1, driver: 2, wheel: 3 });
+    assert.deepEqual(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: { sim: 4, driver: 1 } }).config.presets, { sim: 4, driver: 1, wheel: 3 });
+    assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: { pedals: 3 } }).error);
+    assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: { toString: 3 } }).error);
+    assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: { sim: 0 } }).error);
+    assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: { sim: '4' } }).error);
+    assert.ok(ptz.parsePtzConfig({ protocol: 'http', host: 'x', presets: [4, 1, 2] }).error);
   });
 });
 
@@ -237,6 +244,22 @@ describe('controller', () => {
       assert.equal(camera.sent.length, 2);
       assert.equal(controller.report().shot, 'sim');
       assert.equal(controller.report().reachable, true);
+    } finally {
+      controller.stop();
+    }
+  });
+
+  test("ptz.json's presets decide which preset each shot recalls", async () => {
+    const camera = fakeCamera();
+    camera.config.presets = { sim: 4, driver: 1, wheel: 2 };
+    const controller = new ptz.PtzController(camera, quiet, () => 0);
+    try {
+      controller.onChanged(model.defaultCameraState(Date.now()));
+      await settle();
+      controller.onChanged(model.selectCamera(model.defaultCameraState(0), 'wheel', Date.now()));
+      await settle();
+      assert.deepEqual(camera.sent, [{ action: 'recall', preset: 4 }, { action: 'recall', preset: 2 }]);
+      assert.equal(controller.report().preset, 2);
     } finally {
       controller.stop();
     }

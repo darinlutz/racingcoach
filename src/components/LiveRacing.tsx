@@ -497,6 +497,8 @@ export default function LiveRacing({
           await delay(HOLD_LEAD_MS);
         }
         await playWav(line.audio, line.volume ?? 1, line.elevenLabs ? { continuing: () => !!commentary.current.peek()?.elevenLabs } : undefined);
+        // a breath between speakers, when the broadcast asks for one
+        if (line.pauseAfterMs && commentary.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
       }
     } finally {
       commentaryPlaying.current = false;
@@ -544,7 +546,7 @@ export default function LiveRacing({
         const now = Date.now();
         // Preferences changed since the page loaded take effect without reloading it
         if (data.engineBed) engineBed.configure(data.engineBed);
-        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean };
+        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number };
         commentary.current.push(
           ((data.lines ?? []) as Line[]).map((l) => ({ ...l, expiresAt: l.ttlMs != null ? now + l.ttlMs : undefined })),
           now,

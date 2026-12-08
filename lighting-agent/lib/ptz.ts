@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -192,12 +193,21 @@ export class PtzCamera {
     const url = template
       .replaceAll('{host}', port === 80 ? host : `${host}:${port}`)
       .replaceAll('{preset}', preset);
-    const headers: Record<string, string> = {};
-    if (http.username) headers.Authorization = `Basic ${Buffer.from(`${http.username}:${http.password}`).toString('base64')}`;
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) }).catch((error: unknown) => {
-      throw new Error(`Camera not reachable over HTTP (${error instanceof Error ? error.message : String(error)})`);
-    });
-    await response.arrayBuffer().catch(() => null);
+    const signal = AbortSignal.timeout(timeoutMs);
+    const get = async (authorization?: string) => {
+      const response = await fetch(url, { headers: authorization ? { Authorization: authorization } : {}, signal }).catch((error: unknown) => {
+        throw new Error(`Camera not reachable over HTTP (${error instanceof Error ? error.message : String(error)})`);
+      });
+      await response.arrayBuffer().catch(() => null);
+      return response;
+    };
+    // The first request carries no password; the camera's 401 says how it wants one (Basic, or Digest, as newer
+    // PTZOptics firmware does), so a password never goes out in the clear to a camera that asks for Digest
+    let response = await get();
+    if (response.status === 401 && http.username) {
+      const authorization = httpAuthorization(response.headers.get('www-authenticate') ?? '', http.username, http.password, new URL(url));
+      if (authorization) response = await get(authorization);
+    }
     if (response.status === 401) throw new Error('Camera refused the user name or password (HTTP 401)');
     if (!response.ok) throw new Error(`Camera answered HTTP ${response.status}`);
   }
@@ -257,6 +267,39 @@ export class PtzCamera {
       });
     });
   }
+}
+
+// ---- HTTP login ----
+
+// The Authorization header answering a camera's 401 challenge: Digest (RFC 7616: MD5 or SHA-256, -sess, qop auth)
+// or Basic; null for a scheme we can't answer
+export function httpAuthorization(challenge: string, username: string, password: string, url: URL, cnonce = randomBytes(8).toString('hex')): string | null {
+  const scheme = challenge.trim().split(/\s+/)[0]?.toLowerCase();
+  if (scheme === 'basic') return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  if (scheme !== 'digest') return null;
+  const params: Record<string, string> = {};
+  for (const m of challenge.matchAll(/(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g)) params[m[1].toLowerCase()] = m[2] ?? m[3];
+  const { realm = '', nonce, opaque } = params;
+  if (!nonce) return null;
+  const algorithm = params.algorithm ?? 'MD5';
+  const base = algorithm.toUpperCase().replace(/-SESS$/, '');
+  const hashName = base === 'MD5' ? 'md5' : base === 'SHA-256' ? 'sha256' : null;
+  if (!hashName) return null;
+  const h = (text: string) => createHash(hashName).update(text).digest('hex');
+  const qops = (params.qop ?? '').split(',').map((q) => q.trim());
+  const qop = qops.includes('auth') ? 'auth' : null;
+  if (params.qop && !qop) return null;
+  const nc = '00000001';
+  const uri = url.pathname + url.search;
+  let ha1 = h(`${username}:${realm}:${password}`);
+  if (/-sess$/i.test(algorithm)) ha1 = h(`${ha1}:${nonce}:${cnonce}`);
+  const ha2 = h(`GET:${uri}`);
+  const response = qop ? h(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`) : h(`${ha1}:${nonce}:${ha2}`);
+  const quote = (v: string) => `"${v.replace(/(["\\])/g, '\\$1')}"`;
+  const parts = [`username=${quote(username)}`, `realm=${quote(realm)}`, `nonce=${quote(nonce)}`, `uri=${quote(uri)}`, `algorithm=${algorithm}`, `response=${quote(response)}`];
+  if (qop) parts.push(`qop=${qop}`, `nc=${nc}`, `cnonce=${quote(cnonce)}`);
+  if (opaque !== undefined) parts.push(`opaque=${quote(opaque)}`);
+  return `Digest ${parts.join(', ')}`;
 }
 
 // ---- Following the site's camera state ----

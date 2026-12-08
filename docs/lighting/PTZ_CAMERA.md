@@ -58,7 +58,7 @@ Other fields: `host` (required), `port`, `presets` (which camera preset each sho
 `{ "sim": 4, "driver": 1, "wheel": 2 }`; a shot left out keeps the site's number, Sim 1, Driver 2, Wheel 3; use it when
 the camera's presets are already saved for something else, such as another Stream Deck's keys), `presetOffset` (-1, 0 or 1; -1 for cameras that number presets from 0),
 `timeoutMs` (default 3000), `enabled` (false turns the camera off), and for `http` an `http` object with `recall`,
-`store`, `home` URL templates (`{host}` and `{preset}` are filled in) and an optional `username`/`password` (HTTP Basic).
+`store`, `home` URL templates (`{host}` and `{preset}` are filled in) and an optional `username`/`password`, sent only when the camera asks, as it asks: HTTP Digest (MD5 or SHA-256, as newer PTZOptics firmware wants) or Basic.
 
 ## PTZOptics
 

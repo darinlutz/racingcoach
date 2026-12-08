@@ -8,6 +8,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSocket } from 'node:dgram';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -188,11 +189,13 @@ describe('camera', () => {
     }
   });
 
-  test('HTTP: the URL with the preset, basic auth, and a 401 explained', async () => {
+  test('HTTP: the URL with the preset, basic auth when asked for, and a 401 explained', async () => {
     const seen = [];
     const server = createHttpServer((req, res) => {
       seen.push({ url: req.url, auth: req.headers.authorization });
-      res.statusCode = req.url.includes('poscall&9') ? 401 : 200;
+      const ok = req.headers.authorization === `Basic ${Buffer.from('admin:pw').toString('base64')}` && !req.url.includes('poscall&9');
+      if (!ok) res.setHeader('WWW-Authenticate', 'Basic realm="camera"');
+      res.statusCode = ok ? 200 : 401;
       res.end('ok');
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -200,10 +203,40 @@ describe('camera', () => {
       const camera = new ptz.PtzCamera(config('http', server.address().port, { http: { username: 'admin', password: 'pw' } }));
       await camera.send({ action: 'recall', preset: 2 });
       assert.equal(seen[0].url, '/cgi-bin/ptzctrl.cgi?ptzcmd&poscall&2');
-      assert.equal(seen[0].auth, `Basic ${Buffer.from('admin:pw').toString('base64')}`);
+      assert.equal(seen[0].auth, undefined, 'no password before the camera asks');
+      assert.equal(seen[1].auth, `Basic ${Buffer.from('admin:pw').toString('base64')}`);
       await assert.rejects(camera.send({ action: 'recall', preset: 9 }), /401/);
     } finally {
       server.close();
+    }
+  });
+
+  test('HTTP: Digest login (SHA-256 and MD5, qop auth), as newer PTZOptics firmware asks', async () => {
+    for (const algorithm of ['SHA-256', 'MD5']) {
+      const hash = (t) => createHash(algorithm === 'MD5' ? 'md5' : 'sha256').update(t).digest('hex');
+      const nonce = 'abc123';
+      let accepted = 0;
+      const server = createHttpServer((req, res) => {
+        const auth = req.headers.authorization ?? '';
+        const p = Object.fromEntries([...auth.matchAll(/(\w+)=(?:"([^"]*)"|([^\s,]+))/g)].map((m) => [m[1], m[2] ?? m[3]]));
+        const expected = auth.startsWith('Digest ') && hash(`${hash(`admin:cam:pw`)}:${nonce}:${p.nc}:${p.cnonce}:auth:${hash(`GET:${p.uri}`)}`);
+        if (expected && p.response === expected && p.uri === req.url && p.opaque === 'op') {
+          accepted++;
+          res.statusCode = 200;
+        } else {
+          res.setHeader('WWW-Authenticate', `Digest realm="cam", charset="UTF-8", algorithm="${algorithm}", nonce="${nonce}", qop="auth", opaque="op"`);
+          res.statusCode = 401;
+        }
+        res.end('ok');
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        await new ptz.PtzCamera(config('http', server.address().port, { http: { username: 'admin', password: 'pw' } })).send({ action: 'recall', preset: 4 });
+        assert.equal(accepted, 1, algorithm);
+        await assert.rejects(new ptz.PtzCamera(config('http', server.address().port, { http: { username: 'admin', password: 'wrong' } })).send({ action: 'home' }), /401/);
+      } finally {
+        server.close();
+      }
     }
   });
 

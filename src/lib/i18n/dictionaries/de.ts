@@ -2,6 +2,7 @@ import type { Dictionary } from './en';
 import { broadcastIntelDe } from './broadcastIntelTextDe.ts';
 import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
+import { ptzCameraDe } from './ptzCameraTextDe.ts';
 import { aiLabDe } from './aiLabTextDe.ts';
 import { aiMemoryDe } from './aiMemoryTextDe.ts';
 import { track3dDe } from './track3dTextDe.ts';
@@ -4551,6 +4552,8 @@ export const de: Dictionary = {
   setups: setupsDe,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingDe,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraDe,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelDe,
   aiLab: aiLabDe,

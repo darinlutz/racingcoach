@@ -11,15 +11,22 @@ export const LIGHTING_SCHEMA_VERSION = 1;
 
 export type LightingSimulator = 'iracing' | 'acc' | 'ac';
 
-// live: from the collector; test: from the Admin page's Test Lab, which never touches the live race data
-export type LightingEventSource = 'live' | 'test';
+// live: from the collector; test: from the Admin page's Test Lab, which never touches the live race data; control: a
+// person's choice on the site (the PTZ camera's buttons), which says nothing about the telemetry
+export type LightingEventSource = 'live' | 'test' | 'control';
 
 export type LightingEventType =
   | 'pitLimiter.changed'
   // The driver's session started or changed (a new subsession, session or track)
   | 'session.changed'
   // The collector closed, iRacing closed, or the driver's live updates stopped: overrides end
-  | 'session.ended';
+  | 'session.ended'
+  // The PTZ camera's shot was picked (Live Racing's Sim / Driver / Wheel / Auto): data is the CameraState
+  // (src/lib/ptz/cameraModel.ts)
+  | 'camera.changed'
+  // A one-off camera command from the Admin page's camera test: data is { command, expiresAtMs }. Never replayed
+  // after expiresAtMs, so a reconnecting agent doesn't move the camera for a press long gone
+  | 'camera.command';
 
 // The driver's state as the lighting needs it: never the telemetry samples themselves
 export type LightingState = {

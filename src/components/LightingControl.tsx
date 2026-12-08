@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useConfirm } from '@/components/ConfirmProvider';
 import LightingConfigEditor from '@/components/LightingConfigEditor';
+import PtzCameraTest from '@/components/PtzCameraTest';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { AgentStatus } from '@/lib/lighting/agentStatus';
 import type { LightingDeviceRow } from '@/lib/lighting/devices';
@@ -11,12 +12,13 @@ import { defaultConfig } from '@/lib/lighting/model';
 import { streamDeckLayout } from '@/lib/lighting/streamDeckLayout';
 
 // Lighting Control's tabs (src/app/admin/lighting/page.tsx, docs/lighting/README.md): Dashboard, Agents &
-// Controllers, Configuration (LightingConfigEditor.tsx), Test Lab and Stream Deck. Everything comes from GET /api/admin/lighting/devices, read every 2 s: the
+// Controllers, Configuration (LightingConfigEditor.tsx), Test Lab, Stream Deck and PTZ Camera (PtzCameraTest.tsx, the
+// camera the same agent moves, docs/lighting/PTZ_CAMERA.md). Everything comes from GET /api/admin/lighting/devices, read every 2 s: the
 // paired agents with their last heartbeat, and the driver's lighting state. Controller addresses never come here.
 
 type Device = LightingDeviceRow & { status: AgentStatus | null };
-type Tab = 'dashboard' | 'agents' | 'configuration' | 'testLab' | 'streamDeck';
-const TABS: Tab[] = ['dashboard', 'agents', 'configuration', 'testLab', 'streamDeck'];
+type Tab = 'dashboard' | 'agents' | 'configuration' | 'testLab' | 'streamDeck' | 'camera';
+const TABS: Tab[] = ['dashboard', 'agents', 'configuration', 'testLab', 'streamDeck', 'camera'];
 // An agent heartbeats every 5 s
 const ONLINE_MS = 15_000;
 
@@ -143,7 +145,7 @@ export default function LightingControl() {
             onClick={() => setTab(key)}
             className={`rounded-md px-3 py-1.5 text-sm font-semibold uppercase tracking-wide ${tab === key ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}
           >
-            {l.tabs[key]}
+            {key === 'camera' ? t.ptzCamera.tab : l.tabs[key]}
           </button>
         ))}
       </div>
@@ -264,6 +266,8 @@ export default function LightingControl() {
       )}
 
       {tab === 'configuration' && <LightingConfigEditor />}
+
+      {tab === 'camera' && <PtzCameraTest />}
 
       {tab === 'testLab' && (
         <div className={card}>

@@ -5,6 +5,7 @@
 import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
+import { ptzCameraEn } from './ptzCameraText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -4568,6 +4569,8 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraEn,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEn,
 

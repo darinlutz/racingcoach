@@ -20,6 +20,9 @@
 //   racingcoach-lighting controllers | controller-test <id>
 //   racingcoach-lighting ui                   open the local page in the browser
 //   racingcoach-lighting diagnostics          the last few hundred events, rule decisions and controller requests
+//   racingcoach-lighting ptz status|sim|driver|wheel|recall N|store N|home
+//                                             the PTZ camera, straight from ptz.json (docs/lighting/PTZ_CAMERA.md);
+//                                             works with the agent stopped, to test the camera on its own
 //
 // The site address: RC_LIGHTING_SITE, else https://racingcoach.app. Commands other than run, pair and unpair talk to
 // the running agent on 127.0.0.1:8750 with the local token, so no credential is ever in a Stream Deck button.
@@ -37,8 +40,10 @@ import { defaultConfig, parseLightingConfig, type LightingConfig, type Zone } fr
 import { FLAG_TESTS, streamDeckAppleScript, streamDeckAppName, streamDeckLayout } from '../src/lib/lighting/streamDeckLayout.ts';
 import { pairDevice, SiteConnection } from './lib/site.ts';
 import { WledProvider } from './lib/wled.ts';
+import { loadPtzConfig, PTZ_CONFIG_FILE, PtzCamera, PtzController } from './lib/ptz.ts';
+import { MAX_TEST_PRESET, SHOT_PRESETS, type CameraCommand } from '../src/lib/ptz/cameraModel.ts';
 
-const AGENT_VERSION = '0.2.0';
+const AGENT_VERSION = '0.3.0';
 const SITE = process.env.RC_LIGHTING_SITE ?? 'https://racingcoach.app';
 
 // --notify: the answer also goes up as a macOS notification (a Stream Deck key has nowhere to print it).
@@ -204,6 +209,9 @@ function run(mock: boolean) {
     agentStatus: () => runtime.siteReport(AGENT_VERSION),
     onConfigVersion: (version) => void syncConfig(version),
   });
+  const ptzConfig = loadPtzConfig(log);
+  runtime.camera = new PtzController(ptzConfig ? new PtzCamera(ptzConfig) : null, log, () => runtime.serverClockOffsetMs());
+  if (ptzConfig) log('info', `PTZ camera: ${ptzConfig.protocol} (${PTZ_CONFIG_FILE})`);
   const server = startLocalApi(runtime, localToken(), AGENT_VERSION);
   server.on('error', (error) => {
     log('error', `The local API couldn't start on 127.0.0.1:${LOCAL_PORT}`, { error: error.message });
@@ -216,6 +224,7 @@ function run(mock: boolean) {
   const shutdown = () => {
     log('info', 'Stopping');
     site.stop();
+    runtime.camera?.stop();
     runtime.stop();
     server.close();
     process.exit(0);
@@ -331,6 +340,24 @@ async function main() {
       return print(JSON.stringify(await local('POST', `/controllers/${encodeURIComponent(args[0] ?? '')}/test`, {}), null, 2));
     case 'diagnostics':
       return print(JSON.stringify(await local('GET', '/diagnostics'), null, 2));
+    case 'ptz': {
+      const usage = `ptz status|sim|driver|wheel|recall 1-${MAX_TEST_PRESET}|store 1-${MAX_TEST_PRESET}|home`;
+      const config = loadPtzConfig((_level, message) => console.error(message));
+      if (!config) throw new Error(`No PTZ camera set up: write ${join(homeDir(), PTZ_CONFIG_FILE)} (docs/lighting/PTZ_CAMERA.md)`);
+      const action = args[0] ?? 'status';
+      if (action === 'status') {
+        const { http, ...rest } = config;
+        return print(JSON.stringify({ ...rest, http: config.protocol === 'http' ? { ...http, password: http.password ? '(set)' : '' } : undefined }, null, 2));
+      }
+      const preset = Number(args[1]);
+      let ptzCommand: CameraCommand;
+      if (action === 'sim' || action === 'driver' || action === 'wheel') ptzCommand = { action: 'recall', preset: SHOT_PRESETS[action] };
+      else if (action === 'home') ptzCommand = { action: 'home' };
+      else if ((action === 'recall' || action === 'store') && Number.isInteger(preset) && preset >= 1 && preset <= MAX_TEST_PRESET) ptzCommand = { action, preset };
+      else throw new Error(usage);
+      const ms = await new PtzCamera(config).send(ptzCommand);
+      return print(`Camera ${ptzCommand.action}${'preset' in ptzCommand ? ` preset ${ptzCommand.preset}` : ''}: OK (${ms} ms)`);
+    }
     case 'ui': {
       const url = `http://127.0.0.1:${LOCAL_PORT}/#token=${localToken()}`;
       if (isMac) execFile('/usr/bin/open', [url]);
@@ -339,8 +366,8 @@ async function main() {
     }
     default:
       print('RacingCoach Lighting Agent ' + AGENT_VERSION);
-      print('Commands: run [--mock], pair, unpair, status, scene, zone, color, brightness, mode, test, all-off, all-on, restore, controllers, controller-test, diagnostics, ui, streamdeck');
-      print(`Files: ${homeDir()} (config.json, state.json); log: ${join(logDir(), 'agent.log')}`);
+      print('Commands: run [--mock], pair, unpair, status, scene, zone, color, brightness, mode, test, all-off, all-on, restore, controllers, controller-test, diagnostics, ui, streamdeck, ptz');
+      print(`Files: ${homeDir()} (config.json, state.json, ptz.json); log: ${join(logDir(), 'agent.log')}`);
   }
 }
 

@@ -67,6 +67,7 @@ public partial class RotationWindow : Window
                 raw.Text = "";
             ClearRotationModel();
             TrackIdText.Text = LapPctText.Text = "";
+            ShowTrackDetails(null, null);
             return;
         }
 
@@ -74,7 +75,8 @@ public partial class RotationWindow : Window
         // The recorder's track name, "Track (Config)", which is what TrackKeys is keyed by
         var track = session is null ? null : session.TrackConfig is null ? session.Track : $"{session.Track} ({session.TrackConfig})";
         StatusText.Text = track ?? Loc.T(_language, "live");
-        TrackIdText.Text = track is null ? "" : TrackKeys.For(track) ?? "";
+        TrackIdText.Text = track is null ? "" : TrackKeys.For(track) ?? session?.TrackInfo?.Key ?? "";
+        ShowTrackDetails(session?.TrackInfo, track);
         LapPctText.Text = d.LapDistPct is { } pct && float.IsFinite(pct) && pct >= 0 ? $"{N(pct * 100, "0.00")}%" : "";
 
         // iRacing's angles are radians, positive to the left (counterclockwise)
@@ -93,6 +95,62 @@ public partial class RotationWindow : Window
         Show(ThrottleBox, ThrottleRaw, d.Throttle, v => $"{N(Math.Clamp(v, 0, 1) * 100, "0")}%", "");
         Show(BrakeBox, BrakeRaw, d.Brake, v => $"{N(Math.Clamp(v, 0, 1) * 100, "0")}%", "");
         ShowRotationModel();
+    }
+
+    // The track as iRacing's session info describes it, under the track ID: its name and layout, corners, length,
+    // type, pit speed limit, location and iRacing's track number. "—" for what the simulator doesn't give.
+    private void ShowTrackDetails(TrackDetails? info, string? trackName)
+    {
+        if (info is null)
+        {
+            TrackDetailsGrid.Visibility = Visibility.Collapsed;
+            return;
+        }
+        TrackDetailsGrid.Visibility = Visibility.Visible;
+        TrackNameText.Text = trackName ?? info.Name;
+        TrackNameText.ToolTip = TrackNameText.Text;
+        CornersText.Text = info.Corners ?? "—";
+        LengthText.Text = TrackLength(info.Length);
+        TrackTypeText.Text = TrackType(info.Type);
+        PitSpeedText.Text = PitSpeed(info.PitSpeedLimit);
+        LocationText.Text = info.Location ?? "—";
+        IRacingTrackIdText.Text = info.IRacingTrackId ?? "—";
+    }
+
+    // iRacing gives the length as e.g. "5.8420 km": "3.63 mi (5.842 km)", or "5.84 km" for Metric
+    private string TrackLength(string? length)
+    {
+        if (TryNumberWithUnit(length, "km", out var km))
+            return _engine.Metric ? $"{N(km, "0.00")} km" : $"{N(km * 0.621371, "0.00")} mi ({N(km, "0.000")} km)";
+        return length ?? "—";
+    }
+
+    // iRacing gives the pit speed limit as e.g. "60.00 kph": "37 mph", or "60 km/h" for Metric
+    private string PitSpeed(string? limit)
+    {
+        if (TryNumberWithUnit(limit, "kph", out var kph))
+            return _engine.Metric ? $"{N(kph, "0")} km/h" : $"{N(kph * 0.621371, "0")} mph";
+        return limit ?? "—";
+    }
+
+    // iRacing's track types ("road course", "oval", "dirt oval", "dirt road", ...) in the user's language,
+    // anything else as iRacing writes it
+    private string TrackType(string? type) => type?.Trim().ToLowerInvariant() switch
+    {
+        null or "" => "—",
+        "road course" => Loc.T(_language, "rotation.typeRoad"),
+        "oval" or "short oval" or "speedway" or "super speedway" => Loc.T(_language, "rotation.typeOval"),
+        "dirt oval" => Loc.T(_language, "rotation.typeDirtOval"),
+        "dirt road" => Loc.T(_language, "rotation.typeDirtRoad"),
+        _ => type,
+    };
+
+    private static bool TryNumberWithUnit(string? text, string unit, out double number)
+    {
+        number = 0;
+        var parts = text?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts is [var value, var u] && string.Equals(u, unit, StringComparison.OrdinalIgnoreCase)
+            && double.TryParse(value, NumberStyles.Float, Invariant, out number) && number > 0;
     }
 
     // The Rotation Model's verdict, and why it can't give one when it can't

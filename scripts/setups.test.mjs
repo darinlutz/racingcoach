@@ -7,7 +7,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { extractCarSetupSection, parseCarSetupYaml, readValue, formatLike, keyLabel } from '../src/lib/setupYaml.ts';
+import { extractCarSetupSection, parseCarSetupYaml, readValue, formatLike, keyLabel, unquoteYamlScalar } from '../src/lib/setupYaml.ts';
 import { readStoFile, cleanStoFileName } from '../src/lib/stoFile.ts';
 import { compareSetups, formatDifference } from '../src/lib/setupCompare.ts';
 import { applyChanges, checkProposals, changeSheet } from '../src/lib/setupChanges.ts';
@@ -253,5 +253,27 @@ describe('inspection and fixed setups', () => {
     assert.deepEqual(fixedSetupSession({ loadType: 'fixed' }), { fixed: true, known: true });
     assert.deepEqual(fixedSetupSession({ loadType: 'iracing', name: 'fixed.sto' }), { fixed: false, known: false });
     assert.deepEqual(fixedSetupSession({ loadType: 'user', name: 'race.sto' }), { fixed: false, known: true });
+  });
+});
+
+// iRacing's 2027 Season 1 build quotes the session string's strings properly (irsdkUTF8SessionString): a quoted
+// value must read exactly as the unquoted one did, so setups saved before the build compare unchanged
+describe('quoted CarSetup values (2027 Season 1 session string)', () => {
+  test('unquotes double and single quoted scalars', () => {
+    assert.equal(unquoteYamlScalar('"52.3 mm"'), '52.3 mm');
+    assert.equal(unquoteYamlScalar("'52.3 mm'"), '52.3 mm');
+    assert.equal(unquoteYamlScalar("'Driver''s setup'"), "Driver's setup");
+    assert.equal(unquoteYamlScalar('"12 \\"in\\" \\u00b0C"'), '12 "in" °C');
+    assert.equal(unquoteYamlScalar('52.3 mm'), '52.3 mm');
+    assert.equal(unquoteYamlScalar('"'), '"');
+  });
+
+  test('a quoted setup parses like the unquoted one', () => {
+    const plain = 'CarSetup:\n Tires:\n  LeftFront:\n   StartingPressure: 152 kPa\n   TireType: Dry\n';
+    const quoted = "CarSetup:\n Tires:\n  LeftFront:\n   StartingPressure: '152 kPa'\n   TireType: \"Dry\"\n";
+    assert.deepEqual(parseCarSetupYaml(quoted), parseCarSetupYaml(plain));
+    const pressure = parseCarSetupYaml(quoted).parameters.find((p) => p.key === 'StartingPressure');
+    assert.equal(pressure?.value, 152);
+    assert.equal(pressure?.unit, 'kPa');
   });
 });

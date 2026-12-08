@@ -68,7 +68,7 @@ export type ParsedCarSetup = {
   parameters: SetupParameter[];
 };
 
-export const SETUP_YAML_PARSER_VERSION = 1;
+export const SETUP_YAML_PARSER_VERSION = 2; // 2: YAML quoting (single quotes, escapes), iRacing 2027 S1
 
 // The CarSetup section out of the whole session info YAML: from the line "CarSetup:" up to the next top-level key or
 // the document end ("..."). null when there's none (a car without a garage, or the session info isn't complete yet)
@@ -139,6 +139,24 @@ export function readValue(raw: string): { value: number | null; unit: string | n
   };
 }
 
+// A YAML scalar without its quotes. iRacing's session string quotes its strings properly from the 2027 Season 1
+// build (irsdkUTF8SessionString), so a value may come double quoted, with backslash escapes ("12 \"in\""), or single
+// quoted, where '' is a quote ('Driver''s'); unquoted values, as before, are returned as they are.
+export function unquoteYamlScalar(text: string): string {
+  if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1).replace(/''/g, "'");
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
+    const SIMPLE: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', n: '\n', t: '\t', r: '\r', '0': '\0', ' ': ' ', _: ' ' };
+    return text.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (whole, esc: string) => {
+      if (esc.length > 1) {
+        const code = Number.parseInt(esc.slice(1), 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      }
+      return SIMPLE[esc] ?? whole;
+    });
+  }
+  return text;
+}
+
 // The CarSetup section (with or without its "CarSetup:" line) as parameters. iRacing's YAML here is one key per line,
 // indented one space per level, every value on its key's line; anything else is ignored rather than guessed at
 export function parseCarSetupYaml(yaml: string): ParsedCarSetup {
@@ -168,7 +186,7 @@ export function parseCarSetupYaml(yaml: string): ParsedCarSetup {
       updateCount = Number.isInteger(n) ? n : null;
       continue;
     }
-    const raw = value.trim().replace(/^"(.*)"$/, '$1');
+    const raw = unquoteYamlScalar(value.trim());
     const section = parents[0] ?? key;
     const group = parents.length >= 2 ? parents[parents.length - 1] : null;
     const read = readValue(raw);

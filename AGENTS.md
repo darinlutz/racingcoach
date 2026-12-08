@@ -398,6 +398,19 @@ The Race Announcers' two-person spectator broadcast on the Live Racing page and 
 - **Metrics**: `GET /api/admin/broadcast-metrics` (Admins, 404 otherwise; `src/lib/broadcastMetrics.ts`, server memory): requests, answered without AI, suppressed by reason, lines dropped by reason, stale after generation, AI and speech failures, AI, speech and event-to-audio latency, intensity and format counts, the driver's share, ElevenLabs characters, how each commentary was made (`routes`: `ai`, `fixed`, `shared` with another viewer, `budget` or `unphrased` when unsaid), and the latest decisions with their diagnostics. Tokens and cost per call are in the Admin page's AI usage (`raceAnnouncer`)
 - **Tests**: `npm run test:broadcast` (simulated races through the tracker and Director, the factual check, preferences and the queue; prints the Director's choices through a whole race)
 
+## Broadcast Intelligence
+
+The Motorsport Broadcast Intelligence Engine layered on the Race Broadcast (`src/lib/broadcastIntel/`), off by default behind a feature flag. Inspection, telemetry limitations, architecture, calibration, rollout and rollback in `docs/broadcast-intelligence.md`.
+
+- **Flag**: Admin > Broadcast Intelligence (`/admin/broadcast-intelligence`, `src/components/BroadcastIntelligence.tsx`, Admins only, 404 otherwise) > Overview: Off (the Race Broadcast exactly as before), Admins only, Everyone; `"SiteSettings"` key `broadcast_intelligence` (`settings.ts`, `store.ts`, cached 30 s). A Channel's key says whether the engine is on, so the two never share a broadcast
+- **Library**: `racingcoach."BroadcastVocabulary"` (`store.ts`, created on first use, no personal data), seeded from `vocabulary/` (1,712 entries, six languages, es-ES/es-419 by Spanish accent; category metadata in `CATEGORY_DEFAULTS`); raise `SEED_VERSION` when a seed file changes. Admin edits and disabled entries survive reseeds. Cached 5 minutes, the seed in memory when the database fails; usage flushed once a minute
+- **Per commentary** (`engine.ts`, from `announcerCommentary.ts` when on): `refreshIntel` (race intelligence, `intelligence.ts`, and storylines, `storylines.ts`), the Director with the Admin's overrides (`DirectorContext.overrides`), `gateDecision` (storyline/driver-focus/fact cooldowns, never P0-P1), fixed wording checked by `checkFixedLines`, AI lines by `writeIntelLines` (10-25 entries from `retrieval.ts`, structured output in `prompt.ts`, `validateLines` shared with the classic path, `checkRepetition`, one regeneration, P0 falls back to fixed wording), then `commitIntel` (memory, `memory.ts`) and the monitor (`monitor.ts`)
+- **Never claim what the data can't show**: `capabilities.ts` per simulator; contact, damage, tire wear, fuel, sectors, inputs and championships are never retrieved and listed as `noDataFor`. Interpretive vocabulary is hedged
+- **Intensity**: 1-10 (`intensity.ts`), `toFive` for speech; `pauseAfterMs` between speakers (`SpokenLine`, `QueuedLine`)
+- **Testing Lab**: `lab.ts` plays `simulation.ts`'s scenarios through both engines with the Admin's model (`chatModel`'s override), as `siteAiCall('broadcastLab')`; runs in `"BroadcastQualityRuns"`; `evaluation.ts` scores transcripts
+- **Text**: `broadcastIntel` in the dictionaries (`broadcastIntelText*.ts`)
+- **Tests**: `npm run test:broadcast-intelligence` (the database part with `BROADCAST_INTEL_TEST_DATABASE_URL`)
+
 ## Engine Sound
 
 A racing engine plays quietly under ElevenLabs speech in the browser: the Race Announcers and Driver Radio on the Live Racing page, the Race Announcers and the Broadcast Director's lines on TV Broadcast Mode, and the Account page's Preview. Each browser mixes it itself at playback, so the voices, TTS calls, speech queues and the Commentary Director don't change. Other voices (Chirp, OpenAI) play alone, and so does everything the collector says, which isn't in a browser.

@@ -435,6 +435,10 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
 // The racingcoach tables that hold no user's personal data (shared reference data, or per-browser data without an
 // account), so the inventory guard in scripts/privacy-rights.test.mjs knows they weren't forgotten
 export const NON_PERSONAL_TABLES = [
+  // The Broadcast Intelligence Engine's vocabulary library and its Testing Lab's runs of simulated races with invented
+  // names (src/lib/broadcastIntel/store.ts): no user, IP address or real driver
+  'BroadcastVocabulary',
+  'BroadcastQualityRuns',
   // The iRacing setup folder names collectors report (setupFolders.ts): iRacing's car paths, with no user or IP address
   'IRacingSetupFolders',
   // The error monitor's kinds of server error (src/lib/errorMonitor.ts): scrubbed of email addresses, keys and query

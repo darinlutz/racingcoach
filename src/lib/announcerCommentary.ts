@@ -46,6 +46,23 @@ import { speedFromMetersPerSecond, temperatureFromCelsius, type Units } from './
 import type { User } from './users';
 import { isNight, isStaticWeather, OUTLOOK_MINUTES, skyCondition, weatherOutlook, type OutlookItem } from './liveWeather';
 import { isWetSession, type FittedTire } from './liveCarStatus';
+import { isAdmin } from './roles';
+import {
+  checkFixedLines,
+  commitIntel,
+  decisionDrivers,
+  directorOverrides,
+  gateDecision,
+  newIntelChannel,
+  refreshIntel,
+  writeIntelLines,
+  type IntelChannel,
+  type IntelLineMeta,
+} from './broadcastIntel/engine';
+import { disciplineOf } from './broadcastIntel/discipline';
+import { recordIntel, type MonitorEntry } from './broadcastIntel/monitor';
+import { intelFor, type BroadcastIntelSettings } from './broadcastIntel/settings';
+import { getIntelSettings, loadVocabulary, recordUsage } from './broadcastIntel/store';
 
 // One Race Broadcast commentary for a live driver the user may watch, shared by the Live Racing page
 // (POST /api/live/announcer, WAV) and TV Broadcast Mode (POST /api/tv/announcer, MP3). The pipeline: the driver's
@@ -98,16 +115,30 @@ type Channel = {
   // The newest segment each viewer was given
   delivered: Map<string, number>;
   lastUsed: number;
+  // The Broadcast Intelligence Engine's memory, storylines and race intelligence for this broadcast, when it's on
+  // (src/lib/broadcastIntel/engine.ts)
+  intel: IntelChannel | null;
 };
 
 const store = globalThis as unknown as { raceBroadcastChannels?: Map<string, Channel> };
 const channels = (store.raceBroadcastChannels ??= new Map<string, Channel>());
 
-function channelFor(key: string, sessionKey: string, now: number): Channel {
+function channelFor(key: string, sessionKey: string, now: number, makeIntel: (() => IntelChannel) | null): Channel {
   for (const [k, c] of channels) if (now - c.lastUsed > CHANNEL_IDLE_MS) channels.delete(k);
   let channel = channels.get(key);
   if (!channel || channel.director.sessionKey !== sessionKey) {
-    channel = { director: newDirectorState(sessionKey), recent: [], phrases: newPhraseMemory(), processedSeq: 0, segments: [], nextId: 1, busy: null, delivered: new Map(), lastUsed: now };
+    channel = {
+      director: newDirectorState(sessionKey),
+      recent: [],
+      phrases: newPhraseMemory(),
+      processedSeq: 0,
+      segments: [],
+      nextId: 1,
+      busy: null,
+      delivered: new Map(),
+      lastUsed: now,
+      intel: makeIntel ? makeIntel() : null,
+    };
     channels.set(key, channel);
   }
   channel.lastUsed = now;
@@ -116,11 +147,11 @@ function channelFor(key: string, sessionKey: string, now: number): Channel {
 }
 
 // What makes two viewers' broadcasts the same: everything that changes what's decided or written (not voices or volumes)
-function channelKey(driverId: number, sessionKey: string, user: User, speakers: Speaker[], settings: RaceAnnouncerSettings): string {
+function channelKey(driverId: number, sessionKey: string, user: User, speakers: Speaker[], settings: RaceAnnouncerSettings, intel: boolean): string {
   const b = settings.broadcast;
   const director = [b.mode, b.focus, b.maxIntensity, b.frequency, b.announceNames, b.statistics, b.strategy, b.preRace, b.postRace].join(',');
   const instructions = createHash('sha256').update(settings.instructions.trim()).digest('hex').slice(0, 16);
-  return [driverId, sessionKey, user.preferredLanguage, user.units, speakers.join('+'), director, instructions].join('|');
+  return [driverId, sessionKey, user.preferredLanguage, user.units, speakers.join('+'), director, instructions, intel ? 'intel' : 'classic'].join('|');
 }
 
 export type SpokenLine = {
@@ -136,6 +167,8 @@ export type SpokenLine = {
   volume: number;
   // Voiced by ElevenLabs, so the page plays it over the engine bed
   elevenLabs: boolean;
+  // Silence after it before the next line of the same commentary, ms (the engine's pause between speakers)
+  pauseAfterMs?: number;
 };
 
 export type CommentaryResult =
@@ -205,13 +238,21 @@ export async function commentate(input: {
   if (found.events.length === 0 || speakers.length === 0) return nothing;
 
   // the listener's announcers, and how the driver they follow says their own name
-  const [settings, namePronunciation, { spanishAccent }] = await Promise.all([
+  const [settings, namePronunciation, { spanishAccent }, intelSettings] = await Promise.all([
     getRaceAnnouncerSettings(user.id),
     getNamePronunciation(driverId),
     getCoachVoice(user.id),
+    getIntelSettings(),
   ]);
   const voices: Voices = { lead: settings.leadVoice, color: settings.colorVoice, spanishAccent, language: user.preferredLanguage, format };
-  const channel = channelFor(channelKey(driverId, found.sessionKey, user, speakers, settings), found.sessionKey, Date.now());
+  // The feature flag: the Broadcast Intelligence Engine for this listener, or the Race Broadcast as it was
+  const intelOn = intelFor(intelSettings.rollout, isAdmin(user.role));
+  const channel = channelFor(
+    channelKey(driverId, found.sessionKey, user, speakers, settings, intelOn),
+    found.sessionKey,
+    Date.now(),
+    intelOn ? () => newIntelChannel(found.sessionKey, intelSettings, found.context.simulator) : null
+  );
   const viewer = input.viewerKey ?? `user:${user.id}`;
   if (!channel.delivered.has(viewer)) {
     // a new viewer starts from now, apart from what was only just said
@@ -223,7 +264,7 @@ export async function commentate(input: {
   while (channel.busy) await channel.busy.catch(() => undefined);
   let made: Segment | null = null;
   if (found.events.some((e) => e.seq > channel.processedSeq)) {
-    const work = produce({ input, found, settings, namePronunciation, speakers, voices, channel });
+    const work = produce({ input, found, settings, namePronunciation, speakers, voices, channel, intelSettings, spanishAccent });
     channel.busy = work;
     let outcome: Awaited<ReturnType<typeof produce>>;
     try {
@@ -272,6 +313,7 @@ export async function commentate(input: {
         durationMs: durationOf(b, line.text, format),
         volume: lineVolume(settings.broadcast, line.speaker),
         elevenLabs: speaksElevenLabs(voice, ANNOUNCER_ROLES[line.speaker], user.preferredLanguage, spanishAccent),
+        pauseAfterMs: channel.intel && i < segment.lines.length - 1 ? intelSettings.director.speakerPauseMs : undefined,
       });
     }
   });
@@ -292,8 +334,10 @@ async function produce(args: {
   speakers: Speaker[];
   voices: Voices;
   channel: Channel;
+  intelSettings: BroadcastIntelSettings;
+  spanishAccent: SpanishAccent;
 }): Promise<{ kind: 'done'; segment: Segment | null } | { kind: 'refused'; response: Response } | { kind: 'held' }> {
-  const { input, found, settings, namePronunciation, speakers, voices, channel } = args;
+  const { input, found, settings, namePronunciation, speakers, voices, channel, intelSettings } = args;
   const { user, driverId } = input;
   const done = (segment: Segment | null = null) => {
     channel.processedSeq = Math.max(channel.processedSeq, found.seq);
@@ -309,6 +353,12 @@ async function produce(args: {
     storylines: tracker.storylines(),
   };
   const now = Date.now();
+  const intel = channel.intel;
+  const listenerName = tracker.roster().find((r) => r.idx === tracker.userIdx)?.driver ?? found.context.driver;
+  if (intel) {
+    refreshIntel(intel, tracker, [listenerName, found.context.driver], now);
+    ctx.overrides = directorOverrides(intelSettings);
+  }
   const events = found.events.filter((e) => e.seq > channel.processedSeq);
   const { decision, diagnostics } = direct({ events, now, settings: settings.broadcast, speakers, ctx, state: channel.director });
   recordDecision(
@@ -324,12 +374,60 @@ async function produce(args: {
   // held: these events are asked about again once the clip is over
   if (input.held && decision.selected.priority > 0) return { kind: 'held' };
 
+  // The engine holds back a commentary that would only repeat the broadcast
+  const drivers = intel ? decisionDrivers(decision, tracker, listenerName) : [];
+  const monitor = (patch: Partial<MonitorEntry>) => {
+    if (!intel) return;
+    recordIntel(
+      {
+        at: Date.now(),
+        broadcast: `${driverId}|${found.sessionKey}|${user.preferredLanguage}`,
+        session: found.sessionKey,
+        eventSeq: decision.selected.seq,
+        eventType: decision.selected.event.type,
+        priority: decision.selected.priority,
+        intensity10: null,
+        topic: describeEvent(decision.selected.event, listenerName, (n) => n, found.context.carsByDriver),
+        route: 'suppressed',
+        speakers: [],
+        storylines: [],
+        insights: intel.insights.slice(0, 5).map((i) => i.text),
+        vocabulary: [],
+        transitions: [],
+        lines: [],
+        suppressed: [],
+        reason: null,
+        regenerated: false,
+        model: null,
+        generationMs: null,
+        speechMs: null,
+        eventToAudioMs: null,
+        estimatedCostUsd: null,
+        ...patch,
+      },
+      {
+        track: found.context.track,
+        phase: ctx.phase,
+        storylines: [...intel.memory.storylines.stories.values()].map((st) => ({ id: st.id, kind: st.kind, state: st.state, drivers: st.drivers, importance: st.importance })),
+      }
+    );
+  };
+  if (intel) {
+    const gate = gateDecision(intel, decision, drivers, intelSettings, now);
+    if (!gate.ok) {
+      recordNote(user.id, driverId, `Broadcast Intelligence: ${gate.reason}`, diagnostics);
+      monitor({ reason: gate.reason });
+      return done();
+    }
+    if (intelSettings.director.interruptQueued === 'major' && decision.selected.priority <= 1) decision.replaceQueued = true;
+  }
+
   const names = announcedNames(found.context, tracker, settings.broadcast, getDictionary(user.preferredLanguage).broadcastPhrases.carNumber);
   const pronunciations = namePronunciations([names.driver, found.context.driver], namePronunciation);
   let plan = planCommentary(decision, channel.director, settings.broadcast.mode, now);
   let phrased: PhrasedLine[] | null = null;
-  if (plan === 'fixed') {
-    phrased = phraseLines(
+  const phrase = () =>
+    phraseLines(
       decision.selected,
       decision.format,
       {
@@ -342,10 +440,27 @@ async function produce(args: {
       getDictionary(user.preferredLanguage).broadcastPhrases,
       channel.phrases
     );
+  let intelSuppressed: string | null = null;
+  if (plan === 'fixed') {
+    phrased = phrase();
     // no wording fits (e.g. a pit stop of a car with no name): it goes unsaid rather than costing an AI call
     if (!phrased) plan = 'skip';
+    else if (intel) {
+      // a wording the broadcast just said is swapped for another once, else not said
+      const check = (lines: PhrasedLine[]) =>
+        checkFixedLines(intel, lines.map((l) => l.text), decision.selected, drivers, user.preferredLanguage, tracker.driverNames(), intelSettings, now);
+      if (check(phrased).some((v) => !v.ok)) {
+        const again = phrase();
+        if (again && check(again).every((v) => v.ok)) phrased = again;
+        else {
+          intelSuppressed = 'repetition';
+          plan = 'skip';
+        }
+      }
+    }
   }
   if (plan === 'skip') {
+    if (intel) monitor({ reason: intelSuppressed ?? 'notSaid' });
     recordRoute(phrased === null && commentaryRoute(decision.selected) !== 'ai' ? 'unphrased' : 'budget');
     recordNote(user.id, driverId, commentaryRoute(decision.selected) === 'ai' ? 'AI budget used up: not said' : 'no fixed wording fits: not said', diagnostics);
     return done();
@@ -353,6 +468,8 @@ async function produce(args: {
 
   let limit: AiRateLimit | null = null;
   let tires: string | null = null;
+  let intelMeta: (IntelLineMeta | null)[] = [];
+  let intelResult: Awaited<ReturnType<typeof writeIntelLines>> | null = null;
   try {
     let written: AnnouncerLine[];
     let llmMs = 0;
@@ -376,25 +493,75 @@ async function produce(args: {
       const built = buildRequest(decision, found.context, tracker, settings.broadcast, channel, namePronunciation, user.units, tires);
       const started = Date.now();
       let result: Awaited<ReturnType<typeof raceAnnouncerLines>>;
+      // the critical and major moments get the main model, the rest the cheaper one
+      const feature = decision.selected.priority <= 1 ? 'raceAnnouncer' : 'raceAnnouncerRoutine';
       try {
-        result = await limit.track(() =>
-          withTimeout(
-            raceAnnouncerLines({
-              request: built.request,
-              plans,
-              facts: built.facts,
-              instructions: settings.instructions,
-              language: user.preferredLanguage,
-              // the critical and major moments get the main model, the rest the cheaper one
-              feature: decision.selected.priority <= 1 ? 'raceAnnouncer' : 'raceAnnouncerRoutine',
-              // the model call ends with the wait for it
-              signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-            }),
-            AI_TIMEOUT_MS
-          )
-        );
+        if (intel) {
+          const [vocabulary, discipline] = await Promise.all([loadVocabulary(), disciplineOf(found.context.car)]);
+          // the engine may write the lines twice (one regeneration), within the same wait
+          const deadline = AI_TIMEOUT_MS + 6_000;
+          intelResult = await limit.track(() =>
+            withTimeout(
+              writeIntelLines({
+                ch: intel,
+                decision,
+                plans,
+                request: built.request,
+                facts: built.facts,
+                tracker,
+                listener: listenerName,
+                drivers,
+                settings: intelSettings,
+                vocabulary,
+                language: user.preferredLanguage,
+                spanishAccent: args.spanishAccent,
+                instructions: settings.instructions,
+                maxIntensityFive: settings.broadcast.maxIntensity,
+                phase: ctx.phase,
+                wet: isWetSession(found.context.weather, found.context.tire),
+                hasWeather: !!found.context.weather,
+                discipline,
+                feature,
+                signal: AbortSignal.timeout(deadline),
+                now,
+              }),
+              deadline
+            )
+          );
+          result = { lines: intelResult.lines, dropped: intelResult.dropped.map((d) => ({ ...d, speaker: d.speaker as Announcer })) };
+          intelMeta = intelResult.meta;
+          if (intelResult.needsFallback) {
+            // a critical moment is never left unsaid: the fixed wording, concise and factual
+            const fixed = phrase();
+            if (fixed) {
+              result.lines = fixed.map((p) => {
+                const intensity = p.speaker === 'lead' ? decision.intensity : decision.colorIntensity;
+                const text = deliveryText(p.text, intensity);
+                return { speaker: p.speaker, text, spoken: text, intensity, claims: [] };
+              });
+              intelMeta = result.lines.map(() => null);
+            }
+          }
+        } else {
+          result = await limit.track(() =>
+            withTimeout(
+              raceAnnouncerLines({
+                request: built.request,
+                plans,
+                facts: built.facts,
+                instructions: settings.instructions,
+                language: user.preferredLanguage,
+                feature,
+                // the model call ends with the wait for it
+                signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+              }),
+              AI_TIMEOUT_MS
+            )
+          );
+        }
       } catch (error) {
         recordFailure('llm');
+        if (intel) monitor({ reason: 'llmFailed' });
         throw error;
       }
       llmMs = Date.now() - started;
@@ -404,7 +571,16 @@ async function produce(args: {
         console.warn(`Race Broadcast dropped a ${d.speaker} line (${d.reason}): ${d.text}`);
       }
       if (result.lines.length === 0) {
-        recordNote(user.id, driverId, 'every line failed the factual check', diagnostics);
+        recordNote(user.id, driverId, intel ? 'every line failed the factual or repetition check' : 'every line failed the factual check', diagnostics);
+        if (intel && intelResult)
+          monitor({
+            reason: intelResult.repetition.length > 0 ? 'repetition' : 'factualCheck',
+            suppressed: [...intelResult.repetition, ...intelResult.dropped.map((d) => ({ text: d.text, reasons: [d.reason] }))],
+            regenerated: intelResult.regenerated,
+            model: intelResult.model,
+            generationMs: llmMs,
+            vocabulary: intelResult.offered.map((e) => e.phrase),
+          });
         return done();
       }
       written = result.lines;
@@ -441,6 +617,37 @@ async function produce(args: {
     commitDecision(channel.director, decision, Date.now(), audioMs + 400 * segment.lines.length, decision.format, ctx.userIdx);
     channel.recent = [...channel.recent, ...segment.lines.map((l) => ({ speaker: l.speaker, text: l.text }))].slice(-RECENT_LINES);
     channel.segments.push(segment);
+    if (intel) {
+      const used = commitIntel({
+        ch: intel,
+        decision,
+        lines: segment.lines,
+        meta: segment.lines.map((_, i) => intelMeta[i] ?? null),
+        drivers,
+        notable: decision.selected.priority <= 1 ? describeEvent(decision.selected.event, listenerName, (n) => n, found.context.carsByDriver) : null,
+        offered: intelResult ? [...intelResult.offered, ...intelResult.transitions] : [],
+        now: Date.now(),
+      });
+      recordUsage(used);
+      monitor({
+        route: plan === 'fixed' || !intelResult || intelMeta.every((m) => m === null) ? 'fixed' : 'ai',
+        intensity10: intelResult?.intensity10 ?? decision.intensity * 2,
+        speakers: segment.lines.map((l) => l.speaker),
+        storylines: [...intel.memory.storylines.stories.values()]
+          .filter((st) => intelMeta.some((m) => m?.storylineIds.includes(st.id)))
+          .map((st) => ({ id: st.id, kind: st.kind, state: st.state, importance: st.importance })),
+        insights: (intelResult?.insights ?? []).map((i) => i.text),
+        vocabulary: (intelResult?.offered ?? []).map((e) => e.phrase),
+        transitions: (intelResult?.transitions ?? []).map((e) => e.phrase),
+        lines: segment.lines.map((l, i) => ({ speaker: l.speaker, text: l.text, similarity: intelMeta[i]?.similarity ?? 0 })),
+        suppressed: intelResult?.repetition ?? [],
+        regenerated: intelResult?.regenerated ?? false,
+        model: intelResult?.model ?? null,
+        generationMs: llmMs || null,
+        speechMs,
+        eventToAudioMs: Date.now() - decision.selected.at,
+      });
+    }
     recordRoute(plan === 'fixed' ? 'fixed' : 'ai');
     recordSpoken({
       viewerId: user.id,
@@ -463,7 +670,7 @@ async function produce(args: {
 
 // How the broadcast names drivers: the listener's driver as the field knows them (their iRacing name), and the others
 // by name, or with Announce driver names off by car number (carNumber, the language's "car number {n}")
-function announcedNames(context: RaceEventContext, tracker: BroadcastTracker, settings: BroadcastSettings, carNumber: string): { driver: string; name: NameFor } {
+export function announcedNames(context: RaceEventContext, tracker: BroadcastTracker, settings: BroadcastSettings, carNumber: string): { driver: string; name: NameFor } {
   const roster = tracker.roster();
   const driver = roster.find((r) => r.idx === tracker.userIdx)?.driver ?? context.driver;
   const numbers = new Map(roster.map((r) => [r.driver, r.number]));
@@ -585,8 +792,9 @@ export function weatherFacts(context: Pick<RaceEventContext, 'weather' | 'weathe
   };
 }
 
-// The structured request for the RaceAnnouncer agent, and the facts its lines are checked against
-function buildRequest(
+// The structured request for the RaceAnnouncer agent, and the facts its lines are checked against (also the
+// Broadcast Intelligence Testing Lab's, src/lib/broadcastIntel/lab.ts)
+export function buildRequest(
   decision: Decision,
   context: RaceEventContext,
   tracker: BroadcastTracker,

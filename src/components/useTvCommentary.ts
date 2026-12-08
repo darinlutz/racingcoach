@@ -167,6 +167,8 @@ export function useTvCommentary(
           const unlink = line.elevenLabs ? linkSpeech(engineBed, audio, () => !!queue.current.peek()?.elevenLabs) : null;
           await playToEnd(audio);
           unlink?.();
+          // a breath between speakers, when the broadcast asks for one
+          if (line.pauseAfterMs && queue.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
         } finally {
           URL.revokeObjectURL(url);
           if (run === generation.current) setSpeaking(null);
@@ -346,7 +348,7 @@ export function useTvCommentary(
         const now = Date.now();
         // Preferences changed since this broadcast started take effect without reloading the TV
         if (data.engineBed) engineBed.configure(data.engineBed);
-        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean };
+        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number };
         queue.current.push(
           ((data.lines ?? []) as Line[]).map((l) => ({ ...l, expiresAt: l.ttlMs != null ? now + l.ttlMs : undefined, notBefore: notBefore ?? undefined })),
           now,

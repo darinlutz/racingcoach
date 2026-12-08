@@ -2,6 +2,7 @@
 // Dictionary type checks it), so a missing or misspelled translation is a type error. Text with values
 // in it uses {placeholders} (fmt in languages.ts); text that depends on a count is { one, other }
 // (plural in languages.ts). Keep it plain JSON: the root layout sends the user's dictionary to the browser.
+import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { aiLabEn } from './aiLabText.ts';
@@ -2315,6 +2316,7 @@ export const en = {
         privacy: 'Privacy Requests',
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
+        broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
         aiModels: 'AI Model Control',
@@ -4564,6 +4566,8 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  // Broadcast Intelligence (broadcastIntelText.ts)
+  broadcastIntel: broadcastIntelEn,
 
   // The AI Lab page's tabs (src/components/aiLab/), in its own file (aiLabText.ts)
   aiLab: aiLabEn,

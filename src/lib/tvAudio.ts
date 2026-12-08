@@ -21,6 +21,8 @@ export type QueuedLine = {
   // Synchronized broadcast (docs/live-video.md): not before this, on this clock, when its moment reaches the video's
   // delayed timeline. Its waiting time and expiry count from then
   notBefore?: number;
+  // Silence after it before the next line, ms (the Broadcast Intelligence Engine's pause between speakers)
+  pauseAfterMs?: number;
 };
 
 // A line waiting longer than this isn't played

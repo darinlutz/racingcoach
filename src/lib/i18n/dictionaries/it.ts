@@ -1,4 +1,5 @@
 import type { Dictionary } from './en';
+import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
@@ -2248,6 +2249,7 @@ export const it: Dictionary = {
         privacy: 'Richieste sulla privacy',
         lighting: 'Controllo luci',
         trackMaps: 'Gestione mappe dei circuiti',
+        broadcastIntelligence: 'Intelligenza di trasmissione',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
         aiModels: 'Controllo dei modelli di IA',
@@ -4457,6 +4459,8 @@ export const it: Dictionary = {
   setups: setupsIt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingIt,
+  // Broadcast Intelligence (broadcastIntelText.ts)
+  broadcastIntel: broadcastIntelIt,
   aiLab: aiLabIt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextIt.ts)
   aiMemory: aiMemoryIt,

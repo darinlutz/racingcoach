@@ -1,4 +1,5 @@
-import { practiceSchema, practiceRule, practiceProblem, checkedPractice, type PracticeItem } from './practiceItems';
+import { practiceSchema } from './practiceItemsSchema';
+import { practiceRule, practiceProblem, checkedPractice, type PracticeItem } from './practiceItems';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import { createAgent, tool } from 'langchain';

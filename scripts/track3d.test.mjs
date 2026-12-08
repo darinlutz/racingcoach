@@ -917,13 +917,13 @@ test('phase 6: findings only for 3D Track Analysis users, no zod in the browser,
   const route = readFileSync(new URL('../src/app/api/lap-summary/route.ts', import.meta.url), 'utf8');
   assert.match(route, /const aiMap = \(await mapFeaturesOf\(user\)\)\.includes\('aiMapIntegration'\);/);
   assert.match(route, /aiMap \? findings\.data : \[\]/);
-  for (const file of ['../src/components/LapCompare.tsx', '../src/components/track3d/FindingsList.tsx', '../src/components/track3d/Track3DAnalysis.tsx', '../src/lib/track3d/findings.ts']) {
+  for (const file of ['../src/components/LapCompare.tsx', '../src/components/track3d/FindingsList.tsx', '../src/components/track3d/Track3DAnalysis.tsx', '../src/lib/track3d/findings.ts', '../src/lib/practiceItems.ts']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /from 'zod'|import \{[^}]*\} from '@\/lib\/track3d\/findingSchema'/, `${file} must not load zod`);
   }
   const summary = readFileSync(new URL('../src/lib/lapSummary.ts', import.meta.url), 'utf8');
   assert.match(summary, /never make one up/);
-  assert.match(summary, /checkedReferences\(references, findings, paragraphTexts\)/);
+  assert.match(summary, /checkedReferences\(answer\.references, findings, paragraphTexts\)/);
 });
 
 // Phase 7: 3D Map Services (src/lib/track3d/mapAccess.ts, pure)

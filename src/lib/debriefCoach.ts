@@ -1,4 +1,5 @@
-import { practiceSchema, practiceRule, practiceProblem, checkedPractice, practiceAreasFor } from './practiceItems';
+import { practiceSchema } from './practiceItemsSchema';
+import { practiceRule, practiceProblem, checkedPractice, practiceAreasFor } from './practiceItems';
 import { AIMessage } from '@langchain/core/messages';
 import { createAgent, tool } from 'langchain';
 import { z } from 'zod';

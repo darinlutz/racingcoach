@@ -1,10 +1,4 @@
-import { z } from 'zod';
-
-export const practiceSchema = z.array(z.object({
-  area: z.string().describe('The exact focus area name from the requested practice areas'),
-  text: z.string().describe('Exactly two sentences: a measured driving correction, followed by a concrete practice drill'),
-})).max(2);
-export type PracticeItem = z.infer<typeof practiceSchema>[number];
+export type PracticeItem = { area: string; text: string };
 
 // Time lost to the reference, not corner duration. With no losses, choose the smallest advantages.
 export function practiceAreasFor(areas: { name: string; secondsDiff: number }[]): string[] {

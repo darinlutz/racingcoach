@@ -5,6 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import {
   FALLBACK_RETENTION_DAYS,
   goldGraceUntil,
@@ -17,6 +20,47 @@ import {
 } from '../src/lib/lapRetentionRules.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+test('the scheduled cleanup handles database initialization failure and retries on its next tick', async () => {
+  const errors = [];
+  const timers = [];
+  let available = false;
+  let cleanups = 0;
+  const dependencies = {
+    './users': { ensureUserSchema: async () => { if (!available) throw new Error('database unavailable'); } },
+    './collectorLaps': { keepExpiringTrackLines: async () => 0 },
+    './db': { withClient: async (run) => run({}) },
+    './lapRetentionDb': { runLapRetentionJob: async () => { cleanups++; return null; } },
+  };
+  const exports = {};
+  const source = readFileSync(new URL('../src/lib/lapRetention.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  runInNewContext(outputText, {
+    exports, Error,
+    require: (name) => { assert.ok(name in dependencies); return dependencies[name]; },
+    process: { env: { DATABASE_URL: 'test' } },
+    console: { log: () => {}, error: (...args) => errors.push(args) },
+    setTimeout: (callback, delay) => {
+      timers.push({ callback, delay });
+      return { unref() { return this; } };
+    },
+  });
+  exports.startLapRetentionSchedule();
+  assert.equal(timers[0].delay, 60_000);
+  timers.shift().callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(cleanups, 0);
+  assert.deepEqual(errors, [['Lap retention run failed:', 'database unavailable']]);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 60 * 60_000);
+  available = true;
+  timers.shift().callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(cleanups, 1);
+  assert.equal(timers.length, 1, 'the hourly schedule continues after recovery');
+});
 const completed = new Date('2026-01-10T12:00:00.000Z');
 const at = (days, ms = 0) => new Date(completed.getTime() + days * DAY + ms);
 

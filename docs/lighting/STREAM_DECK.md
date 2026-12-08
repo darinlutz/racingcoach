@@ -1,11 +1,121 @@
-# Stream Deck Lighting Profile (Phase 11)
+# Stream Deck Lighting Profile
+
+Two ways to put the sim room's lights on a Stream Deck, with the same 32-key layout (below):
+
+- **The RacingCoach Lighting plugin** (recommended): one plugin for the Mac's Stream Deck and the sim PC's. Its keys
+  light up with what's in force (the scene, the mode, a test running, a zone's color), the Status key shows the agent's
+  health, and the Brightness action works on a dial. The sim PC's deck reaches the agent on the Mac over the home
+  network. See [The plugin](#the-plugin).
+- **The button apps** (the first proof of concept, still working, Mac only): one small app per key, each running a
+  `racingcoach-lighting` command. See [The button apps](#the-button-apps).
+
+## The plugin
+
+`streamdeck-plugin/` (no npm packages; Stream Deck runs it with its own Node 24, as the RacingCoach OBS plugin does).
+It needs Stream Deck 6.9 or later, on macOS 12+ or Windows 10+.
+
+### Build it
+
+On the Mac, in the repository:
+
+```bash
+npm run streamdeck:build
+```
+
+This writes `streamdeck-plugin/dist/`:
+
+- `app.racingcoach.lighting.streamDeckPlugin`: the plugin. Double-click it to install it (on the Mac and on the PC).
+- `RacingCoach Lighting (XL).streamDeckProfile` and `RacingCoach Lighting (Plus XL).streamDeckProfile`: the 32-key
+  layout, already made of plugin keys, for a Stream Deck XL or a Stream Deck + XL. Double-click the one for the
+  deck to import it.
+
+### The LED Lights folder
+
+`RacingCoach LED Lights Folder (XL|Plus XL).streamDeckProfile` is a profile with one key, an **LED Lights** folder, to
+copy into any profile: import it, right-click the folder key and **Copy**, go to your own profile, right-click an empty
+key and **Paste**, then delete the imported profile. Inside the folder every key shows its LED Lights icon from Lovable
+(`streamdeck-plugin/icons/`, built into the plugin as `imgs/led/`): a white ring while it's in force, a badge with the
+level on Brighter and Dimmer, a health dot on Status, dimmed with a red dot while the agent can't be reached. Exit
+(Stream Deck's back to parent folder) is at the top left, and Room Perimeter is left out (its zone is still reached by
+a Zone key of your own):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| **1** | Exit | Automatic | Manual | Test Mode | Disabled | Status | Lighting Page | Restore Defaults |
+| **2** | Race | Garage | Broadcast | Night | White | Blue | Red | Scene Off |
+| **3** | Cockpit | Monitor | Engineer | Pedals | Display Wall | Green | Amber | Purple |
+| **4** | All On | All Off | Dimmer | Brighter | Pit Limiter Test | Yellow Flag Test | Red Flag Test | Restore Baseline |
+
+It's written in Stream Deck 7's own profile format (`folderProfileFiles` in `streamdeck-plugin/src/profile.ts`;
+`FOLDER_ROWS` is the layout). Any plugin key can take an icon in its settings (**Icon**).
+
+### On the Mac
+
+The agent must be installed and running (`docs/lighting/MAC_INSTALL.md`, steps 1–3). Install the plugin and the
+profile. With no address set, the plugin uses the agent on this Mac (127.0.0.1:8750, with the local token read from
+`~/Library/Application Support/RacingCoachLighting/local-token`): no pairing.
+
+### On the sim PC (or any other computer)
+
+1. Copy the `.streamDeckPlugin` and the profile to the PC and double-click each.
+2. On the Mac, run `racingcoach-lighting deck pair`. It prints a code (valid 10 minutes, once) and the Mac's
+   addresses, and the agent starts listening on the home network (port 8751). If macOS asks whether `node` may accept
+   incoming connections, allow it.
+3. On the PC, in Stream Deck, click any RacingCoach Lighting key. Under **Lighting agent** type the Mac's address and
+   the code, and press **Pair**. Every key on that PC uses the pairing (it's the plugin's, not a key's).
+
+Give the Mac a fixed address (a DHCP reservation) or use its `.local` name. `racingcoach-lighting deck list` shows the
+paired decks and when each was last used; `racingcoach-lighting deck remove <id>` revokes one at once, and its keys show
+**Pair again**.
+
+### The actions
+
+| Action | Settings | Lit while |
+|---|---|---|
+| Mode | Automatic, Manual, Test, Disabled | it's the mode |
+| Scene | any scene of the configuration | it's the scene (and not all off) |
+| Zone | a zone; toggle, on or off | the zone is on (the key shows its color) |
+| Color | a color | every unprotected zone is that color |
+| Brightness | brighter, dimmer, or a level; dial step | a set level is the brightness |
+| All On / Off | off, on or toggle | the lights are in that state |
+| Test Event | pit limiter, yellow, red, green or checkered flag | that test is on |
+| Restore | baseline or defaults | |
+| Status | | green: all well; amber: the site or a controller is out; red: the agent can't be reached |
+| Lighting Page | | |
+
+Each key's Title setting replaces its name (`\n` for a new line). On a dial, Brightness turns the master brightness and
+a press turns all the lights off and on. While the agent can't be reached every key is dimmed with a red dot, and a
+press shows Stream Deck's alert. The Status and Lighting Page keys open the agent's local page on the Mac, and
+Lighting Control on RacingCoach.app elsewhere.
+
+### How it connects
+
+- The plugin holds one connection to the agent, `GET /events`, which sends the keys' state
+  (`lighting-agent/lib/deckState.ts`) at once and whenever it changes. A press is one POST to the same API the CLI
+  uses. It reconnects by itself, and again when the computer wakes.
+- The home network API (`startLanApi`, port 8751) starts only once a deck is paired or a code is asked for. It takes
+  requests only from home network addresses and never from a browser (any `Origin` is refused), and only with a deck
+  token: the local token never leaves the Mac. Deck tokens are kept as SHA-256 hashes in `decks.json`; managing decks
+  is only possible on the Mac. The connection is plain HTTP on the home network, so anyone on that network who
+  captured a token could change the lights, and nothing else; remove and pair again if that's a worry.
+
+### Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Status says **Agent offline** on the PC | The Mac is awake and the agent runs (`racingcoach-lighting status`); `racingcoach-lighting deck list` shows the deck; the Mac's firewall lets `node` accept connections |
+| **Couldn't reach the Mac** when pairing | The address (try the IP if the `.local` name fails); run `deck pair` again first, so the agent is listening |
+| **Pair again** | The deck was removed, or `decks.json` was deleted: pair it again |
+| **Agent not installed** on the Mac | The local token file is missing: install the agent |
+| The plugin's own log | Stream Deck's plugin logs (`~/Library/Logs/ElgatoStreamDeck/` on the Mac, `%appdata%\Elgato\StreamDeck\logs\` on Windows) |
+
+## The button apps
 
 A Stream Deck XL (32 keys, 4 rows of 8) on the Mac controls the sim room's lighting through the
 `racingcoach-lighting` command. Each key runs one command against the running agent on `127.0.0.1:8750`. The commands
 use the local token in `~/Library/Application Support/RacingCoachLighting/local-token`, so no key holds a password.
-This is the proof of concept. A native plugin is evaluated at the end of this page and isn't needed for any of it.
 
-## Setting it up
+### Setting it up
 
 The agent must be installed and running first (`docs/lighting/MAC_INSTALL.md`, steps 1–3).
 
@@ -40,7 +150,7 @@ command in Terminal (see `Layout.txt`) to see the error.
 To remove the apps, run `racingcoach-lighting streamdeck uninstall`. It only deletes a folder that
 `streamdeck install` made.
 
-### Without the apps
+#### Without the apps
 
 Any key can instead run a Shortcuts shortcut:
 
@@ -50,7 +160,7 @@ Any key can instead run a Shortcuts shortcut:
 
 Shortcuts starts more slowly than an applet.
 
-## Feedback
+### Feedback
 
 A key has no screen to print to, so:
 
@@ -110,33 +220,8 @@ A key press takes:
 
 That's fine for scenes and modes. Racing events never go through a key; they arrive over the agent's own connection.
 
-## Native plugin: evaluation
+## Tests
 
-The official Elgato Stream Deck SDK (Node.js, `@elgato/streamdeck`) would make a RacingCoach plugin with:
-
-- **Dynamic key colors and titles** (`setImage`, `setTitle`, `setState`). For example, the active scene's key is lit,
-  the mode keys show which mode is on, and the Pit Limiter Test key turns blue while a test is on.
-- **Connection status on a key.** It would show the agent unreachable, the site disconnected or a controller offline,
-  through an alert or a status key.
-- **Real-time state synchronization.** The plugin would hold one connection to the agent instead of starting a process
-  per press. The agent would need a push channel for this: Server-Sent Events from `GET /events` on the local API,
-  token-checked like the rest.
-- **Settings in Stream Deck's property inspector:** which scene, zone or color a key controls, chosen from the
-  agent's configuration, instead of rebuilding the apps.
-- **Faster presses.** There's no applet or Node start, only a request on a connection that's already open.
-
-What it costs:
-
-- A plugin is its own project: a manifest, the plugin code, property inspector HTML and an icon set. It's packaged
-  with Elgato's CLI as a `.streamDeckPlugin` file and installed on the Mac by hand, or published to the Marketplace.
-- It needs the agent's local API to gain an event stream and probably a `/config` read endpoint.
-- It must be kept working across Stream Deck app updates (the SDK's minimum app version).
-
-Recommendation: keep the button apps until the hardware is installed and the pit limiter is proven on the real
-lights. Then build the plugin in this order:
-
-1. The agent's local event stream.
-2. A plugin with three actions (Scene, Zone, Mode) that light up with the state.
-3. The test and status actions.
-
-The button apps stay as the fallback; they need nothing but the agent.
+`npm run test:streamdeck-plugin`: pairing, the home network API's guards, the state stream, the keys, the profile, and
+the compiled plugin end to end against a stand-in for the Stream Deck app and a real agent API with mock controllers.
+`npm run test:lighting-agent` still covers the button apps' layout.

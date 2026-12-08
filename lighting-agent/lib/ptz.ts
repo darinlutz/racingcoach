@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -23,6 +24,8 @@ import { homeDir, readJson, type Logger } from './platform.ts';
 //   visca-tcp  plain VISCA over TCP (port 5678): PTZOptics and others
 //   http       a URL per command ({host}, {preset} filled in), e.g. PTZOptics' /cgi-bin/ptzctrl.cgi
 // A preset number goes out as the preset plus presetOffset: cameras that count their presets from 0 need -1.
+// Which preset each of the site's shots recalls is presets ({ "sim": 4, "driver": 1, "wheel": 2 }), so a camera whose
+// presets are already saved for other uses (another Stream Deck's keys) keeps them; unset shots use SHOT_PRESETS (1-3).
 
 export type PtzProtocol = 'visca-ip' | 'visca-udp' | 'visca-tcp' | 'http';
 const PROTOCOLS: PtzProtocol[] = ['visca-ip', 'visca-udp', 'visca-tcp', 'http'];
@@ -33,6 +36,7 @@ export type PtzConfig = {
   host: string;
   port: number;
   presetOffset: number;
+  presets: Record<CameraShot, number>;
   timeoutMs: number;
   http: { recall: string; store: string; home: string; username: string; password: string };
 };
@@ -60,6 +64,15 @@ export function parsePtzConfig(value: unknown): { config: PtzConfig | null; erro
   if (!Number.isInteger(port) || port < 1 || port > 65535) return { config: null, error: 'port must be 1-65535' };
   const presetOffset = v.presetOffset === undefined ? 0 : Number(v.presetOffset);
   if (!Number.isInteger(presetOffset) || presetOffset < -1 || presetOffset > 1) return { config: null, error: 'presetOffset must be -1, 0 or 1' };
+  const presets = { ...SHOT_PRESETS };
+  if (v.presets !== undefined) {
+    if (!v.presets || typeof v.presets !== 'object' || Array.isArray(v.presets)) return { config: null, error: 'presets must be an object, e.g. { "sim": 4, "driver": 1, "wheel": 2 }' };
+    for (const [shot, n] of Object.entries(v.presets as Record<string, unknown>)) {
+      if (!Object.hasOwn(SHOT_PRESETS, shot)) return { config: null, error: `presets: unknown shot "${shot}" (sim, driver or wheel)` };
+      if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > 254) return { config: null, error: `presets.${shot} must be a preset number, 1-254` };
+      presets[shot as CameraShot] = n as number;
+    }
+  }
   const timeoutMs = v.timeoutMs === undefined ? 3000 : Number(v.timeoutMs);
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200 || timeoutMs > 30_000) return { config: null, error: 'timeoutMs must be 200-30000' };
   const h = (v.http && typeof v.http === 'object' ? v.http : {}) as Record<string, unknown>;
@@ -70,6 +83,7 @@ export function parsePtzConfig(value: unknown): { config: PtzConfig | null; erro
       host,
       port,
       presetOffset,
+      presets,
       timeoutMs,
       http: {
         recall: str(h.recall, PTZOPTICS_HTTP.recall),
@@ -179,12 +193,21 @@ export class PtzCamera {
     const url = template
       .replaceAll('{host}', port === 80 ? host : `${host}:${port}`)
       .replaceAll('{preset}', preset);
-    const headers: Record<string, string> = {};
-    if (http.username) headers.Authorization = `Basic ${Buffer.from(`${http.username}:${http.password}`).toString('base64')}`;
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) }).catch((error: unknown) => {
-      throw new Error(`Camera not reachable over HTTP (${error instanceof Error ? error.message : String(error)})`);
-    });
-    await response.arrayBuffer().catch(() => null);
+    const signal = AbortSignal.timeout(timeoutMs);
+    const get = async (authorization?: string) => {
+      const response = await fetch(url, { headers: authorization ? { Authorization: authorization } : {}, signal }).catch((error: unknown) => {
+        throw new Error(`Camera not reachable over HTTP (${error instanceof Error ? error.message : String(error)})`);
+      });
+      await response.arrayBuffer().catch(() => null);
+      return response;
+    };
+    // The first request carries no password; the camera's 401 says how it wants one (Basic, or Digest, as newer
+    // PTZOptics firmware does), so a password never goes out in the clear to a camera that asks for Digest
+    let response = await get();
+    if (response.status === 401 && http.username) {
+      const authorization = httpAuthorization(response.headers.get('www-authenticate') ?? '', http.username, http.password, new URL(url));
+      if (authorization) response = await get(authorization);
+    }
     if (response.status === 401) throw new Error('Camera refused the user name or password (HTTP 401)');
     if (!response.ok) throw new Error(`Camera answered HTTP ${response.status}`);
   }
@@ -246,7 +269,44 @@ export class PtzCamera {
   }
 }
 
+// ---- HTTP login ----
+
+// The Authorization header answering a camera's 401 challenge: Digest (RFC 7616: MD5 or SHA-256, -sess, qop auth)
+// or Basic; null for a scheme we can't answer
+export function httpAuthorization(challenge: string, username: string, password: string, url: URL, cnonce = randomBytes(8).toString('hex')): string | null {
+  const scheme = challenge.trim().split(/\s+/)[0]?.toLowerCase();
+  if (scheme === 'basic') return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  if (scheme !== 'digest') return null;
+  const params: Record<string, string> = {};
+  for (const m of challenge.matchAll(/(\w+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g)) params[m[1].toLowerCase()] = m[2] ?? m[3];
+  const { realm = '', nonce, opaque } = params;
+  if (!nonce) return null;
+  const algorithm = params.algorithm ?? 'MD5';
+  const base = algorithm.toUpperCase().replace(/-SESS$/, '');
+  const hashName = base === 'MD5' ? 'md5' : base === 'SHA-256' ? 'sha256' : null;
+  if (!hashName) return null;
+  const h = (text: string) => createHash(hashName).update(text).digest('hex');
+  const qops = (params.qop ?? '').split(',').map((q) => q.trim());
+  const qop = qops.includes('auth') ? 'auth' : null;
+  if (params.qop && !qop) return null;
+  const nc = '00000001';
+  const uri = url.pathname + url.search;
+  let ha1 = h(`${username}:${realm}:${password}`);
+  if (/-sess$/i.test(algorithm)) ha1 = h(`${ha1}:${nonce}:${cnonce}`);
+  const ha2 = h(`GET:${uri}`);
+  const response = qop ? h(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`) : h(`${ha1}:${nonce}:${ha2}`);
+  const quote = (v: string) => `"${v.replace(/(["\\])/g, '\\$1')}"`;
+  const parts = [`username=${quote(username)}`, `realm=${quote(realm)}`, `nonce=${quote(nonce)}`, `uri=${quote(uri)}`, `algorithm=${algorithm}`, `response=${quote(response)}`];
+  if (qop) parts.push(`qop=${qop}`, `nc=${nc}`, `cnonce=${quote(cnonce)}`);
+  if (opaque !== undefined) parts.push(`opaque=${quote(opaque)}`);
+  return `Digest ${parts.join(', ')}`;
+}
+
 // ---- Following the site's camera state ----
+
+// The preset a shot recalls on this camera: ptz.json's presets, else the site's numbering
+export const presetFor = (config: Pick<PtzConfig, 'presets'> | null | undefined, shot: CameraShot): number =>
+  config?.presets?.[shot] ?? SHOT_PRESETS[shot];
 
 const RETRY_MS = 10_000;
 
@@ -321,7 +381,7 @@ export class PtzController {
     const now = this.serverNow();
     const shot = shotAt(this.state, now);
     if (force || shot !== this.shown) {
-      void this.send({ action: 'recall', preset: SHOT_PRESETS[shot] }, shot).then((ok) => {
+      void this.send({ action: 'recall', preset: presetFor(this.camera?.config, shot) }, shot).then((ok) => {
         if (!ok && !this.stopped && !this.timer) this.timer = setTimeout(() => this.sync(false), RETRY_MS);
       });
     }

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RacingCoach Lighting</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; padding: 4px 8px 12px; background: #2d2d2d; color: #d8d8d8; font: 12px -apple-system, "Segoe UI", sans-serif; }
+      .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+      .row > label { flex: 0 0 34%; color: #969696; text-align: right; }
+      .row > .value { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; }
+      select, input[type=text], input[type=number] { flex: 1; min-width: 0; background: #3d3d3d; color: #d8d8d8; border: 1px solid #4a4a4a; border-radius: 3px; padding: 4px 6px; font: inherit; }
+      input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid #4a4a4a; background: #3d3d3d; }
+      button { background: #3d3d3d; color: #d8d8d8; border: 1px solid #555; border-radius: 3px; padding: 4px 10px; font: inherit; cursor: pointer; }
+      button.primary { background: #0e639c; border-color: #1177bb; color: #fff; }
+      h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #969696; margin: 14px 0 4px; border-top: 1px solid #3d3d3d; padding-top: 10px; }
+      .note { color: #969696; margin: 4px 0 4px 36%; line-height: 1.35; }
+      .status { margin: 4px 0 4px 36%; line-height: 1.35; }
+      .ok { color: #4ade80; } .warn { color: #fbbf24; } .bad { color: #f87171; }
+      .swatches { display: flex; gap: 4px; flex-wrap: wrap; }
+      .swatches button { width: 20px; height: 20px; padding: 0; border-radius: 3px; }
+      code { color: #e5e5e5; }
+    </style>
+  </head>
+  <body>
+    <div id="fields"></div>
+    <h2>Lighting agent</h2>
+    <div id="status" class="status"></div>
+    <div id="connection"></div>
+    <script src="inspector.js"></script>
+  </body>
+</html>

@@ -16,16 +16,16 @@ const INTERVAL_MS = 60 * 60 * 1000;
 export const lapRetentionDryRun = () => process.env.LAP_RETENTION_MODE !== 'delete';
 
 export async function runLapRetention(): Promise<LapRetentionRunResult | null> {
-  await ensureUserSchema();
-  const dryRun = lapRetentionDryRun();
-  // First keep the driving lines of laps about to expire at tracks that still need them (collectorLaps.ts)
   try {
-    const kept = await keepExpiringTrackLines();
-    if (kept > 0) console.log(`Kept ${kept} driving lines of expiring laps for Track Data`);
-  } catch (error) {
-    console.error('Keeping driving lines failed:', error instanceof Error ? error.message : error);
-  }
-  try {
+    await ensureUserSchema();
+    const dryRun = lapRetentionDryRun();
+    // First keep the driving lines of laps about to expire at tracks that still need them (collectorLaps.ts)
+    try {
+      const kept = await keepExpiringTrackLines();
+      if (kept > 0) console.log(`Kept ${kept} driving lines of expiring laps for Track Data`);
+    } catch (error) {
+      console.error('Keeping driving lines failed:', error instanceof Error ? error.message : error);
+    }
     const result = await withClient((client) => runLapRetentionJob(client, { dryRun }));
     if (result) {
       console.log(

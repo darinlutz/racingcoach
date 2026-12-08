@@ -67,7 +67,6 @@ public partial class MainWindow
             new("overlays.myClassCars", [3, 5, 8, 10, 12, 15, 20], s => s.StandingsMyClass, (s, n) => s.StandingsMyClass = n),
             new("overlays.otherClassCars", [0, 1, 2, 3, 4, 5, 6], s => s.StandingsOtherClasses, (s, n) => s.StandingsOtherClasses = n),
         ],
-        RadarId => [new("overlays.radarRange", [20, 30, 40, 60, 80], s => s.RadarRange, (s, n) => s.RadarRange = n)],
         _ => [],
     };
 
@@ -78,8 +77,6 @@ public partial class MainWindow
             relative.SetRows(settings.RelativeAhead, settings.RelativeBehind);
         if (_overlays.Get(StandingsId) is StandingsWindow standings)
             standings.SetRows(settings.StandingsMyClass, settings.StandingsOtherClasses);
-        if (_overlays.Get(RadarId) is RadarWindow radar)
-            radar.SetRange(settings.RadarRange);
     }
 
     // The saved value, or the nearest choice to it
@@ -109,7 +106,7 @@ public partial class MainWindow
                 return new StandingsWindow(_engine, settings.StandingsMyClass, settings.StandingsOtherClasses);
             }),
             new(RadarId, "overlays.radar", "overlays.radarDesc", true, 0.9, () => true,
-                () => new RadarWindow(_engine, CollectorSettings.Load().RadarRange)),
+                () => new RadarWindow(_engine)),
         ]);
         manager.Changed += RefreshOverlayCards;
         return manager;

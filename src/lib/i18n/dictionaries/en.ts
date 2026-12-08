@@ -1301,6 +1301,8 @@ export const en = {
   },
 
   lapCompare: {
+    practiceTitle: '2 things to work on',
+    practiceTitleOne: '1 thing to work on',
     baseLap: 'Target Lap',
     compareLap: 'Compare Lap',
     uploadBase: 'Upload a Target lap CSV file',

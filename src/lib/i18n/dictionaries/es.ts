@@ -1273,6 +1273,8 @@ export const es: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 cosas para trabajar',
+    practiceTitleOne: '1 cosa para trabajar',
     baseLap: 'Vuelta objetivo',
     compareLap: 'Vuelta comparada',
     uploadBase: 'Sube el CSV de la vuelta objetivo',

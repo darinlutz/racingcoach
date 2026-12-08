@@ -1,3 +1,5 @@
+import { practiceSchema } from './practiceItemsSchema';
+import { practiceRule, practiceProblem, checkedPractice, practiceAreasFor } from './practiceItems';
 import { AIMessage } from '@langchain/core/messages';
 import { createAgent, tool } from 'langchain';
 import { z } from 'zod';
@@ -123,6 +125,7 @@ type DebriefRun = z.infer<typeof runSchema>;
 
 // No headline here: "Fix this first" is built from fixes[0] so the two can never disagree
 const debriefSchema = z.object({
+  practice: practiceSchema,
   fixes: z
     .array(
       z.object({
@@ -153,7 +156,7 @@ const debriefSchema = z.object({
 });
 
 type DebriefFixes = z.infer<typeof debriefSchema>;
-export type Debrief = DebriefFixes & { headline: string };
+export type Debrief = Omit<DebriefFixes, 'practice'> & { headline: string; practice?: DebriefFixes['practice'] };
 
 function mean(values: number[]) {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
@@ -1158,6 +1161,7 @@ export async function runDebriefCoach(
 
   const u = unitFormat(units);
   const { areas, cleanLaps } = cleanSession(session);
+  const practiceAreas = practiceAreasFor(areas.map(a => ({ name: a.name, secondsDiff: timeLost(a) })));
   const optimalLap = planOptimalLap(
     session,
     cleanLaps.map((lap) => lap.id)
@@ -1178,16 +1182,29 @@ export async function runDebriefCoach(
       'Your last debriefs of this driver at this track in this car gave these fixes, and the driver has been working on them.'
     ) +
     memoryRule(memory) +
-    aiLanguageRule(language);
+    aiLanguageRule(language) + practiceRule(practiceAreas);
   // The model can still flip "later" and "earlier" or say where to brake, so check everything it wrote and give it
   // one chance to correct itself before dropping any fix, keep-doing item or sentence that still breaks the rules
-  const check = (response: DebriefFixes) => [...brakeContradictions(response, areas, u), ...trackPositions(response, u)];
+  const practiceProblems = (response: DebriefFixes) => {
+    const shape = practiceProblem(response.practice, practiceAreas, language);
+    const synthetic = { ...response, fixes: (response.practice ?? []).map(p => ({
+      area: p.area, focus: 'Braking' as const, timeGainSeconds: 0, problem: '', fix: p.text, evidence: '',
+    })), keepDoing: [], optimalLap: '' };
+    return [
+      ...(shape ? [{ message: shape }] : []),
+      ...brakeContradictions(synthetic, areas, u).map(p => ({ message: p.message })),
+      ...trackPositions(synthetic, u).map(p => ({ message: p.message })),
+    ];
+  };
+  const check = (response: DebriefFixes): { fix?: DebriefFixes['fixes'][number]; message: string }[] => [
+    ...brakeContradictions(response, areas, u), ...trackPositions(response, u), ...practiceProblems(response),
+  ];
   // and, for a user of another language, that every text is in it (src/lib/answerChecks.ts)
   const langCheck = await languageCheck(language, [session.track, session.car, ...session.areas.map((area) => area.name)]);
   const englishIn = (response: DebriefFixes) =>
     langCheck
       ? englishWords(
-          [...response.fixes.flatMap((f) => [f.problem, f.fix, f.evidence]), ...response.keepDoing, response.optimalLap].join('\n'),
+          [...response.fixes.flatMap((f) => [f.problem, f.fix, f.evidence]), ...response.keepDoing, response.optimalLap, ...(response.practice ?? []).map(p => p.text)].join('\n'),
           language,
           langCheck.names
         )
@@ -1211,7 +1228,7 @@ export async function runDebriefCoach(
     if (problems.length > 0 || english.length > 0) {
       const feedback = [
         problems.length > 0
-          ? `Your debrief breaks the brakepoint rules: ${problems.map((p) => p.message).join(' ')} ` +
+          ? `Your debrief needs these corrections: ${problems.map((p) => p.message).join(' ')} ` +
             'Rewrite the whole debrief so every brakepoint fix, problem and evidence agrees with the brakepoint ' +
             `verdicts, and no fix, keep-doing item or theoretical lap summary says where on the track something ` +
             `happens. ${brakeChangeRule(units)}`
@@ -1236,9 +1253,12 @@ export async function runDebriefCoach(
     throw new Error('The coach gave brakepoint advice that contradicts the data or says where on the track to brake');
   }
 
+  if (practiceProblems(response).length) throw new Error('The coach could not produce valid practice advice for the two focus areas');
+  const practice = checkedPractice(response.practice, practiceAreas, language);
   const toolNames = new Set<string>(tools.map((t) => t.name));
   const debrief: Debrief = {
     ...response,
+    practice,
     fixes,
     keepDoing,
     headline: `${fixes[0].area}: ${fixes[0].fix}`,

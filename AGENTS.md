@@ -602,3 +602,9 @@ npm run lint         # Check all files
 - [React 19 Upgrade Guide](https://react.dev/blog/2024/12/19/react-19)
 - [Tailwind CSS 4 Changelog](https://tailwindcss.com/docs/v4)
 - [TypeScript Configuration](tsconfig.json)
+
+### Next-session practice items
+
+Debrief Coach and Lap Compare's Analyze Laps (with Provide summary checked) end their analysis with a green **2 things to work on** heading and one two-sentence practice item for each of two distinct focus areas. Lap Compare ranks by Compare-minus-Target area time (largest losses first; smallest advantages when all are faster), while Debrief ranks average time lost to each area's best run after its existing incident-lap exclusion. This is recoverable time, not the duration of a corner. With only one measured area, show one item and a singular heading; never invent a second area.
+
+Shared schema, selection and sentence validation: `src/lib/practiceItems.ts`; rendering: `src/components/PracticeItems.tsx`. Both agents generate the items in their existing structured response and language, with one corrective rewrite for validation failures. Items must match the selected areas in order, contain exactly two sentences, and pass the existing position/language checks (Debrief also checks brake direction). Invalid advice fails rather than being assigned to another corner or padded. Items are included in saved summaries/debriefs and read-aloud text. Existing saved debriefs without practice items still render. Translated headings live in all six dictionaries. `npm run test:coaching` includes the selection and multilingual sentence-count regression tests.

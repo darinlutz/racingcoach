@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useLanguage } from '@/components/LanguageProvider';
+import PracticeItems from '@/components/PracticeItems';
 import ReadAloudButton from '@/components/ReadAloudButton';
 import RecordedLaps from '@/components/RecordedLaps';
 import SetTargetLapDialog, { type SetTargetLapStep } from '@/components/SetTargetLapDialog';
@@ -51,6 +52,7 @@ function debriefSpeech(debrief: Debrief, keepDoing: string): string {
     ...debrief.fixes.map((fix, i) => `${i + 1}. ${fix.area}. ${fix.problem}\n${fix.fix}`),
     ...(debrief.keepDoing.length ? [keepDoing, ...debrief.keepDoing] : []),
     ...(debrief.optimalLap ? [debrief.optimalLap] : []),
+    ...(debrief.practice ?? []).map(p => `${p.area}: ${p.text}`),
   ].join('\n\n');
 }
 
@@ -383,6 +385,8 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
               />
             </div>
           )}
+
+          <PracticeItems items={debrief.practice ?? []} />
 
           {steps.length > 0 && (
             <details className="text-sm text-muted-foreground">

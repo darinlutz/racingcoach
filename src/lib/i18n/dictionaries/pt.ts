@@ -1,6 +1,8 @@
 import type { Dictionary } from './en';
+import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
+import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
 import { track3dPt } from './track3dTextPt.ts';
@@ -1272,6 +1274,8 @@ export const pt: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 coisas para trabalhar',
+    practiceTitleOne: '1 coisa para trabalhar',
     baseLap: 'Volta alvo',
     compareLap: 'Volta comparada',
     uploadBase: 'Envie o CSV da volta alvo',
@@ -1909,6 +1913,7 @@ export const pt: Dictionary = {
     none: 'Nenhuma pista ainda.',
     startEnd: 'Início – Fim',
     trackType: 'Tipo de pista',
+    calibrated3d: 'Mapa 3D calibrado',
     noneOfType: 'Nenhuma pista do tipo {type} ainda.',
     // Labels for "Tracks".track_category; a type without one shows as stored
     categories: {
@@ -2273,6 +2278,7 @@ export const pt: Dictionary = {
         privacy: 'Solicitações de privacidade',
         lighting: 'Controle de iluminação',
         trackMaps: 'Gerenciador de Mapas de Pista',
+        broadcastIntelligence: 'Inteligência de Transmissão',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
         aiModels: 'Controle de modelos de IA',
@@ -4494,6 +4500,10 @@ export const pt: Dictionary = {
   setups: setupsPt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingPt,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraPt,
+  // Broadcast Intelligence (broadcastIntelText.ts)
+  broadcastIntel: broadcastIntelPt,
   aiLab: aiLabPt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextPt.ts)
   aiMemory: aiMemoryPt,

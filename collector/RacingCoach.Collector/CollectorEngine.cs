@@ -43,7 +43,24 @@ internal sealed record SessionDetails(
     string? Skies,
     IReadOnlyDictionary<int, string> SessionTypes,
     int SessionId,
-    int SubSessionId);
+    int SubSessionId,
+    TrackDetails? TrackInfo = null);
+
+/// <summary>
+/// The track as iRacing's session info describes it (WeekendInfo), for the Rotation window: everything Track Data
+/// needs to add a layout iRacing has released since (its key, name, layout, corners, length and type). Values are
+/// iRacing's own text (e.g. Length "5.8420 km", PitSpeedLimit "60.00 kph", Type "road course"), null when not given.
+/// </summary>
+internal sealed record TrackDetails(
+    string? Key,
+    string Name,
+    string? Layout,
+    string? IRacingTrackId,
+    string? Corners,
+    string? Length,
+    string? Type,
+    string? PitSpeedLimit,
+    string? Location);
 
 /// <summary>Connected to iRacing (or playing a file back), and whether iRacing is recording an .ibt file.</summary>
 internal enum SimState
@@ -674,8 +691,11 @@ internal sealed class CollectorEngine
     private void OnCanonicalSession(SimulatorSession s)
     {
         var previous = Session;
-        Session = new SessionDetails(s.Track, s.TrackLayout, LengthText(TrackKeys.LengthFeet(s.Track)), null, s.Car, null, null,
-            s.Driver, null, s.SessionTypes, s.SessionId, s.SubSessionId);
+        var lengthText = LengthText(TrackKeys.LengthFeet(s.Track));
+        // ACC and AC don't give corners, type or pit speed limit; the key is Track Data's once the track is mapped
+        Session = new SessionDetails(s.Track, s.TrackLayout, lengthText, null, s.Car, null, null,
+            s.Driver, null, s.SessionTypes, s.SessionId, s.SubSessionId,
+            new TrackDetails(null, s.Track, s.TrackLayout, null, null, lengthText, null, null, null));
         _canonicalSession = s;
         Rotation.SetCar(s.NativeCarId, s.Car); // no Rotation Model calibration for ACC's cars yet, so it stays UNKNOWN
         Live.SetField(0, null, []);
@@ -739,7 +759,12 @@ internal sealed class CollectorEngine
     {
         var length = LengthText(TrackKeys.LengthFeet(s.Track));
         if (Session is { } details && details.Track == s.Track)
-            Session = details with { TrackLength = length };
+            Session = details with
+            {
+                TrackLength = length,
+                // the mapped Track Data track's key, which TrackKeys now answers for it
+                TrackInfo = details.TrackInfo is { } info ? info with { Length = length, Key = TrackKeys.For(s.Track) } : null,
+            };
         // The coach and brake beeps ask the site by the laps' name, with Track Data's key (TrackKeys); a key found
         // after they loaded (the same name) loads them again
         var key = TrackKeys.For(s.Track);
@@ -756,6 +781,10 @@ internal sealed class CollectorEngine
     }
 
     // A length in feet as iRacing's session info writes it ("7.00 km"), which the beeps and overlays read
+    // A session info value as text, or null when missing or blank (numbers in the invariant culture)
+    private static string? Text(object? value) =>
+        Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) is { } s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
+
     private static string? LengthText(double? feet) =>
         feet is > 0 and var f ? (f / 3.28084 / 1000).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " km" : null;
 
@@ -823,7 +852,17 @@ internal sealed class CollectorEngine
                 weekend?.TrackSkies,
                 sessionTypes,
                 weekend?.SessionID ?? 0,
-                weekend?.SubSessionID ?? 0);
+                weekend?.SubSessionID ?? 0,
+                new TrackDetails(
+                    Text(weekend?.TrackName),
+                    track,
+                    config,
+                    Text(weekend?.TrackID),
+                    Text(weekend?.TrackNumTurns),
+                    Text(weekend?.TrackLength),
+                    Text(weekend?.TrackType),
+                    Text(weekend?.TrackPitSpeedLimit),
+                    location.Length > 0 ? location : null));
 
             _recorder.Session = new SessionContext(
                 config is null ? track : $"{track} ({config})",

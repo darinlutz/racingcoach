@@ -53,8 +53,6 @@ internal sealed class CollectorSettings
     /// <summary>The Standings overlay's cars of the driver's class, and of each other class (0 leaves them out).</summary>
     public int StandingsMyClass { get; set; } = 10;
     public int StandingsOtherClasses { get; set; } = 3;
-    /// <summary>The Radar overlay's range ahead and behind, in meters.</summary>
-    public int RadarRange { get; set; } = 40;
 
     public static CollectorSettings Load()
     {

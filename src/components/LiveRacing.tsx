@@ -14,6 +14,7 @@ import LiveSessionStatus from '@/components/LiveSessionStatus';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
 import dynamic from 'next/dynamic';
 import LiveOBSPlayer, { type PlayerMetrics } from '@/components/LiveOBSPlayer';
+import PtzCameraButtons from '@/components/PtzCameraButtons';
 import { useDelayedDrivers, useLiveRacingVideo } from '@/components/useLiveRacingVideo';
 import { effectiveDelay } from '@/lib/liveVideo/broadcastTimeline';
 import { useUnits } from '@/components/UnitsProvider';
@@ -249,10 +250,13 @@ export default function LiveRacing({
   announcers: showAnnouncers,
   announcersMembersOnly = false,
   engine,
+  ptzCamera = false,
 }: {
   announcers: boolean;
   announcersMembersOnly?: boolean;
   engine: EngineBedConfig;
+  // Admins: the PTZ camera's Sim / Driver / Wheel / Auto buttons over the OBS video (docs/lighting/PTZ_CAMERA.md)
+  ptzCamera?: boolean;
 }) {
   const { t, fmt } = useLanguage();
   const units = useUnits();
@@ -497,6 +501,8 @@ export default function LiveRacing({
           await delay(HOLD_LEAD_MS);
         }
         await playWav(line.audio, line.volume ?? 1, line.elevenLabs ? { continuing: () => !!commentary.current.peek()?.elevenLabs } : undefined);
+        // a breath between speakers, when the broadcast asks for one
+        if (line.pauseAfterMs && commentary.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
       }
     } finally {
       commentaryPlaying.current = false;
@@ -544,7 +550,7 @@ export default function LiveRacing({
         const now = Date.now();
         // Preferences changed since the page loaded take effect without reloading it
         if (data.engineBed) engineBed.configure(data.engineBed);
-        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean };
+        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number };
         commentary.current.push(
           ((data.lines ?? []) as Line[]).map((l) => ({ ...l, expiresAt: l.ttlMs != null ? now + l.ttlMs : undefined })),
           now,
@@ -821,6 +827,8 @@ export default function LiveRacing({
                   )}
                   <div className={trackView === 'split' ? 'grid gap-3 lg:grid-cols-2 lg:items-center' : ''}>
                   {streamHere && trackView !== 'map' && (
+                    <div className="min-w-0">
+                    {ptzCamera && <PtzCameraButtons className="mb-2" />}
                     <LiveOBSPlayer
                       src={streamHere.playback?.hls ?? null}
                       sourceKey={streamHere.id}
@@ -832,6 +840,7 @@ export default function LiveRacing({
                       onMetrics={setVideoMetrics}
                       className="rounded-lg"
                     />
+                    </div>
                   )}
                   <div className={`relative aspect-[4/3] w-full overflow-hidden rounded-lg ${trackView === 'video' ? 'hidden' : ''}`}>
                     {wetHere && (

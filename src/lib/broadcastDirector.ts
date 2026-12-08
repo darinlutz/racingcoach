@@ -93,7 +93,17 @@ export type DirectorContext = {
   userIdx: number | null;
   userPosition: number | null;
   storylines: Storyline[];
+  // The Broadcast Intelligence Engine's Admin overrides of an event type's priority and freshness (ms), when it's on
+  overrides?: { priorities?: Partial<Record<string, number>>; expiryMs?: Partial<Record<string, number>> };
 };
+
+// An event's classification with the Admin's overrides applied
+function withOverrides(c: Classified, ctx: DirectorContext): Classified {
+  const priority = ctx.overrides?.priorities?.[c.event.type];
+  const ttlMs = ctx.overrides?.expiryMs?.[c.event.type];
+  if (priority === undefined && ttlMs === undefined) return c;
+  return { ...c, priority: priority !== undefined ? (Math.min(4, Math.max(0, Math.round(priority))) as Priority) : c.priority, ttlMs: ttlMs ?? c.ttlMs };
+}
 
 type HistoryItem = {
   at: number;
@@ -592,7 +602,7 @@ export function direct(input: {
 }): { decision: Decision | null; diagnostics: Diagnostic[] } {
   const { now, settings, speakers, ctx, state } = input;
   const diagnostics: Diagnostic[] = [];
-  const classified = input.events.map((e) => classify(e, ctx));
+  const classified = input.events.map((e) => withOverrides(classify(e, ctx), ctx));
   const mode = settings.mode;
   const suppress = (c: Classified, reason: string, score = 0) =>
     diagnostics.push({ seq: c.seq, type: c.event.type, priority: c.priority, score: Math.round(score), verdict: 'suppressed', reason });

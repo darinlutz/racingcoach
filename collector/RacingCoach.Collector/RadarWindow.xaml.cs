@@ -9,31 +9,30 @@ namespace RacingCoach.Collector;
 
 /// <summary>
 /// The Radar overlay (Manage Overlays): every car within range of the driver along the road, seen from above with the
-/// driver's car in the middle pointing up (RadarPicture in collector Core). Cars are placed ahead or behind by their lap
+/// driver's car one third down the road view pointing up (RadarPicture in collector Core). Cars are placed ahead or behind by their lap
 /// position; iRacing gives no car's place across the track, so the ones the spotter says are alongside (CarLeftRight)
-/// are drawn beside the driver's, and the side lights up amber (red when two cars are there). Each car is drawn in the
-/// color the Live Racing map gives it, with its number. The range (20-80 m) is set in Manage Overlays. Twenty times a
+/// are drawn in distinct side lanes, retained briefly as they pass. The side lights up amber (red when two cars are there). Each car is drawn in the
+/// color the Live Racing map gives it, with its number. The view spans 60 feet ahead and 120 feet behind. Twenty times a
 /// second. iRacing only.
 /// </summary>
 public partial class RadarWindow : Window
 {
     private readonly CollectorEngine _engine;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private double _range;
+    private RadarView? _previous;
+    private (int Player, int? Session, double Track)? _context;
+    private double _lastTime;
     private string _language = "";
 
-    internal RadarWindow(CollectorEngine engine, int rangeMeters)
+    internal RadarWindow(CollectorEngine engine)
     {
         InitializeComponent();
         _engine = engine;
-        SetRange(rangeMeters);
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
         Closed += (_, _) => _timer.Stop();
         Refresh();
     }
-
-    internal void SetRange(int meters) => _range = Math.Clamp(meters, 20, 80);
 
     private void Refresh()
     {
@@ -43,7 +42,7 @@ public partial class RadarWindow : Window
             Loc.Apply(this, _language);
         }
         var metric = _engine.Metric;
-        RangeText.Text = metric ? $"±{_range:0} m" : $"±{_range * 3.28084:0} ft";
+        RangeText.Text = metric ? "↑18.3 / ↓36.6 m" : "↑60 / ↓120 ft";
         if (!_engine.TryGetLatest(out var d) || d.PlayerCarIdx is not { } me || d.CarIdxLapDistPct is null)
         {
             Show(null, "relative.waiting");
@@ -56,10 +55,21 @@ public partial class RadarWindow : Window
             Show(null, "relative.waiting");
             return;
         }
+        var context = (me, d.SessionNum, trackMeters.Value);
+        var now = d.SessionTime ?? 0;
+        if (d.SessionTime is null || _context != context || now < _lastTime || now - _lastTime > 2)
+        {
+            _previous = null;
+            Radar.ResetMotion();
+        }
+        _context = context;
+        _lastTime = now;
         var view = RadarPicture.Build(me, field.Drivers.Select(f => f.CarIdx), d.CarIdxLapDistPct, d.CarIdxOnPitRoad, trackMeters.Value,
-            d.CarLeftRight is { } leftRight ? (int)leftRight : null, _range);
+            d.CarLeftRight is { } leftRight ? (int)leftRight : null, RadarViewport.BehindMeters, _previous, now);
+        view = view with { Cars = view.Cars.Where(c => RadarViewport.Contains(c.MetersAhead)).ToList() };
+        _previous = view;
         var numbers = field.Drivers.ToDictionary(f => f.CarIdx, f => f.Number);
-        Radar.Update(view, _range, metric, c => field.Colors.GetValueOrDefault(c, DriverColors.Palette[0]), c => numbers.GetValueOrDefault(c),
+        Radar.Update(view, now, metric, c => field.Colors.GetValueOrDefault(c, DriverColors.Palette[0]), c => numbers.GetValueOrDefault(c),
             d.CarLeftRight is { } state ? (int)state : 0);
         Show(view, null);
     }
@@ -69,7 +79,10 @@ public partial class RadarWindow : Window
         MessageText.Visibility = messageKey is null ? Visibility.Collapsed : Visibility.Visible;
         MessageText.Text = messageKey is null ? "" : Loc.T(_language, messageKey);
         if (view is null)
-            Radar.Update(null, _range, _engine.Metric, _ => "#888888", _ => null, 0);
+        {
+            _previous = null;
+            Radar.Update(null, 0, _engine.Metric, _ => "#888888", _ => null, 0);
+        }
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -81,13 +94,11 @@ public partial class RadarWindow : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }
 
-/// <summary>The Radar overlay's drawing: range rings, the lanes, the side warnings and every car.</summary>
+/// <summary>The Radar overlay's drawing: longitudinal distance guides, inferred lanes, side warnings and larger cars.</summary>
 internal sealed class RadarCanvas : FrameworkElement
 {
     private const double CarLength = 4.6;
     private const double CarWidth = 1.9;
-    // Cars alongside are drawn this far to the side (m), about a lane
-    private const double SideOffset = 3.4;
     private static readonly Typeface Label = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
     private static readonly Pen RingPen = Frozen(new Pen(DriverBadgeViews.Hex("#2A3557"), 1) { DashStyle = new DashStyle([3, 4], 0) });
     private static readonly Pen AxisPen = Frozen(new Pen(DriverBadgeViews.Hex("#1F2946"), 1));
@@ -96,15 +107,21 @@ internal sealed class RadarCanvas : FrameworkElement
     private static readonly Brush Me = DriverBadgeViews.Hex("#FF4F7B");
 
     private RadarView? _view;
-    private double _range = 40;
+    private readonly RadarMotion _motion = new();
+
+    public void ResetMotion() => _motion.Reset();
     private bool _metric;
     private Func<int, string> _color = _ => "#888888";
     private Func<int, string?> _number = _ => null;
     private int _spotter;
 
-    public void Update(RadarView? view, double range, bool metric, Func<int, string> color, Func<int, string?> number, int spotter)
+    public void Update(RadarView? view, double now, bool metric, Func<int, string> color, Func<int, string?> number, int spotter)
     {
-        (_view, _range, _metric, _color, _number, _spotter) = (view, range, metric, color, number, spotter);
+        (_view, _metric, _color, _number, _spotter) = (view, metric, color, number, spotter);
+        if (view is null)
+            _motion.Reset();
+        else
+            _motion.Update(view, now);
         InvalidateVisual();
     }
 
@@ -115,8 +132,8 @@ internal sealed class RadarCanvas : FrameworkElement
         if (w <= 0 || h <= 0)
             return;
         var cx = w / 2;
-        var cy = h / 2;
-        var scale = (h / 2 - 14) / _range; // pixels per meter
+        var scale = (h - 56) / RadarViewport.SpanMeters; // pixels per meter
+        var cy = 28 + RadarViewport.VerticalFraction(0) * (h - 56);
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         // Side warnings: a glow down the side a car is on, red with two there
@@ -127,29 +144,34 @@ internal sealed class RadarCanvas : FrameworkElement
         if (right)
             Glow(dc, new Rect(w * 0.68, 8, w * 0.32, h - 16), _spotter == 6, toRight: true);
 
-        // The rings every quarter of the range, labelled ahead
+        // Longitudinal distance guides: lateral lanes are schematic, not a measured distance.
         dc.DrawLine(AxisPen, new Point(cx, 10), new Point(cx, h - 10));
-        for (var q = 1; q <= 4; q++)
+        for (var feet = -120; feet <= 60; feet += 30)
         {
-            var r = _range * q / 4 * scale;
-            dc.DrawEllipse(null, RingPen, new Point(cx, cy), r, r);
-            var meters = _range * q / 4;
-            var text = _metric ? $"{meters:0} m" : $"{meters * 3.28084:0} ft";
+            if (feet == 0)
+                continue;
+            var meters = feet * 0.3048;
+            var y = cy - meters * scale;
+            dc.DrawLine(RingPen, new Point(12, y), new Point(w - 12, y));
+            var text = _metric ? $"{Math.Abs(meters):0.#} m" : $"{Math.Abs(feet)} ft";
             var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Label, 9, RingText, dpi);
-            if (cy - r - 11 > 0)
-                dc.DrawText(formatted, new Point(cx + 4, cy - r - 11));
+            dc.DrawText(formatted, new Point(16, y - 12));
         }
 
-        var carLength = Math.Max(CarLength * scale, 22);
-        var carWidth = Math.Max(CarWidth * scale, 11);
+        var carLength = Math.Max(CarLength * scale, 40);
+        var carWidth = Math.Max(CarWidth * scale, 20);
+        // Lateral spacing is schematic: keep even three-wide traffic readable at every range.
+        var laneWidth = Math.Max(carWidth + 14, w * 0.18);
+        for (var lane = -2; lane <= 2; lane++)
+            dc.DrawLine(AxisPen, new Point(cx + lane * laneWidth, 12), new Point(cx + lane * laneWidth, h - 12));
         if (_view is not null)
         {
             // Furthest first, so the nearest are drawn on top
             foreach (var car in _view.Cars.OrderByDescending(c => Math.Abs(c.MetersAhead)))
             {
-                var x = cx + car.Side switch { RadarSide.Left => -SideOffset * scale, RadarSide.Right => SideOffset * scale, _ => 0 };
+                var x = cx + _motion.Offset(car.CarIdx) * laneWidth;
                 var y = cy - car.MetersAhead * scale;
-                var fade = Math.Clamp(1.15 - Math.Abs(car.MetersAhead) / _range, 0.35, 1);
+                var fade = Math.Clamp(1.15 - Math.Abs(car.MetersAhead) / (car.MetersAhead >= 0 ? RadarViewport.AheadMeters : RadarViewport.BehindMeters), 0.35, 1);
                 var close = Math.Abs(car.MetersAhead) < 8 || car.Side != RadarSide.InLine;
                 DrawCar(dc, new Point(x, y), carWidth, carLength, DriverBadgeViews.Hex(_color(car.CarIdx)), fade, close, _number(car.CarIdx), dpi);
             }
@@ -183,7 +205,7 @@ internal sealed class RadarCanvas : FrameworkElement
         dc.DrawRoundedRectangle(glass, null, new Rect(rect.X + width * 0.18, rect.Y + length * 0.24, width * 0.64, length * 0.2), 2, 2);
         if (number is not null && length >= 20)
         {
-            var text = new FormattedText(number, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Label, Math.Min(10, width * 0.8),
+            var text = new FormattedText(number, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Label, Math.Min(13, width * 0.65),
                 DriverBadgeViews.TextOn(fill), dpi);
             dc.DrawText(text, new Point(center.X - text.Width / 2, rect.Y + length * 0.5));
         }

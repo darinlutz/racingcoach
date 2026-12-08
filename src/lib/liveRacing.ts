@@ -248,8 +248,9 @@ export const liveUpdateSchema = z.object({
     .object({
       subSessionId: z.number().int().min(0),
       myCarIdx: z.number().int().min(0).max(255).nullish(),
-      cars: z.array(fieldCarSchema).max(100),
-      drivers: z.array(fieldDriverSchema).max(100).nullish(),
+      // as many cars as a car index can name: iRacing's telemetry logs more than 64 cars from the 2027 Season 1 build
+      cars: z.array(fieldCarSchema).max(256),
+      drivers: z.array(fieldDriverSchema).max(256).nullish(),
     })
     .nullish(),
 });
@@ -956,6 +957,8 @@ export type RaceEventContext = {
   weather: z.infer<typeof weatherSchema> | null;
   weatherTrend: WeatherTrend | null;
   tire: FittedTire | null;
+  // The simulator the collector read (none means iRacing), for what the broadcast's data can support
+  simulator?: 'iracing' | 'acc' | 'ac';
 };
 
 // A live driver's race events newer than after (their numbers), and their session as it is now, if this viewer may
@@ -1013,6 +1016,7 @@ export async function readRaceEvents(
       weather: u.weather ?? null,
       weatherTrend: entryTrend(entry),
       tire: fittedTire(u.tires),
+      simulator: u.simulator ?? 'iracing',
     },
   };
 }

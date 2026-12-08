@@ -1,6 +1,8 @@
 import type { Dictionary } from './en';
+import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
+import { ptzCameraIt } from './ptzCameraTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
@@ -1261,6 +1263,8 @@ export const it: Dictionary = {
   },
 
   lapCompare: {
+    practiceTitle: '2 aspetti su cui lavorare',
+    practiceTitleOne: '1 aspetto su cui lavorare',
     baseLap: 'Giro Obiettivo',
     compareLap: 'Giro di confronto',
     uploadBase: 'Carica un file CSV del giro obiettivo',
@@ -1891,6 +1895,7 @@ export const it: Dictionary = {
     none: 'Ancora nessun circuito.',
     startEnd: 'Inizio – Fine',
     trackType: 'Tipo di circuito',
+    calibrated3d: 'Mappa 3D calibrata',
     noneOfType: 'Ancora nessun circuito di tipo {type}.',
     categories: {
       'Road Course': 'Circuito stradale',
@@ -2247,6 +2252,7 @@ export const it: Dictionary = {
         privacy: 'Richieste sulla privacy',
         lighting: 'Controllo luci',
         trackMaps: 'Gestione mappe dei circuiti',
+        broadcastIntelligence: 'Intelligenza di trasmissione',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
         aiModels: 'Controllo dei modelli di IA',
@@ -4456,6 +4462,10 @@ export const it: Dictionary = {
   setups: setupsIt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingIt,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraIt,
+  // Broadcast Intelligence (broadcastIntelText.ts)
+  broadcastIntel: broadcastIntelIt,
   aiLab: aiLabIt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextIt.ts)
   aiMemory: aiMemoryIt,

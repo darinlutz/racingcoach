@@ -33,7 +33,9 @@ export async function POST(request: Request) {
     // The focus areas' driving lines, for the coach's analyze_driving_line tool; every focus area's name
     const lines = lapDrivingLinesSchema.safeParse(body.lines ?? []);
     const areaNames = z.array(z.string().max(100)).max(50).safeParse(body.areaNames ?? []);
-    if (!lines.success || !areaNames.success) {
+    // The two slowest focus areas, for the "2 things to work on" (from the page's own ranking)
+    const practiceAreas = z.array(z.string().max(100)).max(2).safeParse(body.practiceAreas ?? []);
+    if (!lines.success || !areaNames.success || !practiceAreas.success) {
       return NextResponse.json({ error: t.invalidDrivingLines }, { status: 400 });
     }
     // 3D Track Analysis's measured findings (docs/track-3d-analysis.md, phase 6), for the paragraphs' Show on 3D Map
@@ -60,7 +62,14 @@ export async function POST(request: Request) {
     limit = await aiRateLimit(request, 'lapSummary', user);
     if (limit.response) return limit.response;
     const [language, units, recent] = await Promise.all([getLanguage(user), getUnits(user), readRecentLapSummaries(user.id, 'lap', track)]);
-    const { summary, references } = await limit.track(() =>
+    const names = areaNames.data.length > 0 ? areaNames.data : lines.data.map((l) => l.area);
+    const known = new Map(names.map(a => [a.trim().toLowerCase(), a]));
+    const requestedPractice = [...new Set(practiceAreas.data.map(a => a.trim().toLowerCase()))];
+    if (requestedPractice.length !== practiceAreas.data.length || requestedPractice.some(a => !known.has(a))) {
+      await limit.refund();
+      return NextResponse.json({ error: t.invalidDrivingLines }, { status: 400 });
+    }
+    const { summary, references, practice } = await limit.track(() =>
       summarizeLapComparison(
         comparison,
         track,
@@ -71,19 +80,20 @@ export async function POST(request: Request) {
         recent,
         // Only for those whose level has AI Race Engineer map integration (3D Map Services); for anyone else the
         // summary is as before
-        aiMap ? findings.data : []
+        aiMap ? findings.data : [],
+        requestedPractice.map(a => known.get(a)!)
       )
     );
 
     // Kept for signed-in users, like Debrief Coach runs. Saving is extra, so a failure is logged rather than costing
     // them the summary.
     try {
-      await saveLapSummary(user.id, 'lap', track, comparison, summary);
+      await saveLapSummary(user.id, 'lap', track, comparison, [summary, ...practice.map((p) => `${p.area}: ${p.text}`)].join('\n\n'));
     } catch (error) {
       console.error('Save lap summary error:', error);
     }
 
-    return NextResponse.json({ success: true, summary, references }, { status: 200 });
+    return NextResponse.json({ success: true, summary, references, practice }, { status: 200 });
   } catch (error) {
     console.error('Lap summary error:', error);
     await limit?.refund();

@@ -2,8 +2,10 @@
 // Dictionary type checks it), so a missing or misspelled translation is a type error. Text with values
 // in it uses {placeholders} (fmt in languages.ts); text that depends on a count is { one, other }
 // (plural in languages.ts). Keep it plain JSON: the root layout sends the user's dictionary to the browser.
+import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
+import { ptzCameraEn } from './ptzCameraText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -1300,6 +1302,8 @@ export const en = {
   },
 
   lapCompare: {
+    practiceTitle: '2 things to work on',
+    practiceTitleOne: '1 thing to work on',
     baseLap: 'Target Lap',
     compareLap: 'Compare Lap',
     uploadBase: 'Upload a Target lap CSV file',
@@ -1941,6 +1945,7 @@ export const en = {
     none: 'No tracks yet.',
     startEnd: 'Start – End',
     trackType: 'Track Type',
+    calibrated3d: 'Calibrated 3D map',
     noneOfType: 'No {type} tracks yet.',
     // Labels for "Tracks".track_category; a type without one shows as stored
     categories: {
@@ -2314,6 +2319,7 @@ export const en = {
         privacy: 'Privacy Requests',
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
+        broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
         aiModels: 'AI Model Control',
@@ -4563,6 +4569,10 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraEn,
+  // Broadcast Intelligence (broadcastIntelText.ts)
+  broadcastIntel: broadcastIntelEn,
 
   // The AI Lab page's tabs (src/components/aiLab/), in its own file (aiLabText.ts)
   aiLab: aiLabEn,

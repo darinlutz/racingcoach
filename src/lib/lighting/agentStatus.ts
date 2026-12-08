@@ -1,6 +1,9 @@
 // What each lighting agent last said about itself (POST /api/lighting/devices/heartbeat), for the Admin page's
 // Lighting Control dashboard: kept in this server's memory only, as it changes every few seconds and means nothing
-// after a restart. Controllers' private network addresses are never kept here: only names, counts and states.
+// after a restart. Controllers' private network addresses are never kept here: only names, counts and states; nor the
+// PTZ camera's address or credentials (camera, from lighting-agent/lib/ptz.ts).
+
+import { CAMERA_SHOTS, type CameraAgentStatus, type CameraShot } from '../ptz/cameraModel.ts';
 
 export type AgentControllerStatus = {
   id: string;
@@ -20,6 +23,8 @@ export type AgentStatus = {
   // From the collector's update reaching the server to the controllers acknowledging, as the agent measured it
   lastEventLatencyMs: number | null;
   controllers: AgentControllerStatus[];
+  // null from agents without the PTZ camera (before 0.3.0)
+  camera: CameraAgentStatus | null;
   receivedAt: number;
 };
 
@@ -52,7 +57,24 @@ export function parseAgentStatus(body: unknown, now = Date.now()): AgentStatus {
         latencyMs: num(r.latencyMs, 600_000),
       };
     }),
+    camera: parseCamera(b.camera),
     receivedAt: now,
+  };
+}
+
+function parseCamera(value: unknown): CameraAgentStatus | null {
+  if (!value || typeof value !== 'object') return null;
+  const c = value as Record<string, unknown>;
+  const preset = num(c.preset, 255);
+  return {
+    configured: c.configured === true,
+    protocol: text(c.protocol, 20),
+    reachable: typeof c.reachable === 'boolean' ? c.reachable : null,
+    shot: typeof c.shot === 'string' && (CAMERA_SHOTS as readonly string[]).includes(c.shot) ? (c.shot as CameraShot) : null,
+    preset,
+    lastCommandAtUtc: text(c.lastCommandAtUtc, 40),
+    lastError: text(c.lastError, 200),
+    latencyMs: num(c.latencyMs, 60_000),
   };
 }
 

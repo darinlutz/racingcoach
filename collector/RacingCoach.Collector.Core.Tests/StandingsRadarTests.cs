@@ -94,3 +94,54 @@ public class RadarPictureTests
         Assert.Single(RadarPicture.Build(0, [1], pcts, [true, true], 5000, 1, 40).Cars);
     }
 }
+
+public class RadarTrackingTests
+{
+    [Theory]
+    [InlineData(5, RadarSide.Left)]
+    [InlineData(6, RadarSide.Right)]
+    public void TwoCarsOnOneSideHaveSeparateLanes(int state, RadarSide side)
+    {
+        var view = RadarPicture.Build(0, [1, 2], [0.5f, 0.5002f, 0.4996f], null, 5000, state, 40);
+        Assert.All(view.Cars, c => Assert.Equal(side, c.Side));
+        Assert.Equal([1, 2], view.Cars.Select(c => c.Lane).Order());
+    }
+
+    [Fact]
+    public void OpponentsKeepTheirSidesWhenTheirGapOrderChanges()
+    {
+        var first = RadarPicture.Build(0, [1, 2], [0.5f, 0.5002f, 0.4996f], null, 5000, 4, 40, nowSeconds: 10);
+        var next = RadarPicture.Build(0, [1, 2], [0.5f, 0.5006f, 0.4999f], null, 5000, 4, 40, first, 10.1);
+        foreach (var car in first.Cars)
+            Assert.Equal(car.Side, next.Cars.Single(c => c.CarIdx == car.CarIdx).Side);
+    }
+
+    [Fact]
+    public void PassingCarStaysOnItsSideBrieflyThenExpires()
+    {
+        var first = RadarPicture.Build(0, [1], [0.5f, 0.5002f], null, 5000, 2, 40, nowSeconds: 10);
+        var next = RadarPicture.Build(0, [1], [0.5f, 0.502f], null, 5000, 1, 40, first, 11);
+        Assert.Equal(RadarSide.Left, Assert.Single(next.Cars).Side);
+        Assert.Equal(10, next.Cars[0].MetersAhead, 1);
+        var expired = RadarPicture.Build(0, [1], [0.5f, 0.502f], null, 5000, 1, 40, next, 12.1);
+        Assert.Equal(RadarSide.InLine, Assert.Single(expired.Cars).Side);
+    }
+
+    [Fact]
+    public void ClearSpotterOverridesHistoryAtOverlapAndMissingCarsDisappear()
+    {
+        var first = RadarPicture.Build(0, [1], [0.5f, 0.5002f], null, 5000, 2, 40, nowSeconds: 10);
+        var clear = RadarPicture.Build(0, [1], [0.5f, 0.5002f], null, 5000, 1, 40, first, 10.1);
+        Assert.Equal(RadarSide.InLine, Assert.Single(clear.Cars).Side);
+        Assert.Empty(RadarPicture.Build(0, [1], [0.5f, -1f], null, 5000, 2, 40, first, 10.1).Cars);
+        var rewind = RadarPicture.Build(0, [1], [0.5f, 0.502f], null, 5000, 1, 40, first, 9);
+        Assert.Equal(RadarSide.InLine, Assert.Single(rewind.Cars).Side);
+    }
+
+    [Fact]
+    public void InvalidPlayerPositionDoesNotProduceCars()
+    {
+        Assert.Empty(RadarPicture.Build(0, [1], [float.NaN, 0.5f], null, 5000, 2, 40).Cars);
+        Assert.Empty(RadarPicture.Build(0, [1], [1.1f, 0.5f], null, 5000, 2, 40).Cars);
+    }
+}

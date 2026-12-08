@@ -11,12 +11,14 @@ type SummaryPanelProps = {
   pending?: boolean;
   // Shown under the heading, e.g. the coach's progress
   children?: ReactNode;
+  // Content after the analysis, hidden while the answer is pending
+  footer?: ReactNode;
   // Something under each paragraph, given them all (e.g. 3D Track Analysis's Show on 3D Map buttons)
   paragraphActions?: (paragraphs: string[]) => ReactNode[];
 };
 
 // The coach's written summary (Lap Compare), as easy-to-read paragraphs under a heading rather than in a text box
-export default function SummaryPanel({ title, text, placeholder, pending = false, children, paragraphActions }: SummaryPanelProps) {
+export default function SummaryPanel({ title, text, placeholder, pending = false, children, paragraphActions, footer }: SummaryPanelProps) {
   const paragraphs = text
     .split(/\n\s*\n/)
     .map((p) => p.trim())
@@ -46,6 +48,7 @@ export default function SummaryPanel({ title, text, placeholder, pending = false
           })()}
         </div>
       )}
+      {!pending && footer}
     </section>
   );
 }

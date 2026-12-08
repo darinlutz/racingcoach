@@ -1,6 +1,7 @@
 import { createAgent } from 'langchain';
 import { z } from 'zod';
 import { chatModel } from './aiModels';
+import type { AiModel } from './aiModelList';
 import type { Decision, Format, Speaker } from './broadcastDirector';
 import { parseBroadcastSettings, type BroadcastSettings } from './broadcastSettings';
 import type { BroadcastEvent, Storyline } from './broadcastTracker';
@@ -327,7 +328,9 @@ const linesSchema = z.object({
 // text is shown on screen; spoken is what the voice reads, with names spelled the way the listener said they sound
 export type AnnouncerLine = { speaker: Announcer; text: string; spoken: string; intensity: number; claims: string[] };
 
-const announcerPrompt = () =>
+// The RaceAnnouncer's system prompt; the Broadcast Intelligence Engine (src/lib/broadcastIntel/prompt.ts) gives its own
+// 1-10 intensity guidance in place of the 1-5 one
+export const announcerPrompt = (intensityGuidance?: string) =>
   'You are RaceAnnouncer, the commentary team of a live iRacing broadcast for spectators, written as two experienced ' +
   'motorsport commentators who have called thousands of races together, in the style of Formula 1, IMSA, WEC and ' +
   'NASCAR television coverage. ' +
@@ -374,15 +377,17 @@ const announcerPrompt = () =>
   'Write every number as words, the way an announcer says it aloud: positions ("ninth", "P nine"), laps, and gaps ' +
   'rounded to the tenth ("four tenths", "one point two seconds"); lap times as announcers say them ("a one forty-two ' +
   'point three"). Plain text, no markdown, no stage directions, no speaker names before the line. ' +
-  'Intensity changes the words, not just the punctuation: ' +
-  Object.entries(INTENSITY_WRITING)
-    .map(([level, text]) => `${level} ${text}`)
-    .join('; ') +
-  '. Never use capitals for emphasis.' +
+  (intensityGuidance ??
+    'Intensity changes the words, not just the punctuation: ' +
+      Object.entries(INTENSITY_WRITING)
+        .map(([level, text]) => `${level} ${text}`)
+        .join('; ') +
+      '.') +
+  ' Never use capitals for emphasis.' +
   TRACK_POSITION_RULE +
   ' A corner name given in the facts (e.g. "between T 7 and T 8") may be said.';
 
-function instructionsRule(instructions: string): string {
+export function instructionsRule(instructions: string): string {
   const text = instructions.trim();
   if (!text) return '';
   return (
@@ -411,10 +416,12 @@ export async function raceAnnouncerLines(input: {
   // Cancels the model call once the caller has stopped waiting (a live moment has passed), so an answer nobody will
   // hear isn't written and paid for
   signal?: AbortSignal;
+  // A model other than AI Model Control's (the Broadcast Intelligence Testing Lab's choice)
+  model?: AiModel;
 }): Promise<{ lines: AnnouncerLine[]; dropped: DroppedLine[] }> {
   if (input.plans.length === 0) return { lines: [], dropped: [] };
   const agent = createAgent({
-    model: await chatModel(input.feature ?? 'raceAnnouncer', 0.9),
+    model: await chatModel(input.feature ?? 'raceAnnouncer', 0.9, input.model),
     tools: [],
     systemPrompt: announcerPrompt() + instructionsRule(input.instructions) + aiLanguageRule(input.language),
     responseFormat: linesSchema,
@@ -430,6 +437,23 @@ export async function raceAnnouncerLines(input: {
   };
   const result = await agent.invoke({ messages: [{ role: 'user', content: JSON.stringify(request) }] }, { signal: input.signal });
   const written = result.structuredResponse.lines as z.infer<typeof linesSchema>['lines'];
+  return validateLines({ written, plans: input.plans, facts: input.facts, request: input.request, language: input.language });
+}
+
+export type WrittenLine = { speaker: Announcer; text: string; spoken?: string; claims?: string[] };
+
+// Checks each written line against its plan and the request's facts: a line by the wrong speaker, empty, reading out
+// its directions, saying where on the track something happens, naming a driver or number it wasn't given, or (for a
+// user of another language) with English in it is dropped, with the lines after it, which answer it. The rest are cut
+// to length and shaped for their intensity (1-5). Shared by both engines.
+export async function validateLines(input: {
+  written: WrittenLine[];
+  plans: LinePlan[];
+  facts: LineFacts;
+  request: Record<string, unknown>;
+  language: Language;
+}): Promise<{ lines: AnnouncerLine[]; dropped: DroppedLine[] }> {
+  const { written } = input;
   // A line for a user of another language with English words in it is dropped like one that breaks the facts: the
   // names it may say as they are are the field's, and the cars, track and series in the request
   const check = await languageCheck(input.language, [...input.facts.fieldNames, ...input.facts.allowedNames, ...namesIn(input.request)]);

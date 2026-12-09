@@ -3,6 +3,7 @@ import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
+import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
 import { track3dPt } from './track3dTextPt.ts';
@@ -2278,6 +2279,7 @@ export const pt: Dictionary = {
         privacy: 'Solicitações de privacidade',
         lighting: 'Controle de iluminação',
         trackMaps: 'Gerenciador de Mapas de Pista',
+        broadcastCameras: 'Gerenciador de Câmeras 3D',
         broadcastIntelligence: 'Inteligência de Transmissão',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
@@ -3428,10 +3430,6 @@ export const pt: Dictionary = {
       cameras: 'Câmeras',
       autoSwitch: 'Troca automática',
       autoSwitchHelp: 'Alterna entre as câmeras 1-4 seguindo o líder pela volta',
-      cameraPitch: 'Inclinação',
-      cameraPitchHelp: 'Quanto as câmeras se inclinam a partir da vista de cima: mais alto as deixa mais baixas, perto do chão',
-      cameraShare: 'Parte da área',
-      cameraShareHelp: 'Quanto da largura do quarto cada câmera mostra: menor aproxima mais',
       camera: 'Câm {n}',
       cameraHelp: 'Câmera {n}: mostra a volta de {from}% a {to}%',
       failed: 'O mapa 3D não pôde iniciar neste navegador.',
@@ -4502,6 +4500,8 @@ export const pt: Dictionary = {
   lightingControl: lightingPt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraPt,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasPt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelPt,
   aiLab: aiLabPt,

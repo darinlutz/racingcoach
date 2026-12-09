@@ -3,6 +3,7 @@ import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
+import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
@@ -2252,6 +2253,7 @@ export const it: Dictionary = {
         privacy: 'Richieste sulla privacy',
         lighting: 'Controllo luci',
         trackMaps: 'Gestione mappe dei circuiti',
+        broadcastCameras: 'Gestione telecamere 3D',
         broadcastIntelligence: 'Intelligenza di trasmissione',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
@@ -3397,10 +3399,6 @@ export const it: Dictionary = {
       cameras: 'Telecamere',
       autoSwitch: 'Cambio automatico',
       autoSwitchHelp: 'Passa tra le telecamere 1-4 seguendo il leader lungo il giro',
-      cameraPitch: 'Inclinazione',
-      cameraPitchHelp: 'Quanto si inclinano le telecamere dalla vista dall’alto: più alto le porta più in basso, vicino al suolo',
-      cameraShare: 'Quota dell’area',
-      cameraShareHelp: 'Quanta parte della larghezza del quarto mostra ogni telecamera: meno avvicina di più',
       camera: 'Cam {n}',
       cameraHelp: 'Telecamera {n}: mostra il giro dal {from}% al {to}%',
       failed: 'Non è stato possibile avviare la mappa 3D in questo browser.',
@@ -4464,6 +4462,8 @@ export const it: Dictionary = {
   lightingControl: lightingIt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraIt,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasIt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelIt,
   aiLab: aiLabIt,

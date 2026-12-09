@@ -64,8 +64,10 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const modelLookups: string[] = [];
+  const cameraLookups: string[] = [];
   page.on('request', (request) => {
     if (request.url().includes('/api/car-models?')) modelLookups.push(request.url());
+    if (request.url().includes('/api/live/cameras?')) cameraLookups.push(request.url());
   });
   await page.route(/\/api\/live(\?.*)?$/, (route) => route.fulfill({ json: { drivers: [driver(200)] } }));
   await page.route(/\/api\/live\/outline/, (route) =>
@@ -105,14 +107,9 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await expect(cameras.getByRole('button', { name: 'Cam 3' })).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(2200);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-cam3.png') });
-  // The cameras' Pitch and Area share sliders, kept in the browser
-  await cameras.getByTestId('live-map-3d-camera-pitch').fill('60');
-  await cameras.getByTestId('live-map-3d-camera-share').fill('0.45');
-  await expect(cameras).toContainText('60°');
-  await expect(cameras).toContainText('45%');
-  expect(await page.evaluate(() => [localStorage.getItem('liveRacing.cameraPitch'), localStorage.getItem('liveRacing.cameraShare')])).toEqual(['60', '0.45']);
-  await page.waitForTimeout(2600);
-  await map.screenshot({ path: test.info().outputPath('live-map-3d-cam3-sliders.png') });
+  // The cameras are the Admin's (the 3D Camera Manager), asked for by the track's key; no per-browser sliders any more
+  expect(cameraLookups.some((url) => url.includes('/api/live/cameras?key=testring'))).toBe(true);
+  await expect(cameras.getByTestId('live-map-3d-camera-pitch')).toHaveCount(0);
   await cameras.getByRole('button', { name: 'Auto Switch' }).click();
   await expect(cameras.getByRole('button', { name: 'Auto Switch' })).toHaveAttribute('aria-pressed', 'true');
   await expect(cameras.getByRole('button', { name: 'Cam 1' })).toHaveAttribute('aria-current', 'true');

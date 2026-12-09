@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DeckGL from '@deck.gl/react';
-import { COORDINATE_SYSTEM, LinearInterpolator, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
-import { BitmapLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
+import { LinearInterpolator, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
+import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { ScenegraphLayer, SimpleMeshLayer } from '@deck.gl/mesh-layers';
 
 import { useLanguage } from '@/components/LanguageProvider';
@@ -11,6 +11,9 @@ import { useUnits } from '@/components/UnitsProvider';
 import { DISTANCE_UNIT, distanceFromMeters } from '@/lib/units';
 import type { MapCar } from '@/components/LiveTrackMap';
 import { useLiveCarPositions } from '@/components/useLiveCarPositions';
+import { useBroadcastCameras } from '@/components/useBroadcastCameras';
+import { LIFT, sceneOffsets, trackSceneLayers } from '@/components/track3dSceneLayers';
+import { resolveCameras, resolvedView, type CameraSet } from '@/lib/broadcastCameras/cameraRules';
 import { loadCarModel } from '@/lib/carModels/carModelClient';
 import { loadDeckModel } from '@/lib/carModels/deckModel';
 import { deckPoseMatrix, multiply, normalizationMatrix, scaling, type Mat4 } from '@/lib/carModels/matrix';
@@ -18,12 +21,8 @@ import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules'
 import { BRAKE_LIGHT_MESH, CAR_BODY_MESH, CAR_DETAIL_MESH, HEADLIGHT_MESH, WHEEL_MESH } from '@/lib/carModel3d';
 import { wheelsOf } from '@/lib/lapModel3d';
 import {
-  AREA_CAMERA_PITCH,
-  AREA_CAMERA_PITCH_RANGE,
-  AREA_CAMERA_SHARE,
-  AREA_CAMERA_SHARE_RANGE,
-  areaCamera,
   CAMERA_AREAS,
+  DEFAULT_FOVY,
   cameraArea,
   glideCamera,
   carScaleAt,
@@ -32,7 +31,6 @@ import {
   imageryTiles,
   outlineGeometry,
   placeCar,
-  stretch,
   toLngLat,
   toLocal,
   type CameraPose,
@@ -50,27 +48,26 @@ import type { Mesh } from '@/lib/mesh3d';
 // track there, as live telemetry has no positions, heading or attitude for them. Further out they're drawn larger than
 // real so a whole circuit's cars can be seen (carScaleAt), and the caption says by how much. Overview fits the track,
 // tilted; Follow chases the followed driver's car from behind. In Overview, Cam 1-4 each stand inside the circuit near
-// their quarter of the lap, low down, looking out at it (areaCamera), and Auto Switch moves to the camera of the
-// quarter the session's leader is in as they go round, the camera gliding from one place to the next (glideCamera). Loaded with next/dynamic (ssr: false) only when 3D is picked, so deck.gl downloads only
-// then.
+// their quarter of the lap, low down, looking out at it, and Auto Switch moves to the camera of the quarter the
+// session's leader is in as they go round, the camera gliding from one place to the next (glideCamera). Each camera is
+// the track's own from the Admin page's 3D Camera Manager, else its global default, else the built-in camera
+// (areaCamera; docs/broadcast-cameras.md), loaded with the track (useBroadcastCameras). The track itself is drawn by
+// track3dSceneLayers.ts, which the Camera Manager's previews share. Loaded with next/dynamic (ssr: false) only when 3D
+// is picked, so deck.gl downloads only then.
 
 type Rgba = [number, number, number, number];
 type Area = { name: string; start: number; end: number };
 // A car drawn this frame: the page's car, where it sits, its color and its model (null: the generic car)
 type Placed = { car: MapCar; at: CarPlacement; color: Rgba; model: LoadedModel | null };
 type LoadedModel = { model: ResolvedCarModel; scenegraph: unknown; normalization: Mat4 };
+// deck.gl takes a field of view in the view state too (fovy): the cameras' own, glided between like the rest
+type CameraViewState = MapViewState & { fovy?: number };
 
-const ROAD_WIDTH = 14; // m
-const ROAD_COLOR: Rgba = [58, 63, 72, 235];
-const EDGE_COLOR: Rgba = [230, 232, 236, 230];
-const START_FINISH_COLOR: Rgba = [255, 255, 255, 255];
 const WHITE: Rgba = [255, 255, 255, 255];
 const HEADLIGHT_COLOR: Rgba = [255, 247, 222, 255];
 const BRAKE_LIGHT_OFF: Rgba = [105, 14, 14, 255];
 const MATERIAL = { ambient: 0.45, diffuse: 0.65, shininess: 24, specularColor: [50, 50, 50] as [number, number, number] };
 const PAINT = { ambient: 0.4, diffuse: 0.6, shininess: 64, specularColor: [140, 140, 140] as [number, number, number] };
-// The imagery under everything, never hiding the road or cars
-const UNDERNEATH = { depthWriteEnabled: false, depthCompare: 'always' as const };
 
 const GENERIC_PARTS: { id: string; mesh: Mesh; color: (p: Placed) => Rgba; material: typeof MATERIAL | false }[] = [
   { id: 'car-bodies', mesh: CAR_BODY_MESH, color: (p) => p.color, material: PAINT },
@@ -83,25 +80,6 @@ const GENERIC_PARTS: { id: string; mesh: Mesh; color: (p: Placed) => Rgba; mater
 const OVERVIEW_PITCH = 50;
 // Overview's cameras: Auto Switch (follow the leader round the quarters) or one quarter's camera (0-3)
 type CameraMode = 'auto' | number;
-// The camera bar's Pitch and Area share sliders, kept in the browser
-const PITCH_KEY = 'liveRacing.cameraPitch';
-const SHARE_KEY = 'liveRacing.cameraShare';
-function storedNumber(key: string, fallback: number, { min, max }: { min: number; max: number }): number {
-  try {
-    const stored = window.localStorage.getItem(key);
-    const value = Number(stored);
-    return stored !== null && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-function storeNumber(key: string, value: number) {
-  try {
-    window.localStorage.setItem(key, String(value));
-  } catch {
-    // private browsing: the slider still works for this visit
-  }
-}
 // How the view glides to a camera's quarter (ms)
 const CAMERA_GLIDE_MS = 2400;
 // Going to one of Cam 1-4, the camera glides from where it stood to the camera's place (glideCamera): no flying up and
@@ -111,7 +89,7 @@ class GlideInterpolator extends LinearInterpolator {
     private geometry: OutlineGeometry,
     private viewHeight: number
   ) {
-    super({ transitionProps: { compare: ['longitude', 'latitude', 'zoom', 'bearing', 'pitch', 'position'], required: ['longitude', 'latitude', 'zoom'] } });
+    super({ transitionProps: { compare: ['longitude', 'latitude', 'zoom', 'bearing', 'pitch', 'position', 'fovy'], required: ['longitude', 'latitude', 'zoom'] } });
   }
   interpolateProps(start: Record<string, unknown>, end: Record<string, unknown>, t: number) {
     const origin = this.geometry.origin;
@@ -121,10 +99,11 @@ class GlideInterpolator extends LinearInterpolator {
       zoom: v.zoom as number,
       pitch: (v.pitch as number) ?? 0,
       height: ((v.position as number[] | undefined) ?? [0, 0, 0])[2] ?? 0,
+      fovy: typeof v.fovy === 'number' ? v.fovy : DEFAULT_FOVY,
     });
     const p = glideCamera(this.geometry, pose(start), pose(end), t, this.viewHeight);
     const [longitude, latitude] = toLngLat(origin, p.center);
-    return { longitude, latitude, zoom: p.zoom, bearing: p.bearing, pitch: p.pitch, position: [0, 0, p.height] };
+    return { longitude, latitude, zoom: p.zoom, bearing: p.bearing, pitch: p.pitch, position: [0, 0, p.height], fovy: p.fovy };
   }
 }
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -137,11 +116,6 @@ const VIEW_LIMITS = { minZoom: 11, maxZoom: 21, maxPitch: 80 };
 // How much taller than real the hills are drawn (0 flat): elevation changes are small next to a circuit's size
 const HEIGHT_SCALES = [0, 1, 2];
 const DEFAULT_HEIGHT_SCALE = 1;
-// The see-through wall under a raised road, down to the imagery (at the track's lowest point), so its height reads
-const CURTAIN_COLOR: Rgba = [148, 163, 184, 70];
-const CURTAIN_HALF_THICKNESS = 0.4; // m
-// The start/finish line on the road, above it so they aren't hidden in it
-const LIFT = 0.15; // m
 
 function rgba(hex: string, alpha = 255): Rgba {
   const n = parseInt(hex.replace('#', '').slice(0, 6), 16);
@@ -189,6 +163,7 @@ export default function LiveTrackMap3D({
   imageryOpacity,
   followId,
   leaderId = null,
+  trackKey = null,
 }: {
   // The exact outline's [lat, lon] points (point i at LapDistPct i / points.length), and their altitudes (m) when known
   outline: LatLon[];
@@ -202,6 +177,8 @@ export default function LiveTrackMap3D({
   followId: string | null;
   // The session's leader (MapCar.id), whom Auto Switch's cameras follow round the lap; null: the followed car
   leaderId?: string | null;
+  // iRacing's track key, whose broadcast cameras come from the 3D Camera Manager (null: the built-in cameras)
+  trackKey?: string | null;
 }) {
   const { t: dictionary, fmt } = useLanguage();
   const t = dictionary.liveRacing.map3d;
@@ -230,15 +207,21 @@ export default function LiveTrackMap3D({
   // Overview's camera (null: the whole track, or where the viewer moved it), and the view part way through gliding to
   // it, as deck.gl reports it (keyed by the camera view it's going to, so a new one starts a new glide)
   const [camera, setCamera] = useState<CameraMode | null>(null);
-  const [glide, setGlide] = useState<{ key: string; view: MapViewState } | null>(null);
-  const [cameraPitch, setCameraPitch] = useState(() => storedNumber(PITCH_KEY, AREA_CAMERA_PITCH, AREA_CAMERA_PITCH_RANGE));
-  const [cameraShare, setCameraShare] = useState(() => storedNumber(SHARE_KEY, AREA_CAMERA_SHARE, AREA_CAMERA_SHARE_RANGE));
+  const [glide, setGlide] = useState<{ key: string; view: CameraViewState } | null>(null);
+  // The broadcast cameras as loaded (seen), the ones in use (active), and the shot that was on air when the loaded ones
+  // arrived: new cameras are taken when the shot changes (or at once with no camera on air), never in mid-shot
+  const loadedCameras = useBroadcastCameras(trackKey);
+  const [cameraSets, setCameraSets] = useState<{ seen: CameraSet | null; active: CameraSet | null; arrivedOn: string | null }>({
+    seen: null,
+    active: null,
+    arrivedOn: null,
+  });
 
   if (!geometry) return <p className="p-4 text-sm text-muted-foreground">{t.needsExactMap}</p>;
   const origin = geometry.origin;
   const hilly = geometry.heights !== null && heightRange(geometry) > 0.5;
   const hs = hilly ? heightScale : 0;
-  const offsets = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [origin[1], origin[0], 0] as Vec3 };
+  const offsets = sceneOffsets(geometry);
 
   const placed: Placed[] = cars.flatMap((car) => {
     const pct = shown[car.id];
@@ -264,8 +247,9 @@ export default function LiveTrackMap3D({
       pitch: OVERVIEW_PITCH,
       bearing: 0,
       position: [0, 0, (heightRange(geometry) * hs) / 2],
+      fovy: DEFAULT_FOVY,
       ...VIEW_LIMITS,
-    };
+    } as CameraViewState;
   };
   // Low behind the followed car, looking the way the track goes (a wider span than the car's own, so the camera
   // swings round a corner smoothly)
@@ -279,27 +263,38 @@ export default function LiveTrackMap3D({
       pitch: FOLLOW.pitch,
       bearing: 90 - yaw,
       position: [0, 0, p.at.position[2]],
+      fovy: DEFAULT_FOVY,
       ...VIEW_LIMITS,
-    };
+    } as CameraViewState;
   };
   const following = follow && followed !== null;
   // The camera's quarter: the one picked, or with Auto Switch the leader's (the followed car's without a leader)
   const leaderPct = (leaderId ? shown[leaderId] : undefined) ?? (followId ? shown[followId] : undefined) ?? null;
   const cameraQuarter = camera === null ? null : camera === 'auto' ? (leaderPct === null ? null : cameraArea(leaderPct)) : camera;
-  const cameraKey = !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}:${cameraPitch}:${cameraShare}` : null;
-  const cameraView = (quarter: number): MapViewState => {
-    const cam = areaCamera(geometry, quarter, {
-      width: size?.width || 800,
-      height: size?.height || 600,
-      heightScale: hs,
-      pitch: cameraPitch,
-      share: cameraShare,
-    });
+  // Taking newly loaded cameras at a safe moment (React's set-state-while-rendering: both conditions settle at once)
+  const shot = !following && cameraQuarter !== null ? String(cameraQuarter) : null;
+  if (loadedCameras !== cameraSets.seen) {
+    setCameraSets({ seen: loadedCameras, active: shot === null ? loadedCameras : cameraSets.active, arrivedOn: shot });
+  } else if (cameraSets.active !== cameraSets.seen && shot !== cameraSets.arrivedOn) {
+    setCameraSets({ ...cameraSets, active: cameraSets.seen });
+  }
+  const cameras = resolveCameras(cameraSets.active);
+  const cameraKey =
+    !following && cameraQuarter !== null && size ? `${cameraQuarter}:${size.width}x${size.height}:${hs}:${cameraSets.active?.revision ?? 'builtIn'}` : null;
+  // A camera's zoom can be beyond what the viewer may zoom to by hand; its own view is allowed it
+  const limited = (view: CameraViewState): CameraViewState => ({
+    ...view,
+    ...VIEW_LIMITS,
+    minZoom: Math.min(VIEW_LIMITS.minZoom, view.zoom),
+    maxZoom: Math.max(VIEW_LIMITS.maxZoom, view.zoom),
+  });
+  const cameraView = (quarter: number): CameraViewState => {
+    const cam = resolvedView(geometry, cameras[quarter], { width: size?.width || 800, height: size?.height || 600, heightScale: hs });
     const [longitude, latitude] = toLngLat(origin, cam.center);
-    return { longitude, latitude, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, position: [0, 0, cam.height], ...VIEW_LIMITS };
+    return limited({ longitude, latitude, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, position: [0, 0, cam.height], fovy: cam.fovy });
   };
   // A new camera view glides there (deck.gl's transition, whose steps come back through onViewStateChange as glide)
-  const viewState: MapViewState = following
+  const viewState: CameraViewState = following
     ? chase(followed)
     : cameraKey !== null
       ? glide?.key === cameraKey
@@ -327,85 +322,8 @@ export default function LiveTrackMap3D({
       orientation: w.orientation,
     }))
   );
-  const area = (a: Area) => stretch(geometry, a.start, a.end, hs);
-  const start = placeCar(geometry, 0, hs);
-  const startYaw = (start.yaw * Math.PI) / 180;
-  const across: Vec3[] = [-1, 1].map((side): Vec3 => [
-    start.position[0] - Math.sin(startYaw) * (ROAD_WIDTH / 2) * side,
-    start.position[1] + Math.cos(startYaw) * (ROAD_WIDTH / 2) * side,
-    start.position[2] + LIFT * 1.5,
-  ]);
-  const ring = stretch(geometry, 0, 0.9999, hs);
-  ring.push(ring[0]);
-  const lifted = (path: Vec3[], lift: number) => path.map(([x, y, z]): Vec3 => [x, y, z + lift]);
-  // The wall under the road: a thin footprint along each stretch between two points, as tall as the road there
-  const curtain = hs > 0
-    ? ring.slice(1).map((b, i) => {
-        const a = ring[i];
-        const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const [nx, ny] = [(-(b[1] - a[1]) / length) * CURTAIN_HALF_THICKNESS, ((b[0] - a[0]) / length) * CURTAIN_HALF_THICKNESS];
-        return {
-          polygon: [[a[0] + nx, a[1] + ny, 0], [b[0] + nx, b[1] + ny, 0], [b[0] - nx, b[1] - ny, 0], [a[0] - nx, a[1] - ny, 0]] as Vec3[],
-          elevation: (a[2] + b[2]) / 2,
-        };
-      })
-    : [];
-
   const layers = [
-    ...(imageryOpacity > 0
-      ? tiles.map(
-          (tile) =>
-            new BitmapLayer({
-              id: `imagery-${tile.z}-${tile.x}-${tile.y}`,
-              image: `/api/map-tiles/${tile.z}/${tile.x}/${tile.y}`,
-              bounds: tile.bounds,
-              opacity: imageryOpacity,
-              parameters: UNDERNEATH,
-            })
-        )
-      : []),
-    new SolidPolygonLayer<(typeof curtain)[number]>({
-      id: 'road-curtain',
-      data: curtain,
-      getPolygon: (piece) => piece.polygon,
-      getElevation: (piece) => piece.elevation,
-      getFillColor: CURTAIN_COLOR,
-      extruded: true,
-      parameters: { depthWriteEnabled: false },
-      ...offsets,
-    }),
-    new PathLayer<Vec3[]>({
-      id: 'road-edges',
-      data: [lifted(ring, 0.05)],
-      getPath: (path) => path,
-      getColor: EDGE_COLOR,
-      getWidth: ROAD_WIDTH + 1.6,
-      widthUnits: 'meters',
-      widthMinPixels: 7,
-      jointRounded: true,
-      ...offsets,
-    }),
-    new PathLayer<Vec3[]>({
-      id: 'road',
-      data: [lifted(ring, 0.1)],
-      getPath: (path) => path,
-      getColor: ROAD_COLOR,
-      getWidth: ROAD_WIDTH,
-      widthUnits: 'meters',
-      widthMinPixels: 5,
-      jointRounded: true,
-      ...offsets,
-    }),
-    new PathLayer<Vec3[]>({
-      id: 'start-finish',
-      data: [across],
-      getPath: (path) => path,
-      getColor: START_FINISH_COLOR,
-      getWidth: 1.5,
-      widthUnits: 'meters',
-      widthMinPixels: 2,
-      ...offsets,
-    }),
+    ...trackSceneLayers({ geometry, tiles, imageryOpacity, areas, heightScale: hs }),
     // A white ring under the RacingCoach.app drivers' cars, as on the 2D map
     new ScatterplotLayer<Placed>({
       id: 'watched-rings',
@@ -463,24 +381,6 @@ export default function LiveTrackMap3D({
       material: MATERIAL,
       ...offsets,
     }),
-    new TextLayer<Area>({
-      id: 'focus-area-names',
-      data: areas,
-      getPosition: (a) => {
-        const path = area(a);
-        const [x, y, z] = path[Math.floor(path.length / 2)] ?? [0, 0, 0];
-        return [x, y, z + 1];
-      },
-      getText: (a) => a.name,
-      getSize: 12,
-      getColor: [226, 232, 240, 230],
-      getPixelOffset: [0, 14],
-      outlineWidth: 3,
-      outlineColor: [15, 18, 24, 220],
-      fontSettings: { sdf: true },
-      characterSet: 'auto',
-      ...offsets,
-    }),
     new TextLayer<Placed>({
       id: 'car-labels',
       data: placed,
@@ -519,7 +419,7 @@ export default function LiveTrackMap3D({
             const byHand = interactionState.isDragging || interactionState.isZooming || interactionState.isRotating || interactionState.isPanning;
             // A step of the glide to a camera's view
             if (interactionState.inTransition && !byHand) {
-              if (cameraKey !== null) setGlide({ key: cameraKey, view: { ...(next as MapViewState), ...VIEW_LIMITS } });
+              if (cameraKey !== null) setGlide({ key: cameraKey, view: limited(next as CameraViewState) });
               return;
             }
             // Moving the view by hand leaves Follow and the cameras
@@ -583,45 +483,6 @@ export default function LiveTrackMap3D({
               );
             })}
           </div>
-          {/* How the cameras look: their tilt and how much of the quarter's width they take in */}
-          <label className="flex items-center gap-2 px-2 text-xs font-semibold text-muted-foreground" title={t.cameraPitchHelp}>
-            <span className="w-24 shrink-0">{t.cameraPitch}</span>
-            <input
-              type="range"
-              min={AREA_CAMERA_PITCH_RANGE.min}
-              max={AREA_CAMERA_PITCH_RANGE.max}
-              step={1}
-              value={cameraPitch}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setCameraPitch(value);
-                storeNumber(PITCH_KEY, value);
-              }}
-              className="flex-1 accent-primary"
-              data-track="liveRacing.map3d.cameraPitch"
-              data-testid="live-map-3d-camera-pitch"
-            />
-            <span className="w-10 text-right tabular-nums">{cameraPitch}°</span>
-          </label>
-          <label className="flex items-center gap-2 px-2 pb-1 text-xs font-semibold text-muted-foreground" title={t.cameraShareHelp}>
-            <span className="w-24 shrink-0">{t.cameraShare}</span>
-            <input
-              type="range"
-              min={AREA_CAMERA_SHARE_RANGE.min}
-              max={AREA_CAMERA_SHARE_RANGE.max}
-              step={0.01}
-              value={cameraShare}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setCameraShare(value);
-                storeNumber(SHARE_KEY, value);
-              }}
-              className="flex-1 accent-primary"
-              data-track="liveRacing.map3d.cameraShare"
-              data-testid="live-map-3d-camera-share"
-            />
-            <span className="w-10 text-right tabular-nums">{Math.round(cameraShare * 100)}%</span>
-          </label>
         </div>
       )}
 

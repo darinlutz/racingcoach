@@ -3,6 +3,7 @@ import { broadcastIntelDe } from './broadcastIntelTextDe.ts';
 import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
 import { ptzCameraDe } from './ptzCameraTextDe.ts';
+import { broadcastCamerasDe } from './broadcastCamerasTextDe.ts';
 import { aiLabDe } from './aiLabTextDe.ts';
 import { aiMemoryDe } from './aiMemoryTextDe.ts';
 import { track3dDe } from './track3dTextDe.ts';
@@ -2307,6 +2308,7 @@ export const de: Dictionary = {
         privacy: 'Datenschutzanfragen',
         lighting: 'Lichtsteuerung',
         trackMaps: 'Streckenkarten-Manager',
+        broadcastCameras: '3D-Kameramanager',
         broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Website-Einstellungen',
         monitoring: 'Überwachung',
@@ -3468,10 +3470,6 @@ export const de: Dictionary = {
       cameras: 'Kameras',
       autoSwitch: 'Auto-Wechsel',
       autoSwitchHelp: 'Wechselt zwischen Kamera 1-4 und folgt dem Führenden um die Runde',
-      cameraPitch: 'Neigung',
-      cameraPitchHelp: 'Wie weit die Kameras von der Draufsicht geneigt sind: höher bringt sie tiefer, näher an den Boden',
-      cameraShare: 'Bereichsanteil',
-      cameraShareHelp: 'Wie viel von der Breite des Viertels jede Kamera zeigt: weniger zoomt näher heran',
       camera: 'Kam {n}',
       cameraHelp: 'Kamera {n}: zeigt die Runde von {from} % bis {to} %',
       failed: 'Die 3D-Karte konnte in diesem Browser nicht starten.',
@@ -4554,6 +4552,8 @@ export const de: Dictionary = {
   lightingControl: lightingDe,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraDe,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasDe,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelDe,
   aiLab: aiLabDe,

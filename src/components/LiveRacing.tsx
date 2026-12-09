@@ -860,6 +860,7 @@ export default function LiveRacing({
                         imageryOpacity={imageryOpacity / 100}
                         followId={focusedHere ? `driver:${focusedHere.userId}` : null}
                         leaderId={leaderId}
+                        trackKey={group.find((d) => d.trackKey)?.trackKey ?? null}
                       />
                     ) : (
                     <LiveTrackMap

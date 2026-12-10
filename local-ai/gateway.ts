@@ -15,6 +15,11 @@
 // generations run at once; another is refused straight away (503 local_busy), and the website sends it to the
 // cloud, rather than queueing without end.
 //
+// Other Clarivex applications reach the same gateway as named clients (LOCAL_AI_CLIENTS, docs/local-ai.md's Other
+// applications): each signs with its own secret and names itself in x-rc-client. A client may use GET /health,
+// POST /v1/chat/completions and POST /v1/embeddings (LOCAL_AI_EMBEDDING_MODELS only), never the /lab/* routes, and at
+// most LOCAL_AI_CLIENT_<ID>_MAX_CONCURRENCY of the generation slots (1 by default), so it can't crowd RacingCoach out.
+//
 // Settings come from the environment, or local-ai/.env (git-ignored; see local-ai/.env.example). No npm packages:
 // Node 22.18 or later runs this TypeScript file directly.
 
@@ -25,10 +30,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { freemem, homedir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NonceCache, secretUsable, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
+import { CLIENT_ID_PATTERN, clientOf, NonceCache, secretUsable, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
 import { createLab } from './lab.ts';
 
-const AGENT_VERSION = '1.2.0';
+const AGENT_VERSION = '1.3.0';
 const STARTED_AT = Date.now();
 
 // ---- Settings ----
@@ -74,7 +79,26 @@ const config = {
   // The Memory Service's Mem0 sidecar (local-ai/mem0/), on this Mac only
   mem0Url: (process.env.MEM0_URL?.trim() ?? '').replace(/\/+$/, ''),
   memoryMaxConcurrency: Math.max(1, Number(env('LOCAL_AI_MEMORY_MAX_CONCURRENCY', '1'))),
+  // Embedding models named clients may use through POST /v1/embeddings
+  embeddingModels: env('LOCAL_AI_EMBEDDING_MODELS', 'qwen3-embedding:0.6b,nomic-embed-text')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean),
 };
+
+// Named clients: LOCAL_AI_CLIENTS=clarivex,... with LOCAL_AI_CLIENT_CLARIVEX_SECRET (at least 32 characters, never
+// RacingCoach's own) and optionally LOCAL_AI_CLIENT_CLARIVEX_MAX_CONCURRENCY
+type Client = { id: string; secret: string; maxConcurrency: number; active: number };
+const clientEnv = (id: string, name: string) => process.env[`LOCAL_AI_CLIENT_${id.toUpperCase().replace(/-/g, '_')}_${name}`]?.trim() ?? '';
+const clients = new Map<string, Client>();
+for (const id of env('LOCAL_AI_CLIENTS', '').split(',').map((c) => c.trim()).filter(Boolean)) {
+  const secret = clientEnv(id, 'SECRET');
+  if (!CLIENT_ID_PATTERN.test(id) || !secretUsable(secret) || secret === config.secret) {
+    console.error(`LOCAL_AI_CLIENTS: ${id} left out (needs a lowercase ID and its own LOCAL_AI_CLIENT_<ID>_SECRET of at least 32 characters)`);
+    continue;
+  }
+  clients.set(id, { id, secret, maxConcurrency: Math.max(1, Math.min(config.maxConcurrency, Number(clientEnv(id, 'MAX_CONCURRENCY') || '1'))), active: 0 });
+}
 
 const developmentMode = () => existsSync(config.devFlag);
 
@@ -205,6 +229,8 @@ function logAuthFailure(reason: string) {
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://gateway');
   const route = `${req.method} ${url.pathname}`;
+  const clientId = clientOf(req.headers);
+  if (clientId !== null) return handleClient(req, res, url, route, clientId);
   if (lab.handles(url.pathname)) {
     if (req.method !== 'GET' && req.method !== 'POST') return refuse(res, 404, 'not_found', 'Not found');
     const labBody = await readBody(req, config.maxBodyBytes);
@@ -252,11 +278,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return refuse(res, 400, 'model_not_allowed', 'Model not allowed');
   }
   if (request.stream) return refuse(res, 400, 'stream_not_supported', 'Streaming is not supported');
+  return generate(res, request, null);
+}
+
+// One generation on Ollama, in one of the slots (and, for a named client, one of its own)
+async function generate(res: ServerResponse, request: Record<string, unknown>, client: Client | null, path = '/v1/chat/completions') {
   if (shuttingDown || developmentMode()) return refuse(res, 503, 'local_development', 'Not accepting requests (development)');
-  if (active >= config.maxConcurrency) return refuse(res, 503, 'local_busy', 'All local slots are in use');
+  if (active >= config.maxConcurrency || (client && client.active >= client.maxConcurrency)) return refuse(res, 503, 'local_busy', 'All local slots are in use');
 
   active += 1;
+  if (client) client.active += 1;
   const started = Date.now();
+  const who = client ? `${client.id} ` : '';
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), config.requestTimeoutMs);
   // The website gave up (its timeout, or the visitor left): stop generating
@@ -264,10 +297,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!res.writableFinished) abort.abort();
   });
   try {
-    const upstream = await fetch(`${config.ollamaUrl}/v1/chat/completions`, {
+    const upstream = await fetch(`${config.ollamaUrl}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...request, stream: false }),
+      body: JSON.stringify(path === '/v1/embeddings' ? request : { ...request, stream: false }),
       signal: abort.signal,
     });
     const text = await upstream.text();
@@ -277,15 +310,71 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     } catch {
       return refuse(res, 502, 'runtime_error', `Ollama answered HTTP ${upstream.status} without JSON`);
     }
-    send(res, upstream.status, upstream.ok ? withoutThinking(parsed) : parsed);
-    log(`${request.model}: HTTP ${upstream.status} in ${Date.now() - started} ms (${active} active)`);
+    send(res, upstream.status, upstream.ok && path !== '/v1/embeddings' ? withoutThinking(parsed) : parsed);
+    log(`${who}${request.model}: HTTP ${upstream.status} in ${Date.now() - started} ms (${active} active)`);
   } catch (error) {
     if (!res.headersSent) refuse(res, 502, 'runtime_error', abort.signal.aborted ? 'Canceled or timed out' : `Ollama: ${(error as Error).message}`);
-    log(`${request.model}: failed after ${Date.now() - started} ms: ${(error as Error).message}`);
+    log(`${who}${request.model}: failed after ${Date.now() - started} ms: ${(error as Error).message}`);
   } finally {
     clearTimeout(timer);
     active -= 1;
+    if (client) client.active -= 1;
   }
+}
+
+const MAX_EMBED_INPUTS = 64;
+const MAX_EMBED_CHARS = 8_000;
+
+// A named client's request: its own secret, and only health, chat completions and embeddings
+async function handleClient(req: IncomingMessage, res: ServerResponse, url: URL, route: string, clientId: string) {
+  const client = clients.get(clientId);
+  if (!client) {
+    logAuthFailure('unknown client');
+    return refuse(res, 401, 'unauthorized', 'Unauthorized');
+  }
+  if (route !== 'GET /health' && route !== 'POST /v1/chat/completions' && route !== 'POST /v1/embeddings') return refuse(res, 404, 'not_found', 'Not found');
+  const body = await readBody(req, config.maxBodyBytes);
+  if (body === null) return refuse(res, 413, 'too_large', 'Request too large');
+  const verdict = verifyRequest(client.secret, 'inference', { method: req.method ?? 'GET', path: url.pathname, body }, req.headers, nonces, Date.now(), client.id);
+  if (!verdict.ok) {
+    logAuthFailure(`${client.id} ${verdict.reason}`);
+    return refuse(res, 401, 'unauthorized', 'Unauthorized');
+  }
+  if (route === 'GET /health') {
+    const state = await ollamaState();
+    return send(res, 200, {
+      ok: state.runtime === 'ok',
+      serverId: config.serverId,
+      agentVersion: AGENT_VERSION,
+      client: client.id,
+      runtime: state.runtime,
+      allowedModels: config.models,
+      embeddingModels: config.embeddingModels,
+      installedModels: state.installed,
+      loadedModels: state.loaded,
+      activeRequests: active,
+      maxConcurrency: client.maxConcurrency,
+      developmentMode: developmentMode(),
+    });
+  }
+  let request: Record<string, unknown>;
+  try {
+    request = JSON.parse(body);
+  } catch {
+    return refuse(res, 400, 'bad_request', 'Not JSON');
+  }
+  if (route === 'POST /v1/embeddings') {
+    if (typeof request.model !== 'string' || !config.embeddingModels.includes(request.model)) return refuse(res, 400, 'model_not_allowed', 'Model not allowed');
+    const input = typeof request.input === 'string' ? [request.input] : request.input;
+    if (!Array.isArray(input) || !input.length || input.length > MAX_EMBED_INPUTS || !input.every((t) => typeof t === 'string' && t.length > 0 && t.length <= MAX_EMBED_CHARS)) {
+      return refuse(res, 400, 'bad_request', 'input must be 1-64 texts of at most 8000 characters');
+    }
+    // Rebuilt from the checked fields only
+    return generate(res, { model: request.model, input }, client, '/v1/embeddings');
+  }
+  if (typeof request.model !== 'string' || !config.models.includes(request.model)) return refuse(res, 400, 'model_not_allowed', 'Model not allowed');
+  if (request.stream) return refuse(res, 400, 'stream_not_supported', 'Streaming is not supported');
+  return generate(res, request, client);
 }
 
 // ---- Heartbeat ----
@@ -362,6 +451,7 @@ server.requestTimeout = config.requestTimeoutMs + 10_000;
 server.listen(config.port, config.host, () => {
   log(`RacingCoach local AI gateway ${AGENT_VERSION} on http://${config.host}:${config.port} as ${config.serverId}`);
   log(`Models: ${config.models.join(', ')}; ${config.maxConcurrency} at a time; development switch ${developmentMode() ? 'ON' : 'off'}`);
+  log(`Named clients: ${clients.size ? [...clients.values()].map((c) => `${c.id} (${c.maxConcurrency} at a time)`).join(', ') : 'none'}`);
   log(`AI Lab routes: ${config.lab ? `on (model management ${config.labManage ? 'on' : 'off'}; Open WebUI ${config.openWebuiUrl ? `${config.openWebuiUrl}, API key ${config.openWebuiApiKey ? 'set' : 'not set'}` : 'not configured'})` : 'off'}`);
   if (!config.heartbeatUrl) log('LOCAL_AI_HEARTBEAT_URL is not set: no heartbeats, so the website treats this server as offline');
 });

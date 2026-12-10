@@ -181,6 +181,31 @@ If racingcoach.app is proxied through Cloudflare with Bot Fight Mode or a WAF ch
 
 When the Mac sleeps, Ollama, the gateway and cloudflared freeze. Heartbeats stop, Render marks the server offline after 30 s, and any request in flight times out (local timeout, default 60 s) and falls back to the cloud. Requests in the meantime go straight to the cloud. On wake, launchd keeps the agent running, cloudflared reconnects, and the next heartbeat (≤ 10 s) brings routing back. To keep it awake while plugged in: System Settings → Battery → Options → *Prevent automatic sleeping on power adapter when the display is off*, or `caffeinate -s` in a terminal. Availability never depends on it.
 
+## Other applications (named clients)
+
+Other Clarivex applications use the same Mac, tunnel and gateway as **named clients** (gateway 1.3.0); the first is the
+Clarivex website's AI Management (its docs/ai-management.md). RacingCoach's own requests are unchanged: they carry no
+client and are signed with `LOCAL_AI_SHARED_SECRET` exactly as before.
+
+- **Identity**: each client has its own secret, `LOCAL_AI_CLIENT_<ID>_SECRET` (at least 32 characters, never the shared
+  secret), listed in `LOCAL_AI_CLIENTS`. It names itself in `x-rc-client`, and its ID is part of what's signed
+  (`signRequest`'s `client`), so its secret can't sign as RacingCoach or another client, nor RacingCoach's as it.
+  Removing a client from `LOCAL_AI_CLIENTS` (and restarting) revokes it at once.
+- **Reach**: `GET /health` (with `embeddingModels` and its own `maxConcurrency`), `POST /v1/chat/completions` (the same
+  `LOCAL_AI_MODELS`, no streaming) and `POST /v1/embeddings` (`LOCAL_AI_EMBEDDING_MODELS` only, 1-64 texts of up to 8,000
+  characters, rebuilt from the checked fields). Never `/lab/*` or Ollama's own API (404).
+- **Capacity**: a client runs at most `LOCAL_AI_CLIENT_<ID>_MAX_CONCURRENCY` generations (default 1, never more than
+  `LOCAL_AI_MAX_CONCURRENCY`), inside the same total, so it can't take every slot from RacingCoach; past it, 503
+  `local_busy` and the client falls back to its cloud model.
+- **Heartbeats** still go to racingcoach.app only; a client checks `GET /health` itself.
+- **Cloudflare**: a client gets its own public hostname on the same tunnel (service `http://127.0.0.1:8787`) and its own
+  Access application with its own service token (Service Auth only), e.g. `clarivex-ai.racingcoach.app` with
+  `clarivex-render`. RacingCoach's token doesn't open it, nor the reverse.
+- **Setup** in `local-ai/.env`: `LOCAL_AI_CLIENTS=clarivex`, `LOCAL_AI_CLIENT_CLARIVEX_SECRET=<node local-ai/gateway.ts
+  secret>`, optionally `LOCAL_AI_CLIENT_CLARIVEX_MAX_CONCURRENCY=1` and `LOCAL_AI_EMBEDDING_MODELS`; restart the gateway
+  (`launchctl kickstart -k gui/$(id -u)/app.racingcoach.local-ai`). Its log says `Named clients: clarivex (1 at a time)`.
+- **Tests**: `scripts/local-ai-gateway.test.mjs` covers client signatures, reach, embeddings and slots.
+
 ## Proof of concept (tests A–G)
 
 The automated suites run without a Mac: `npm run test:local-ai` (with `LOCAL_AI_TEST_DATABASE_URL` for the database part). The live checks below need the Mac and Cloudflare. Use Admin > Local AI Test Console and AI Inference Monitoring (Refresh Statistics).
@@ -211,7 +236,7 @@ The automated suites run without a Mac: `npm run test:local-ai` (with `LOCAL_AI_
 
 - Heartbeat state is per web server instance. Today's single Render instance is fine. For more instances, move it to Render Key Value (Redis), or have each instance probe `/health`.
 - Request priority isn't a separate input: the live features are kept on the cloud by mapping, and local work is bounded by slots and timeouts.
-- One shared secret for all servers. Per-server secrets (and verifying Cloudflare's `Cf-Access-Jwt-Assertion` on the gateway) would harden a multi-server setup.
+- One shared secret for all servers (named clients have their own, see Other applications). Per-server secrets (and verifying Cloudflare's `Cf-Access-Jwt-Assertion` on the gateway) would harden a multi-server setup.
 - The gateway doesn't stream, and the site doesn't need it to.
 - Local tokens aren't in the Account page's My AI Usage (it reads `AiUsage`); they're in AI Inference Monitoring.
 - MLX: swap Ollama for `mlx_lm.server` (OpenAI-compatible) behind the same gateway, after a benchmark.

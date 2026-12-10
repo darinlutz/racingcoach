@@ -14,6 +14,7 @@ import { localChatModel } from '../src/lib/localAi/localModel.ts';
 import { NonceCache, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
 
 const SECRET = 'test-secret-'.padEnd(48, 'z');
+const CLARIVEX_SECRET = 'clarivex-secret-'.padEnd(48, 'q');
 const dir = mkdtempSync(join(tmpdir(), 'local-ai-gateway-'));
 const devFlag = join(dir, 'development');
 let ollamaDelayMs = 0;
@@ -42,6 +43,11 @@ before(async () => {
     };
     if (req.url === '/api/tags') return json(200, { models: [{ name: 'qwen3:8b', model: 'qwen3:8b' }, { name: 'llama3:70b', model: 'llama3:70b' }] });
     if (req.url === '/api/ps') return json(200, { models: [{ name: 'qwen3:8b', model: 'qwen3:8b' }] });
+    if (req.url === '/v1/embeddings') {
+      const request = JSON.parse(body);
+      ollamaRequests.push(request);
+      return json(200, { object: 'list', model: request.model, data: request.input.map((_, index) => ({ object: 'embedding', index, embedding: [0.1, 0.2, 0.3] })) });
+    }
     if (req.url === '/v1/chat/completions') {
       const request = JSON.parse(body);
       ollamaRequests.push(request);
@@ -99,6 +105,11 @@ before(async () => {
       LOCAL_AI_MODELS: 'gpt-oss:20b,qwen3:8b',
       LOCAL_AI_HEARTBEAT_INTERVAL_MS: '200',
       LOCAL_AI_DEV_FLAG: devFlag,
+      LOCAL_AI_CLIENTS: 'clarivex,bad id,talkninja',
+      LOCAL_AI_CLIENT_CLARIVEX_SECRET: CLARIVEX_SECRET,
+      LOCAL_AI_CLIENT_CLARIVEX_MAX_CONCURRENCY: '1',
+      LOCAL_AI_CLIENT_TALKNINJA_SECRET: 'short',
+      LOCAL_AI_EMBEDDING_MODELS: 'nomic-embed-text',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -236,4 +247,59 @@ test('a gateway that is down fails fast for the client, so the router can fall b
   const started = Date.now();
   await assert.rejects(model.invoke([new HumanMessage('hi')]));
   assert.ok(Date.now() - started < 3000);
+});
+
+// ---- Named clients (the Clarivex website) ----
+
+const clientSigned = (method, path, body = '', client = 'clarivex', secret = CLARIVEX_SECRET) =>
+  signRequest(secret, 'inference', { method, path, body }, Date.now(), undefined, client);
+const clientPost = (path, body, headers = clientSigned('POST', path, body)) =>
+  fetch(`${gatewayUrl}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
+
+test('a named client signs with its own secret, and no other secret signs as it', async () => {
+  const body = chatBody();
+  assert.equal((await clientPost('/v1/chat/completions', body)).status, 200);
+  // RacingCoach's secret can't sign as the client, nor the client's as RacingCoach
+  assert.equal((await clientPost('/v1/chat/completions', body, clientSigned('POST', '/v1/chat/completions', body, 'clarivex', SECRET))).status, 401);
+  assert.equal((await post(body, signRequest(CLARIVEX_SECRET, 'inference', { method: 'POST', path: '/v1/chat/completions', body }))).status, 401);
+  // A signature for one client presented as another (or an unknown or refused one) fails
+  const headers = { ...clientSigned('POST', '/v1/chat/completions', body), 'x-rc-client': 'talkninja' };
+  assert.equal((await clientPost('/v1/chat/completions', body, headers)).status, 401, 'talkninja was left out (short secret)');
+  assert.equal((await clientPost('/v1/chat/completions', body, clientSigned('POST', '/v1/chat/completions', body, 'nobody'))).status, 401);
+});
+
+test("a named client reaches health, chat and embeddings only, never the lab or Ollama's API", async () => {
+  const health = await fetch(`${gatewayUrl}/health`, { headers: clientSigned('GET', '/health') });
+  assert.equal(health.status, 200);
+  const h = await health.json();
+  assert.equal(h.client, 'clarivex');
+  assert.deepEqual(h.embeddingModels, ['nomic-embed-text']);
+  assert.equal(h.maxConcurrency, 1);
+  for (const [method, path] of [['GET', '/lab/status'], ['POST', '/lab/memory/embed'], ['POST', '/api/pull'], ['GET', '/v1/models']]) {
+    const response = await fetch(`${gatewayUrl}${path}`, { method, headers: clientSigned(method, path) });
+    assert.equal(response.status, 404, `${method} ${path}`);
+  }
+});
+
+test('embeddings: only allowed models and checked input, rebuilt before Ollama sees it', async () => {
+  ollamaRequests = [];
+  const ok = await clientPost('/v1/embeddings', JSON.stringify({ model: 'nomic-embed-text', input: ['a', 'b'], extra: 'dropped' }));
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).data.length, 2);
+  assert.deepEqual(ollamaRequests.at(-1), { model: 'nomic-embed-text', input: ['a', 'b'] });
+  assert.equal((await clientPost('/v1/embeddings', JSON.stringify({ model: 'qwen3:8b', input: ['a'] }))).status, 400);
+  assert.equal((await clientPost('/v1/embeddings', JSON.stringify({ model: 'nomic-embed-text', input: [] }))).status, 400);
+});
+
+test("a named client gets only its own slots, so RacingCoach's stay free", async () => {
+  ollamaDelayMs = 400;
+  const first = clientPost('/v1/chat/completions', chatBody());
+  await new Promise((r) => setTimeout(r, 100));
+  const second = await clientPost('/v1/chat/completions', chatBody());
+  const own = await post(chatBody());
+  ollamaDelayMs = 0;
+  assert.equal(second.status, 503, 'the client has one slot');
+  assert.equal((await second.json()).error.type, 'local_busy');
+  assert.equal(own.status, 200, 'RacingCoach still gets the other');
+  assert.equal((await first).status, 200);
 });

@@ -1,5 +1,5 @@
-import config from '../../rotation-model/config.json';
-import calibrations from '../../rotation-model/calibrations.json';
+import config from '../../rotation-model/config.json' with { type: 'json' };
+import calibrations from '../../rotation-model/calibrations.json' with { type: 'json' };
 import { findCalibration, type RotationCalibration, type RotationModelConfig } from './rotationModel.ts';
 
 // The Rotation Model's shared settings and car calibrations (rotation-model/), the same files the collector

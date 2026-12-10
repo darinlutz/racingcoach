@@ -12,44 +12,29 @@
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
 
-    <!-- The Radar overlay: the cars around the driver from above (RadarCanvas). No RacingCoach branding; dragged
+    <!-- In the Overlay Color Scheme's colors (OverlayTheme). The Radar overlay: the cars around the driver from above (RadarCanvas). No RacingCoach branding; dragged
          anywhere, scaled to its size (the Viewbox) -->
     <Viewbox Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Left">
-        <Border Width="300" CornerRadius="16" BorderThickness="1.5">
-            <Border.Background>
-                <RadialGradientBrush Center="0.5,0.55" RadiusX="0.75" RadiusY="0.7">
-                    <GradientStop Color="#F0141C36" Offset="0" />
-                    <GradientStop Color="#F00B1220" Offset="1" />
-                </RadialGradientBrush>
-            </Border.Background>
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#00C2FF" Offset="0" />
-                    <GradientStop Color="#9B8CFF" Offset="0.5" />
-                    <GradientStop Color="#FF4F7B" Offset="1" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
+        <Border Width="300" Background="{DynamicResource Ov.RadarFrame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+                BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
             <StackPanel>
                 <DockPanel Margin="14,8,8,0">
                     <Button DockPanel.Dock="Right" Content="✕" Click="Close_Click" local:Loc.ToolTip="close" Width="24" Height="22"
-                            Padding="0" FontSize="11" Cursor="Hand" Foreground="#C9CDD6" Background="#33000000" BorderBrush="#33FFFFFF"
+                            Padding="0" FontSize="11" Cursor="Hand" Foreground="{DynamicResource Ov.ButtonText}" Background="{DynamicResource Ov.ButtonBackground}" BorderBrush="{DynamicResource Ov.ButtonBorder}"
                             VerticalAlignment="Center" />
-                    <TextBlock x:Name="RangeText" DockPanel.Dock="Right" FontSize="11" Foreground="#8B93A7" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="RangeText" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource Ov.Muted}" Margin="0,0,10,0" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,8,0">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#00C2FF" Offset="0" />
-                                    <GradientStop Color="#FF4F7B" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                        </Border>
-                        <TextBlock local:Loc.Key="radar.title" FontSize="14" FontWeight="Black" Foreground="White" />
+                        <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,8,0" Background="{DynamicResource Ov.Accent}"
+                                Visibility="{DynamicResource Ov.AccentVisibility}" />
+                        <TextBlock FontSize="14" FontWeight="{DynamicResource Ov.TitleWeight}" Foreground="White">
+                            <Run Text="{DynamicResource Ov.Brand}" /><Run Text="{DynamicResource Ov.BrandGap}" /><Run local:Loc.Key="radar.title"
+                                Foreground="{DynamicResource Ov.TitleName}" FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                        </TextBlock>
                     </StackPanel>
                 </DockPanel>
                 <Grid Width="300" Height="310">
                     <local:RadarCanvas x:Name="Radar" />
-                    <TextBlock x:Name="MessageText" Margin="24,0" VerticalAlignment="Center" Foreground="#A9B0C2" TextWrapping="Wrap"
+                    <TextBlock x:Name="MessageText" Margin="24,0" VerticalAlignment="Center" Foreground="{DynamicResource Ov.Message}" TextWrapping="Wrap"
                                TextAlignment="Center" Visibility="Collapsed" />
                 </Grid>
             </StackPanel>

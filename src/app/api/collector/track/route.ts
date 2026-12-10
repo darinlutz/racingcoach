@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollector } from '@/lib/collectorKeys';
-import { readTargetLap } from '@/lib/targetLap';
+import { collectorLiveTarget } from '@/lib/expertReferences/liveTarget';
 import { targetLapIsOf, targetMaxSteering, withTargetLap } from '@/lib/targetLapTargets';
 import { findTrackByKey, readTracks, toLapTrack } from '@/lib/tracks';
 import { getUserById } from '@/lib/users';
@@ -22,6 +22,9 @@ import { getUserById } from '@/lib/users';
 // targetLap says whether they're set:
 // "set", "none" (the user has no Target Lap) or "otherTrack" (its file name names another track); all targets are 0
 // unless it's "set", and the collector asks the driver to pick a Target Lap and press Reload.
+// For an Admin with Live target on (the Expert References page), the lap is the expert reference of the car and
+// track being driven when one lines up with the track (src/lib/expertReferences/liveTarget.ts), else the Target Lap;
+// targetSource says which: 'targetLap' or 'expertReference'.
 export async function GET(request: Request) {
   try {
     const userId = await authenticateCollector(request);
@@ -41,7 +44,8 @@ export async function GET(request: Request) {
     }
 
     // The Target Lap, unless its file name names another track (as for the brake beeps)
-    const lap = await readTargetLap(userId);
+    const live = await collectorLiveTarget(user, params, track.lengthFeet ?? null);
+    const lap = live.lap;
     const target = lap && targetLapIsOf(lap, [name, track.name], true) ? lap : null;
     const targetLap = target ? 'set' : lap ? 'otherTrack' : 'none';
     // Feet as the overlay measures them: with iRacing's length of the track (sent with collector laps), or the lap's own
@@ -73,6 +77,7 @@ export async function GET(request: Request) {
       units: user.units,
       brakeBeeps: user.brakeBeeps,
       targetLap,
+      targetSource: live.source,
     });
   } catch (error) {
     console.error('Collector track error:', error);

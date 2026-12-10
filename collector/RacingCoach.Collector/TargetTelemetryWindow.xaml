@@ -18,37 +18,47 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="VerticalAlignment" Value="Top" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="Background" Value="#232428" />
-            <Setter Property="BorderBrush" Value="#303136" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.ButtonText}" />
+            <Setter Property="Background" Value="{DynamicResource Ov.ButtonBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Ov.ButtonBorder}" />
         </Style>
     </Window.Resources>
 
-    <!-- See-through so the sim shows through, drag anywhere to move it -->
-    <Border Background="#121315" BorderBrush="#303136" BorderThickness="1" CornerRadius="10" Padding="10,10,10,14">
+    <!-- See-through so the sim shows through, drag anywhere to move it. In the Overlay Color Scheme's colors (OverlayTheme) -->
+    <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+            BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header, the Target Lap's brake at the car, Reload and a close button -->
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <!-- Header, the Target Lap's brake at the car, Reload and a close button, on the scheme's header band -->
+            <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="10,9,10,9" Margin="0,0,0,6">
+            <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="reload" Click="Reload_Click"
                         local:Loc.ToolTip="reloadTip" Padding="10,0" Margin="0,0,8,0" />
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <CheckBox x:Name="ShowThrottleCheck" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0"
-                          Foreground="#F3F4F6" FontSize="12" local:Loc.Key="target.showThrottle"
+                          Foreground="{DynamicResource Ov.Text}" FontSize="12" local:Loc.Key="target.showThrottle"
                           local:Loc.ToolTip="target.showThrottleTip" Click="ShowThrottle_Click" />
                 <StackPanel DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center">
                     <TextBlock x:Name="BrakeReadout" HorizontalAlignment="Right" FontSize="26" FontWeight="Bold" FontFamily="Consolas"
-                               Foreground="#EF4444" Text="—" />
-                    <TextBlock HorizontalAlignment="Right" Foreground="#9A9CA3" FontSize="11" local:Loc.Key="target.brake" />
+                               Foreground="{DynamicResource Ov.Brake}" Text="—" />
+                    <TextBlock HorizontalAlignment="Right" Foreground="{DynamicResource Ov.Muted}" FontSize="11" local:Loc.Key="target.brake" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock FontWeight="Bold" FontSize="14">
-                        <Run Text="RACINGCOACH" /><Run local:Loc.Key="target.telemetryTitle" Foreground="#DE3341" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock x:Name="StatusText" Foreground="#9A9CA3" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,5,0" Background="{DynamicResource Ov.Accent}"
+                                Visibility="{DynamicResource Ov.AccentVisibility}" />
+                        <TextBlock FontWeight="{DynamicResource Ov.TitleWeight}" FontSize="14">
+                            <Run Text="{DynamicResource Ov.Brand}" /><Run local:Loc.Key="target.telemetryTitle" Foreground="{DynamicResource Ov.TitleName}"
+                                FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                        </TextBlock>
+                    </StackPanel>
+                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
                 </StackPanel>
             </DockPanel>
+            </Border>
+
+            <DockPanel Margin="10,0,10,14">
 
             <!-- One row: the overlay's Max Brake, Min Speed and Max Steering, the focus area just left's time, exit,
                  Wheel° Diff and Wheel Point Diff for 3 s, and UNDERSTEER or OVERSTEER (collapsed if TelemetryEngine.js
@@ -57,18 +67,18 @@
 
             <!-- The In-Car Coach's latest message, for a while after it's shown; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
-            <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="#4ADE80" FontSize="16" FontWeight="SemiBold"
+            <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />
 
             <!-- Under the chart: the overlay's Upcoming Focus Area row, and above it why the focus areas aren't showing -->
             <local:OverlayAreaRow x:Name="AreaRow" DockPanel.Dock="Bottom" />
-            <TextBlock x:Name="OverlayStatusText" DockPanel.Dock="Bottom" Foreground="#E3A82B" FontSize="12" TextWrapping="Wrap"
+            <TextBlock x:Name="OverlayStatusText" DockPanel.Dock="Bottom" Foreground="{DynamicResource Ov.Warning}" FontSize="12" TextWrapping="Wrap"
                        Margin="0,8,0,0" Visibility="Collapsed" />
 
             <!-- The Target Lap's brake (red) and throttle (green), 0-100%, over the next stretch of track, with its gear changes across the
                  top, scrolling left as the car moves; the vertical line is the car, and the bar on it the driver's brake; with Show
                  Throttle, the driver's throttle behind the car in a brighter green -->
-            <Border Background="#1A1B1E" BorderBrush="#303136" BorderThickness="1" CornerRadius="6" Padding="0,0,8,0" Margin="0,0,0,8">
+            <Border Background="{DynamicResource Ov.Panel}" BorderBrush="{DynamicResource Ov.PanelBorder}" BorderThickness="1" CornerRadius="6" Padding="0,0,8,0" Margin="0,0,0,8">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="40" />
@@ -82,9 +92,10 @@
                     <Canvas x:Name="Plot" Grid.Column="1" Grid.Row="0" ClipToBounds="True" SizeChanged="Plot_SizeChanged" />
                     <Canvas x:Name="XAxis" Grid.Column="1" Grid.Row="1" />
                     <TextBlock x:Name="MessageText" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center"
-                               TextAlignment="Center" TextWrapping="Wrap" Margin="12" Foreground="#9A9CA3" Visibility="Collapsed" />
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="12" Foreground="{DynamicResource Ov.Muted}" Visibility="Collapsed" />
                 </Grid>
             </Border>
+            </DockPanel>
         </DockPanel>
     </Border>
 </Window>

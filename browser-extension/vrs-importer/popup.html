@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RacingCoach VRS Importer</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="flag" aria-hidden="true"></span>
+      <div>
+        <div class="brand">RACINGCOACH.APP</div>
+        <div class="subtitle">VRS expert lap import</div>
+      </div>
+    </header>
+
+    <section id="message" class="message"></section>
+
+    <section id="lap" hidden>
+      <h2>Detected lap</h2>
+      <dl>
+        <dt>Page</dt>
+        <dd id="lap-page"></dd>
+        <dt>VRS request</dt>
+        <dd id="lap-request"></dd>
+        <dt>Lap length</dt>
+        <dd id="lap-length"></dd>
+      </dl>
+
+      <h2>Telemetry resolution</h2>
+      <div id="presets" class="presets" role="radiogroup" aria-label="Telemetry resolution"></div>
+      <label class="custom">
+        <input type="radio" name="preset" value="custom" id="custom-radio" />
+        <span>Custom</span>
+        <input type="number" id="custom-count" min="2" step="1" inputmode="numeric" aria-label="Custom sample count" />
+        <span>samples</span>
+      </label>
+      <p class="hint" id="tested"></p>
+
+      <button type="button" id="import" class="primary">Import to RacingCoach</button>
+      <p class="hint">RacingCoach opens with a preview. Pick the car and track there, then save. Your VRS sign-in never leaves this browser.</p>
+    </section>
+
+    <footer><a href="#" id="options">Options</a></footer>
+    <script src="vrs-rpc.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -21,11 +21,12 @@ public partial class StandingsWindow : Window
 {
     private const double RowHeight = 28;
 
-    private static readonly Brush PlainName = DriverBadgeViews.Hex("#F3F4F6");
-    private static readonly Brush PlaceBrush = DriverBadgeViews.Hex("#E8ECF4");
-    private static readonly Brush GapBrush = DriverBadgeViews.Hex("#B8C2D9");
+    // In the Overlay Color Scheme's colors (OverlayTheme); the rows are made again when it changes
+    private static Brush PlainName => OverlayTheme.P.Name;
+    private static Brush PlaceBrush => OverlayTheme.P.StandingsPlace;
+    private static Brush GapBrush => OverlayTheme.P.FarGap;
     private static readonly Brush PitBrush = DriverBadgeViews.Hex("#F5A524");
-    private static readonly Brush MutedBrush = DriverBadgeViews.Hex("#8B93A7");
+    private static Brush MutedBrush => OverlayTheme.P.Muted;
 
     private readonly CollectorEngine _engine;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
@@ -41,6 +42,14 @@ public partial class StandingsWindow : Window
         InitializeComponent();
         _engine = engine;
         SetRows(myClassRows, otherClassRows);
+        OverlayTheme.Follow(this, () =>
+        {
+            Rows.Children.Clear();
+            _rows.Clear();
+            _headers.Clear();
+            _gaps.Clear();
+            Refresh();
+        });
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
         Closed += (_, _) => _timer.Stop();

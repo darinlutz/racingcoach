@@ -782,6 +782,22 @@
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <TextBlock local:Loc.Key="overlays.intro" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                     </Border>
+                    <!-- Overlay Color Scheme: every overlay in the RacingCoach Theme or Multi-color (OverlayTheme), saved as
+                         overlayColorScheme in collector.json; open overlays change at once -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="overlays.colorScheme" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="overlays.colorSchemeDesc" />
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="SchemeRacingCoach" GroupName="OverlayColorScheme" local:Loc.Key="overlays.schemeRacingCoach"
+                                             Foreground="{StaticResource FgBrush}" FontSize="13" VerticalContentAlignment="Center" Margin="0,0,28,0"
+                                             Checked="OverlayScheme_Checked" />
+                                <RadioButton x:Name="SchemeMultiColor" GroupName="OverlayColorScheme" local:Loc.Key="overlays.schemeMultiColor"
+                                             Foreground="{StaticResource FgBrush}" FontSize="13" VerticalContentAlignment="Center"
+                                             Checked="OverlayScheme_Checked" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     <StackPanel x:Name="OverlayCards" />
                 </StackPanel>
             </ScrollViewer>

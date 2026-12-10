@@ -21,10 +21,10 @@ public partial class OverlayAreaRow : UserControl
         ("overlay.focusArea", 150), ("overlay.brakePoint", 110), ("overlay.brakePressure", 110),
         ("overlay.wheelDiff", 130), ("overlay.coast", 85), ("overlay.overlap", 85),
     ];
-    private static readonly Brush BoxBackground = Frozen(Color.FromRgb(0x1A, 0x1B, 0x1E));
+    // The Overlay Color Scheme's box color (OverlayTheme), taken at each Show
+    private static Brush BoxBackground => OverlayTheme.P.Panel;
     internal static readonly Brush LightText = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
     private static readonly Brush DarkText = Frozen(Color.FromRgb(0x12, 0x13, 0x15));
-    private static readonly Brush UpcomingBorder = Frozen(Color.FromRgb(0x8A, 0xB4, 0xF8));
     // The script's color names (e.g. "Firebrick") as brushes; null for a name WPF doesn't know
     private static readonly Dictionary<string, SolidColorBrush?> NamedBrushes = [];
 
@@ -54,9 +54,9 @@ public partial class OverlayAreaRow : UserControl
                 Style = box,
                 Margin = new Thickness(0, 0, c == Columns.Length - 1 ? 0 : 4, 0),
                 Visibility = Visibility.Collapsed,
-                BorderBrush = UpcomingBorder,
                 BorderThickness = new Thickness(2),
             };
+            cell.SetResourceReference(BorderBrushProperty, "Ov.Upcoming");
             Grid.SetRow(cell, 1);
             Grid.SetColumn(cell, c);
             AreaGrid.Children.Add(cell);

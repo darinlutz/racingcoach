@@ -11,7 +11,8 @@ import { suggestFromRadio } from '@/lib/memory/myMemories';
 import { raceEngineerReply } from '@/lib/raceEngineer';
 import { raceStrategistReply } from '@/lib/raceStrategist';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
-import { canUseInCarCoach, canUseRaceStrategist, canUseVoiceAi } from '@/lib/roles';
+import { canUseInCarCoach, canUseRaceStrategist, canUseVoiceAi, isAdmin } from '@/lib/roles';
+import { engineerExpertReference, liveConditions, withTimeout } from '@/lib/expertReferences/engineerReference';
 import { measureSessionRotation, setupEngineerReply } from '@/lib/setupEngineer';
 import { weatherContextFromLive } from '@/lib/engineering/weatherContext';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
@@ -112,14 +113,16 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
     limit = await aiRateLimit(request, 'raceEngineer', user);
     if (limit.response) return { reply: null, engineer: 'rateLimited' };
     const car = snapshot?.update.car ?? null;
-    const [instructions, measured, memory] = await Promise.all([
+    const [instructions, measured, memory, expertReference] = await Promise.all([
       getInCarCoachInstructions(user.id),
-      measureCollectorSession(user.id, lapIds).catch((error) => {
+      measureCollectorSession(user.id, lapIds, user.role).catch((error) => {
         console.error('Race Engineer: failed to measure the session’s laps:', error);
         return null;
       }),
       // The driver's memories and the shared ones, with a short limit as the driver is waiting on the radio
       coachMemory(user.id, car ? `${said} (${car})` : said, COACH_MEMORY_TIMEOUTS.live),
+      // An Expert Reference of this car and track (Admins only, as the library is), with a short limit too
+      isAdmin(user.role) && snapshot ? withTimeout(liveExpertReference(user, snapshot), EXPERT_REFERENCE_TIMEOUT_MS) : null,
     ]);
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
@@ -133,9 +136,15 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
         units: user.units ?? DEFAULT_UNITS,
         weather,
         memory,
+        expertReference,
       })
     );
-    if (setupQuestion) return await setupAnswer(request, user, said, lapIds, snapshot, instructions);
+    if (setupQuestion) {
+      // The reference and the measured laps the Race Engineer had, so the Setup Engineer can tell driving from the car
+      const driver = measured?.session ?? null;
+      const expert = expertReference && driver ? { reference: expertReference, driver } : null;
+      return await setupAnswer(request, user, said, lapIds, snapshot, instructions, expert);
+    }
     if (strategyQuestion) {
       if (canUseRaceStrategist(user)) return await strategyAnswer(request, user, said, snapshot, instructions);
       // The Race Strategist is for Gold members: the Race Engineer says so, with no other AI call
@@ -155,6 +164,27 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
   }
 }
 
+// The driver is waiting on the radio: an Expert Reference that takes longer than this (its lap fetched from storage
+// the first time in a session) is left out of this answer
+const EXPERT_REFERENCE_TIMEOUT_MS = 4000;
+
+// The reference for the driver's car, track and conditions now (src/lib/expertReferences/engineerReference.ts)
+function liveExpertReference(user: User, snapshot: NonNullable<ReturnType<typeof readEngineerSnapshot>>) {
+  const myCarIdx = snapshot.field?.myCarIdx ?? null;
+  const carPath = myCarIdx === null ? null : (snapshot.field?.cars.find((c) => c.idx === myCarIdx)?.details?.carPath ?? null);
+  return engineerExpertReference(
+    { id: user.id, role: user.role },
+    {
+      simulator: snapshot.update.simulator ?? 'iracing',
+      car: snapshot.update.car ?? null,
+      carPath,
+      trackKey: snapshot.update.trackKey ?? null,
+      conditions: liveConditions(snapshot),
+    },
+    user.units ?? DEFAULT_UNITS
+  );
+}
+
 // The Setup Engineer's answer to a question about the car's setup or handling the Race Engineer handed over; never throws
 async function setupAnswer(
   request: Request,
@@ -162,7 +192,8 @@ async function setupAnswer(
   said: string,
   lapIds: string[],
   snapshot: ReturnType<typeof readEngineerSnapshot>,
-  instructions: string
+  instructions: string,
+  expert: Parameters<typeof setupEngineerReply>[0]['expert'] = null
 ): Promise<EngineerAnswer> {
   let limit: AiRateLimit | null = null;
   try {
@@ -179,9 +210,10 @@ async function setupAnswer(
         units: user.units ?? DEFAULT_UNITS,
         weather: snapshot ? weatherContextFromLive(snapshot, Date.now()) : null,
         recentReplies: (snapshot?.radio ?? []).filter((r) => r.from === 'engineer').map((r) => r.text).slice(-4),
+        expert,
       })
     );
-    console.log(`Setup Engineer: user ${user.id}, ${reply ? 'answered' : 'silent'}`);
+    console.log(`Setup Engineer: user ${user.id}, ${reply ? 'answered' : 'silent'}${expert ? ', with an expert reference' : ''}`);
     if (!reply) return { reply: null, engineer: 'silent' };
     recordDriverRadio(user.id, reply, 'engineer', 'setupEngineer');
     return { reply, engineer: 'answered', setupEngineer: true };

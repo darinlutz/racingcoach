@@ -3,6 +3,8 @@ import { createAgent } from 'langchain';
 import { z } from 'zod';
 import { brakeChangeRule, createTools, type DebriefSession } from './debriefCoach';
 import { engineeringKnowledgeTool } from './engineering/knowledgeTool';
+import { EXPERT_REFERENCE_CALLOUT_RULE, namesExpert } from './expertReferences/engineerComparison';
+import { expertReferenceTool, type EngineerExpertReference } from './expertReferences/engineerReference';
 import { assessWeather, weatherFacts, type WeatherContext } from './engineering/weatherContext';
 import { brakesLaterOnColdTires, tireWarmupFact, type TireWarmup } from './tireWarmup';
 import { hasTrackPosition, withKmh } from './trackPositions';
@@ -327,6 +329,9 @@ export async function inCarCoachCallouts(input: {
   tires?: TireWarmup | null;
   // The live track conditions and fitted tires (engineering/weatherContext.ts); null when the driver isn't live
   weather?: WeatherContext | null;
+  // An Expert Reference of this car and track (Admin drivers only, expertReferences/engineerReference.ts), for the
+  // get_expert_reference tool alongside the measured laps; null or undefined for none
+  expertReference?: EngineerExpertReference | null;
 }): Promise<{ callouts: Callout[]; steps: string[] }> {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY is not configured');
@@ -334,6 +339,8 @@ export async function inCarCoachCallouts(input: {
 
   const units = input.units ?? DEFAULT_UNITS;
   const hasAreas = !!input.session && input.session.areas.some((area) => area.runs.length > 0);
+  // The expert's lap needs the driver's measured laps to be compared with
+  const expert = hasAreas && input.expertReference ? input.expertReference : null;
   // The Race Engineering knowledge base (src/lib/engineering/knowledgeTool.ts), only alongside lap data to judge
   const tools = hasAreas
     ? [
@@ -345,12 +352,14 @@ export async function inCarCoachCallouts(input: {
           units: units === 'metric' ? 'metric' : 'standard',
           ...(input.weather !== undefined ? { weather: input.weather } : {}),
         }),
+        ...(expert ? [expertReferenceTool(expert, input.session!, units)] : []),
       ]
     : [];
   const systemPrompt =
     calloutPrompt(units) +
     LIVE_COACHING_METHOD +
     (hasAreas ? ENGINEERING_KNOWLEDGE_RULE : '') +
+    (expert ? EXPERT_REFERENCE_CALLOUT_RULE : '') +
     driverInstructionsRule(input.instructions) +
     aiLanguageRule(input.language ?? DEFAULT_LANGUAGE);
 
@@ -395,6 +404,7 @@ export async function inCarCoachCallouts(input: {
     input.track,
     input.car,
     ...(input.session?.areas.map((area) => area.name) ?? []),
+    ...(expert ? [expert.header.expertDriver] : []),
   ]);
   const callouts = result.callouts
     .filter(
@@ -404,6 +414,8 @@ export async function inCarCoachCallouts(input: {
         !givesLineAdvice(c.text) &&
         !(coldTires && brakesLaterOnColdTires(c.text)) &&
         !(check && hasEnglish(c.text, check.language, check.names)) &&
+        // the expert is never named to the driver (EXPERT_REFERENCE_CALLOUT_RULE)
+        !(expert && namesExpert(c.text, expert.header.expertDriver)) &&
         // much the same as something said in the last few laps: the spare, or nothing, is said instead
         !repeatsAny(c.text, input.recentCallouts)
     )

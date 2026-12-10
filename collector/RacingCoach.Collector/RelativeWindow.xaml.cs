@@ -23,19 +23,18 @@ public partial class RelativeWindow : Window
     private const double CloseGap = 0.5;
     private const double NearGap = 1.5;
 
-    private static readonly Brush PlainName = Hex("#F3F4F6");
-    private static readonly Brush LapsUpName = Hex("#FF8A65");
-    private static readonly Brush LapsDownName = Hex("#6CB8FF");
-    private static readonly Brush CloseGapBrush = Hex("#FF5C8A");
-    private static readonly Brush NearGapBrush = Hex("#FFC145");
-    private static readonly Brush FarGapBrush = Hex("#B8C2D9");
-    private static readonly Brush PlaceBrush = Hex("#C9CDD6");
+    // In the Overlay Color Scheme's colors (OverlayTheme); the rows are made again when it changes
+    private static Brush PlainName => OverlayTheme.P.Name;
+    private static Brush LapsUpName => OverlayTheme.P.LapsUpName;
+    private static Brush LapsDownName => OverlayTheme.P.LapsDownName;
+    private static Brush CloseGapBrush => OverlayTheme.P.CloseGap;
+    private static Brush NearGapBrush => OverlayTheme.P.NearGap;
+    private static Brush FarGapBrush => OverlayTheme.P.FarGap;
+    private static Brush PlaceBrush => OverlayTheme.P.Place;
     private static readonly Brush PitBrush = Hex("#F5A524");
     private static readonly Brush StripeBrush = Hex("#33FFFFFF");
-    private static readonly Brush ZebraBrush = Hex("#0DFFFFFF");
-    private static readonly Brush PlayerRowBrush = new LinearGradientBrush(
-        [new GradientStop(Color.FromArgb(0x88, 0xDE, 0x33, 0x41), 0), new GradientStop(Color.FromArgb(0x22, 0xFF, 0x7A, 0x45), 1)],
-        new Point(0, 0), new Point(1, 0));
+    private static Brush ZebraBrush => OverlayTheme.P.Zebra;
+    private static Brush PlayerRowBrush => OverlayTheme.P.PlayerRow;
 
     private readonly CollectorEngine _engine;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -49,6 +48,11 @@ public partial class RelativeWindow : Window
         InitializeComponent();
         _engine = engine;
         SetRows(ahead, behind);
+        OverlayTheme.Follow(this, () =>
+        {
+            SetRows(_ahead, _behind);
+            Refresh();
+        });
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
         Closed += (_, _) => _timer.Stop();

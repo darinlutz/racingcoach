@@ -18,9 +18,9 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="VerticalAlignment" Value="Top" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="Background" Value="#232428" />
-            <Setter Property="BorderBrush" Value="#303136" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.ButtonText}" />
+            <Setter Property="Background" Value="{DynamicResource Ov.ButtonBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Ov.ButtonBorder}" />
         </Style>
         <Style x:Key="Readout" TargetType="TextBlock">
             <Setter Property="HorizontalAlignment" Value="Right" />
@@ -31,44 +31,54 @@
         </Style>
         <Style x:Key="ReadoutLabel" TargetType="TextBlock">
             <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="Foreground" Value="#9A9CA3" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.Muted}" />
             <Setter Property="FontSize" Value="11" />
         </Style>
     </Window.Resources>
 
-    <!-- See-through so the sim shows through, drag anywhere to move it -->
-    <Border Background="#121315" BorderBrush="#303136" BorderThickness="1" CornerRadius="10" Padding="14,10,14,14">
+    <!-- See-through so the sim shows through, drag anywhere to move it. In the Overlay Color Scheme's colors (OverlayTheme) -->
+    <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+            BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
             <!-- Header: the Target Lap's steering at the car, the driver's, the difference, Reload and a close button -->
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="14,9,14,9" Margin="0,0,0,6">
+            <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="reload" Click="Reload_Click"
                         local:Loc.ToolTip="reloadTip" Padding="10,0" Margin="0,0,8,0" />
                 <StackPanel DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" MinWidth="96">
-                    <TextBlock x:Name="DiffReadout" Style="{StaticResource Readout}" Foreground="#F3F4F6" />
+                    <TextBlock x:Name="DiffReadout" Style="{StaticResource Readout}" Foreground="{DynamicResource Ov.Text}" />
                     <TextBlock x:Name="DiffLabel" Style="{StaticResource ReadoutLabel}" local:Loc.Key="steering.difference" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" MinWidth="86">
-                    <TextBlock x:Name="LiveReadout" Style="{StaticResource Readout}" Foreground="#F98F3A" />
+                    <TextBlock x:Name="LiveReadout" Style="{StaticResource Readout}" Foreground="{DynamicResource Ov.SteerDriver}" />
                     <TextBlock Style="{StaticResource ReadoutLabel}" local:Loc.Key="steering.you" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" MinWidth="86">
-                    <TextBlock x:Name="TargetReadout" Style="{StaticResource Readout}" Foreground="#3B8BFF" />
+                    <TextBlock x:Name="TargetReadout" Style="{StaticResource Readout}" Foreground="{DynamicResource Ov.SteerTarget}" />
                     <TextBlock Style="{StaticResource ReadoutLabel}" local:Loc.Key="steering.target" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock FontWeight="Bold" FontSize="14">
-                        <Run Text="RACINGCOACH" /><Run local:Loc.Key="steering.title" Foreground="#DE3341" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock x:Name="StatusText" Foreground="#9A9CA3" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,5,0" Background="{DynamicResource Ov.Accent}"
+                                Visibility="{DynamicResource Ov.AccentVisibility}" />
+                        <TextBlock FontWeight="{DynamicResource Ov.TitleWeight}" FontSize="14">
+                            <Run Text="{DynamicResource Ov.Brand}" /><Run local:Loc.Key="steering.title" Foreground="{DynamicResource Ov.TitleName}"
+                                FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                        </TextBlock>
+                    </StackPanel>
+                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
                 </StackPanel>
             </DockPanel>
+            </Border>
+
+            <DockPanel Margin="14,0,14,14">
 
             <!-- The Target Lap's steering (blue) and the driver's (orange) over the same 250 ft of track as the Target
                  Telemetry window, scrolling left as the car moves; right is up, left down, straight ahead the middle.
                  The vertical line is the car, and the bar on it the driver's steering now -->
-            <Border Background="#1A1B1E" BorderBrush="#303136" BorderThickness="1" CornerRadius="6" Padding="0,0,8,0">
+            <Border Background="{DynamicResource Ov.Panel}" BorderBrush="{DynamicResource Ov.PanelBorder}" BorderThickness="1" CornerRadius="6" Padding="0,0,8,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="52" />
@@ -82,9 +92,10 @@
                     <Canvas x:Name="Plot" Grid.Column="1" Grid.Row="0" ClipToBounds="True" SizeChanged="Plot_SizeChanged" />
                     <Canvas x:Name="XAxis" Grid.Column="1" Grid.Row="1" />
                     <TextBlock x:Name="MessageText" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center"
-                               TextAlignment="Center" TextWrapping="Wrap" Margin="12" Foreground="#9A9CA3" Visibility="Collapsed" />
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="12" Foreground="{DynamicResource Ov.Muted}" Visibility="Collapsed" />
                 </Grid>
             </Border>
+            </DockPanel>
         </DockPanel>
     </Border>
 </Window>

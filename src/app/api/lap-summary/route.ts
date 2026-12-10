@@ -8,7 +8,8 @@ import { apiText, getLanguage } from '@/lib/i18n/server';
 import { getCurrentUser } from '@/lib/session';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { readJsonLimited } from '@/lib/requestBody';
-import { canUseLapSummary } from '@/lib/roles';
+import { canUseLapSummary, isAdmin } from '@/lib/roles';
+import { expertReferenceContext, expertReferenceRequestSchema } from '@/lib/expertReferences/lapCompareSummary';
 import { findingFactsSchema } from '@/lib/track3d/findingSchema';
 import { mapFeaturesOf } from '@/lib/track3d/mapServices';
 import { getUnits } from '@/lib/unitsServer';
@@ -40,7 +41,9 @@ export async function POST(request: Request) {
     }
     // 3D Track Analysis's measured findings (docs/track-3d-analysis.md, phase 6), for the paragraphs' Show on 3D Map
     const findings = findingFactsSchema.safeParse(body.findings ?? []);
-    if (!findings.success) {
+    // The Target lap is one of the Admin's Expert References: its id and the Compare lap's recorded conditions
+    const expertReference = expertReferenceRequestSchema.safeParse(body.expertReference ?? null);
+    if (!findings.success || !expertReference.success) {
       return NextResponse.json({ error: t.invalidDrivingLines }, { status: 400 });
     }
 
@@ -62,6 +65,10 @@ export async function POST(request: Request) {
     limit = await aiRateLimit(request, 'lapSummary', user);
     if (limit.response) return limit.response;
     const [language, units, recent] = await Promise.all([getLanguage(user), getUnits(user), readRecentLapSummaries(user.id, 'lap', track)]);
+    // Admins only, and only a reference they may see (read with its owner and sharing checks); anyone else's request
+    // is summarized as before
+    const referenceContext =
+      expertReference.data && isAdmin(user.role) ? await expertReferenceContext({ id: user.id, role: user.role }, expertReference.data, units) : null;
     const names = areaNames.data.length > 0 ? areaNames.data : lines.data.map((l) => l.area);
     const known = new Map(names.map(a => [a.trim().toLowerCase(), a]));
     const requestedPractice = [...new Set(practiceAreas.data.map(a => a.trim().toLowerCase()))];
@@ -81,7 +88,8 @@ export async function POST(request: Request) {
         // Only for those whose level has AI Race Engineer map integration (3D Map Services); for anyone else the
         // summary is as before
         aiMap ? findings.data : [],
-        requestedPractice.map(a => known.get(a)!)
+        requestedPractice.map(a => known.get(a)!),
+        referenceContext
       )
     );
 

@@ -170,6 +170,34 @@ const FINDINGS_RULE =
 // Coaching summary of a Lap Compare result, written for the Compare lap. lines are the focus areas' driving
 // lines for the analyze_driving_line tool, and areaNames every focus area in the comparison. findings: 3D Track
 // Analysis's measured findings (findings.ts), for the paragraphs' references; none, and there are no references.
+// Lap Compare's Target lap can be one of the Admin's Expert References (docs/expert-references.md, phase 4). The
+// conditions are only context: measured differences between what the two laps recorded, never a lap time correction,
+// and never stated as the cause of a time difference.
+export type ExpertReferenceContext = {
+  comparability: 'highlyComparable' | 'moderatelyComparable' | 'significantlyDifferent' | 'insufficientData';
+  // conditionDifferenceFacts' sentences, in the driver's units
+  facts: string[];
+};
+
+const EXPERT_REFERENCE_RULE =
+  ' The Target lap is an expert reference lap, not one of the driver\'s own: call it the expert reference, compare the driver with it, and never praise or coach the expert.' +
+  ' You may be given how the conditions of the two laps differed. Those are measured differences in what the two laps recorded; what they do to grip or lap time is not measured.' +
+  ' Mention them at most once, in one sentence, only when a difference is moderate or major, and only as something that may contribute ("may", "could"), never as the cause of a time difference.' +
+  ' Never correct or adjust a lap time for conditions, and never invent a condition you were not given. When the conditions could not be compared, say nothing about them.';
+
+const COMPARABILITY_WORDS: Record<ExpertReferenceContext['comparability'], string> = {
+  highlyComparable: 'highly comparable',
+  moderatelyComparable: 'moderately comparable',
+  significantlyDifferent: 'significantly different',
+  insufficientData: 'not comparable: too little was recorded for both laps',
+};
+
+export function expertReferenceBlock(context: ExpertReferenceContext): string {
+  const lines = ['The Target lap is an expert reference lap.', `Conditions of the two laps: ${COMPARABILITY_WORDS[context.comparability]}.`];
+  if (context.comparability !== 'insufficientData') lines.push(...context.facts.slice(0, 12));
+  return lines.join('\n');
+}
+
 export async function summarizeLapComparison(
   comparison: string,
   track: string,
@@ -181,7 +209,9 @@ export async function summarizeLapComparison(
   recent: string[] = [],
   findings: FindingFact[] = [],
   // The two focus areas where the Compare lap was slowest, for the "2 things to work on"; none, and there are none
-  practiceAreas: string[] = []
+  practiceAreas: string[] = [],
+  // The Target lap is one of the Admin's Expert References: how its recorded conditions compare with the Compare lap's
+  expertReference: ExpertReferenceContext | null = null
 ): Promise<{ summary: string; references: SummaryReference[]; practice: PracticeItem[] }> {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY is not configured');
@@ -196,6 +226,7 @@ export async function summarizeLapComparison(
       (withFindings ? FINDINGS_RULE : '') +
       (practiceAreas.length > 0 ? practiceRule(practiceAreas) : ' Leave practice empty.') +
       LAP_TIME_RULE +
+      (expertReference ? EXPERT_REFERENCE_RULE : '') +
       LAP_ANALYSIS_METHOD +
       varietyRule(recent, RECENT_SUMMARIES) +
       aiLanguageRule(language),
@@ -213,7 +244,9 @@ export async function summarizeLapComparison(
       practice,
     };
   };
-  const content = withFindings ? `${comparison}\n\nFindings:\n${findings.map((f) => f.text).join('\n')}` : comparison;
+  const content =
+    (withFindings ? `${comparison}\n\nFindings:\n${findings.map((f) => f.text).join('\n')}` : comparison) +
+    (expertReference ? `\n\n${expertReferenceBlock(expertReference)}` : '');
   let result = await agent.invoke({ messages: [{ role: 'user', content }] }, { recursionLimit: 20 });
   let answer = read(result.structuredResponse);
   const check = await languageCheck(language, [track, ...areaNames]);

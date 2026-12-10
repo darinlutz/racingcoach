@@ -12,76 +12,47 @@
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
 
-    <!-- The Standings overlay: the class leaderboard, the driver's class first, each class in its own color. Like the
+    <!-- In the Overlay Color Scheme's colors (OverlayTheme). The Standings overlay: the class leaderboard, the driver's class first, each class in its own color. Like the
          Relative overlay, no RacingCoach branding, dragged anywhere, scaled to its size (the Viewbox) -->
     <Viewbox Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Left">
-        <Border Width="600" CornerRadius="14" BorderThickness="1.5">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#F00B1220" Offset="0" />
-                    <GradientStop Color="#F0131A33" Offset="0.55" />
-                    <GradientStop Color="#F0221233" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#00C2FF" Offset="0" />
-                    <GradientStop Color="#9B8CFF" Offset="0.5" />
-                    <GradientStop Color="#FF4F7B" Offset="1" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
+        <Border Width="600" Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+                BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
             <StackPanel>
                 <!-- Header: the title, the driver's class's strength of field, the driver's incidents, a close button -->
-                <Border CornerRadius="12,12,0,0" Padding="14,8,8,8">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                            <GradientStop Color="#5500C2FF" Offset="0" />
-                            <GradientStop Color="#339B8CFF" Offset="0.5" />
-                            <GradientStop Color="#22FF4F7B" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
+                <Border CornerRadius="12,12,0,0" Padding="14,8,8,8" Background="{DynamicResource Ov.HeaderBand}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="✕" Click="Close_Click" local:Loc.ToolTip="close" Width="24" Height="22"
-                                Padding="0" FontSize="11" Cursor="Hand" Foreground="#C9CDD6" Background="#33000000" BorderBrush="#33FFFFFF"
+                                Padding="0" FontSize="11" Cursor="Hand" Foreground="{DynamicResource Ov.ButtonText}" Background="{DynamicResource Ov.ButtonBackground}" BorderBrush="{DynamicResource Ov.ButtonBorder}"
                                 VerticalAlignment="Center" />
-                        <Border x:Name="IncidentChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" Background="#33FFFFFF"
+                        <Border x:Name="IncidentChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" Background="{DynamicResource Ov.Chip}"
                                 VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="IncidentText" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECF4" />
+                            <TextBlock x:Name="IncidentText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ov.ChipText}" />
                         </Border>
                         <Border x:Name="SofChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" VerticalAlignment="Center"
-                                Visibility="Collapsed">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                    <GradientStop Color="#3B5BDB" Offset="0" />
-                                    <GradientStop Color="#7B5CFF" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
+                                Visibility="Collapsed" Background="{DynamicResource Ov.InfoChip}">
                             <TextBlock x:Name="SofText" FontSize="12" FontWeight="Bold" Foreground="White" />
                         </Border>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="4" Height="18" CornerRadius="2" Margin="0,0,9,0">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#00C2FF" Offset="0" />
-                                        <GradientStop Color="#FF4F7B" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-                            <TextBlock local:Loc.Key="standings.title" FontSize="15" FontWeight="Black" Foreground="White" />
+                            <Border Width="4" Height="18" CornerRadius="2" Margin="0,0,9,0" Background="{DynamicResource Ov.Accent}"
+                                    Visibility="{DynamicResource Ov.AccentVisibility}" />
+                            <TextBlock FontSize="15" FontWeight="{DynamicResource Ov.TitleWeight}" Foreground="White">
+                                <Run Text="{DynamicResource Ov.Brand}" /><Run Text="{DynamicResource Ov.BrandGap}" /><Run local:Loc.Key="standings.title"
+                                    Foreground="{DynamicResource Ov.TitleName}" FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                            </TextBlock>
                         </StackPanel>
                     </DockPanel>
                 </Border>
 
                 <!-- The classes and their rows, made in code (StandingsWindow.Refresh), or a message -->
                 <StackPanel x:Name="Rows" Margin="8,6,8,0" />
-                <TextBlock x:Name="MessageText" Margin="16,14,16,10" Foreground="#A9B0C2" TextWrapping="Wrap" TextAlignment="Center"
+                <TextBlock x:Name="MessageText" Margin="16,14,16,10" Foreground="{DynamicResource Ov.Message}" TextWrapping="Wrap" TextAlignment="Center"
                            Visibility="Collapsed" />
 
                 <!-- Footer: the session and its time left, the lap of the total (or the timed race's estimate) -->
-                <Border x:Name="Footer" CornerRadius="0,0,12,12" Padding="14,6,14,7" Margin="0,6,0,0" Background="#33000000">
+                <Border x:Name="Footer" CornerRadius="0,0,12,12" Padding="14,6,14,7" Margin="0,6,0,0" Background="{DynamicResource Ov.Footer}">
                     <DockPanel>
-                        <TextBlock x:Name="LapsText" DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Foreground="#DCE3F2" />
-                        <TextBlock x:Name="SessionText" FontSize="12" FontWeight="SemiBold" Foreground="#A9B0C2" />
+                        <TextBlock x:Name="LapsText" DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ov.Rating}" />
+                        <TextBlock x:Name="SessionText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ov.Message}" />
                     </DockPanel>
                 </Border>
             </StackPanel>

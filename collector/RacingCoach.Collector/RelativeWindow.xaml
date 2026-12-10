@@ -12,70 +12,41 @@
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
 
-    <!-- The Relative overlay: the cars just ahead of the driver on the road above them, the ones behind below, with the
+    <!-- In the Overlay Color Scheme's colors (OverlayTheme). The Relative overlay: the cars just ahead of the driver on the road above them, the ones behind below, with the
          gaps in seconds. No RacingCoach branding in the title: it's the driver's own race screen. Drag anywhere to move
          it; it scales to whatever size it's dragged to (the Viewbox), and Manage Overlays saves where it's left -->
     <Viewbox Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Left">
-        <Border Width="560" CornerRadius="14" BorderThickness="1.5" Padding="0,0,0,8">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#F00B1220" Offset="0" />
-                    <GradientStop Color="#F0131A33" Offset="0.55" />
-                    <GradientStop Color="#F0221233" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#00C2FF" Offset="0" />
-                    <GradientStop Color="#9B8CFF" Offset="0.5" />
-                    <GradientStop Color="#FF4F7B" Offset="1" />
-                </LinearGradientBrush>
-            </Border.BorderBrush>
+        <Border Width="560" Padding="0,0,0,8" Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+                BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
             <StackPanel>
                 <!-- Header: the title on a colored band, the driver's place and lap, and a close button -->
-                <Border CornerRadius="12,12,0,0" Padding="14,8,8,8">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                            <GradientStop Color="#5500C2FF" Offset="0" />
-                            <GradientStop Color="#339B8CFF" Offset="0.5" />
-                            <GradientStop Color="#22FF4F7B" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
+                <Border CornerRadius="12,12,0,0" Padding="14,8,8,8" Background="{DynamicResource Ov.HeaderBand}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="✕" Click="Close_Click" local:Loc.ToolTip="close" Width="24" Height="22"
-                                Padding="0" FontSize="11" Cursor="Hand" Foreground="#C9CDD6" Background="#33000000" BorderBrush="#33FFFFFF"
+                                Padding="0" FontSize="11" Cursor="Hand" Foreground="{DynamicResource Ov.ButtonText}" Background="{DynamicResource Ov.ButtonBackground}" BorderBrush="{DynamicResource Ov.ButtonBorder}"
                                 VerticalAlignment="Center" />
-                        <Border x:Name="LapChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" Background="#33FFFFFF"
+                        <Border x:Name="LapChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" Background="{DynamicResource Ov.Chip}"
                                 VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="LapText" FontSize="12" FontWeight="SemiBold" Foreground="#E8ECF4" />
+                            <TextBlock x:Name="LapText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ov.ChipText}" />
                         </Border>
                         <Border x:Name="PlaceChip" DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" Margin="0,0,8,0" VerticalAlignment="Center"
-                                Visibility="Collapsed">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                    <GradientStop Color="#DE3341" Offset="0" />
-                                    <GradientStop Color="#FF7A45" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
+                                Visibility="Collapsed" Background="{DynamicResource Ov.HotChip}">
                             <TextBlock x:Name="PlaceText" FontSize="12" FontWeight="Bold" Foreground="White" />
                         </Border>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="4" Height="18" CornerRadius="2" Margin="0,0,9,0">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#00C2FF" Offset="0" />
-                                        <GradientStop Color="#FF4F7B" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-                            <TextBlock local:Loc.Key="relative.title" FontSize="15" FontWeight="Black" Foreground="White" />
+                            <Border Width="4" Height="18" CornerRadius="2" Margin="0,0,9,0" Background="{DynamicResource Ov.Accent}"
+                                    Visibility="{DynamicResource Ov.AccentVisibility}" />
+                            <TextBlock FontSize="15" FontWeight="{DynamicResource Ov.TitleWeight}" Foreground="White">
+                                <Run Text="{DynamicResource Ov.Brand}" /><Run Text="{DynamicResource Ov.BrandGap}" /><Run local:Loc.Key="relative.title"
+                                    Foreground="{DynamicResource Ov.TitleName}" FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                            </TextBlock>
                         </StackPanel>
                     </DockPanel>
                 </Border>
 
                 <!-- The rows, made in code (RelativeWindow.BuildRows), or a message when there's nothing to show -->
                 <StackPanel x:Name="Rows" Margin="8,6,8,0" />
-                <TextBlock x:Name="MessageText" Margin="16,14,16,10" Foreground="#A9B0C2" TextWrapping="Wrap" TextAlignment="Center"
+                <TextBlock x:Name="MessageText" Margin="16,14,16,10" Foreground="{DynamicResource Ov.Message}" TextWrapping="Wrap" TextAlignment="Center"
                            Visibility="Collapsed" />
             </StackPanel>
         </Border>

@@ -362,6 +362,10 @@ export const announcerPrompt = (intensityGuidance?: string) =>
   'set to get heavier", "it should stay dry"), never that a forecast says so, and never invent rain, a time it ' +
   'arrives or a temperature not given. listenersDriver.tires, when given, is the compound on their car: say it once, in one line at most. When it is ' +
   'not given, say nothing about tires at all. ' +
+  'When slowCarsOffPitRoad lists a car, it is stopped or traveling below ten mph outside pit road. ' +
+  'Call the trouble with excitement, naming the driver and the supplied place, which comes from their lap position and the track Focus Areas. ' +
+  'For example, “Trouble for Brad Garret in turn one!” Use the actual driver and place, omit the location if unknown, ' +
+  'and avoid repeating the same call in recentCommentary. Do not guess why the car slowed. ' +
   'Use only the facts in the request. Never invent a pass, gap, time, position, reason, rivalry, history, ' +
   'championship standing or record. Nothing about sector times, tire wear, tire changes, fuel, contact between cars ' +
   'or setup: the broadcast has no such data. A time gap is not a car alongside: never say cars are side by side, ' +

@@ -491,6 +491,10 @@ async function produce(args: {
       const tireKind = found.context.tire && found.context.tire.kind !== 'unknown' ? found.context.tire.kind : (found.context.tire?.name ?? null);
       tires = tireMentionAllowed(channel.director, decision, tireKind, isWetSession(found.context.weather, found.context.tire), now) ? tireKind : null;
       const built = buildRequest(decision, found.context, tracker, settings.broadcast, channel, namePronunciation, user.units, tires);
+      if (ctx.phase !== 'preRace' && ctx.phase !== 'finished') {
+        const { name } = announcedNames(found.context, tracker, settings.broadcast, 'car number {n}');
+        built.request.slowCarsOffPitRoad = (await found.slowCars()).map((car) => ({ ...car, driver: name(car.driver) }));
+      }
       const started = Date.now();
       let result: Awaited<ReturnType<typeof raceAnnouncerLines>>;
       // the critical and major moments get the main model, the rest the cheaper one

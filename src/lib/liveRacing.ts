@@ -961,13 +961,34 @@ export type RaceEventContext = {
   simulator?: 'iracing' | 'acc' | 'ac';
 };
 
+type SlowCar = { driver: string; place: string | null };
+
+async function slowCarsForCommentary(u: UpdateState, field: LiveField | null, driver: string): Promise<SlowCar[]> {
+  const track = u.trackKey ? findTrackByKey(await readTracks(), u.trackKey) : undefined;
+  const areas = track?.areas ?? [];
+  const slow: SlowCar[] = [];
+  // Ten mph in m/s. Use measured speed for the collector car, and lap fractions per second for the field.
+  const limit = 4.4704;
+  if (u.onTrack && u.onPitRoad === false && u.speed != null && u.speed < limit && u.pct != null) {
+    const mine = field?.cars.find((car) => car.idx === field.myCarIdx);
+    slow.push({ driver: mine?.details?.name ?? driver, place: trackPlace(areas, u.pct) });
+  }
+  for (const car of field?.cars ?? []) {
+    if (car.idx === field?.myCarIdx || car.onPitRoad !== false || car.pct == null || car.rate == null || !car.details?.name) continue;
+    if (car.rate === 0 || (track?.lengthFeet && car.rate * track.lengthFeet * 0.3048 < limit)) {
+      slow.push({ driver: car.details.name, place: trackPlace(areas, car.pct) });
+    }
+  }
+  return slow;
+}
+
 // A live driver's race events newer than after (their numbers), and their session as it is now, if this viewer may
 // watch them; null when they're not live or can't be watched
 export async function readRaceEvents(
   viewer: Pick<User, 'id' | 'role'>,
   driverId: number,
   after: number
-): Promise<{ events: NumberedRaceEvent[]; seq: number; context: RaceEventContext; broadcast: BroadcastTracker; sessionKey: string } | null> {
+): Promise<{ events: NumberedRaceEvent[]; seq: number; context: RaceEventContext; broadcast: BroadcastTracker; sessionKey: string; slowCars: () => Promise<SlowCar[]> } | null> {
   const now = Date.now();
   expire(now);
   const entry = live.entries.get(driverId);
@@ -994,6 +1015,7 @@ export async function readRaceEvents(
       e.event.type === 'nearbyIncident' ? { ...e, event: { ...e.event, place: trackPlace(areas, e.event.pct) } } : e
     ),
     seq: entry.eventSeq,
+    slowCars: () => slowCarsForCommentary(u, entry.field, entry.driver),
     broadcast: entry.broadcast,
     sessionKey: entry.broadcastSession,
     context: {

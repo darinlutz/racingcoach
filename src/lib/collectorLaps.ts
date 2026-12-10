@@ -474,6 +474,9 @@ export async function readCollectorLapsByClientId(
     track: string;
     trackKey: string | null;
     car: string;
+    // iRacing's car folder (CarPath; collectors after 1.68.0), and the simulator
+    carKey: string | null;
+    simulator: string;
     lapNumber: number;
     lapTimeSeconds: number;
     incidents: number;
@@ -490,6 +493,8 @@ export async function readCollectorLapsByClientId(
       track: string;
       track_key: string | null;
       car: string;
+      car_key: string | null;
+      simulator: string;
       lap_number: number;
       lap_time_seconds: number;
       incidents: number;
@@ -497,7 +502,7 @@ export async function readCollectorLapsByClientId(
       completed_at: Date;
     }
   >(
-    `SELECT l.client_lap_id, l.track, l.track_key, l.car, l.lap_number, l.lap_time_seconds, l.incidents, l.off_track,
+    `SELECT l.client_lap_id, l.track, l.track_key, l.car, l.car_key, l.simulator, l.lap_number, l.lap_time_seconds, l.incidents, l.off_track,
             l.completed_at, ${STORAGE_COLUMNS}
      FROM racingcoach."CollectorLaps" l
      WHERE l.user_id = $1 AND l.client_lap_id = ANY($2::uuid[]) AND l.expires_at > now()`,
@@ -515,6 +520,8 @@ export async function readCollectorLapsByClientId(
         track: row.track,
         trackKey: row.track_key,
         car: row.car,
+        carKey: row.car_key,
+        simulator: row.simulator ?? 'iracing',
         lapNumber: row.lap_number,
         lapTimeSeconds: Number(row.lap_time_seconds),
         incidents: row.incidents,

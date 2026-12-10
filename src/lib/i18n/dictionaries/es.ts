@@ -4,6 +4,7 @@ import { setupsEs } from './setupsTextEs.ts';
 import { lightingEs } from './lightingTextEs.ts';
 import { ptzCameraEs } from './ptzCameraTextEs.ts';
 import { broadcastCamerasEs } from './broadcastCamerasTextEs.ts';
+import { expertReferencesEs } from './expertReferencesTextEs.ts';
 import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
 import { track3dEs } from './track3dTextEs.ts';
@@ -2280,6 +2281,7 @@ export const es: Dictionary = {
         lighting: 'Control de iluminación',
         trackMaps: 'Gestor de Mapas de Pista',
         broadcastCameras: 'Gestor de Cámaras 3D',
+        expertReferences: 'Referencias de Expertos',
         broadcastIntelligence: 'Inteligencia de Transmisión',
         siteSettings: 'Configuración del sitio',
         monitoring: 'Monitoreo',
@@ -4502,6 +4504,8 @@ export const es: Dictionary = {
   ptzCamera: ptzCameraEs,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasEs,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesEs,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEs,
   aiLab: aiLabEs,

@@ -20,6 +20,9 @@ import { fixedSetupSession } from './setupInspection';
 import type { CompareRow } from './setupCompare';
 import type { SetupParameter } from './setupYaml';
 import { removeTrackPositions } from './trackPositions';
+import type { DebriefSession } from './debriefCoach';
+import { compareWithExpert, EXPERT_REFERENCE_SETUP_RULE, expertSetupFacts } from './expertReferences/engineerComparison';
+import type { EngineerExpertReference } from './expertReferences/engineerReference';
 
 // The Setup Engineer: Driver Radio's car setup specialist. When the driver asks the Race Engineer (src/lib/raceEngineer.ts)
 // about the car's setup or its handling ("I have understeer", "what should I change on the car"), the Race Engineer hands
@@ -30,7 +33,10 @@ import { removeTrackPositions } from './trackPositions';
 // again what it said on the radio a moment ago. In a fixed setup it says so: no chassis changes are possible, only
 // in-car adjustments such as brake bias. Otherwise it suggests specific chassis changes. It also knows the track
 // conditions and the fitted tires (src/lib/engineering/weatherContext.ts, from the live update): on a wet track it
-// works from the wet-weather knowledge, and tires that don't suit the track come before any handling change.
+// works from the wet-weather knowledge, and tires that don't suit the track come before any handling change. With an
+// Expert Reference of the live car and track (Admin drivers only, src/lib/expertReferences/engineerReference.ts), it
+// also gets the driver's laps against the expert's, read for whether the problem is the driving or the car
+// (expertSetupFacts in engineerComparison.ts).
 
 type CarSetup = NonNullable<LiveUpdate['setup']>;
 
@@ -205,12 +211,23 @@ export async function setupEngineerReply(input: {
   weather?: WeatherContext | null;
   // What the engineers said on the radio in the last few minutes, oldest first, so it isn't said again
   recentReplies?: string[];
+  // An Expert Reference of the live car and track, and the session's laps measured in the same focus areas; null or
+  // undefined for none
+  expert?: { reference: EngineerExpertReference; driver: DebriefSession } | null;
 }): Promise<string | null> {
   const units = input.units ?? DEFAULT_UNITS;
   const recent = input.recentReplies ?? [];
   const setup = setupFacts(input.update);
   const { fixed, known } = setup;
   const facts = input.weather !== undefined ? [...setup.facts, ...weatherFacts(input.weather, units === 'metric' ? 'metric' : 'standard')] : setup.facts;
+  const expertFacts =
+    input.expert && input.expert.driver.areas.some((area) => area.runs.length > 0)
+      ? expertSetupFacts(
+          input.expert.reference.header,
+          compareWithExpert(input.expert.driver, input.expert.reference.expert, input.expert.reference.lengthFeet),
+          known ? fixed : null
+        )
+      : null;
   // The Race Engineering knowledge base (src/lib/engineering/); without it the engineer answers as before
   const engineering = await engineeringContext({
     question: input.said,
@@ -243,6 +260,7 @@ export async function setupEngineerReply(input: {
     systemPrompt:
       setupPrompt(fixed, known) +
       SETUP_ENGINEER_METHOD +
+      (expertFacts ? EXPERT_REFERENCE_SETUP_RULE : '') +
       wetSetupRule(input.weather) +
       (units === 'metric' ? ' Use metric units.' : ' Use US units (psi, inches).') +
       varietyRule(recent, 'You and the race engineer said this to the driver on the radio in the last few minutes.') +
@@ -255,6 +273,7 @@ export async function setupEngineerReply(input: {
     ...facts,
     '',
     ...rotationFacts(input.rotation),
+    ...(expertFacts ? ['', ...expertFacts] : []),
     ...(engineering ? ['', ...engineering.facts] : []),
     '',
     `The driver says: "${input.said}"`,

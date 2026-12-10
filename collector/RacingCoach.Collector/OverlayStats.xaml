@@ -22,18 +22,18 @@
         </Grid.ColumnDefinitions>
         <StackPanel Grid.Column="0">
             <TextBlock Style="{StaticResource Heading}" local:Loc.Key="overlay.maxBrake" />
-            <TextBox x:Name="MaxBrakeBox" Style="{StaticResource BigBox}" Foreground="#EF4444" />
+            <TextBox x:Name="MaxBrakeBox" Style="{StaticResource BigBox}" Foreground="{DynamicResource Ov.Brake}" />
         </StackPanel>
         <StackPanel Grid.Column="2">
             <!-- With the speed unit, set in code -->
             <TextBlock x:Name="MinSpeedHeading" Style="{StaticResource Heading}" />
-            <TextBox x:Name="MinSpeedBox" Style="{StaticResource BigBox}" Foreground="#8AB4F8" />
+            <TextBox x:Name="MinSpeedBox" Style="{StaticResource BigBox}" Foreground="{DynamicResource Ov.Speed}" />
         </StackPanel>
         <!-- The largest steering wheel angle (either way), held 5 s like Min Speed; in the website's Peak Steering Δ
              orange (its tele-neg color) -->
         <StackPanel Grid.Column="4">
             <TextBlock Style="{StaticResource Heading}" local:Loc.Key="overlay.maxSteering" />
-            <TextBox x:Name="MaxSteeringBox" Style="{StaticResource BigBox}" Foreground="#F98F3A" />
+            <TextBox x:Name="MaxSteeringBox" Style="{StaticResource BigBox}" Foreground="{DynamicResource Ov.SteeringValue}" />
         </StackPanel>
 
         <!-- The focus area just left: "T3 Time", "T3 Exit" (purple BEST for a session best), "Wheel Δ" and

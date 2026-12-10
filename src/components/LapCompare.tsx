@@ -13,6 +13,8 @@ import { practiceAreasFor, type PracticeItem } from '@/lib/practiceItems';
 import SummaryPanel from '@/components/SummaryPanel';
 import ReadAloudButton from '@/components/ReadAloudButton';
 import ThinkingProgress from '@/components/ThinkingProgress';
+import LapCompareReference, { ReferenceConditionsPanel } from '@/components/expertReferences/LapCompareReference';
+import type { ReferenceView } from '@/lib/expertReferences/store';
 import type { Dictionary } from '@/lib/i18n/dictionaries/en';
 import { fmt } from '@/lib/i18n/languages';
 import { measureDrivingLine, type LapDrivingLine } from '@/lib/lapDrivingLine';
@@ -495,13 +497,24 @@ async function fetchSummary(
   areaNames: string[],
   t: Dictionary,
   findings: { id: string; area: string; text: string }[] = [],
-  practiceAreas: string[] = []
+  practiceAreas: string[] = [],
+  // The Target lap is an Expert Reference: its id and the Compare lap's recorded conditions (the server reads the
+  // reference's own conditions itself)
+  expertReference: { id: string; lap: LapFile['conditions'] | null } | null = null
 ): Promise<{ summary: string; references: SummaryReference[]; practice: PracticeItem[]; ok: boolean }> {
   try {
     const res = await fetch('/api/lap-summary', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comparison, track, lines, areaNames, practiceAreas, ...(findings.length ? { findings } : {}) }),
+      body: JSON.stringify({
+        comparison,
+        track,
+        lines,
+        areaNames,
+        practiceAreas,
+        ...(findings.length ? { findings } : {}),
+        ...(expertReference ? { expertReference } : {}),
+      }),
     });
     const data = await res.json();
     reportRateLimit(res, data);
@@ -626,12 +639,15 @@ export default function LapCompare({
   autoAnalyze = false,
   onAutoAnalyzed,
   track3d = [],
+  expertReferences = false,
 }: {
   initialLaps?: { base: LapFile; compare: LapFile } | null;
   lapSummary?: boolean;
   autoAnalyze?: boolean;
   onAutoAnalyzed?: () => void;
   track3d?: MapFeature[];
+  // An Admin may pick one of their Expert References as the Target lap (docs/expert-references.md, phase 4)
+  expertReferences?: boolean;
 }) {
   const { t: dictionary, locale } = useLanguage();
   const units = useUnits();
@@ -643,6 +659,9 @@ export default function LapCompare({
   const [compareLap, setCompareLap] = useState<LapFile | null>(initialLaps?.compare ?? null);
   const [baseError, setBaseError] = useState('');
   const [compareError, setCompareError] = useState('');
+  // The Expert Reference picked as the Target lap; it counts only while the Target lap is still that reference
+  const [expertPick, setExpertPick] = useState<ReferenceView | null>(null);
+  const expertRef = expertPick && baseLap?.expertReferenceId === expertPick.id ? expertPick : null;
   const [analysis, setAnalysis] = useState('');
   const [practice, setPractice] = useState<PracticeItem[]>([]);
   const [areaRows, setAreaRows] = useState<AreaRow[]>([]);
@@ -980,7 +999,8 @@ export default function LapCompare({
           selectedTrack.areas.map((a) => a.name),
           dictionary,
           findingFacts(measuredFindings, units),
-          practiceAreasFor(rows.flatMap(row => row.comparison ? [{ name: row.name, secondsDiff: row.comparison.secondsDiff }] : []))
+          practiceAreasFor(rows.flatMap(row => row.comparison ? [{ name: row.name, secondsDiff: row.comparison.secondsDiff }] : [])),
+          expertRef ? { id: expertRef.id, lap: compareLap?.conditions ?? null } : null
         );
         setAnalysis(summary.trim());
         setSpokenSummary(ok ? [summary.trim(), ...(practice.length ? [practice.length === 2 ? t.practiceTitle : t.practiceTitleOne, ...practice.map(p => `${p.area}: ${p.text}`)] : [])].join('\n\n') : '');
@@ -1037,6 +1057,21 @@ export default function LapCompare({
         onRemove={() => setBaseLap(null)}
       />
 
+      {expertReferences && (
+        <LapCompareReference
+          tracks={tracks}
+          compareLap={compareLap}
+          pickedId={expertRef?.id ?? null}
+          onPick={(lap, reference) => {
+            const match = tracks.find((track) => sameTrackName(track.fileName, lap.trackName));
+            if (match) setTrackName(match.name);
+            setBaseError(match ? '' : fmt(dictionary.laps.noSuchTrack, { track: lap.trackName }));
+            setExpertPick(reference);
+            setBaseLap(lap);
+          }}
+        />
+      )}
+
       <LapUploader
         id="compare-lap-file"
         title={t.compareLap}
@@ -1052,6 +1087,8 @@ export default function LapCompare({
           {fmt(mismatchedLaps.length === 1 ? t.oneNotFrom : t.bothNotFrom, { track: selectedTrack?.fileName ?? '' })}
         </div>
       )}
+
+      {expertRef && <ReferenceConditionsPanel reference={expertRef} compareLap={compareLap} />}
 
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

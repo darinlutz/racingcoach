@@ -34,19 +34,20 @@ public partial class TargetTelemetryWindow : Window
     private const double FeetPerMeter = 3.280839895;
     private static readonly double[] GuideLines = [20, 40, 60, 80, 100];
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
-    private static readonly Brush TraceBrush = Frozen(Color.FromRgb(0xEF, 0x44, 0x44));
-    private static readonly Brush DriverTraceBrush = Frozen(Color.FromRgb(0xFF, 0x2D, 0x2D));
-    private static readonly Brush FillBrush = Frozen(Color.FromArgb(0x40, 0xEF, 0x44, 0x44));
-    private static readonly Brush ThrottleBrush = Frozen(Color.FromRgb(0x22, 0xC5, 0x5E));
-    private static readonly Brush DriverThrottleBrush = Frozen(Color.FromRgb(0x6B, 0xFF, 0x8E));
-    private static readonly Brush UpshiftBrush = Frozen(Color.FromRgb(0x3B, 0x8B, 0xFF));
-    private static readonly Brush DownshiftBrush = Frozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
-    private static readonly Brush BrakeBarBrush = Frozen(Color.FromRgb(0xFA, 0xCC, 0x15));
-    private static readonly Brush GuideBrush = Frozen(Color.FromRgb(0x48, 0x4A, 0x52));
-    private static readonly Brush LabelBrush = Frozen(Color.FromRgb(0x9A, 0x9C, 0xA3));
-    private static readonly Brush CarBrush = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
-    private static readonly Brush PlotBackground = Frozen(Color.FromRgb(0x1A, 0x1B, 0x1E));
-    private static readonly Brush WarningBrush = Frozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
+    // In the Overlay Color Scheme's colors (OverlayTheme), redrawn when it changes
+    private static Brush TraceBrush => OverlayTheme.P.Brake;
+    private static Brush DriverTraceBrush => OverlayTheme.P.DriverBrake;
+    private static Brush FillBrush => OverlayTheme.P.BrakeFill;
+    private static Brush ThrottleBrush => OverlayTheme.P.Throttle;
+    private static Brush DriverThrottleBrush => OverlayTheme.P.DriverThrottle;
+    private static Brush UpshiftBrush => OverlayTheme.P.Upshift;
+    private static Brush DownshiftBrush => OverlayTheme.P.Downshift;
+    private static Brush BrakeBarBrush => OverlayTheme.P.PedalBar;
+    private static Brush GuideBrush => OverlayTheme.P.Guide;
+    private static Brush LabelBrush => OverlayTheme.P.Muted;
+    private static Brush CarBrush => OverlayTheme.P.Car;
+    private static Brush PlotBackground => OverlayTheme.P.Panel;
+    private static Brush WarningBrush => OverlayTheme.P.Warning;
 
     private readonly CollectorEngine _engine;
     // The overlay boxes and the In-Car Coach's message, 10 times a second
@@ -111,8 +112,22 @@ public partial class TargetTelemetryWindow : Window
             SetLap(_target.Lap);
             DrawAxes(); // the units may have changed
         };
+        OverlayTheme.Follow(this, ApplyTheme);
         // Every frame (about 60 times a second, as fast as telemetry), so the trace scrolls smoothly
         CompositionTarget.Rendering += OnRendering;
+    }
+
+    // The Overlay Color Scheme changed: the traces and the chart in its colors
+    private void ApplyTheme()
+    {
+        _trace.Stroke = TraceBrush;
+        _fill.Fill = FillBrush;
+        _throttleTrace.Stroke = ThrottleBrush;
+        _driverThrottleTrace.Stroke = DriverThrottleBrush;
+        _driverTrace.Stroke = DriverTraceBrush;
+        _car.Stroke = CarBrush;
+        _brakeBar.Stroke = BrakeBarBrush;
+        DrawAxes();
     }
 
     private void OnRendering(object? sender, EventArgs e)
@@ -443,13 +458,6 @@ public partial class TargetTelemetryWindow : Window
 
     // 0% at the bottom of the plot, 100% just under the top
     private double Y(double percent) => TopPad + (Plot.ActualHeight - TopPad) * (1 - percent / 100);
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

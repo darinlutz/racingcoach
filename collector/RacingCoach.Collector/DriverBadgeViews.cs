@@ -83,7 +83,8 @@ internal static class DriverBadgeViews
 /// <summary>One row's flag, maker logo, safety rating chip and iRating, made once and updated in place.</summary>
 internal sealed class DriverBadgeCells
 {
-    private static readonly Brush RatingBrush = DriverBadgeViews.Hex("#DCE3F2");
+    // In the Overlay Color Scheme's colors (OverlayTheme), taken when the row is made
+    private static Brush RatingBrush => OverlayTheme.P.Rating;
 
     private readonly Image _flag = new() { Width = 20, Height = 15, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Stretch = Stretch.Fill };
     private readonly Image _maker = new() { Width = 17, Height = 17, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };

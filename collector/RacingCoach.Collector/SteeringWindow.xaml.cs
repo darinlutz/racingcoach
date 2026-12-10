@@ -34,18 +34,19 @@ public partial class SteeringWindow : Window
     private const double BarHalfWidth = 14;
 
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
-    private static readonly Brush TargetBrush = Frozen(Color.FromRgb(0x3B, 0x8B, 0xFF));
-    private static readonly Brush DriverBrush = Frozen(Color.FromRgb(0xF9, 0x8F, 0x3A));
-    private static readonly Brush GapBrush = Frozen(Color.FromArgb(0x48, 0xF9, 0x8F, 0x3A));
-    private static readonly Brush BarBrush = Frozen(Color.FromRgb(0xFA, 0xCC, 0x15));
-    private static readonly Brush GuideBrush = Frozen(Color.FromRgb(0x48, 0x4A, 0x52));
-    private static readonly Brush CenterBrush = Frozen(Color.FromRgb(0x6B, 0x6E, 0x78));
-    private static readonly Brush LabelBrush = Frozen(Color.FromRgb(0x9A, 0x9C, 0xA3));
-    private static readonly Brush CarBrush = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
-    private static readonly Brush WarningBrush = Frozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
-    private static readonly Brush CloseBrush = Frozen(Color.FromRgb(0x4A, 0xDE, 0x80));
-    private static readonly Brush OffBrush = Frozen(Color.FromRgb(0xEF, 0x44, 0x44));
-    private static readonly Brush PlainBrush = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
+    // In the Overlay Color Scheme's colors (OverlayTheme), redrawn when it changes
+    private static Brush TargetBrush => OverlayTheme.P.SteerTarget;
+    private static Brush DriverBrush => OverlayTheme.P.SteerDriver;
+    private static Brush GapBrush => OverlayTheme.P.SteerGap;
+    private static Brush BarBrush => OverlayTheme.P.PedalBar;
+    private static Brush GuideBrush => OverlayTheme.P.Guide;
+    private static Brush CenterBrush => OverlayTheme.P.CenterLine;
+    private static Brush LabelBrush => OverlayTheme.P.Muted;
+    private static Brush CarBrush => OverlayTheme.P.Car;
+    private static Brush WarningBrush => OverlayTheme.P.Warning;
+    private static Brush CloseBrush => OverlayTheme.P.Good;
+    private static Brush OffBrush => OverlayTheme.P.Bad;
+    private static Brush PlainBrush => OverlayTheme.P.Text;
 
     private readonly CollectorEngine _engine;
     private readonly TargetLapSource _target;
@@ -79,7 +80,20 @@ public partial class SteeringWindow : Window
             SetLap(_target.Lap);
             DrawAxes();
         };
+        OverlayTheme.Follow(this, ApplyTheme);
         CompositionTarget.Rendering += OnRendering;
+    }
+
+    // The Overlay Color Scheme changed: the traces and the chart in its colors
+    private void ApplyTheme()
+    {
+        _targetTrace.Stroke = TargetBrush;
+        _driverTrace.Stroke = DriverBrush;
+        _gap.Fill = GapBrush;
+        _car.Stroke = CarBrush;
+        _bar.Stroke = BarBrush;
+        _drawn = null;
+        DrawAxes();
     }
 
     private void OnRendering(object? sender, EventArgs e)
@@ -350,13 +364,6 @@ public partial class SteeringWindow : Window
     {
         var share = Math.Clamp(degrees / _range, -1, 1);
         return Pad + (Plot.ActualHeight - 2 * Pad) * (1 - share) / 2;
-    }
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

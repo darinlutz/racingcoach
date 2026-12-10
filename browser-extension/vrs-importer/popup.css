@@ -1,0 +1,54 @@
+/* The site's dark colors (globals.css): card #14161b, border #2a2e37, red #e11d2a */
+:root {
+  color-scheme: dark;
+  --bg: #0d0f12;
+  --card: #14161b;
+  --border: #2a2e37;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --primary: #e11d2a;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 360px;
+  padding: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.flag { width: 22px; height: 22px; border-radius: 5px; background: var(--primary); }
+.brand { font-weight: 800; letter-spacing: 0.08em; font-size: 14px; }
+.subtitle { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+h2 { margin: 12px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.message { padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.message:empty { display: none; }
+.message.ok { border-color: rgba(52, 211, 153, 0.5); color: var(--ok); }
+.message.warn { border-color: rgba(251, 191, 36, 0.5); color: var(--warn); }
+.message.bad { border-color: rgba(248, 113, 113, 0.5); color: var(--bad); }
+.presets { display: grid; gap: 4px; }
+.presets label, .custom {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--card); cursor: pointer;
+}
+.presets label.disabled { opacity: 0.45; cursor: not-allowed; }
+.presets .count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.custom { margin-top: 4px; }
+.custom input[type='number'] {
+  width: 90px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text);
+}
+.hint { color: var(--muted); font-size: 11px; margin: 6px 0; }
+button.primary {
+  width: 100%; margin-top: 10px; padding: 9px; border: 0; border-radius: 8px;
+  background: var(--primary); color: #fff; font-weight: 700; cursor: pointer;
+}
+button.primary:disabled { opacity: 0.5; cursor: default; }
+footer { margin-top: 12px; text-align: right; }
+a { color: var(--muted); }

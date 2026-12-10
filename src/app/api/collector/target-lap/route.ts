@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollector } from '@/lib/collectorKeys';
 import { lapSamplesFromText } from '@/lib/lapData';
-import { readTargetLap, targetLapTrackName } from '@/lib/targetLap';
+import { collectorLiveTarget } from '@/lib/expertReferences/liveTarget';
+import { targetLapTrackName } from '@/lib/targetLap';
 import { findTrackByKey, namesSameTrack, readTracks } from '@/lib/tracks';
 import { getUserById } from '@/lib/users';
 
@@ -17,6 +18,9 @@ import { getUserById } from '@/lib/users';
 // left) and speeds (m/s; Brake Practice's game times its beeps with them) per sample, and gearChanges, where it changed gear: { pct, from, gear } (pct unwrapped like pcts; empty when the
 // lap file has no Gear column; neutral and reverse are skipped, so a shift through neutral is one change). trackLengthFeet is iRacing's length of the track, sent with collector laps of it (0 when there are none, or there's no such
 // track), and units the user's Preferred Units.
+// For an Admin with Live target on (the Expert References page), the lap is the expert reference of the car and
+// track being driven when one lines up with the track (src/lib/expertReferences/liveTarget.ts), else the Target Lap;
+// targetSource says which: 'targetLap' or 'expertReference'.
 
 export async function GET(request: Request) {
   try {
@@ -30,9 +34,10 @@ export async function GET(request: Request) {
 
     const track = findTrackByKey(await readTracks(), params.get('key'));
     const trackLengthFeet = track?.lengthFeet ?? 0;
-    const lap = await readTargetLap(userId);
+    const live = await collectorLiveTarget(user, params, track?.lengthFeet ?? null);
+    const lap = live.lap;
     if (!lap) {
-      return NextResponse.json({ targetLap: null, trackLengthFeet, units: user.units });
+      return NextResponse.json({ targetLap: null, trackLengthFeet, units: user.units, targetSource: live.source });
     }
 
     const { pcts, brakes, throttles, steerings, speeds, gears } = lapSamplesFromText(lap.csv);
@@ -53,6 +58,7 @@ export async function GET(request: Request) {
       },
       trackLengthFeet,
       units: user.units,
+      targetSource: live.source,
     });
   } catch (error) {
     console.error('Collector target lap error:', error);

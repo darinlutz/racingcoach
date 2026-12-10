@@ -4,6 +4,7 @@ import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
 import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
+import { expertReferencesIt } from './expertReferencesTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
@@ -2254,6 +2255,7 @@ export const it: Dictionary = {
         lighting: 'Controllo luci',
         trackMaps: 'Gestione mappe dei circuiti',
         broadcastCameras: 'Gestione telecamere 3D',
+        expertReferences: 'Riferimenti esperti',
         broadcastIntelligence: 'Intelligenza di trasmissione',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
@@ -4464,6 +4466,8 @@ export const it: Dictionary = {
   ptzCamera: ptzCameraIt,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasIt,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesIt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelIt,
   aiLab: aiLabIt,

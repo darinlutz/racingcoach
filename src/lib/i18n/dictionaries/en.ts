@@ -7,6 +7,7 @@ import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
+import { expertReferencesEn } from './expertReferencesText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -2321,6 +2322,7 @@ export const en = {
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
         broadcastCameras: '3D Camera Manager',
+        expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
@@ -4571,6 +4573,8 @@ export const en = {
   ptzCamera: ptzCameraEn,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasEn,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesEn,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEn,
 

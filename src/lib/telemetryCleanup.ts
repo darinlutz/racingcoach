@@ -5,6 +5,7 @@ import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { errorMessage, finishStorageRun, pruneStorageBookkeeping, startStorageRun, type StorageRunCounts } from './telemetryStorageMetrics';
 import { ensureUserSchema } from './users';
 import { isCarSetupObjectKey } from './carSetupLibraryRules';
+import { EXPERT_REFERENCE_REFERENCE_SQL, isExpertReferenceObjectKey } from './expertReferences/schema';
 
 // Deleting lap objects from the telemetry store (docs/telemetry-storage.md). Nothing here decides what's deleted: the
 // triggers on "CollectorLaps" (telemetryStorageSchema.ts) queue an object in "TelemetryObjectCleanup" in the same
@@ -38,8 +39,9 @@ async function withLock<T>(lock: string, fn: () => Promise<T>): Promise<T | null
 
 // An Expert Lap's object is referenced by "ExpertLaps" and a Target Lap's by "Users" (their columns exist, as their
 // triggers queued the key), a lap's by "CollectorLaps", and an iRacing Setups library file by its setup's .sto or .htm
-// (identical files share one object)
+// (identical files share one object), and an Expert Reference's files by its row (expertReferences/schema.ts)
 function referenceQuery(key: string): string {
+  if (isExpertReferenceObjectKey(key)) return EXPERT_REFERENCE_REFERENCE_SQL;
   if (isCarSetupObjectKey(key))
     return 'SELECT 1 FROM racingcoach."CarSetups" WHERE storage_bucket = $1 AND (sto_key = $2 OR htm_key = $2)';
   if (isTargetLapObjectKey(key))

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RacingCoach VRS Importer options</title>
+    <link rel="stylesheet" href="popup.css" />
+    <style>
+      body { width: auto; max-width: 520px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="flag" aria-hidden="true"></span>
+      <div>
+        <div class="brand">RACINGCOACH.APP</div>
+        <div class="subtitle">VRS importer options</div>
+      </div>
+    </header>
+    <h2>Import into</h2>
+    <div class="presets" id="sites" role="radiogroup" aria-label="RacingCoach address"></div>
+    <p class="hint">The lap opens in Admin &gt; Expert References at this address, where you must be signed in as an Admin. Local development is for testing the website on this computer.</p>
+    <section id="message" class="message"></section>
+    <script src="vrs-rpc.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

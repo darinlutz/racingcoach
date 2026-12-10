@@ -260,7 +260,6 @@ export const TRACK_CORNERS: TrackCorners[] = [
   { trackId: 'miami gp', track: 'Miami International Autodrome', config: 'Grand Prix', corners: 17 },
   { trackId: 'miami marinaloop', track: 'Miami International Autodrome', config: 'Marina Loop', corners: 17 },
   { trackId: 'miami mialoop', track: 'Miami International Autodrome', config: 'MIA Loop', corners: 17 },
-  { trackId: 'michigan2018', track: 'Michigan International Speedway', config: 'Default', corners: 4 },
   { trackId: null, track: 'Mid-Ohio Sports Car Course', config: 'Alt Oval', corners: 5 },
   { trackId: null, track: 'Mid-Ohio Sports Car Course', config: 'Chicane', corners: 15 },
   { trackId: null, track: 'Mid-Ohio Sports Car Course', config: 'Full Course', corners: 13 },

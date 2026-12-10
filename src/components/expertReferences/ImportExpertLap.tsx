@@ -263,7 +263,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
         <Panel title={<span className="inline-flex items-center gap-2"><Link2 className="h-4 w-4 text-primary" />{ti.methodUrl}</span>}>
           <p className="text-sm text-muted-foreground">{ti.methodUrlHelp}</p>
           <div className="mt-2 flex gap-2">
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://app.vrs.racing/WebApp/#…" aria-label={ti.urlLabel} className={inputClass} />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://app.vrs.racing/#/DrivingAnalyzer/…" aria-label={ti.urlLabel} className={inputClass} />
             <button type="button" className={secondaryButton} onClick={parseUrl} disabled={!url.trim()}>
               {ti.urlParse}
             </button>

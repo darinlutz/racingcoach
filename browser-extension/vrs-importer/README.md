@@ -40,7 +40,7 @@ and drop the file on the Import Expert Lap tab.
 
 | Part | Where it runs | What it does |
 |---|---|---|
-| `vrs-hook.js` | The Driving Analyzer page itself (Chrome's MAIN world), `https://app.vrs.racing/WebApp/*` only | Notices the page's own `getTelemetryJsonString` request and VRS's answer. On Import, sends that same request again from the page, with only its last three integers (`start\|end\|count`) changed to `0\|2147483647\|<samples>`, to the same address, with only GWT's own headers (`Content-Type`, `X-GWT-Permutation`, `X-GWT-Module-Base`). Any other request body is refused. |
+| `vrs-hook.js` | The Driving Analyzer page itself (Chrome's MAIN world), `https://app.vrs.racing/*` only (the Driving Analyzer is `https://app.vrs.racing/#/DrivingAnalyzer/…`) | Notices the page's own `getTelemetryJsonString` request and VRS's answer. On Import, sends that same request again from the page, with only its last three integers (`start\|end\|count`) changed to `0\|2147483647\|<samples>`, to the same address, with only GWT's own headers (`Content-Type`, `X-GWT-Permutation`, `X-GWT-Module-Base`). Any other request body is refused. |
 | `vrs-bridge.js` | The Driving Analyzer's tab (the extension's isolated world) | Keeps what the hook saw, answers the popup, and on Import passes VRS's answer to the background worker. |
 | `background.js` | The extension's service worker | Holds that one answer for up to 10 minutes (in memory and Chrome's in-memory session storage, never on disk), opens RacingCoach's Import Expert Lap tab, and gives the answer to that tab once. Makes no network requests at all. |
 | `site-bridge.js` | RacingCoach's `/admin/expert-references` page, at the addresses in Options only | Tells the page the extension is installed, and hands it the lap with `window.postMessage` to the page's own origin. |
@@ -56,16 +56,17 @@ and drop the file on the Import Expert Lap tab.
   20,000 samples. No catalogue browsing, no other laps, nothing in the background. If VRS refuses or limits the
   request, the extension says so and stops.
 - **Permissions:** `storage` (the Options choice, and the waiting lap in session storage), and host access to
-  `https://app.vrs.racing/WebApp/*` only. Content scripts run only on the Driving Analyzer and on RacingCoach's Expert
+  `https://app.vrs.racing/*` only. Content scripts run only on the Driving Analyzer and on RacingCoach's Expert
   References page.
 - **RacingCoach's side:** the page takes the lap only from its own window and origin, previews it like any upload
   (Admins only; anyone else gets 404), and saves it private to you unless you share it with the other Admins.
 
 ## Not verified yet
 
-No request body from the Driving Analyzer was captured while this was written (only responses), so the request's
-shape is taken from the earlier experiments (`1767|2149|200`, then `0|2147483647|200` and `|4000`). If the popup says
-the page's request isn't one this version understands, the request's last three tokens aren't the sample range: save
-the request payload from DevTools (Network > the `getTelemetryJsonString` call > Payload, without cookies or headers)
-so `vrs-rpc.js` can be updated. Tests: `npm run test:expert-references` (the helpers and the page hook on a stand-in
+The request's shape was seen on 2026-12-10 (0.1.2): `getTelemetryJsonString(Key, Key, int, int, int, Set<String>)`,
+the three ints being `start|end|count` and the Set the channels asked for, so the ints aren't the body's last tokens;
+`samplingTokens` in `vrs-rpc.js` finds them from the declared parameter types. A whole-lap answer at a count VRS
+accepts beyond 4,000 hasn't been seen yet. If the popup says the page's request isn't one this version understands,
+save the request payload from DevTools (Network > the `getTelemetryJsonString` call > Payload, without cookies or
+headers) so `vrs-rpc.js` can be updated. Tests: `npm run test:expert-references` (the helpers and the page hook on a stand-in
 XMLHttpRequest).

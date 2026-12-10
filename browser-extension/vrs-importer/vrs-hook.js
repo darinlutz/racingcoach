@@ -1,5 +1,5 @@
 // RacingCoach VRS Importer: runs in the Driving Analyzer page itself (Chrome's MAIN world, from document_start, on
-// https://app.vrs.racing/WebApp/ only). See README.md.
+// https://app.vrs.racing/ only). See README.md.
 //
 // It does two things, nothing else:
 //  1. Notices the page's own getTelemetryJsonString request and VRS's answer, and passes them to the extension's
@@ -30,9 +30,32 @@
   var isTelemetry = function (body) {
     return typeof body === 'string' && body.indexOf('|' + METHOD + '|') >= 0;
   };
-  // Everything but the last three integers, as vrs-rpc.js's requestHead
-  var head = function (body) {
-    return typeof body === 'string' ? body.replace(/\|\d{1,10}\|\d{1,10}\|\d{1,10}\|*$/, '') : null;
+  // The page's own request with only three neighbouring integers changed, to 0|2147483647|<2-20000>: the whole lap at
+  // a sample count (vrs-rpc.js's withSampling, which finds where they are). Anything else is refused.
+  var MAX_SAMPLES = 20000;
+  var onlySamplingChanged = function (body, own) {
+    if (typeof body !== 'string' || typeof own !== 'string') return false;
+    var a = body.split('|');
+    var b = own.split('|');
+    if (a.length !== b.length) return false;
+    var first = -1;
+    var last = -1;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] === b[i]) continue;
+      if (first < 0) first = i;
+      last = i;
+    }
+    // Identical: the page's own request as it was
+    if (first < 0) return true;
+    if (last - first > 2) return false;
+    // The changed tokens must lie inside one window of three integers that now reads 0|2147483647|<samples>
+    for (var at = Math.max(0, last - 2); at <= first && at + 3 <= a.length; at++) {
+      var integers = true;
+      for (var j = at; j < at + 3; j++) if (!/^\d{1,10}$/.test(a[j]) || !/^\d{1,10}$/.test(b[j])) integers = false;
+      var samples = Number(a[at + 2]);
+      if (integers && a[at] === '0' && a[at + 1] === '2147483647' && samples >= 2 && samples <= MAX_SAMPLES) return true;
+    }
+    return false;
   };
   var notify = function (url, headers, body, text) {
     captured = { url: url, headers: headers, body: body };
@@ -106,7 +129,7 @@
     if (!data || data.source !== FROM_BRIDGE || data.type !== 'fetch' || typeof data.id !== 'string') return;
     if (!captured) return reply(data.id, { error: 'noCapture' });
     // Only the page's own request, with a different stretch and sample count
-    if (!isTelemetry(data.body) || head(data.body) !== head(captured.body)) return reply(data.id, { error: 'notSameRequest' });
+    if (!isTelemetry(data.body) || !onlySamplingChanged(data.body, captured.body)) return reply(data.id, { error: 'notSameRequest' });
 
     var xhr = new XMLHttpRequest();
     originalOpen.call(xhr, 'POST', captured.url, true);

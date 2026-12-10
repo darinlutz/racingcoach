@@ -2,8 +2,9 @@
 // dropped or recorded lap files (buildDebriefSession); the In-Car AI Coach builds it on the server from the
 // collector's uploaded CSVs (measureDebriefSession).
 
-import { brakingDetail, gearDetail, lineDetail, steeringDetail, throttleDetail } from '@/lib/areaInputs';
+import { balanceDetail, brakingDetail, gearDetail, lineDetail, steeringDetail, throttleDetail } from '@/lib/areaInputs';
 import type { DebriefSession } from '@/lib/debriefCoach';
+import { calibrationForCar } from '@/lib/rotationModelConfig';
 import {
   areaStats,
   areaTrace,
@@ -62,6 +63,7 @@ export function measureDebriefSession(track: Track, car: string, laps: MeasuredL
       braking: brakingDetail(trace, track.lengthFeet),
       throttle: throttleDetail(trace, track.lengthFeet),
       steering: steeringDetail(trace) ?? undefined,
+      balance: balanceDetail(trace),
       gears: gearDetail(trace),
       line: reference ? lineDetail(trace, reference.trace) : null,
     }));
@@ -81,6 +83,7 @@ export function measureDebriefSession(track: Track, car: string, laps: MeasuredL
   return {
     track: track.fileName,
     car,
+    rotationCalibrated: Boolean(calibrationForCar(car)),
     laps: laps.map((lap) => ({ id: lap.id, lapTime: lap.lapSeconds, shifting: lapShifting(lap.samples, lap.lapSeconds, track.lengthFeet) })),
     areas,
   };

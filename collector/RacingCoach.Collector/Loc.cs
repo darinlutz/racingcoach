@@ -234,6 +234,8 @@ internal static partial class Loc
         ["rotation.yawOnly"] = ("yaw only", "só guinada", "solo guiñada", "nur Gieren"),
         ["rotation.noCalibration"] = ("no calibration for this car", "sem calibração para este carro", "sin calibración para este auto",
             "keine Kalibrierung für dieses Auto"),
+        ["rotation.liveBaseline"] = ("live baseline (approx)", "linha de base ao vivo (aprox.)", "línea base en vivo (aprox.)",
+            "Live-Basislinie (ca.)"),
         ["rotation.thisSession"] = ("This session: {0} understeer, {1} oversteer", "Nesta sessão: {0} subesterço, {1} sobresterço",
             "En esta sesión: {0} subviraje, {1} sobreviraje",
             "Diese Session: {0} Untersteuern, {1} Übersteuern"),

@@ -113,8 +113,7 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
   const usable = rotation.laps.filter((lap) => lap.supported);
   if (usable.length === 0) {
     return [
-      'The understeer and oversteer model could not judge this session\'s laps (the car is not calibrated for it, or ' +
-        'the laps lack what it needs), so only what the driver says is known about the balance.',
+      'The understeer and oversteer model could not judge this session\'s laps (the laps lack the channels it needs), so only what the driver says is known about the balance.',
     ];
   }
   const s = rotation.summary;
@@ -124,13 +123,18 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
       .map((phase) => `${s.byPhase[type][phase]} on ${phase === 'MID_CORNER' ? 'mid-corner' : phase.toLowerCase()}`)
       .join(', ');
   const severity = (value: number | null) => (value == null ? '' : `, average severity ${Math.round(value)} out of 100`);
-  const facts = [`Measured over ${usable.length} uploaded lap${usable.length === 1 ? '' : 's'} this session:`];
+  const approxNote = !rotation.calibrated
+    ? ` (approximate, uncalibrated car: estimated from ${rotation.liveBaseline ? 'live session yaw baseline, ' : ''}sideslip/countersteer, and generic GT3 geometry)`
+    : '';
+  const facts = [`Measured over ${usable.length} uploaded lap${usable.length === 1 ? '' : 's'} this session${approxNote}:`];
   facts.push(
     s.understeerEvents > 0
       ? `Understeer: ${s.understeerEvents} times, ${s.understeerSeconds.toFixed(1)} s in all${severity(s.averageUndersteerSeverity)}` +
           (phases('UNDERSTEER') ? ` (${phases('UNDERSTEER')})` : '') +
           `; ${s.onBrake.UNDERSTEER} on the brakes, ${s.onThrottle.UNDERSTEER} on the throttle.`
-      : 'Understeer: none measured.'
+      : rotation.calibrated || rotation.liveBaseline
+        ? 'Understeer: none measured.'
+        : 'Understeer events: not judged by yaw model (no live baseline yet; see approximate slip balance below).'
   );
   facts.push(
     s.oversteerEvents > 0
@@ -139,6 +143,23 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
           `; ${s.onBrake.OVERSTEER} on the brakes, ${s.onThrottle.OVERSTEER} on the throttle.`
       : 'Oversteer: none measured.'
   );
+  const ab = rotation.approximateBalance;
+  if (ab && (!rotation.calibrated || (s.understeerEvents === 0 && s.oversteerEvents === 0))) {
+    const signed = (v: number | null) => (v === null ? null : `${v >= 0 ? '+' : ''}${v.toFixed(1)}°`);
+    const parts = [
+      ab.avgBalanceDeg !== null ? `avg balance ${signed(ab.avgBalanceDeg)} (+ understeer, - oversteer)` : null,
+      ab.entryDeg !== null ? `entry ${signed(ab.entryDeg)}` : null,
+      ab.midDeg !== null ? `mid-corner ${signed(ab.midDeg)}` : null,
+      ab.exitDeg !== null ? `exit ${signed(ab.exitDeg)}` : null,
+      ab.peakUndersteerDeg !== null ? `peak understeer ${ab.peakUndersteerDeg.toFixed(1)}°` : null,
+      ab.peakOversteerDeg !== null ? `peak oversteer ${ab.peakOversteerDeg.toFixed(1)}°` : null,
+      ab.peakSideslipDeg !== null ? `peak rear sideslip ${ab.peakSideslipDeg.toFixed(1)}°` : null,
+      ab.yawPer100Steer !== null ? `yaw gain ${ab.yawPer100Steer.toFixed(1)}°/s per 100° wheel` : null,
+    ].filter(Boolean);
+    if (parts.length) {
+      facts.push(`Approximate balance summary (generic GT3 slip-angle & steering-vs-yaw): ${parts.join('; ')}.`);
+    }
+  }
   const recurring = rotation.recurring.filter((r) => r.laps >= 2).slice(0, 4);
   if (recurring.length) {
     facts.push(

@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { areaStats, lapSamplesFromText } from '../src/lib/lapData.ts';
-import { brakingDetail, steeringDetail } from '../src/lib/areaInputs.ts';
+import { balanceDetail, brakingDetail, steeringDetail } from '../src/lib/areaInputs.ts';
+import { analyzeRotationSession } from '../src/lib/rotationAnalysis.ts';
+import { readFileSync } from 'node:fs';
 import { carBalance, deltas, lapFuel, largest, meanAbs, pairShifts, shiftEvents, stats, steeringReversals, stretchesWhere, tireSlipAngles } from '../src/lib/lapChannels.ts';
 import { roundTicks } from '../src/lib/lapCharts.ts';
 import { cornerPhases, detectLapEvents, evenGrid, positionAtTime, resample, resampleNearest } from '../src/lib/lapEvents.ts';
@@ -330,4 +332,50 @@ test('a lap ending short of the line measures the last focus area, and one far p
   const short = lapSamplesFromText(`LapDistPct,Brake,Throttle,Speed\n${Array.from({ length: 101 }, (_, i) => `${0.3 + i * 0.001},0,1,40`).join('\n')}\n`);
   assert.equal(areaStats(short, 10, 0.1, 0.25), null);
   assert.equal(areaStats(short, 10, 0.45, 0.6), null);
+});
+
+test('balanceDetail summarizes approximate understeer/oversteer and steering-vs-yaw gain in a focus area', () => {
+  const trace = {
+    ...corner(),
+    steerings: pcts.map((p) => (p >= 0.26 ? 0.20 : 0.45)),
+    speeds: pcts.map(() => 30),
+    brakes: shape(0, [0.2, 0.23, 0.5]),
+    throttles: shape(0.2, [0.26, 0.3, 0.9]),
+    handling: {
+      yawRates: pcts.map((p) => (p >= 0.26 ? 0.42 : 0.24)),
+      sideslips: pcts.map((p) => (p >= 0.26 ? -0.14 : 0.01)),
+      rearWheelSlips: pcts.map(() => 0),
+    },
+  };
+  const b = balanceDetail(trace);
+  assert.ok(b, 'balanceDetail measured');
+  assert.ok(b.entryDeg !== null && b.entryDeg > 0, `expected entry understeer, got ${b.entryDeg}`);
+  assert.ok(b.exitDeg !== null && b.exitDeg < 0, `expected exit oversteer, got ${b.exitDeg}`);
+  assert.ok(b.peakSideslipDeg !== null && b.peakSideslipDeg > 5, `expected rear sideslip, got ${b.peakSideslipDeg}`);
+  assert.ok(b.yawPer100Steer !== null && b.yawPer100Steer > 50, `expected positive yawPer100Steer, got ${b.yawPer100Steer}`);
+});
+
+test('analyzeRotationSession reports oversteer and approximate balance for an uncalibrated car', () => {
+  const config = JSON.parse(readFileSync(new URL('../rotation-model/config.json', import.meta.url), 'utf8'));
+  const rows = ['SessionTime,Speed,SteeringWheelAngle,YawRate,VelocityX,VelocityY,LatAccel,LongAccel,VertAccel,Throttle,Brake,LapDistPct'];
+  for (let i = 0; i < 360; i++) {
+    const t = i / 60;
+    const steer = t < 0.4 ? 0 : 0.4;
+    const r = t < 0.4 ? 0 : t < 2.0 ? 0.3 : 0.48;
+    const beta = t < 2.0 ? -0.017 : -0.15;
+    const vx = 30 * Math.cos(beta);
+    const vy = 30 * Math.sin(beta);
+    const lat = 30 * r;
+    rows.push(`${(100 + t).toFixed(4)},30,${steer},${r},${vx.toFixed(4)},${vy.toFixed(4)},${lat.toFixed(4)},0,9.81,0.4,0,${(0.1 + t * 0.01).toFixed(4)}`);
+  }
+  const csv = rows.join('\n') + '\n';
+  const session = analyzeRotationSession(
+    [{ id: 'lap-1', lapNumber: 1, car: 'Uncalibrated Test Car', csv }],
+    config,
+    () => null
+  );
+  assert.equal(session.calibrated, false);
+  assert.equal(session.laps[0].supported, true);
+  assert.ok(session.summary.oversteerEvents >= 1, 'detected oversteer without calibration');
+  assert.ok(session.approximateBalance !== null && session.approximateBalance.yawPer100Steer !== null);
 });

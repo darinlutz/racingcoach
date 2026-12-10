@@ -3,6 +3,7 @@
 // the browser from an areaTrace, like areaStats, since the CSVs are too big to send.
 
 import { brakeFeet, type AreaTrace } from './lapData.ts';
+import { carBalance } from './lapChannels.ts';
 
 // Brake (0-1) above this counts as pressed; below it is pedal noise
 const BRAKE_ON = 0.02;
@@ -131,6 +132,20 @@ export type SteeringDetail = {
   apexDeg: number;
   // Times the steering swung back the other way by 4 degrees or more (turning in and unwinding is one)
   reversals: number;
+};
+
+export type BalanceDetail = {
+  // Estimated front-minus-rear slip angle (degrees, + understeer, - oversteer) across cornering samples,
+  // using generic GT3 geometry (carBalance in lapChannels.ts); null when sideslip is unavailable.
+  avgBalanceDeg: number | null;
+  entryDeg: number | null;
+  midDeg: number | null;
+  exitDeg: number | null;
+  peakUndersteerDeg: number | null;
+  peakOversteerDeg: number | null;
+  peakSideslipDeg: number | null;
+  // Mean yaw gain: deg/s of yaw per 100° of steering wheel across cornering samples
+  yawPer100Steer: number | null;
 };
 
 export type LineDetail = {
@@ -287,6 +302,69 @@ export function lineOffsets(trace: AreaTrace, reference: AreaTrace): ((fraction:
     const [rx, ry] = pointAt(reference.pcts, referencePoints, pct);
     const [px, py] = pointAt(trace.pcts, points, pct);
     return ((bx - ax) * (py - ry) - (by - ay) * (px - rx)) / length;
+  };
+}
+
+// Approximate understeer/oversteer balance (from generic GT3 carBalance) and steering-vs-yaw gain through one
+// focus area, for Debrief Coach / Race Engineer / In-Car AI Coach's get_balance_detail tool.
+export function balanceDetail(trace: AreaTrace): BalanceDetail | null {
+  const { speeds, brakes, throttles, steerings, handling } = trace;
+  const { yawRates, sideslips } = handling;
+  if (!yawRates || yawRates.length === 0) return null;
+
+  const hasSideslip = sideslips.some(Number.isFinite);
+  const balance = hasSideslip ? carBalance(trace) : [];
+  const allBal: number[] = [];
+  const entryBal: number[] = [];
+  const midBal: number[] = [];
+  const exitBal: number[] = [];
+  const sideslipOut: number[] = [];
+  const yawGains: number[] = [];
+
+  for (let i = 0; i < speeds.length; i++) {
+    const v = speeds[i];
+    const r = yawRates[i];
+    const steer = steerings[i];
+    if (!Number.isFinite(v) || v < 10 || !Number.isFinite(r) || Math.abs(r) < 0.06) continue;
+
+    if (Number.isFinite(steer) && Math.abs(steer) >= 0.03 && steer * r > 0) {
+      yawGains.push((Math.abs(r) / Math.abs(steer)) * 100);
+    }
+
+    const bal = balance[i];
+    if (Number.isFinite(bal)) {
+      allBal.push(bal);
+      const brake = brakes[i] ?? 0;
+      const throttle = throttles[i] ?? 0;
+      if (brake >= 0.05) entryBal.push(bal);
+      else if (throttle >= 0.5) exitBal.push(bal);
+      else midBal.push(bal);
+    }
+
+    const beta = sideslips[i];
+    if (Number.isFinite(beta)) {
+      sideslipOut.push(-beta * Math.sign(r) * DEGREES_PER_RADIAN);
+    }
+  }
+
+  const meanOrNull = (vals: number[], minCount: number) =>
+    vals.length >= minCount ? round(vals.reduce((a, b) => a + b, 0) / vals.length, 1) : null;
+  const avgBalanceDeg = meanOrNull(allBal, 5);
+  const yawPer100Steer = meanOrNull(yawGains, 5);
+  if (avgBalanceDeg === null && yawPer100Steer === null) return null;
+
+  const posBal = allBal.filter((b) => b > 0);
+  const negBal = allBal.filter((b) => b < 0).map((b) => -b);
+  const posSlip = sideslipOut.filter((s) => s > 0);
+  return {
+    avgBalanceDeg,
+    entryDeg: meanOrNull(entryBal, 3),
+    midDeg: meanOrNull(midBal, 3),
+    exitDeg: meanOrNull(exitBal, 3),
+    peakUndersteerDeg: posBal.length ? round(Math.max(...posBal), 1) : allBal.length >= 5 ? 0 : null,
+    peakOversteerDeg: negBal.length ? round(Math.max(...negBal), 1) : allBal.length >= 5 ? 0 : null,
+    peakSideslipDeg: posSlip.length ? round(Math.max(...posSlip), 1) : sideslipOut.length >= 5 ? 0 : null,
+    yawPer100Steer,
   };
 }
 

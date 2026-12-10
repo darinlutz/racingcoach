@@ -103,9 +103,17 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   // Overview's cameras: from the circuit's middle, each looks out at a quarter of the lap; Auto Switch picks the leader's (P1 is at 10%: Cam 1)
   const cameras = map.getByTestId('live-map-3d-cameras');
   await expect(cameras).toBeVisible();
+  // The camera really moves there and stays (the map re-renders every frame as the cars go round, which once cancelled
+  // the glide and left the view where it was)
+  const view = () => map.getAttribute('data-view');
+  const before = await view();
   await cameras.getByRole('button', { name: 'Cam 3' }).click();
   await expect(cameras.getByRole('button', { name: 'Cam 3' })).toHaveAttribute('aria-pressed', 'true');
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(2800);
+  const cam3 = await view();
+  expect(cam3).not.toBe(before);
+  await page.waitForTimeout(500);
+  expect(await view()).toBe(cam3);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-cam3.png') });
   // The cameras are the Admin's (the 3D Camera Manager), asked for by the track's key; no per-browser sliders any more
   expect(cameraLookups.some((url) => url.includes('/api/live/cameras?key=testring'))).toBe(true);
@@ -114,7 +122,8 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await expect(cameras.getByRole('button', { name: 'Auto Switch' })).toHaveAttribute('aria-pressed', 'true');
   await expect(cameras.getByRole('button', { name: 'Cam 1' })).toHaveAttribute('aria-current', 'true');
   await expect(cameras.getByRole('button', { name: 'Cam 3' })).toHaveAttribute('aria-pressed', 'false');
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(2800);
+  expect(await view()).not.toBe(cam3);
   await map.screenshot({ path: test.info().outputPath('live-map-3d-auto.png') });
 
   await map.getByRole('button', { name: 'Follow' }).click();

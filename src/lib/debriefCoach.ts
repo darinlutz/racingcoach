@@ -53,6 +53,16 @@ const throttleSchema = z.object({
   worstDrop: z.object({ fromPct: z.number(), toPct: z.number() }).nullable(),
 });
 const steeringSchema = z.object({ maxDeg: z.number(), apexDeg: z.number(), reversals: z.number() });
+const balanceSchema = z.object({
+  avgBalanceDeg: z.number().nullable(),
+  entryDeg: z.number().nullable(),
+  midDeg: z.number().nullable(),
+  exitDeg: z.number().nullable(),
+  peakUndersteerDeg: z.number().nullable(),
+  peakOversteerDeg: z.number().nullable(),
+  peakSideslipDeg: z.number().nullable(),
+  yawPer100Steer: z.number().nullable(),
+});
 // null when the lap file has no Gear column
 const gearsSchema = z.object({ apexGear: z.number().int(), lowestGear: z.number().int() });
 const lineSchema = z.object({ offsetsM: z.array(z.number()).length(5), maxOffsetM: z.number(), maxOffsetAtPct: z.number() });
@@ -77,6 +87,7 @@ const runSchema = z.object({
   braking: brakingSchema.optional(),
   throttle: throttleSchema.optional(),
   steering: steeringSchema.optional(),
+  balance: balanceSchema.nullable().optional(),
   gears: gearsSchema.nullable().optional(),
   // null when the lap (or every lap) has no track positions in the area
   line: lineSchema.nullable().optional(),
@@ -85,6 +96,7 @@ const runSchema = z.object({
 export const debriefSessionSchema = z.object({
   track: z.string().max(200),
   car: z.string().max(200),
+  rotationCalibrated: z.boolean().optional(),
   laps: z
     .array(z.object({ id: z.string().max(20), lapTime: z.number(), shifting: shiftingSchema.nullable().optional() }))
     .min(2)
@@ -973,7 +985,68 @@ export function createTools(session: DebriefSession, units: Units = DEFAULT_UNIT
     }
   );
 
-  return [overview, areaDetail, compareLap, brakingDetail, throttleDetail, shiftingPoints, steeringDetail, gearDetail, drivingLine];
+  const balanceDetailTool = tool(
+    async ({ area: name }: { area: string }) => {
+      const area = findArea(name);
+      if (!area) return `No focus area named "${name}". Focus areas: ${areaNames}`;
+      const { runs, k, fast, slow } = fastSlow(area);
+      const measured = runs.filter((r) => r.balance);
+      if (measured.length === 0) {
+        return `Understeer/oversteer balance could not be estimated for ${area.name} (missing YawRate or cornering samples).`;
+      }
+
+      const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}°`;
+      const describe = (run: DebriefRun) => {
+        const b = run.balance;
+        if (!b) return `${run.lap} ${run.seconds.toFixed(3)}s: not measured`;
+        const parts = [
+          b.avgBalanceDeg !== null
+            ? `avg ${signed(b.avgBalanceDeg)} (${b.avgBalanceDeg > 0.5 ? 'understeer' : b.avgBalanceDeg < -0.5 ? 'oversteer' : 'neutral'})`
+            : null,
+          b.entryDeg !== null ? `entry ${signed(b.entryDeg)}` : null,
+          b.midDeg !== null ? `mid ${signed(b.midDeg)}` : null,
+          b.exitDeg !== null ? `exit ${signed(b.exitDeg)}` : null,
+          b.peakUndersteerDeg !== null ? `peak push ${b.peakUndersteerDeg.toFixed(1)}°` : null,
+          b.peakOversteerDeg !== null ? `peak loose ${b.peakOversteerDeg.toFixed(1)}°` : null,
+          b.peakSideslipDeg !== null ? `peak rear slip ${b.peakSideslipDeg.toFixed(1)}°` : null,
+          b.yawPer100Steer !== null ? `yaw gain ${b.yawPer100Steer.toFixed(1)}°/s per 100° wheel` : null,
+        ].filter(Boolean);
+        return `${run.lap} ${run.seconds.toFixed(3)}s: ${parts.join(', ')}`;
+      };
+      const split = (label: string, pick: (r: DebriefRun) => number | null | undefined, unit: string) =>
+        `${label} ${avgMeasured(fast.map(pick), 1, unit)} vs ${avgMeasured(slow.map(pick), 1, unit)}`;
+      const calibrationNote = session.rotationCalibrated
+        ? 'Estimated car balance (slip-angle balance uses generic GT3 geometry; steering-vs-yaw gain compares rotation per 100° of wheel).'
+        : 'Approximate car balance (this car is uncalibrated; estimated from generic GT3 slip-angle geometry and steering-vs-yaw gain, so treat exact degrees as approximate).';
+
+      return [
+        `${area.name} balance. ${calibrationNote} Positive balance (+°) is understeer (front slipping more); negative (-°) is oversteer. Higher yaw gain means more rotation per degree of steering wheel.`,
+        'Per lap, fastest first:',
+        ...runs.map(describe),
+        '',
+        `Fastest ${k} vs slowest ${k} runs (averages): ` +
+          [
+            split('avg balance', (r) => r.balance?.avgBalanceDeg, '°'),
+            split('entry', (r) => r.balance?.entryDeg, '°'),
+            split('mid', (r) => r.balance?.midDeg, '°'),
+            split('exit', (r) => r.balance?.exitDeg, '°'),
+            split('peak rear slip', (r) => r.balance?.peakSideslipDeg, '°'),
+            split('yaw gain', (r) => r.balance?.yawPer100Steer, '°/s per 100°'),
+          ].join('; ') +
+          '.',
+      ].join('\n');
+    },
+    {
+      name: 'get_balance_detail',
+      description:
+        'Approximate understeer/oversteer balance (entry, mid-corner, exit; + understeer, - oversteer), rear sideslip ' +
+        'and steering-vs-yaw gain through one focus area, labeled as approximate for uncalibrated cars. Use it ' +
+        'whenever checking why the car pushes or steps out on any car, calibrated or not.',
+      schema: z.object({ area: z.string().describe('Focus area name, exactly as in the overview, or a turn, e.g. "Turn 4"') }),
+    }
+  );
+
+  return [overview, areaDetail, compareLap, brakingDetail, throttleDetail, shiftingPoints, steeringDetail, balanceDetailTool, gearDetail, drivingLine];
 }
 
 // The theoretical lap (src/lib/optimalLap.ts): only the Debrief Coach has it, as only its sessions carry the
@@ -1038,7 +1111,7 @@ const systemPrompt = (units: Units) =>
   'You are a sim racing driving coach running a post-session debrief. Your job is to tell the driver what to ' +
   'fix next session. Start with get_session_overview. Then use get_area_detail on the focus areas that lose the ' +
   'most time (at least the top three), and use compare_lap_to_best on the slowest laps when it helps find a ' +
-  'pattern. To find why an area loses time, use get_braking_detail, get_throttle_detail, get_steering_detail and get_driving_line ' +
+  'pattern. To find why an area loses time, use get_braking_detail, get_throttle_detail, get_steering_detail, get_balance_detail and get_driving_line ' +
   'on the areas that lose the most, and get_shifting_points once for the upshifts. A throttle pickup fix must use the pickup verdict from get_throttle_detail, ' +
   'the same way as a brakepoint fix. A driving line fix must use the line verdict from get_driving_line: the place in the ' +
   `area and the ${DISTANCE_NAME[units]} to move to the left or right (never inside or outside), and never one where the verdict says the line does not ` +

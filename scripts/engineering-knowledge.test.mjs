@@ -378,3 +378,28 @@ test('the context fits its token budget', () => {
   const context = assembleContext(retrieval, ctx, 300);
   assert.ok(context.tokens < 450, String(context.tokens));
 });
+
+test('uncalibrated fallback observations are labeled approximate and include carBalance summary', () => {
+  const rot = rotation({
+    usableLaps: 2,
+    understeerEvents: 0,
+    oversteerEvents: 1,
+    byPhase: { UNDERSTEER: { STRAIGHT: 0, ENTRY: 0, MID_CORNER: 0, EXIT: 0 }, OVERSTEER: { STRAIGHT: 0, ENTRY: 0, MID_CORNER: 0, EXIT: 1 } },
+    approximate: true,
+    liveBaseline: true,
+    approximateBalance: {
+      hasSideslip: true,
+      avgBalanceDeg: 1.8,
+      entryDeg: 2.1,
+      midDeg: 1.9,
+      exitDeg: -0.7,
+      peakUndersteerDeg: 4.5,
+      peakOversteerDeg: 2.2,
+      peakSideslipDeg: 6.4,
+      yawPer100Steer: 18.2,
+    },
+  });
+  const { diagnosis } = run('car pushes mid-corner', { rot });
+  assert.ok(diagnosis.observations.some((o) => /Approximate handling estimate/.test(o) && /live yaw baseline/.test(o)));
+  assert.ok(diagnosis.observations.some((o) => /Approximate balance \(generic GT3 geometry\)/.test(o) && /avg slip balance \+1\.8°/.test(o)));
+});

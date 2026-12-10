@@ -174,7 +174,10 @@ public partial class RotationWindow : Window
         HandlingBox.Foreground = label == "UNDERSTEER" ? Brush(rotation.Config.Display.UndersteerColor)
             : label == "OVERSTEER" ? Brush(rotation.Config.Display.OversteerColor)
             : Brushes.Gray;
-        var calibration = rotation.Calibration?.CalibrationId ?? Loc.T(_language, "rotation.noCalibration");
+        var calibration = rotation.Calibration?.CalibrationId
+            ?? (!r.IsCalibrated && r.YawRateExpected is not null
+                ? Loc.T(_language, "rotation.liveBaseline")
+                : Loc.T(_language, "rotation.noCalibration"));
         var why = r.InvalidReason is null ? StateName(r.State) : Loc.T(_language, "rotation.unknownBecause", Loc.T(_language, $"reason.{r.InvalidReason}"));
         var phase = r.CornerPhase == Rotation.CornerPhase.Straight ? "" : $" · {Loc.T(_language, $"phase.{Rotation.RotationNames.Of(r.CornerPhase)}")}";
         var capability = Loc.T(_language, r.FullCapability ? "rotation.yawAndSideslip" : "rotation.yawOnly");

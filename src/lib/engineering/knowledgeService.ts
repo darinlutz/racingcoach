@@ -70,6 +70,9 @@ export function rotationEvidence(rotation: SessionRotation | null): RotationEvid
     onBrake: s.onBrake,
     onThrottle: s.onThrottle,
     recurring: rotation.recurring.map((r) => ({ eventType: r.eventType, cornerPhase: r.cornerPhase, laps: r.laps })),
+    approximate: !rotation.calibrated,
+    liveBaseline: rotation.liveBaseline,
+    approximateBalance: rotation.approximateBalance ?? null,
   };
 }
 

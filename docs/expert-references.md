@@ -96,7 +96,7 @@ With those, the decoder can be extended (`vrsProvider.ts`) to read `WeatherInfo`
 
 VRS approved this for the site owner's use. The Manifest V3 Chrome extension is in `browser-extension/vrs-importer/` (install, use and its parts in its `README.md`; loaded unpacked, not in the Chrome Web Store, not part of the website's build).
 
-1. The Admin opens the expert lap in their own signed-in Driving Analyzer. The extension's page hook (`vrs-hook.js`, Chrome's MAIN world, `https://app.vrs.racing/WebApp/*` only) notices the page's own `getTelemetryJsonString` request and VRS's answer; from a whole-lap answer it reads the lap's length (the last `offset` value).
+1. The Admin opens the expert lap in their own signed-in Driving Analyzer. The extension's page hook (`vrs-hook.js`, Chrome's MAIN world, `https://app.vrs.racing/*` only; the Driving Analyzer is `https://app.vrs.racing/#/DrivingAnalyzer/…`) notices the page's own `getTelemetryJsonString` request and VRS's answer; from a whole-lap answer it reads the lap's length (the last `offset` value).
 2. The popup shows the lap and the resolution presets (the same as `providers.ts`: `ceil(length / spacing) + 1`, at most `MAX_REQUESTED_SAMPLES`), or a custom count.
 3. **Import to RacingCoach** sends the page's own request once more, from the page, with only its last three integers changed to `0|2147483647|<samples>` (the hook refuses any other body), so VRS's sign-in, limits and refusals apply as always. One request per press, never retried.
 4. The background worker holds the answer for up to 10 minutes (in memory and Chrome's session storage, never on disk) and opens `/admin/expert-references?tab=import&vrsImport=<id>`. The extension's content script there hands it to the page once by `window.postMessage`, which the page takes only from its own window and origin.
@@ -104,7 +104,7 @@ VRS approved this for the site owner's use. The Manifest V3 Chrome extension is 
 
 What never happens: the extension has no `cookies` permission and touches no cookie, keeps only GWT's three request headers (in the VRS page), and makes no request to RacingCoach; the lap reaches RacingCoach only through the Admin's own signed-in page. No new server routes, tables or keys.
 
-Not verified: no request body was captured (only responses), so "the last three integers are `start|end|count`" comes from the earlier experiments. If VRS's request is shaped otherwise, the popup says it doesn't recognise it and nothing is sent; a saved request payload (Network > Payload, no cookies or headers) is what's needed to adjust `vrs-rpc.js`.
+Seen on 2026-12-10: the request is `getTelemetryJsonString(Key, Key, int, int, int, Set<String>)`, the ints `start|end|count` followed by the Set of channels asked for, so the extension finds them from the request's declared parameter types rather than at the end. If VRS's request changes shape, the popup says it doesn't recognise it and nothing is sent; a saved request payload (Network > Payload, no cookies or headers) is what's needed to adjust `vrs-rpc.js`.
 ## Coaching integration (phase 4)
 
 **Use as my Target Lap** (a full lap only) replaces the Admin's own Target Lap with the reference's 60 Hz CSV, so Debrief Coach, the collector's Target Telemetry, Steering overlays and brake beeps use it with no other change.

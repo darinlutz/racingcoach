@@ -819,9 +819,14 @@ const vrsRpc = (() => {
   vm.runInContext(extensionSource('vrs-rpc.js'), context);
   return context.RacingCoachVrsRpc;
 })();
+// Shaped exactly like the Driving Analyzer's request seen on 2026-12-10, with its datastore IDs replaced:
+// getTelemetryJsonString(Key, Key, int, int, int, Set<String>), the three ints (start|end|count) followed by the Set of
+// the 13 channels asked for (strings 16-28)
 const RPC_HEAD =
-  '7|0|8|https://app.vrs.racing/WebApp/webapp/|0123456789ABCDEF0123456789ABCDEF|com.VirtualRacingSchool.WebApp.client.DataStoreService|getTelemetryJsonString|java.lang.String/2004016611|java.util.Set|aCiXQQA|X___Yd2d6|1|2|3|4|3|5|6|5|7|6|0|8';
-const RPC_BODY = RPC_HEAD + '|1767|2149|200|';
+  '7|0|28|https://app.vrs.racing/WebApp/|0123456789ABCDEF0123456789ABCDEF|com.VirtualRacingSchool.WebApp.client.DataStoreService|getTelemetryJsonString|com.googlecode.objectify.Key/1892801593|I|java.util.Set|com.google.appengine.api.datastore.Key/1684721567|Driver|Platform|CarTrack|Session|Lap|java.util.HashSet/3273092938|java.lang.String/2004016611|offsetYds|SteeringWheelAngle|Speed|Brake|Throttle|BrakeABSactive|Clutch|gear|SignedDistance|x|y|Lon|Lat' +
+  '|1|2|3|4|6|5|5|6|6|6|7|5|8|8|8|8|8|0|9|aCiXQQA|0|10|X___Yd2d6|0|11|AbCdEfG|0|12|HiJkLm|0|13|a1|0|5|8|-3|13|a1|0';
+const RPC_TAIL = '14|13|' + Array.from({ length: 13 }, (_, i) => `15|${16 + i}|`).join('');
+const RPC_BODY = RPC_HEAD + '|1767|2149|200|' + RPC_TAIL;
 
 // Runs vrs-hook.js against a stand-in page: its XMLHttpRequest, window messages and location
 function hookPage() {
@@ -868,17 +873,31 @@ describe('browser extension (VRS importer)', () => {
     assert.equal(request.ok, true);
     assert.deepEqual([request.version, request.start, request.end, request.count, request.fullLap], [7, 1767, 2149, 200, false]);
     const whole = vrsRpc.withSampling(RPC_BODY, 5408);
-    assert.equal(whole, RPC_HEAD + '|0|2147483647|5408|');
+    assert.equal(whole, RPC_HEAD + '|0|2147483647|5408|' + RPC_TAIL);
     assert.equal(vrsRpc.telemetryRequest(whole).fullLap, true);
     assert.equal(vrsRpc.requestHead(whole), vrsRpc.requestHead(RPC_BODY));
     assert.notEqual(vrsRpc.requestHead(RPC_BODY.replace('aCiXQQA', 'aCiXQQB')), vrsRpc.requestHead(RPC_BODY));
+    // A different channel list is a different request
+    assert.notEqual(vrsRpc.requestHead(RPC_HEAD + '|1767|2149|200|14|12|' + RPC_TAIL.slice('14|13|'.length + '15|16|'.length)), vrsRpc.requestHead(RPC_BODY));
+    // The Driving Analyzer's own whole-lap request at 200 samples, as it loads a lap
+    const own = vrsRpc.telemetryRequest(RPC_HEAD + '|0|2147483647|200|' + RPC_TAIL);
+    assert.deepEqual([own.ok, own.count, own.fullLap], [true, 200, true]);
+  });
+
+  test('also reads a request whose three ints are its last parameters', () => {
+    const body = '7|0|7|https://app.vrs.racing/WebApp/|ABC|com.VirtualRacingSchool.WebApp.client.DataStoreService|getTelemetryJsonString|java.lang.String/2004016611|I|lap|1|2|3|4|4|5|6|6|6|5|7|1767|2149|200|';
+    assert.deepEqual([vrsRpc.telemetryRequest(body).start, vrsRpc.telemetryRequest(body).count], [1767, 200]);
+    assert.equal(vrsRpc.withSampling(body, 4000), body.replace('1767|2149|200|', '0|2147483647|4000|'));
   });
 
   test('leaves alone what it doesn’t recognise, and never asks past the ceiling', () => {
     assert.equal(vrsRpc.telemetryRequest(RPC_BODY.replace('getTelemetryJsonString', 'getTelemetryPlan')).reason, 'notTelemetry');
     assert.equal(vrsRpc.telemetryRequest('hello').reason, 'notGwtRpc');
-    assert.equal(vrsRpc.telemetryRequest(RPC_HEAD + '|1767|2149|x|').reason, 'unrecognized');
-    assert.equal(vrsRpc.telemetryRequest(RPC_HEAD + '|2149|1767|200|').reason, 'unrecognized');
+    assert.equal(vrsRpc.telemetryRequest(RPC_HEAD + '|1767|2149|x|' + RPC_TAIL).reason, 'unrecognized');
+    assert.equal(vrsRpc.telemetryRequest(RPC_HEAD + '|2149|1767|200|' + RPC_TAIL).reason, 'unrecognized');
+    // A Set that doesn't end the body, or isn't of strings, isn't guessed at
+    assert.equal(vrsRpc.telemetryRequest(RPC_BODY + '15|16|').reason, 'unrecognized');
+    assert.equal(vrsRpc.telemetryRequest(RPC_HEAD + '|1767|2149|200|14|1|9|16|').reason, 'unrecognized');
     assert.equal(vrsRpc.telemetryRequest(RPC_BODY + 'x'.repeat(1024 * 1024)).reason, 'tooLarge');
     for (const samples of [1, 20_001, 2.5, NaN]) assert.equal(vrsRpc.withSampling(RPC_BODY, samples), null);
     assert.equal(vrsRpc.withSampling(RPC_BODY.replace('getTelemetryJsonString', 'other'), 4000), null);
@@ -912,7 +931,8 @@ describe('browser extension (VRS importer)', () => {
 
   test('only VRS’s Driving Analyzer, and only RacingCoach’s own addresses', () => {
     assert.equal(vrsRpc.isVrsPage('https://app.vrs.racing/WebApp/#driving-analyzer'), true);
-    for (const url of ['http://app.vrs.racing/WebApp/', 'https://vrs.racing/WebApp/', 'https://app.vrs.racing.evil.com/WebApp/', 'https://app.vrs.racing/Other/', 'nonsense']) assert.equal(vrsRpc.isVrsPage(url), false, url);
+    assert.equal(vrsRpc.isVrsPage('https://app.vrs.racing/#/DrivingAnalyzer/292720005/1781568000000/871878361256/1784626820/2490/FullTrack'), true);
+    for (const url of ['http://app.vrs.racing/#/DrivingAnalyzer/', 'https://vrs.racing/WebApp/', 'https://app.vrs.racing.evil.com/WebApp/', 'nonsense']) assert.equal(vrsRpc.isVrsPage(url), false, url);
     assert.deepEqual([...vrsRpc.SITES], ['https://racingcoach.app', 'http://localhost:3000']);
     assert.equal(vrsRpc.importUrl('http://localhost:3000', 'abc'), 'http://localhost:3000/admin/expert-references?tab=import&vrsImport=abc');
     assert.equal(vrsRpc.importUrl('https://evil.example', 'abc'), 'https://racingcoach.app/admin/expert-references?tab=import&vrsImport=abc');
@@ -948,7 +968,7 @@ describe('browser extension (VRS importer)', () => {
     assert.equal(replay.sent.method, 'POST');
     assert.equal(replay.sent.url, 'https://app.vrs.racing/WebApp/datastore');
     assert.deepEqual(replay.sent.headers, { 'Content-Type': 'text/x-gwt-rpc; charset=utf-8', 'X-GWT-Permutation': 'ABC123' });
-    assert.equal(replay.sent.body, RPC_HEAD + '|0|2147483647|5407|');
+    assert.equal(replay.sent.body, RPC_HEAD + '|0|2147483647|5407|' + RPC_TAIL);
     replay.answer(200, '//OK[whole lap]');
     assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'one', status: 200, text: '//OK[whole lap]' });
     // Its answer isn't taken for the page's own
@@ -956,6 +976,17 @@ describe('browser extension (VRS importer)', () => {
 
     // Any other body, or a message from another frame or origin, sends nothing
     const before = page.xhrs.length;
+    // Other integers changed (the key's), or the sampling changed to anything but the whole lap, or a channel dropped
+    for (const [id, body] of [
+      ['ints', RPC_HEAD.replace('|-3|', '|-4|') + '|0|2147483647|4000|' + RPC_TAIL],
+      ['stretch', RPC_HEAD + '|0|2149|4000|' + RPC_TAIL],
+      ['huge', RPC_HEAD + '|0|2147483647|50000|' + RPC_TAIL],
+      ['channels', RPC_HEAD + '|0|2147483647|4000|' + RPC_TAIL.replace('15|28|', '')],
+    ]) {
+      page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetch', id, body });
+      assert.equal(page.posted.at(-1).data.error, 'notSameRequest', id);
+    }
+    assert.equal(page.xhrs.length, before);
     page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetch', id: 'two', body: RPC_BODY.replace('aCiXQQA', 'other') });
     assert.equal(page.posted.at(-1).data.error, 'notSameRequest');
     page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetch', id: 'three', body: vrsRpc.withSampling(RPC_BODY, 100) }, 'https://evil.example');
@@ -968,10 +999,10 @@ describe('browser extension (VRS importer)', () => {
     const manifest = JSON.parse(extensionSource('manifest.json'));
     assert.equal(manifest.manifest_version, 3);
     assert.deepEqual(manifest.permissions, ['storage']);
-    assert.deepEqual(manifest.host_permissions, ['https://app.vrs.racing/WebApp/*']);
+    assert.deepEqual(manifest.host_permissions, ['https://app.vrs.racing/*']);
     const scripts = manifest.content_scripts;
     const main = scripts.filter((c) => c.world === 'MAIN');
-    assert.deepEqual(main.map((c) => [c.matches, c.js]), [[['https://app.vrs.racing/WebApp/*'], ['vrs-hook.js']]]);
+    assert.deepEqual(main.map((c) => [c.matches, c.js]), [[['https://app.vrs.racing/*'], ['vrs-hook.js']]]);
     const siteScript = scripts.find((c) => c.js.includes('site-bridge.js'));
     assert.deepEqual(siteScript.matches, [...vrsRpc.SITES].map((site) => `${site}/admin/expert-references*`));
     for (const c of scripts) assert.equal(c.all_frames, false);

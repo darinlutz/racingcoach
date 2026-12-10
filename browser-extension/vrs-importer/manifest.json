@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RacingCoach VRS Importer",
   "short_name": "RC VRS Import",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Imports the expert lap open in your own VRS Driving Analyzer into RacingCoach.app's Expert Reference Library, after you press Import.",
   "minimum_chrome_version": "111",
   "action": {
@@ -14,17 +14,17 @@
   "background": { "service_worker": "background.js" },
   "options_page": "options.html",
   "permissions": ["storage"],
-  "host_permissions": ["https://app.vrs.racing/WebApp/*"],
+  "host_permissions": ["https://app.vrs.racing/*"],
   "content_scripts": [
     {
-      "matches": ["https://app.vrs.racing/WebApp/*"],
+      "matches": ["https://app.vrs.racing/*"],
       "js": ["vrs-hook.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
     },
     {
-      "matches": ["https://app.vrs.racing/WebApp/*"],
+      "matches": ["https://app.vrs.racing/*"],
       "js": ["vrs-rpc.js", "vrs-bridge.js"],
       "run_at": "document_start",
       "all_frames": false

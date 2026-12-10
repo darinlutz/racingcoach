@@ -223,7 +223,7 @@ only uses the files in this folder.
 
 ## Uncalibrated cars
 
-A car without a calibration is no longer always UNKNOWN (from collector 1.121.0, and in `src/lib/rotationModel.ts`):
+A car without a calibration is no longer always UNKNOWN (from collector 1.123.0, and in `src/lib/rotationModel.ts`):
 
 - **Oversteer without a yaw reference**: with VelocityX/VelocityY, body sideslip past `sideslipStartDeg` (and its
   rate, rear axle slip) is the core evidence, and countersteer confirms it outright; neither needs car geometry.

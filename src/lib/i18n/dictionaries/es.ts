@@ -2,6 +2,8 @@ import type { Dictionary } from './en';
 import { broadcastIntelEs } from './broadcastIntelTextEs.ts';
 import { setupsEs } from './setupsTextEs.ts';
 import { lightingEs } from './lightingTextEs.ts';
+import { ptzCameraEs } from './ptzCameraTextEs.ts';
+import { broadcastCamerasEs } from './broadcastCamerasTextEs.ts';
 import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
 import { track3dEs } from './track3dTextEs.ts';
@@ -2277,6 +2279,7 @@ export const es: Dictionary = {
         privacy: 'Solicitudes de privacidad',
         lighting: 'Control de iluminación',
         trackMaps: 'Gestor de Mapas de Pista',
+        broadcastCameras: 'Gestor de Cámaras 3D',
         broadcastIntelligence: 'Inteligencia de Transmisión',
         siteSettings: 'Configuración del sitio',
         monitoring: 'Monitoreo',
@@ -3427,10 +3430,6 @@ export const es: Dictionary = {
       cameras: 'Cámaras',
       autoSwitch: 'Cambio automático',
       autoSwitchHelp: 'Cambia entre las cámaras 1-4 siguiendo al líder por la vuelta',
-      cameraPitch: 'Inclinación',
-      cameraPitchHelp: 'Cuánto se inclinan las cámaras desde la vista cenital: más alto las baja, más cerca del suelo',
-      cameraShare: 'Parte del área',
-      cameraShareHelp: 'Cuánto del ancho del cuarto muestra cada cámara: menos acerca más',
       camera: 'Cám {n}',
       cameraHelp: 'Cámara {n}: muestra la vuelta del {from} % al {to} %',
       failed: 'El mapa 3D no pudo iniciarse en este navegador.',
@@ -4499,6 +4498,10 @@ export const es: Dictionary = {
   setups: setupsEs,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEs,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraEs,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasEs,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEs,
   aiLab: aiLabEs,

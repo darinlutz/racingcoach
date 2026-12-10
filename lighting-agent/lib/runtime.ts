@@ -3,6 +3,8 @@ import type { LightingEvent } from '../../src/lib/lighting/events.ts';
 import type { LightingSnapshot } from '../../src/lib/lighting/hub.ts';
 import { defaultConfig, parseLightingConfig, type LightingConfig, type Rgbw, type ZoneLook } from '../../src/lib/lighting/model.ts';
 import { homeDir, readJson, writePrivate, type Logger } from './platform.ts';
+import { parseCameraCommand, parseCameraState } from '../../src/lib/ptz/cameraModel.ts';
+import type { PtzController } from './ptz.ts';
 import type { LightingProvider, SegmentCommand } from './providers.ts';
 import type { StreamHeartbeat, SiteStatus } from './site.ts';
 import { decide, MODES, sameLook, type ActiveEvent, type Decision, type EventSource, type Mode } from './stateMachine.ts';
@@ -43,6 +45,8 @@ export class LightingRuntime {
   // Server time minus this Mac's, from the heartbeats, for latency from the server's timestamps
   private clockOffsetMs: number | null = null;
   siteStatus: SiteStatus = 'connecting';
+  // The PTZ camera (lighting-agent/lib/ptz.ts), set by agent.ts; its events never touch the lights or the telemetry
+  camera: PtzController | null = null;
   lastEvent: { type: string; source: string; at: string; sequence: number } | null = null;
   lastEventLatencyMs: number | null = null;
   lastAgentLatencyMs: number | null = null;
@@ -223,6 +227,8 @@ export class LightingRuntime {
       if (snapshot.live.pitLimiterActive) this.setEvent('pitLimiter', 'live', true, now);
     } else this.lastTelemetryAt = null;
     if (snapshot.test?.pitLimiterActive) this.setEvent('pitLimiter', 'test', true, now);
+    const camera = parseCameraState(snapshot.camera);
+    if (camera) this.camera?.applyState(camera);
     this.note('snapshot', { epoch: snapshot.epoch, sequence: snapshot.sequence, live: snapshot.live, test: snapshot.test });
     this.changed();
   }
@@ -239,6 +245,18 @@ export class LightingRuntime {
       return false;
     }
     this.stream = { epoch: event.epoch, sequence: event.sequence };
+    if (event.eventType === 'camera.changed' || event.eventType === 'camera.command') {
+      this.note('camera', { eventType: event.eventType, sequence: event.sequence, data: event.data });
+      if (event.eventType === 'camera.changed') {
+        const state = parseCameraState(event.data);
+        if (state) this.camera?.onChanged(state);
+      } else {
+        const command = parseCameraCommand(event.data.command);
+        const expiresAtMs = typeof event.data.expiresAtMs === 'number' ? event.data.expiresAtMs : 0;
+        if (command) this.camera?.onCommand(command, expiresAtMs);
+      }
+      return true;
+    }
     const source: EventSource = event.source === 'test' ? 'test' : 'live';
     if (source === 'live') this.lastTelemetryAt = now;
     if (event.eventType === 'pitLimiter.changed') this.setEvent('pitLimiter', source, event.data.active === true, now);
@@ -401,7 +419,13 @@ export class LightingRuntime {
       lastEventSequence: this.lastEvent?.sequence ?? null,
       lastEventLatencyMs: s.lastEventLatencyMs,
       controllers: s.controllers,
+      camera: this.camera?.report() ?? null,
     };
+  }
+
+  // Server time minus this Mac's, from the stream's heartbeats (null before the first)
+  serverClockOffsetMs(): number | null {
+    return this.clockOffsetMs;
   }
 
   recentDiagnostics(): Diagnostic[] {

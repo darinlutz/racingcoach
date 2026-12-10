@@ -124,6 +124,54 @@
                 </StackPanel>
             </Grid>
 
+            <!-- Under the footer (docked first, so lowest): the track as iRacing's session info describes it (WeekendInfo),
+                 what Track Data needs to add a layout iRacing has released since. Hidden when there's no session. -->
+            <Grid x:Name="TrackDetailsGrid" DockPanel.Dock="Bottom" Margin="0,0,0,8" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.Resources>
+                    <Style x:Key="DetailLabel" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="#9A9CA3" />
+                        <Setter Property="FontSize" Value="13" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="Margin" Value="0,1" />
+                    </Style>
+                    <Style x:Key="DetailValue" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="#F3F4F6" />
+                        <Setter Property="FontSize" Value="14" />
+                        <Setter Property="FontWeight" Value="Bold" />
+                        <Setter Property="Margin" Value="0,1" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                    </Style>
+                </Grid.Resources>
+                <TextBlock Grid.Row="0" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.trackName" />
+                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="TrackNameText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="1" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.corners" />
+                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="CornersText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="2" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.length" />
+                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="LengthText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="3" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.trackType" />
+                <TextBlock Grid.Row="3" Grid.Column="2" x:Name="TrackTypeText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="4" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.pitSpeedLimit" />
+                <TextBlock Grid.Row="4" Grid.Column="2" x:Name="PitSpeedText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="5" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.location" />
+                <TextBlock Grid.Row="5" Grid.Column="2" x:Name="LocationText" Style="{StaticResource DetailValue}" />
+                <TextBlock Grid.Row="6" Style="{StaticResource DetailLabel}" local:Loc.Key="rotation.iRacingTrackId" />
+                <TextBlock Grid.Row="6" Grid.Column="2" x:Name="IRacingTrackIdText" Style="{StaticResource DetailValue}" FontFamily="Consolas" />
+            </Grid>
+
             <!-- Footer: iRacing's track ID (WeekendInfo.TrackName, e.g. "limerock full") and where the car is on the lap -->
             <DockPanel DockPanel.Dock="Bottom" Margin="0,0,0,6">
                 <TextBlock x:Name="LapPctText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#9A9CA3" FontSize="24" FontWeight="Bold" FontFamily="Consolas" />

@@ -1,0 +1,116 @@
+{
+  "Name": "RacingCoach Lighting",
+  "Version": "1.1.0.0",
+  "Author": "RacingCoach.app",
+  "Description": "The sim room's lights through the RacingCoach Lighting Agent: scenes, zones, modes, colors, brightness and tests, each key lit by what's in force.",
+  "URL": "https://racingcoach.app",
+  "Icon": "imgs/plugin",
+  "Category": "RacingCoach Lighting",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "PropertyInspectorPath": "ui/inspector.html",
+  "Nodejs": { "Version": "24" },
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.9" },
+  "OS": [
+    { "Platform": "mac", "MinimumVersion": "12" },
+    { "Platform": "windows", "MinimumVersion": "10" }
+  ],
+  "UUID": "app.racingcoach.lighting",
+  "Actions": [
+    {
+      "Name": "Mode",
+      "UUID": "app.racingcoach.lighting.mode",
+      "Icon": "imgs/actions/mode",
+      "Tooltip": "Automatic, Manual, Test or Disabled; lit while it's the mode",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Scene",
+      "UUID": "app.racingcoach.lighting.scene",
+      "Icon": "imgs/actions/scene",
+      "Tooltip": "Switch to a scene; lit while it's the scene",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Zone",
+      "UUID": "app.racingcoach.lighting.zone",
+      "Icon": "imgs/actions/zone",
+      "Tooltip": "Turn one zone on, off, or toggle it; shows the zone's color while it's on",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Color",
+      "UUID": "app.racingcoach.lighting.color",
+      "Icon": "imgs/actions/color",
+      "Tooltip": "Every unprotected zone in one color, on top of the scene",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Brightness",
+      "UUID": "app.racingcoach.lighting.brightness",
+      "Icon": "imgs/actions/brightness",
+      "Tooltip": "Brighter, dimmer or a set level; on a dial, turn for the brightness and press for all off / on",
+      "Controllers": ["Keypad", "Encoder"],
+      "Encoder": {
+        "layout": "$B1",
+        "TriggerDescription": { "Rotate": "Brightness", "Push": "All off / on", "Touch": "All off / on" }
+      },
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "All On / Off",
+      "UUID": "app.racingcoach.lighting.power",
+      "Icon": "imgs/actions/power",
+      "Tooltip": "All off, all on, or toggle (protected zones keep theirs)",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Test Event",
+      "UUID": "app.racingcoach.lighting.test",
+      "Icon": "imgs/actions/test",
+      "Tooltip": "Turn a test of the pit limiter or a flag on or off; lit while it's on",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Restore",
+      "UUID": "app.racingcoach.lighting.restore",
+      "Icon": "imgs/actions/restore",
+      "Tooltip": "Restore the baseline (end every test) or the defaults",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Status",
+      "UUID": "app.racingcoach.lighting.status",
+      "Icon": "imgs/actions/status",
+      "Tooltip": "The mode, scene and controllers online, green when all's well; press for the lighting page",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    },
+    {
+      "Name": "Lighting Page",
+      "UUID": "app.racingcoach.lighting.page",
+      "Icon": "imgs/actions/page",
+      "Tooltip": "Open the lighting page: the agent's own on its Mac, else Lighting Control on RacingCoach.app",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "States": [{ "Image": "imgs/key" }]
+    }
+  ]
+}

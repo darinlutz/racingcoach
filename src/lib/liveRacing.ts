@@ -248,8 +248,9 @@ export const liveUpdateSchema = z.object({
     .object({
       subSessionId: z.number().int().min(0),
       myCarIdx: z.number().int().min(0).max(255).nullish(),
-      cars: z.array(fieldCarSchema).max(100),
-      drivers: z.array(fieldDriverSchema).max(100).nullish(),
+      // as many cars as a car index can name: iRacing's telemetry logs more than 64 cars from the 2027 Season 1 build
+      cars: z.array(fieldCarSchema).max(256),
+      drivers: z.array(fieldDriverSchema).max(256).nullish(),
     })
     .nullish(),
 });

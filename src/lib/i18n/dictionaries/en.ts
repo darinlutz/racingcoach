@@ -5,6 +5,8 @@
 import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
+import { ptzCameraEn } from './ptzCameraText.ts';
+import { broadcastCamerasEn } from './broadcastCamerasText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -2318,6 +2320,7 @@ export const en = {
         privacy: 'Privacy Requests',
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
+        broadcastCameras: '3D Camera Manager',
         broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
@@ -3479,10 +3482,6 @@ export const en = {
       cameras: 'Cameras',
       autoSwitch: 'Auto Switch',
       autoSwitchHelp: 'Switch between Cam 1-4 to follow the race leader round the lap',
-      cameraPitch: 'Pitch',
-      cameraPitchHelp: 'How far the cameras tilt from looking straight down: higher puts them lower, closer to the ground',
-      cameraShare: 'Area share',
-      cameraShareHelp: 'How much of the quarter\'s width each camera takes in: lower zooms in closer',
       camera: 'Cam {n}',
       cameraHelp: 'Cam {n}: looks across the lap from {from}% to {to}% of the way round',
       failed: 'The 3D map couldn\'t start in this browser.',
@@ -4568,6 +4567,10 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  // PTZ camera (ptzCameraText.ts)
+  ptzCamera: ptzCameraEn,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasEn,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEn,
 

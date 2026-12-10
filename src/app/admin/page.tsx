@@ -60,7 +60,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
-  'subscribers', 'privacy', 'lighting', 'trackMaps', 'siteSettings', 'monitoring', 'aiModels',
+  'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'siteSettings', 'monitoring', 'aiModels',
   'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveVideo', 'userRoles',
   'lapRetention', 'telemetryStorage', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
@@ -187,6 +187,19 @@ export default async function AdminPage({
             </div>
             <Link href="/admin/map-services" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.track3d.mapServices.open}
+            </Link>
+          </div>
+        </AdminSection>
+
+        {/* 3D Camera Manager (src/app/admin/broadcast-cameras/, docs/broadcast-cameras.md): Live Racing's 3D cameras */}
+        <AdminSection section="broadcastCameras">
+          <div className="bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.broadcastCameras.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.broadcastCameras.adminLinkHint}</p>
+            </div>
+            <Link href="/admin/broadcast-cameras" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.broadcastCameras.open}
             </Link>
           </div>
         </AdminSection>

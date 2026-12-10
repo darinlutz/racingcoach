@@ -10,6 +10,7 @@ import {
   type LightingState,
   type LightingUpdate,
 } from './events.ts';
+import { defaultCameraState, type CameraCommand, type CameraState } from '../ptz/cameraModel.ts';
 
 // Each driver's lighting state and recent events, in this server's memory (events.ts has the contract). Like Live
 // Racing's live state, which feeds it, this assumes one server instance: the event stream must be served by the
@@ -30,6 +31,8 @@ type DriverLighting = {
   liveAt: number | null;
   // The Admin page's Test Lab: a simulated state that never touches the live one
   test: LightingState | null;
+  // The PTZ camera's shot (src/lib/ptz/cameraModel.ts): Sim until a button is pressed; lost on a restart, like the rest
+  camera: CameraState;
   history: LightingEvent[];
   listeners: Set<Listener>;
 };
@@ -54,7 +57,7 @@ export const bus: LightingBus = {
 function driver(userId: number): DriverLighting {
   let entry = hub.drivers.get(userId);
   if (!entry) {
-    entry = { sequence: 0, live: null, liveAt: null, test: null, history: [], listeners: new Set() };
+    entry = { sequence: 0, live: null, liveAt: null, test: null, camera: defaultCameraState(Date.now()), history: [], listeners: new Set() };
     hub.drivers.set(userId, entry);
   }
   return entry;
@@ -112,6 +115,25 @@ export function emitTestEvent(userId: number, draft: EventDraft, now = Date.now(
   emit(userId, [draft], 'test', entry.test ?? base, now);
 }
 
+// The PTZ camera's shot picked on the Live Racing page (POST /api/admin/ptz)
+export function setCameraState(userId: number, state: CameraState, now = Date.now()): void {
+  const entry = driver(userId);
+  entry.camera = state;
+  emit(userId, [{ eventType: 'camera.changed', data: { ...state } }], 'control', entry.live, now);
+}
+
+export function cameraState(userId: number): CameraState {
+  return driver(userId).camera;
+}
+
+// How long a camera test command may wait for an agent that's reconnecting
+export const CAMERA_COMMAND_TTL_MS = 10_000;
+
+// The Admin page's camera test: recall or store a preset, or go home
+export function emitCameraCommand(userId: number, command: CameraCommand, now = Date.now()): void {
+  emit(userId, [{ eventType: 'camera.command', data: { command, expiresAtMs: now + CAMERA_COMMAND_TTL_MS } }], 'control', driver(userId).live, now);
+}
+
 export type LightingSnapshot = {
   schemaVersion: typeof LIGHTING_SCHEMA_VERSION;
   epoch: string;
@@ -120,6 +142,7 @@ export type LightingSnapshot = {
   // null while the driver's collector isn't sending
   live: (LightingState & { telemetryAgeMs: number; fresh: boolean }) | null;
   test: LightingState | null;
+  camera: CameraState;
 };
 
 export function lightingSnapshot(userId: number, now = Date.now()): LightingSnapshot {
@@ -132,6 +155,7 @@ export function lightingSnapshot(userId: number, now = Date.now()): LightingSnap
     serverTimeUtc: new Date(now).toISOString(),
     live: entry.live && ageMs !== null ? { ...entry.live, telemetryAgeMs: ageMs, fresh: telemetryFresh(ageMs) } : null,
     test: entry.test,
+    camera: entry.camera,
   };
 }
 

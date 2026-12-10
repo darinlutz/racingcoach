@@ -65,6 +65,10 @@ Run it in the foreground instead (stop the LaunchAgent first): `racingcoach-ligh
 
 ## Stream Deck
 
+The RacingCoach Lighting plugin is the way to go, on this Mac and on the sim PC: `npm run streamdeck:build`, then
+double-click the plugin and the profile it makes. On the PC, pair it with `racingcoach-lighting deck pair`. All of it is
+in `docs/lighting/STREAM_DECK.md`, The plugin. The button apps below still work on the Mac:
+
 ```bash
 racingcoach-lighting streamdeck install
 ```
@@ -89,6 +93,7 @@ racingcoach-lighting all-off | all-on
 racingcoach-lighting restore baseline|defaults
 racingcoach-lighting status --notify
 racingcoach-lighting streamdeck list|install|uninstall
+racingcoach-lighting deck pair | deck list | deck remove <id>   Stream Decks on other computers (the plugin)
 ```
 
 `--notify` on any command also shows its answer as a macOS notification.

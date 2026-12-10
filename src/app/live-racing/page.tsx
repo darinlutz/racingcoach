@@ -6,6 +6,7 @@ import 'flag-icons/css/flag-icons.min.css';
 import LiveRacing from '@/components/LiveRacing';
 import LiveRacingWatchers from '@/components/LiveRacingWatchers';
 import { readEngineBedConfig } from '@/lib/engineAudioAssets';
+import { canUseLighting } from '@/lib/lighting/devices';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { withReturnTo } from '@/lib/returnTo';
 import { canUseVoiceAi } from '@/lib/roles';
@@ -14,7 +15,7 @@ import { getEnableAiFeatures } from '@/lib/siteSettings';
 
 // The nav bar's Live Racing page: the drivers running the telemetry collector right now whom the user may watch
 // (src/lib/liveRacing.ts), as dots going round each track's map, and who may watch the user. Signed-in users only.
-// Watch on a TV leads to the TV Link page, which pairs a TV for TV Broadcast Mode (src/app/tv/).
+// Admins get the PTZ camera's buttons over the OBS video (docs/lighting/PTZ_CAMERA.md). Watch on a TV leads to the TV Link page, which pairs a TV for TV Broadcast Mode (src/app/tv/).
 export default async function LiveRacingPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/live-racing'));
@@ -37,7 +38,7 @@ export default async function LiveRacingPage() {
             </Link>
           </p>
         </div>
-        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} />
+        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
         <LiveRacingWatchers />
       </div>
     </section>

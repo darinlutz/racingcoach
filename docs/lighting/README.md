@@ -170,6 +170,11 @@ the agent and the Admin page's Stream Deck tab. Phase 11 added these commands:
 - Toggling tests, and flag tests (`POST /test/event`; a flag shows only through an enabled rule).
 - `--notify` (macOS notifications; failures from a key always notify).
 
+## PTZ camera
+
+The agent also moves the sim room's PTZ camera from the Live Racing page's Sim / Driver / Wheel / Auto buttons and
+Lighting Control's PTZ Camera tab, through `camera.*` events on the same stream: PTZ_CAMERA.md.
+
 ## Not done yet
 
 - Controller discovery and connection tests run from the Mac's CLI (`controller-test`), not the Admin page.

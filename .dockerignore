@@ -13,5 +13,7 @@ discord-proxy
 collector
 # The Mac lighting agent (docs/lighting/): runs on the owner's Mac, not the website
 lighting-agent
+# The Stream Deck plugin for the lighting agent (docs/lighting/STREAM_DECK.md): built on a computer, not the website
+streamdeck-plugin
 # The Mac's Open WebUI files (docs/AI_LAB_SETUP.md): not part of the website
 local-ai/openwebui

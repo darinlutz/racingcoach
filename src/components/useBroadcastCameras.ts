@@ -11,13 +11,13 @@ import type { CameraSet } from '@/lib/broadcastCameras/cameraRules';
 // then uses its built-in cameras, as before the manager.
 const REFRESH_MS = 60_000;
 
-export function useBroadcastCameras(trackKey: string | null | undefined): CameraSet | null {
+export function useBroadcastCameras(trackKey: string | null | undefined, endpoint = '/api/live/cameras'): CameraSet | null {
   const [cameras, setCameras] = useState<{ key: string; set: CameraSet | null } | null>(null);
   useEffect(() => {
     if (!trackKey) return;
     let live = true;
     const load = () =>
-      fetch(`/api/live/cameras?key=${encodeURIComponent(trackKey)}`)
+      fetch(`${endpoint}?key=${encodeURIComponent(trackKey)}`)
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => {
           if (!live || !data) return;
@@ -34,6 +34,6 @@ export function useBroadcastCameras(trackKey: string | null | undefined): Camera
       live = false;
       window.clearInterval(timer);
     };
-  }, [trackKey]);
+  }, [trackKey, endpoint]);
   return cameras && cameras.key === trackKey ? cameras.set : null;
 }

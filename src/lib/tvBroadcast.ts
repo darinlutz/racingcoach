@@ -71,6 +71,9 @@ export type TvMapCar = {
   moving: boolean;
   highlight: boolean;
   fieldCar?: boolean;
+  leader?: boolean;
+  carName?: string | null;
+  carKey?: string | null;
   dim?: boolean;
 };
 
@@ -242,11 +245,15 @@ const sameTrack = (a: LiveDriver, b: LiveDriver) =>
 
 // The map's dots: every watched driver on the followed driver's track, then the other cars in the followed driver's
 // session (not the watched drivers' own, drawn already), as the Live Racing page draws them
-function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number, string>, carColors: Map<number, string>): TvMapCar[] {
+function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: LiveDriver[], colors: Map<number, string>, carColors: Map<number, string>): TvMapCar[] {
   const here = drivers.filter((d) => sameTrack(d, focused));
+  const field = focused.field;
   const cars: TvMapCar[] = here.map((d) => ({
     id: `driver:${d.userId}`,
     label: d.driver,
+    carName: d.car,
+    carKey: d.field?.cars.find((car) => car.idx === d.field?.myCarIdx)?.details?.carPath,
+    leader: leaderIdx != null && d.field?.myCarIdx === leaderIdx && (d === focused || (!!field?.subSessionId && d.field.subSessionId === field.subSessionId)),
     color: colors.get(d.userId) ?? TV_COLORS[0],
     pct: d.onTrack && !d.offline && d.pct != null ? d.pct : null,
     speed: d.speed ?? 0,
@@ -255,7 +262,6 @@ function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number,
     highlight: d.userId === focused.userId,
     dim: !!d.onPitRoad,
   }));
-  const field = focused.field;
   if (field && !focused.offline) {
     const ours = new Set(
       here
@@ -267,6 +273,9 @@ function mapCars(focused: LiveDriver, drivers: LiveDriver[], colors: Map<number,
       cars.push({
         id: `car:${field.subSessionId}:${car.idx}`,
         label: car.details.number ?? '',
+        carName: car.details.car,
+        carKey: car.details.carPath,
+        leader: car.idx === leaderIdx,
         color: carColors.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
         pct: car.pct ?? null,
         speed: 0,
@@ -386,7 +395,7 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
         .filter((e) => e.event.type !== 'battle' || e.event.phase === 'start' || e.event.phase === 'veryClose')
         .slice(-TV_EVENTS)
         .reverse(),
-      mapCars: mapCars(focused, drivers, colors, carColors),
+      mapCars: mapCars(board?.rows[0]?.idx, focused, drivers, colors, carColors),
       inputs: recentInputs(focused.inputs),
       inputsAgeMs: focused.ageMs,
       director,

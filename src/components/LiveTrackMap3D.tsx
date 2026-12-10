@@ -162,6 +162,7 @@ export default function LiveTrackMap3D({
   followId,
   leaderId = null,
   trackKey = null,
+  tvBroadcast = false,
 }: {
   // The exact outline's [lat, lon] points (point i at LapDistPct i / points.length), and their altitudes (m) when known
   outline: LatLon[];
@@ -177,6 +178,7 @@ export default function LiveTrackMap3D({
   leaderId?: string | null;
   // iRacing's track key, whose broadcast cameras come from the 3D Camera Manager (null: the built-in cameras)
   trackKey?: string | null;
+  tvBroadcast?: boolean;
 }) {
   const { t: dictionary, fmt } = useLanguage();
   const t = dictionary.liveRacing.map3d;
@@ -205,7 +207,7 @@ export default function LiveTrackMap3D({
   // Overview's camera (null: the whole track, or where the viewer moved it), and the glide to it: the view it started
   // from, the view it goes to and how far along it is (0-1), keyed by the camera view it's going to, so a new one
   // starts a new glide from wherever the last one had got to
-  const [camera, setCamera] = useState<CameraMode | null>(null);
+  const [camera, setCamera] = useState<CameraMode | null>(tvBroadcast ? 'auto' : null);
   const [glide, setGlide] = useState<{ key: string; from: CameraViewState; to: CameraViewState; t: number } | null>(null);
   const glideKey = glide?.key ?? null;
   useEffect(() => {
@@ -222,7 +224,7 @@ export default function LiveTrackMap3D({
   }, [glideKey]);
   // The broadcast cameras as loaded (seen), the ones in use (active), and the shot that was on air when the loaded ones
   // arrived: new cameras are taken when the shot changes (or at once with no camera on air), never in mid-shot
-  const loadedCameras = useBroadcastCameras(trackKey);
+  const loadedCameras = useBroadcastCameras(trackKey, tvBroadcast ? '/api/tv/cameras' : '/api/live/cameras');
   const [cameraSets, setCameraSets] = useState<{ seen: CameraSet | null; active: CameraSet | null; arrivedOn: string | null }>({
     seen: null,
     active: null,
@@ -431,7 +433,7 @@ export default function LiveTrackMap3D({
           height={size.height}
           layers={layers}
           viewState={viewState}
-          controller={{ dragRotate: true, touchRotate: true }}
+          controller={tvBroadcast ? false : { dragRotate: true, touchRotate: true }}
           onViewStateChange={({ viewState: next, interactionState }) => {
             const byHand = interactionState.isDragging || interactionState.isZooming || interactionState.isRotating || interactionState.isPanning;
             // Moving the view by hand leaves Follow and the cameras
@@ -454,7 +456,7 @@ export default function LiveTrackMap3D({
       )}
       {failed && <p className="absolute inset-x-4 top-4 rounded-md bg-black/70 px-3 py-2 text-sm text-white">{t.failed}</p>}
 
-      {!following && (
+      {!tvBroadcast && !following && (
         <div
           role="group"
           aria-label={t.cameras}
@@ -500,7 +502,7 @@ export default function LiveTrackMap3D({
         </div>
       )}
 
-      <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 shadow">
+      {!tvBroadcast && <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg border border-border bg-card/90 p-1 shadow">
         <button
           type="button"
           aria-pressed={!following}
@@ -542,7 +544,7 @@ export default function LiveTrackMap3D({
             ))}
           </select>
         )}
-      </div>
+      </div>}
 
       <p className="absolute bottom-0 left-0 max-w-[80%] px-1.5 py-0.5 text-[10px] text-white/85 bg-black/45 rounded-tr pointer-events-none">
         {[

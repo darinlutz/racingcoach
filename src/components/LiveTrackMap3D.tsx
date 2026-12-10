@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DeckGL from '@deck.gl/react';
-import { LinearInterpolator, TRANSITION_EVENTS, WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
+import { WebMercatorViewport, type MapViewState, type PickingInfo } from '@deck.gl/core';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { ScenegraphLayer, SimpleMeshLayer } from '@deck.gl/mesh-layers';
 
@@ -83,28 +83,26 @@ type CameraMode = 'auto' | number;
 // How the view glides to a camera's quarter (ms)
 const CAMERA_GLIDE_MS = 2400;
 // Going to one of Cam 1-4, the camera glides from where it stood to the camera's place (glideCamera): no flying up and
-// back down between cameras
-class GlideInterpolator extends LinearInterpolator {
-  constructor(
-    private geometry: OutlineGeometry,
-    private viewHeight: number
-  ) {
-    super({ transitionProps: { compare: ['longitude', 'latitude', 'zoom', 'bearing', 'pitch', 'position', 'fovy'], required: ['longitude', 'latitude', 'zoom'] } });
-  }
-  interpolateProps(start: Record<string, unknown>, end: Record<string, unknown>, t: number) {
-    const origin = this.geometry.origin;
-    const pose = (v: Record<string, unknown>): CameraPose => ({
-      center: toLocal(origin, [v.latitude as number, v.longitude as number]),
-      bearing: (v.bearing as number) ?? 0,
-      zoom: v.zoom as number,
-      pitch: (v.pitch as number) ?? 0,
-      height: ((v.position as number[] | undefined) ?? [0, 0, 0])[2] ?? 0,
-      fovy: typeof v.fovy === 'number' ? v.fovy : DEFAULT_FOVY,
-    });
-    const p = glideCamera(this.geometry, pose(start), pose(end), t, this.viewHeight);
-    const [longitude, latitude] = toLngLat(origin, p.center);
-    return { longitude, latitude, zoom: p.zoom, bearing: p.bearing, pitch: p.pitch, position: [0, 0, p.height], fovy: p.fovy };
-  }
+// back down between cameras. The glide runs on its own clock (the component's), not as deck.gl's view state
+// transition: in a live race the map re-renders every frame as the cars move, and deck.gl cancels its transition
+// whenever a re-render hands it a step of the glide a frame behind its own, leaving the camera stuck where it began
+function glideView(geometry: OutlineGeometry, from: CameraViewState, to: CameraViewState, t: number, viewHeight: number): CameraViewState {
+  const origin = geometry.origin;
+  const pose = (v: CameraViewState): CameraPose => ({
+    center: toLocal(origin, [v.latitude, v.longitude]),
+    bearing: v.bearing ?? 0,
+    zoom: v.zoom,
+    pitch: v.pitch ?? 0,
+    height: (v.position ?? [0, 0, 0])[2] ?? 0,
+    fovy: typeof v.fovy === 'number' ? v.fovy : DEFAULT_FOVY,
+  });
+  const a = pose(from);
+  const b = pose(to);
+  // The short way round
+  b.bearing = a.bearing + ((((b.bearing - a.bearing) % 360) + 540) % 360) - 180;
+  const p = glideCamera(geometry, a, b, t, viewHeight);
+  const [longitude, latitude] = toLngLat(origin, p.center);
+  return { ...to, longitude, latitude, zoom: p.zoom, bearing: p.bearing, pitch: p.pitch, position: [0, 0, p.height], fovy: p.fovy };
 }
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const FOLLOW = { pitch: 68, zoom: 18.6 };
@@ -204,10 +202,24 @@ export default function LiveTrackMap3D({
   const [saved, setSaved] = useState<{ view: MapViewState; outline: LatLon[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [heightScale, setHeightScale] = useState(DEFAULT_HEIGHT_SCALE);
-  // Overview's camera (null: the whole track, or where the viewer moved it), and the view part way through gliding to
-  // it, as deck.gl reports it (keyed by the camera view it's going to, so a new one starts a new glide)
+  // Overview's camera (null: the whole track, or where the viewer moved it), and the glide to it: the view it started
+  // from, the view it goes to and how far along it is (0-1), keyed by the camera view it's going to, so a new one
+  // starts a new glide from wherever the last one had got to
   const [camera, setCamera] = useState<CameraMode | null>(null);
-  const [glide, setGlide] = useState<{ key: string; view: CameraViewState } | null>(null);
+  const [glide, setGlide] = useState<{ key: string; from: CameraViewState; to: CameraViewState; t: number } | null>(null);
+  const glideKey = glide?.key ?? null;
+  useEffect(() => {
+    if (glideKey === null) return;
+    const start = performance.now();
+    let id = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / CAMERA_GLIDE_MS));
+      setGlide((g) => (g && g.key === glideKey && g.t !== t ? { ...g, t } : g));
+      if (t < 1) id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [glideKey]);
   // The broadcast cameras as loaded (seen), the ones in use (active), and the shot that was on air when the loaded ones
   // arrived: new cameras are taken when the shot changes (or at once with no camera on air), never in mid-shot
   const loadedCameras = useBroadcastCameras(trackKey);
@@ -293,22 +305,21 @@ export default function LiveTrackMap3D({
     const [longitude, latitude] = toLngLat(origin, cam.center);
     return limited({ longitude, latitude, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, position: [0, 0, cam.height], fovy: cam.fovy });
   };
-  // A new camera view glides there (deck.gl's transition, whose steps come back through onViewStateChange as glide)
+  const viewHeight = size?.height || 600;
+  const freeView = (): CameraViewState => (saved && saved.outline === outline ? saved.view : overview());
+  // Where a glide has got to
+  const glideAt = (g: NonNullable<typeof glide>): CameraViewState =>
+    g.t >= 1 ? g.to : limited(glideView(geometry, g.from, g.to, easeInOut(g.t), viewHeight));
+  // A new camera view glides there from what's on screen: part way through another glide, or the free view
+  const target = !following && cameraKey !== null ? cameraView(cameraQuarter!) : null;
+  if (target && cameraKey !== null && glide?.key !== cameraKey) {
+    setGlide({ key: cameraKey, from: glide ? glideAt(glide) : freeView(), to: target, t: 0 });
+  }
   const viewState: CameraViewState = following
     ? chase(followed)
-    : cameraKey !== null
-      ? glide?.key === cameraKey
-        ? glide.view
-        : {
-            ...cameraView(cameraQuarter!),
-            transitionDuration: CAMERA_GLIDE_MS,
-            transitionInterpolator: new GlideInterpolator(geometry, size?.height || 600),
-            transitionEasing: easeInOut,
-            transitionInterruption: TRANSITION_EVENTS.BREAK,
-          }
-      : saved && saved.outline === outline
-        ? saved.view
-        : overview();
+    : target && glide
+      ? glideAt(glide)
+      : freeView();
   const scale = carScaleAt(viewState.zoom, viewState.latitude) * (following ? FOLLOW_CAR_SCALE : 1);
 
   const modelled = new Map<string, Placed[]>();
@@ -407,7 +418,13 @@ export default function LiveTrackMap3D({
   const pressedClass = 'bg-primary/15 text-primary hover:text-primary';
 
   return (
-    <div className="relative w-full h-full bg-slate-800 touch-none" ref={boxRef} data-testid="live-map-3d">
+    <div
+      className="relative w-full h-full bg-slate-800 touch-none"
+      ref={boxRef}
+      data-testid="live-map-3d"
+      // Where the camera is looking, for the browser tests
+      data-view={`${viewState.longitude.toFixed(5)},${viewState.latitude.toFixed(5)},${viewState.zoom.toFixed(2)},${Math.round(viewState.bearing ?? 0)},${Math.round(viewState.pitch ?? 0)}`}
+    >
       {size && (
         <DeckGL
           width={size.width}
@@ -417,18 +434,17 @@ export default function LiveTrackMap3D({
           controller={{ dragRotate: true, touchRotate: true }}
           onViewStateChange={({ viewState: next, interactionState }) => {
             const byHand = interactionState.isDragging || interactionState.isZooming || interactionState.isRotating || interactionState.isPanning;
-            // A step of the glide to a camera's view
-            if (interactionState.inTransition && !byHand) {
-              if (cameraKey !== null) setGlide({ key: cameraKey, view: limited(next as CameraViewState) });
-              return;
-            }
             // Moving the view by hand leaves Follow and the cameras
             if (byHand) {
               setFollow(false);
               setCamera(null);
               setGlide(null);
+            } else if (target) {
+              // The camera's view is the component's own (deck.gl's controller only echoes it back)
+              return;
             }
-            setSaved({ view: { ...(next as MapViewState), ...VIEW_LIMITS }, outline });
+            // deck.gl's controller drops the field of view: the view keeps the one it had
+            setSaved({ view: { ...(next as MapViewState), ...VIEW_LIMITS, fovy: viewState.fovy } as CameraViewState, outline });
           }}
           getTooltip={({ object }: PickingInfo<Placed>) =>
             object && 'car' in object ? { text: object.car.title ?? object.car.label } : null
@@ -454,7 +470,6 @@ export default function LiveTrackMap3D({
               data-track="liveRacing.map3d.autoSwitch"
               onClick={() => {
                 setCamera(camera === 'auto' ? null : 'auto');
-                setGlide(null);
               }}
             >
               {t.autoSwitch}
@@ -475,7 +490,6 @@ export default function LiveTrackMap3D({
                   onClick={() => {
                     setFollow(false);
                     setCamera(picked ? null : quarter);
-                    setGlide(null);
                   }}
                 >
                   {fmt(t.camera, { n: quarter + 1 })}

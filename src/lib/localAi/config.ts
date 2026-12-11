@@ -41,6 +41,13 @@ export const LOCAL_MODELS = {
     approxMemoryGb: 5.2,
     requestExtras: { reasoning_effort: 'none' }, // else Qwen3 thinks first, spending the output cap and seconds on text the gateway strips
   },
+  'qwen4-uncensored:35b': {
+    label: 'Qwen4 35B A3B Uncensored',
+    contextTokens: 16_384,
+    license: 'Apache-2.0',
+    approxMemoryGb: 45,
+    requestExtras: {},
+  },
 } as const satisfies Record<string, LocalModelInfo>;
 
 export type LocalModelId = keyof typeof LOCAL_MODELS;

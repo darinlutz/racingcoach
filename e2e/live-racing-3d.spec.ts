@@ -84,6 +84,8 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
     })
   );
 
+  await page.route(/\/api\/live\/cameras/, (route) => route.fulfill({ json: { cameras: null } }));
+
   await page.goto('/live-racing');
   const picker = page.getByTestId('map-view-picker');
   await expect(picker).toBeVisible({ timeout: 30_000 });
@@ -103,6 +105,7 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   // Overview's cameras: from the circuit's middle, each looks out at a quarter of the lap; Auto Switch picks the leader's (P1 is at 10%: Cam 1)
   const cameras = map.getByTestId('live-map-3d-cameras');
   await expect(cameras).toBeVisible();
+  await expect(cameras.getByRole('button', { name: 'Auto Switch' })).toHaveAttribute('aria-pressed', 'false');
   // The camera really moves there and stays (the map re-renders every frame as the cars go round, which once cancelled
   // the glide and left the view where it was)
   const view = () => map.getAttribute('data-view');
@@ -137,6 +140,32 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
 
   await page.reload();
   await expect(page.getByTestId('live-map-3d').locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+  // One custom camera is enough to start Auto on a new visit.
+  await page.route(/\/api\/live\/cameras/, (route) => route.fulfill({ json: { cameras: {
+    revision: 'custom-1', defaults: null,
+    custom: [{ lat: CENTER[0], lon: CENTER[1], altitudeM: 100, headingDeg: 0, tiltDeg: 45, fovDeg: 60 }, null, null, null],
+  } } }));
+  await page.reload();
+  await expect(page.getByTestId('live-map-3d-cameras').getByRole('button', { name: 'Auto Switch' }))
+    .toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+  await page.getByTestId('map-view-picker').getByRole('radio', { name: 'Circle' }).click();
+  const circle = page.locator('svg').filter({ has: page.locator('text', { hasText: /^VER$/ }) });
+  await expect(circle.locator('text', { hasText: /^VER$/ })).toBeVisible();
+  await expect(circle.locator('circle[stroke="#ef4444"]')).toBeVisible();
+
+  // The public Tracks tab offers the same four views without the editing controls.
+  await page.route(/\/api\/tracks$/, (route) => route.fulfill({ json: {
+    tracks: [{ id: 1, key: 'testring', name: 'Test Ring', category: 'Road Course', areas: [] },
+      { id: 2, key: 'default', name: 'Default Track', category: 'Road Course', areas: [] }],
+    calibrated3d: [1], customCameraTracks: [1],
+  } }));
+  await page.goto('/cars-tracks?tab=tracks');
+  await expect(page.getByRole('button', { name: 'View 3D Track' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'View 3D Track' }).click();
+  await expect(page.getByTestId('camera-quad-preview').locator('canvas')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('camera-quad-preview').getByRole('button')).toHaveCount(4);
+  await page.getByRole('region', { name: 'Test Ring - View 3D Track' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('camera-quad-preview')).toHaveCount(0);
   expect(errors).toEqual([]);
   await context.close();
 });

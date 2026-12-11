@@ -1,5 +1,6 @@
 'use client';
 
+import { driverMapLabel } from '@/lib/driverMapLabel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DriverCarStatus from '@/components/DriverCarStatus';
 import PitLimiterIndicator from '@/components/PitLimiterIndicator';
@@ -677,7 +678,9 @@ export default function LiveRacing({
         const sessions = sessionFields(group);
         const cars: MapCar[] = group.map((d) => ({
           id: `driver:${d.userId}`,
-          label: d.isMe ? t.liveRacing.you : d.driver,
+          label: driverMapLabel(d.driver, d.isMe),
+          circleLabel: driverMapLabel(d.driver, true),
+          title: d.driver,
           color: colors.get(d.userId) ?? COLORS[0],
           pct: d.onTrack && !d.offline && d.pct != null ? d.pct : null,
           speed: d.speed ?? 0,
@@ -710,7 +713,8 @@ export default function LiveRacing({
             if (ours.has(car.idx) || !car.details) continue;
             cars.push({
               id: `car:${session.key}:${car.idx}`,
-              label: car.details.number ?? '',
+              label: driverMapLabel(car.details.name),
+              circleLabel: driverMapLabel(car.details.name, true),
               color: carColors?.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
               pct: car.pct ?? null,
               speed: 0,

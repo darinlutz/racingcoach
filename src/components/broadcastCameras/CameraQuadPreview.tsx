@@ -29,6 +29,7 @@ export default function CameraQuadPreview({
   selected,
   onSelect,
   onError,
+  readOnly = false,
 }: {
   geometry: OutlineGeometry;
   tiles: ImageryTile[];
@@ -36,8 +37,9 @@ export default function CameraQuadPreview({
   areas: SceneArea[];
   heightScale: number;
   cameras: QuadCamera[];
-  selected: CameraNumber;
-  onSelect: (n: CameraNumber) => void;
+  readOnly?: boolean;
+  selected?: CameraNumber;
+  onSelect?: (n: CameraNumber) => void;
   onError: () => void;
 }) {
   const { t: dictionary, fmt } = useLanguage();
@@ -82,9 +84,10 @@ export default function CameraQuadPreview({
             <button
               key={c.number}
               type="button"
-              onClick={() => onSelect(c.number)}
+              onClick={() => onSelect?.(c.number)}
+              disabled={readOnly}
               aria-pressed={isSelected}
-              title={t.quadHint}
+              title={readOnly ? undefined : t.quadHint}
               data-track={`broadcastCameras.quad.cam${c.number}`}
               className={`relative text-left outline-none focus-visible:ring-2 focus-visible:ring-primary ${isSelected ? 'ring-2 ring-inset' : 'border border-black/40'}`}
               style={isSelected ? ({ '--tw-ring-color': CAMERA_COLORS[c.number] } as React.CSSProperties) : undefined}
@@ -95,9 +98,9 @@ export default function CameraQuadPreview({
                 <span className="font-normal text-white/80">{t.source[c.source]}</span>
                 {c.dirty && <span className="text-amber-300">{t.unsaved}</span>}
               </span>
-              <span className="absolute bottom-2 left-2 rounded bg-black/65 px-2 py-1 font-mono text-[10px] text-white/90">
+              {!readOnly && <span className="absolute bottom-2 left-2 rounded bg-black/65 px-2 py-1 font-mono text-[10px] text-white/90">
                 {t.altitude} {distanceFromMeters(c.camera.altitude, units).toFixed(1)} {DISTANCE_UNIT[units]} · {t.tilt} {c.camera.tilt.toFixed(1)}° · {t.coverage} {coverage}%
-              </span>
+              </span>}
             </button>
           );
         })}

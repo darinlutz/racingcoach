@@ -1968,6 +1968,7 @@ export const en = {
     none: 'No tracks yet.',
     startEnd: 'Start – End',
     trackType: 'Track Type',
+    view3dTrack: 'View 3D Track',
     calibrated3d: 'Calibrated 3D map',
     noneOfType: 'No {type} tracks yet.',
     // Labels for "Tracks".track_category; a type without one shows as stored

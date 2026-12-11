@@ -19,6 +19,7 @@ export type MapCar = {
   // Unique on the map, e.g. "driver:12" or "car:12345:7"
   id: string;
   label: string;
+  circleLabel?: string;
   color: string;
   // LapDistPct (0-1) and speed (m/s) at sampledAt (performance.now() time); null pct: not on track
   pct: number | null;
@@ -29,7 +30,7 @@ export type MapCar = {
   sampledAt: number;
   moving: boolean;
   highlight: boolean;
-  // Another car in the session: drawn smaller, under the RacingCoach.app drivers, labeled with its car number
+  // Another car in the session: drawn smaller, under the RacingCoach.app drivers, labeled with its driver's surname
   fieldCar?: boolean;
   // Shown on hover
   title?: string;
@@ -282,19 +283,19 @@ export default function LiveTrackMap({
                 {car.title && <title>{car.title}</title>}
                 <circle cx={x} cy={-y} r={s * 0.014 * dotScale} fill={car.color} stroke="black" strokeOpacity={0.6} strokeWidth={1}
                   vectorEffect="non-scaling-stroke" />
-                <text x={x} y={-y} dy={s * 0.0065 * dotScale} fontSize={s * 0.017 * dotScale} fontWeight={700} textAnchor="middle"
+                <text x={x} y={-y} dy={s * 0.0065 * dotScale} fontSize={s * 0.012 * dotScale} fontWeight={700} textAnchor="middle"
                   fill={textOn(car.color)}>
-                  {car.label}
+                  {circle ? car.circleLabel ?? car.label : car.label}
                 </text>
               </g>
             ) : (
               <g key={car.id} opacity={car.dim ? 0.6 : 1}>
                 {car.title && <title>{car.title}</title>}
-                <circle cx={x} cy={-y} r={s * (car.highlight ? 0.022 : 0.018) * dotScale} fill={car.color} stroke="white" strokeWidth={2}
+                <circle cx={x} cy={-y} r={s * (car.highlight ? 0.022 : 0.018) * dotScale} fill={car.color} stroke={car.highlight ? "#ef4444" : "white"} strokeWidth={2}
                   vectorEffect="non-scaling-stroke" />
-                <text x={x} y={-y} dx={s * ((car.highlight ? 0.022 : 0.018) * dotScale + 0.01)} dy={s * 0.01} fontSize={s * 0.032} fontWeight={600} className="fill-foreground stroke-background"
+                <text x={x} y={-y} dx={circle ? 0 : s * ((car.highlight ? 0.022 : 0.018) * dotScale + 0.01)} dy={s * 0.01} textAnchor={circle ? "middle" : undefined} fontSize={s * 0.032} fontWeight={600} className="fill-foreground stroke-background"
                   strokeWidth={s * 0.006} paintOrder="stroke">
-                  {car.label}
+                  {circle ? car.circleLabel ?? car.label : car.label}
                 </text>
               </g>
             )

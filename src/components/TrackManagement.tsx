@@ -2,11 +2,15 @@
 
 import { Fragment, useEffect, useState, type FocusEvent, type MouseEvent } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+
 import { useLanguage } from '@/components/LanguageProvider';
 import TrackSatellite, { SATELLITE_HEIGHT, SATELLITE_WIDTH } from '@/components/TrackSatellite';
 import { fmt } from '@/lib/i18n/languages';
 import { DEFAULT_TRACK_CATEGORY, trackCategoriesOf } from '@/lib/trackCategories';
 import type { TrackData } from '@/lib/tracks';
+
+const TrackCameraPreview = dynamic(() => import('@/components/TrackCameraPreview'), { ssr: false });
 
 // Track Data's tracks and focus areas, the same for every user. Read only. The Track Type radio buttons
 // ("Tracks".track_category, Road Course by default) pick which tracks are listed.
@@ -18,6 +22,8 @@ export default function TrackManagement() {
   const [signedOut, setSignedOut] = useState(false);
   const [message, setMessage] = useState('');
   const [calibrated3d, setCalibrated3d] = useState<Set<number>>(new Set());
+  const [customCameraTracks, setCustomCameraTracks] = useState<Set<number>>(new Set());
+  const [previewTrack, setPreviewTrack] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [category, setCategory] = useState(DEFAULT_TRACK_CATEGORY);
   // The track whose name is hovered (or focused), and where its satellite picture goes. Fixed to the window, as
@@ -57,6 +63,7 @@ export default function TrackManagement() {
         if (data.error) throw new Error(data.error);
         setTracks(data.tracks ?? []);
         setCalibrated3d(new Set<number>(data.calibrated3d ?? []));
+        setCustomCameraTracks(new Set<number>(data.customCameraTracks ?? []));
       })
       .catch(() => setMessage(t.failedLoad))
       .finally(() => setLoaded(true));
@@ -103,6 +110,7 @@ export default function TrackManagement() {
                     onChange={() => {
                       setCategory(value);
                       setExpanded(null);
+                      setPreviewTrack(null);
                     }}
                     data-track={`track-type-${value}`}
                     className="h-4 w-4 accent-primary"
@@ -150,6 +158,13 @@ export default function TrackManagement() {
                               3D
                             </span>
                           )}
+                          {customCameraTracks.has(track.id) && (
+                            <button type="button" className="ml-3 text-xs font-semibold text-yellow-600 hover:underline"
+                              aria-expanded={previewTrack === track.id} aria-controls={`track-cameras-${track.id}`}
+                              onClick={() => { hidePicture(); setPreviewTrack(previewTrack === track.id ? null : track.id); }}>
+                              {t.view3dTrack}
+                            </button>
+                          )}
                           {track.key !== track.name && <span className="ml-3 text-xs font-normal text-muted-foreground">{track.key}</span>}
                         </th>
                         <td className="px-4 py-3 text-right tabular-nums">
@@ -157,6 +172,20 @@ export default function TrackManagement() {
                         </td>
                       </tr>
 
+                      {previewTrack === track.id && (
+                        <tr>
+                          <td colSpan={2} className="p-4 bg-secondary">
+                            <section id={`track-cameras-${track.id}`} aria-label={`${track.name} - ${t.view3dTrack}`}>
+                              <div className="mb-3 flex max-w-2xl items-center justify-between gap-4">
+                                <span className="font-semibold">{track.name}</span>
+                                <button type="button" className="rounded border border-border px-3 py-1 hover:bg-card"
+                                  onClick={() => setPreviewTrack(null)}>{dictionary.common.close}</button>
+                              </div>
+                              <TrackCameraPreview key={track.id} trackKey={track.key} />
+                            </section>
+                          </td>
+                        </tr>
+                      )}
                       {/* Focus areas for this track */}
                       {expanded === track.id && (
                         <tr>

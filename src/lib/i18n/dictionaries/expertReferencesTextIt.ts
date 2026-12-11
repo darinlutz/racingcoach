@@ -261,7 +261,9 @@ export const expertReferencesIt: ExpertReferencesText = {
     checksTitle: 'Convalida',
     conditionsTitle: 'Condizioni',
     conditionsHelp:
-      'Il meteo di VRS per questo giro non è ancora stato trovato nelle sue risposte, quindi non viene compilato nulla per te. Inserisci ciò che sai e indica da dove proviene. Il meteo reale non è mai quello del simulatore.',
+      'Un giro importato con l’estensione del browser riceve le sue condizioni da VRS: le impostazioni meteo della sessione e le temperature e il carburante del giro stesso, ciascuno con la sua provenienza. Controllale e completa ciò che VRS non fornisce (utilizzo della pista, bagnato, pneumatici). Per un file, inserisci ciò che sai. Il meteo reale non è mai quello del simulatore.',
+    conditionsFromVrs: 'Compilato dai dati VRS di questo giro: le impostazioni meteo della sessione e le temperature e il carburante del giro stesso. Controllali prima di importare.',
+    conditionsFromVrsMissing: 'Non è stato possibile leggere le condizioni VRS di questo giro, quindi non è stato compilato nulla. Inserisci ciò che sai.',
     zonesTitle: 'Zone di frenata',
     mappingTitle: 'Salva nella libreria',
     mappingHelp: 'Scegli tu l’auto e il circuito: i suggerimenti derivano dalla lunghezza e dalla posizione del giro e non vengono mai applicati al posto tuo.',

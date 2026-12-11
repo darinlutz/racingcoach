@@ -4,8 +4,10 @@
 // What's known about VRS's Driving Analyzer (docs/expert-references.md, "Confirmed VRS findings"): it asks
 // com.VirtualRacingSchool.WebApp.client.DataStoreService.getTelemetryJsonString over GWT RPC, whose request body is
 // pipe-separated tokens with three int parameters, start|end|count: the stretch of the lap (from, to) and the number
-// of samples, followed by the Set of channels asked for (samplingTokens). 0|2147483647|N is the whole lap at N samples. The extension never builds a request of its own: it only
-// changes those three tokens of the request the page itself just sent, and only after the Admin presses Import.
+// of samples, followed by the Set of channels asked for (samplingTokens). 0|2147483647|N is the whole lap at N samples.
+// On Import (and only then) the extension sends two requests: that request with only those three tokens changed, and
+// getLaps for the same session, which vrs-hook.js builds itself (lapsRequest there), whose answer carries the
+// session's weather. VRS approved both for the site owner's use (2026-12-10).
 (function (root) {
   'use strict';
 
@@ -123,6 +125,9 @@
     return found ? found.tokens.slice(0, found.at).concat(['*', '*', '*'], found.tokens.slice(found.at + 3)).join('|') : null;
   }
 
+  // getLaps's answer is about 13 KB for a 16-lap session; far more than any session needs
+  var MAX_LAPS_RESPONSE_CHARS = 2 * 1024 * 1024;
+
   // Math.ceil(lap length / spacing) + 1, or a custom count, never past the ceiling (as requestedSampleCount does)
   function sampleCount(lapLengthM, preset) {
     if (preset && typeof preset === 'object') {
@@ -205,6 +210,7 @@
     telemetryRequest: telemetryRequest,
     withSampling: withSampling,
     requestHead: requestHead,
+    MAX_LAPS_RESPONSE_CHARS: MAX_LAPS_RESPONSE_CHARS,
     sampleCount: sampleCount,
     lapLengthFromResponse: lapLengthFromResponse,
     checkResponse: checkResponse,

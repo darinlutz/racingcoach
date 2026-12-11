@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "RacingCoach VRS Importer",
   "short_name": "RC VRS Import",
-  "version": "0.1.2",
-  "description": "Imports the expert lap open in your own VRS Driving Analyzer into RacingCoach.app's Expert Reference Library, after you press Import.",
+  "version": "0.2.0",
+  "description": "Imports the expert lap open in your own VRS Driving Analyzer, with its session conditions, into RacingCoach.app's Expert Reference Library, after you press Import.",
   "minimum_chrome_version": "111",
   "action": {
     "default_title": "Import this VRS lap to RacingCoach",

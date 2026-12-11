@@ -80,17 +80,22 @@ Other assumptions:
 - The request's `start|end|samples` triplet (`0|2147483647|4000`) is used by the browser extension only, from the Admin's own VRS page; RacingCoach's server never sends requests to VRS.
 - A partial lap (the `1767|2149|200` kind of response) can be stored and analysed, but can't be a Target Lap.
 
-## Weather and session conditions (phase 2: needs captures)
+## Weather and session conditions (phase 2: done for the extension)
 
-No VRS response seen so far ties weather to a lap. Class names (`WeatherInfo`, `TrackState`, `TelemetryPlan`) appear in catalogue responses, but catalogue-level weather may be a plan's default, not the lap's. Until it's found, conditions are entered by hand in the import form, each field with its source (recorded by the simulator, session setting, for this lap, provider default, entered by hand, real-world, unknown); nothing is filled in automatically and real-world weather is labelled as never the simulator's.
+Found on 2026-12-10 in the Driving Analyzer's session page: `DataStoreService.getLaps(Key<Session>)` answers an `ArrayList` of every `Lap` of the session, each with its own `WeatherInfo` and `Lap$TiresData`. The telemetry response itself has no weather. `src/lib/expertReferences/vrsLaps.ts` (pure, no `eval`) reads GWT RPC's object form: the payload backwards, a type index then the fields in the order GWT writes them (by field name), negative numbers for objects read before, 0 for null. The whole answer must be read to its end, or the layout is refused, so a field VRS adds later leaves the conditions empty rather than wrong.
 
-To decode them, these captures are needed (DevTools > Network, the response body only, never cookies or headers):
+Checked against a Watkins Glen session and the values VRS's session page shows for it (Start date & time 2026-06-20 3:15 pm, Air temperature 83.00 °F, Humidity 63 %, Clouds PARTLY_CLOUDY, Fog 0 %, Wind 7.0 mph from W):
 
-1. Every `DataStoreService` request made between opening the Driving Analyzer and the lap's charts appearing, with each request's payload (the `7|0|…` body) and response, for one expert lap.
-2. The same for a second lap of a different session at the same car and track, ideally with visibly different weather, so session-level and lap-level fields can be told apart.
-3. If the Driving Analyzer shows weather or track state anywhere, a screenshot of it next to the capture.
+| Where | Field | Read as |
+|---|---|---|
+| `WeatherInfo` (the same on every lap: the session's settings) | air temperature (°C), CloudCover (enum; ordinal 1 = PARTLY_CLOUDY, the only one seen), fog (0-1), humidity (0-1), the simulated start date and time (`java.util.Date`, shown by VRS as stored, without a time zone), track temperature (°C), wind direction (radians, 4.712 = W), wind speed (m/s) | `sessionLevel`: `airTempC` and `trackTempC` only when the lap has none, `humidityPct`, `sky`, `windDirectionDeg`, `windSpeedMs`, `simulatedDate`, `simulatedTimeOfDay` |
+| `WeatherInfo`, not identified | a Boolean (false), and three objects (null) | not used |
+| `Lap` (changes slightly lap to lap) | air and track temperature (°C), fuel at the lap's start (L; falls about 3.15 L a lap), lap time, sector times, the lap's ID (the telemetry request's Lap key) | `lapSpecific`: `airTempC`, `trackTempC`, `fuelLiters` |
+| `Lap$TiresData` | four `TireData`: two pressures (kPa; the first is the setup's starting pressure), three tread temperatures, three wear values | decoded, not used yet |
 
-With those, the decoder can be extended (`vrsProvider.ts`) to read `WeatherInfo`/`TrackState` and fill conditions with source `recordedSimulator` or `sessionLevel`.
+A lap with no `WeatherInfo` (an out lap) gets nothing. Not in `getLaps`: the session page's Track state (usage), which must come from another request, so `trackUsagePct` and `rubberState` stay for the Admin to enter, with wetness, standing water and tires. Fog has no condition field yet. Car ID and Track ID on the same panel are iRacing's (156, 434).
+
+How it's used: the VRS Importer extension asks `getLaps` for the expert lap's session beside the telemetry (Browser-assisted import below), and the import form fills in that lap's conditions, each with its source, for the Admin to check before Import. A dropped file still has its conditions entered by hand. Tests: `npm run test:expert-references` builds a getLaps answer in VRS's shape; `EXPERT_REFERENCE_LAPS_FIXTURE=<a saved getLaps response> EXPERT_REFERENCE_LAPS_ID=<lap ID>` also checks a real one (never committed).
 
 ## Browser-assisted import (phase 3: done)
 
@@ -98,9 +103,9 @@ VRS approved this for the site owner's use. The Manifest V3 Chrome extension is 
 
 1. The Admin opens the expert lap in their own signed-in Driving Analyzer. The extension's page hook (`vrs-hook.js`, Chrome's MAIN world, `https://app.vrs.racing/*` only; the Driving Analyzer is `https://app.vrs.racing/#/DrivingAnalyzer/…`) notices the page's own `getTelemetryJsonString` request and VRS's answer; from a whole-lap answer it reads the lap's length (the last `offset` value).
 2. The popup shows the lap and the resolution presets (the same as `providers.ts`: `ceil(length / spacing) + 1`, at most `MAX_REQUESTED_SAMPLES`), or a custom count.
-3. **Import to RacingCoach** sends the page's own request once more, from the page, with only its last three integers changed to `0|2147483647|<samples>` (the hook refuses any other body), so VRS's sign-in, limits and refusals apply as always. One request per press, never retried.
-4. The background worker holds the answer for up to 10 minutes (in memory and Chrome's session storage, never on disk) and opens `/admin/expert-references?tab=import&vrsImport=<id>`. The extension's content script there hands it to the page once by `window.postMessage`, which the page takes only from its own window and origin.
-5. The page previews it exactly like a dropped file, as `method: browserExtension` with the requested sample count, so Import History and Diagnostics show requested against returned samples. The Admin picks the car and track and imports as before.
+3. **Import to RacingCoach** sends the page's own request once more, from the page, with only its last three integers changed to `0|2147483647|<samples>` (the hook refuses any other body), so VRS's sign-in, limits and refusals apply as always. Then `getLaps` for the same session (from 0.2.0; VRS approved it on 2026-12-10), which the hook builds itself from the request it saw (`lapsRequest` in `vrs-hook.js`: the session page's own payload shape, the same module, strong name and key types; in the hook itself, as Chrome injects a file once per page, so a file listed for both worlds runs in only one), never from a message. Two requests per press, never retried; when `getLaps` fails, the lap is imported without conditions.
+4. The background worker holds the answers (the lap's, and `getLaps`'s with the lap's ID) for up to 10 minutes (in memory and Chrome's session storage, never on disk) and opens `/admin/expert-references?tab=import&vrsImport=<id>`. The extension's content script there hands it to the page once by `window.postMessage`, which the page takes only from its own window and origin.
+5. The page previews it exactly like a dropped file, as `method: browserExtension` with the requested sample count, so Import History and Diagnostics show requested against returned samples, and fills in the lap's conditions from `getLaps` (`conditionsFromVrsLaps`), saying so, or that they couldn't be read. The Admin picks the car and track, checks the conditions and imports as before.
 
 What never happens: the extension has no `cookies` permission and touches no cookie, keeps only GWT's three request headers (in the VRS page), and makes no request to RacingCoach; the lap reaches RacingCoach only through the Admin's own signed-in page. No new server routes, tables or keys.
 

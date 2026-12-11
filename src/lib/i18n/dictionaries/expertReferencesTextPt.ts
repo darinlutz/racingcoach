@@ -261,7 +261,9 @@ export const expertReferencesPt: ExpertReferencesText = {
     checksTitle: 'Validação',
     conditionsTitle: 'Condições',
     conditionsHelp:
-      'O clima da VRS para esta volta ainda não foi encontrado nas suas respostas, então nada é preenchido por você. Informe o que souber e diga de onde veio. O clima do mundo real nunca é o do simulador.',
+      'Uma volta importada com a extensão do navegador recebe as condições da VRS: as configurações de clima da sessão e as temperaturas e o combustível da própria volta, cada um com a sua origem. Confira e complete o que a VRS não informa (uso da pista, umidade, pneus). Para um arquivo, informe o que souber. O clima do mundo real nunca é o do simulador.',
+    conditionsFromVrs: 'Preenchido com os dados da VRS para esta volta: as configurações de clima da sessão e as temperaturas e o combustível da própria volta. Confira antes de importar.',
+    conditionsFromVrsMissing: 'Não foi possível ler as condições da VRS para esta volta, então nada foi preenchido. Informe o que souber.',
     zonesTitle: 'Zonas de frenagem',
     mappingTitle: 'Salvar na biblioteca',
     mappingHelp: 'Escolha você mesmo o carro e a pista: as sugestões vêm do comprimento e da localização da volta e nunca são aplicadas por você.',

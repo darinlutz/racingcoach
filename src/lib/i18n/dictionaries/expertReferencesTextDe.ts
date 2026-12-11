@@ -261,7 +261,9 @@ export const expertReferencesDe: ExpertReferencesText = {
     checksTitle: 'Prüfung',
     conditionsTitle: 'Bedingungen',
     conditionsHelp:
-      'Das Wetter von VRS für diese Runde wurde in seinen Antworten noch nicht gefunden, daher wird nichts für dich ausgefüllt. Trag ein, was du weißt, und sag, woher es stammt. Echtes Wetter ist nie das des Simulators.',
+      'Eine mit der Browsererweiterung importierte Runde bekommt ihre Bedingungen von VRS: die Wettereinstellungen der Session und die eigenen Temperaturen und den Kraftstoff der Runde, jeweils mit ihrer Herkunft. Prüfe sie und ergänze, was VRS nicht liefert (Streckennutzung, Nässe, Reifen). Bei einer Datei trag ein, was du weißt. Echtes Wetter ist nie das des Simulators.',
+    conditionsFromVrs: 'Aus den VRS-Daten dieser Runde ausgefüllt: die Wettereinstellungen der Session und die eigenen Temperaturen und der Kraftstoff der Runde. Prüfe sie vor dem Import.',
+    conditionsFromVrsMissing: 'Die Bedingungen dieser Runde konnten aus VRS nicht gelesen werden, daher wurde nichts ausgefüllt. Trag ein, was du weißt.',
     zonesTitle: 'Bremszonen',
     mappingTitle: 'In der Bibliothek speichern',
     mappingHelp: 'Wähle Auto und Strecke selbst: Vorschläge stammen aus Länge und Lage der Runde und werden nie für dich übernommen.',

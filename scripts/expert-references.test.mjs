@@ -28,6 +28,7 @@ const conditions = await load('conditions.ts');
 const selection = await load('selection.ts');
 const providers = await load('providers.ts');
 const mapping = await load('mapping.ts');
+const vrsLaps = await load('vrsLaps.ts');
 const schema = await load('schema.ts');
 const { lapSamplesFromText } = await import(new URL('../src/lib/lapData.ts', import.meta.url).href);
 
@@ -862,6 +863,7 @@ function hookPage() {
   const window = { postMessage: (data, origin) => posted.push({ data, origin }), addEventListener: (type, listener) => listeners.push(listener) };
   const context = { window, XMLHttpRequest: FakeXhr, location: { href: 'https://app.vrs.racing/WebApp/#analyzer', origin: 'https://app.vrs.racing' }, URL, Headers, WeakMap };
   vm.createContext(context);
+  // Alone, as the manifest loads it in the page's world
   vm.runInContext(extensionSource('vrs-hook.js'), context);
   const fromBridge = (data, origin = 'https://app.vrs.racing', source = window) => listeners.forEach((l) => l({ source, origin, data }));
   return { posted, xhrs, FakeXhr, fromBridge };
@@ -995,6 +997,47 @@ describe('browser extension (VRS importer)', () => {
     assert.equal(page.posted.at(-1).data.id, 'two');
   });
 
+  test('the page hook asks getLaps for the request’s own session, exactly as the session page does, built by itself', () => {
+    // The session page's own getLaps payload (seen 2026-12-10), with RPC_BODY's module, strong name and IDs
+    const expected =
+      '7|0|10|https://app.vrs.racing/WebApp/|0123456789ABCDEF0123456789ABCDEF|com.VirtualRacingSchool.WebApp.client.DataStoreService|getLaps|com.googlecode.objectify.Key/1892801593|com.google.appengine.api.datastore.Key/1684721567|Driver|Platform|CarTrack|Session|1|2|3|4|1|5|5|6|6|6|6|0|7|aCiXQQA|0|8|X___Yd2d6|0|9|AbCdEfG|0|10|HiJkLm|0|';
+    const lapsFor = (body) => {
+      const page = hookPage();
+      const own = new page.FakeXhr();
+      own.open('POST', 'datastore');
+      own.setRequestHeader('X-GWT-Permutation', 'ABC123');
+      own.setRequestHeader('Cookie', 'session=secret');
+      own.send(body);
+      own.answer(200, '//OK[1,["{}"],0,7]');
+      const before = page.xhrs.length;
+      // Whatever body the message carries is ignored: the hook builds getLaps from the captured request
+      page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetchLaps', id: 'laps', body: 'evil|request' });
+      return { page, sent: page.xhrs.length > before ? page.xhrs.at(-1) : null };
+    };
+
+    const { page, sent } = lapsFor(RPC_BODY);
+    assert.equal(sent.sent.url, 'https://app.vrs.racing/WebApp/datastore');
+    assert.deepEqual(sent.sent.headers, { 'X-GWT-Permutation': 'ABC123' });
+    assert.equal(sent.sent.body, expected);
+    sent.answer(200, '//OK[laps]');
+    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'laps', status: 200, text: '//OK[laps]', lapId: 'a1' });
+    // Its answer isn't taken for the page's telemetry
+    assert.equal(page.posted.filter((m) => m.data.type === 'captured').length, 1);
+    // The same for the whole-lap request
+    assert.equal(lapsFor(vrsRpc.withSampling(RPC_BODY, 5407)).sent.sent.body, expected);
+
+    // A key that isn't Driver / Platform / CarTrack / Session / Lap sends nothing
+    for (const body of [RPC_BODY.replace('|Session|', '|Season|'), RPC_BODY.replace('|aCiXQQA|', '|a.b|')]) {
+      const other = lapsFor(body);
+      assert.equal(other.sent, null);
+      assert.equal(other.page.posted.at(-1).data.error, 'noLapKey');
+    }
+    // Before the page has loaded a lap
+    const fresh = hookPage();
+    fresh.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetchLaps', id: 'early' });
+    assert.equal(fresh.posted.at(-1).data.error, 'noCapture');
+  });
+
   test('the manifest asks for as little as it can, and no script handles cookies or calls RacingCoach', () => {
     const manifest = JSON.parse(extensionSource('manifest.json'));
     assert.equal(manifest.manifest_version, 3);
@@ -1003,6 +1046,9 @@ describe('browser extension (VRS importer)', () => {
     const scripts = manifest.content_scripts;
     const main = scripts.filter((c) => c.world === 'MAIN');
     assert.deepEqual(main.map((c) => [c.matches, c.js]), [[['https://app.vrs.racing/*'], ['vrs-hook.js']]]);
+    // Chrome injects a file once per page: one listed in two entries (say, both worlds) runs in only one of them
+    const listed = scripts.flatMap((c) => c.js);
+    assert.deepEqual(listed, [...new Set(listed)]);
     const siteScript = scripts.find((c) => c.js.includes('site-bridge.js'));
     assert.deepEqual(siteScript.matches, [...vrsRpc.SITES].map((site) => `${site}/admin/expert-references*`));
     for (const c of scripts) assert.equal(c.all_frames, false);
@@ -1017,6 +1063,114 @@ describe('browser extension (VRS importer)', () => {
     // The page takes the lap only from its own window and origin
     const page = readFileSync(new URL('../src/components/expertReferences/ImportExpertLap.tsx', import.meta.url), 'utf8');
     assert.match(page, /event\.source !== window \|\| event\.origin !== window\.location\.origin/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// VRS's session conditions (vrsLaps.ts): a getLaps answer built in VRS's shape (the real ones stay private)
+
+const LAPS_STRINGS = [
+  'java.util.ArrayList/4159755760', 'com.VirtualRacingSchool.WebApp.shared.Lap/2241584071', '[F/2788430949',
+  'com.googlecode.objectify.Key/1892801593', 'com.google.appengine.api.datastore.Key/1684721567', 'Driver', 'Platform',
+  'CarTrack', 'Session', 'CarSetup', '240aea3afbe3048dfdbd509b8140898fa8737db2',
+  'com.VirtualRacingSchool.WebApp.shared.WeatherInfo/615129322', 'java.lang.Float/1718559123',
+  'com.VirtualRacingSchool.WebApp.shared.WeatherInfo$CloudCover/1183203377', 'java.lang.Boolean/476441737',
+  'java.util.Date/3385151746', 'com.VirtualRacingSchool.WebApp.shared.Lap$TiresData/1706367604',
+  'com.VirtualRacingSchool.WebApp.shared.Lap$TireData/1973349255',
+];
+const SESSION_KEY = [4, 5, 5, 5, 5, 0, 6, 'SDA5l', 0, 7, 'Z7NulAA', 0, 8, 'JwAAAGy', 0, 9, 'BqMR_g', 0];
+// One lap, in the order GWT reads it (the stream backwards)
+const lapTokens = ({ id, fuelStart, airLap, trackLap, weather, tires }) => [
+  2, airLap, 0, 5406, 0, 0, fuelStart - 3.2, 0.35, id, 0, 0, 7, 719.9, 105.878, 3, 2, 50.1, 55.778, ...SESSION_KEY, 0, fuelStart,
+  ...(tires ? [17, ...[1, 2, 3, 4].flatMap((i) => [18, 158.579, 180 + i, 3, 3, 42, 42, 42, 3, 3, 1, 1, 1])] : [0]),
+  trackLap, ...weather,
+];
+const FULL_WEATHER = [12, 13, 28.33333396911621, 14, 1, 13, 0, 15, 0, 0, 0, 13, 0.6299999952316284, 16, 'Z7lmXUg', 13, 43.333343505859375, 0, 13, 4.71238899230957, 13, 3.129279851913452];
+// Objects in reading order: ArrayList 1, the out lap's Lap 2, float[] 3, Key 4, datastore Keys 5-8; the next lap's
+// Lap 9, float[] 10, Key 11, datastore Keys 12-15, WeatherInfo 16, Float 17, CloudCover 18, Float 19, Boolean 20: a
+// later lap refers back to the enum and the Boolean, as GWT writes each object once
+const SECOND_WEATHER = [12, 13, 28.33333396911621, -18, 13, 0, -20, 0, 0, 13, 0.6299999952316284, 16, 'Z7lmXUg', 13, 43.333343505859375, 0, 13, 4.71238899230957, 13, 3.129279851913452];
+const LAPS_READING = [
+  1, 3,
+  2, 28.3328, 0, 2200, 0, 0, 30, 0.3, 'Pj', 0, 0, -5, 0, 40.3, 3, 0, ...SESSION_KEY, 0, 34.1, 0, 43.3, 0,
+  ...lapTokens({ id: 'a1', fuelStart: 40.4664, airLap: 28.33346939086914, trackLap: 43.33161926269531, weather: FULL_WEATHER, tires: false }),
+  ...lapTokens({ id: 'a2', fuelStart: 37.27, airLap: 28.3335, trackLap: 43.3338, weather: SECOND_WEATHER, tires: true }),
+];
+const lapsAnswer = (reading, strings = LAPS_STRINGS) => '//OK' + JSON.stringify([...reading].reverse().concat([strings, 0, 7]));
+
+describe('VRS session conditions (getLaps)', () => {
+  test('reads every lap, its WeatherInfo and tires, by GWT’s object rules', () => {
+    const laps = vrsLaps.decodeVrsLaps(lapsAnswer(LAPS_READING));
+    assert.deepEqual(laps.map((l) => l.id), ['Pj', 'a1', 'a2']);
+    assert.equal(laps[0].weather, null);
+    assert.equal(laps[0].airTempC, null);
+    const w = laps[1].weather;
+    assert.deepEqual(
+      { ...w },
+      { airTempC: 28.33, cloudCover: 1, sky: 'partlyCloudy', fogPct: 0, humidityPct: 63, simulatedDate: '2026-06-20', simulatedTimeOfDay: '15:15', trackTempC: 43.33, windDirectionDeg: 270, windSpeedMs: 3.13 }
+    );
+    assert.equal(laps[1].fuelStartL, 40.47);
+    assert.deepEqual(laps[1].sectorTimesS, [50.1, 55.778]);
+    assert.equal(laps[1].tires, null);
+    assert.deepEqual({ ...laps[2].weather }, { ...w });
+    assert.equal(laps[2].tires.length, 4);
+    assert.deepEqual(laps[2].tires[3], { pressuresKpa: [158.579, 184], tempsC: [42, 42, 42], wear: [1, 1, 1] });
+  });
+
+  test('the conditions of the expert lap, each marked with where it came from', () => {
+    const found = vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'a1');
+    assert.equal(found.ok, true);
+    assert.deepEqual(found.conditions, {
+      airTempC: { value: 28.33, source: 'lapSpecific' },
+      trackTempC: { value: 43.33, source: 'lapSpecific' },
+      fuelLiters: { value: 40.47, source: 'lapSpecific' },
+      humidityPct: { value: 63, source: 'sessionLevel' },
+      windSpeedMs: { value: 3.13, source: 'sessionLevel' },
+      windDirectionDeg: { value: 270, source: 'sessionLevel' },
+      sky: { value: 'partlyCloudy', source: 'sessionLevel' },
+      simulatedDate: { value: '2026-06-20', source: 'sessionLevel' },
+      simulatedTimeOfDay: { value: '15:15', source: 'sessionLevel' },
+    });
+    // And they pass the routes' own check unchanged
+    assert.deepEqual(conditions.parseConditions(found.conditions).problems, []);
+    assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'Pj').reason, 'noWeather');
+    assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'zz').reason, 'lapNotFound');
+  });
+
+  test('an unseen cloud cover stays unknown rather than guessed', () => {
+    const at = LAPS_READING.indexOf(14);
+    const reading = LAPS_READING.map((v, i) => (i === at + 1 ? 3 : v));
+    const lap = vrsLaps.decodeVrsLaps(lapsAnswer(reading))[1];
+    assert.equal(lap.weather.cloudCover, 3);
+    assert.equal(lap.weather.sky, null);
+    assert.equal(vrsLaps.vrsLapConditions(lap).sky, undefined);
+  });
+
+  test('refuses what isn’t exactly that shape', () => {
+    // One value too many, an unknown class, a back reference to nothing, an error answer, not JSON, too large
+    assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer([0, ...LAPS_READING]), 'a1').reason, 'notLaps');
+    const strings = [...LAPS_STRINGS];
+    strings[11] = 'com.VirtualRacingSchool.WebApp.shared.Forecast/1';
+    assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING, strings), 'a1').reason, 'unknownType');
+    assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING.map((v) => (v === -18 ? -99 : v))), 'a2').reason, 'malformed');
+    assert.equal(vrsLaps.conditionsFromVrsLaps('//EX[1,["java.lang.SecurityException"],0,7]', 'a1').reason, 'notOk');
+    assert.equal(vrsLaps.conditionsFromVrsLaps('//OK[1,2', 'a1').reason, 'malformed');
+    assert.equal(vrsLaps.conditionsFromVrsLaps('//OK' + 'x'.repeat(vrsLaps.VRS_LAPS_LIMITS.maxChars), 'a1').reason, 'tooLarge');
+    assert.equal(vrsLaps.gwtLong('Z7lmXUg'), Date.UTC(2026, 5, 20, 15, 15));
+    assert.equal(vrsLaps.gwtLong('not a long'), null);
+  });
+});
+
+// A real getLaps answer, when given (never committed): EXPERT_REFERENCE_LAPS_FIXTURE=<file> EXPERT_REFERENCE_LAPS_ID=<lap ID>
+const lapsFixture = process.env.EXPERT_REFERENCE_LAPS_FIXTURE;
+describe('the VRS getLaps capture', { skip: !lapsFixture ? 'EXPERT_REFERENCE_LAPS_FIXTURE is not set' : !existsSync(lapsFixture) ? 'fixture not found' : false }, () => {
+  test('decodes every lap, and the expert lap has its weather', () => {
+    const text = readFileSync(lapsFixture, 'utf8');
+    const laps = vrsLaps.decodeVrsLaps(text);
+    assert.ok(laps.length > 0);
+    assert.ok(laps.some((l) => l.weather));
+    const id = process.env.EXPERT_REFERENCE_LAPS_ID;
+    if (id) assert.equal(vrsLaps.conditionsFromVrsLaps(text, id).ok, true);
   });
 });
 

@@ -86,7 +86,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
 async function targetLapStatements(client: Queryable): Promise<string[]> {
   const { rows } = await client.query<{ column_name: string }>(
     `SELECT column_name FROM information_schema.columns WHERE table_schema = 'racingcoach' AND table_name = 'Users'
-       AND column_name IN ('TargetLap', 'TargetLapStorageKey')`
+       AND column_name IN ('TargetLap', 'TargetLapStorageKey', 'TargetLapWeather')`
   );
   const columns = new Set(rows.map((row) => row.column_name));
   if (!columns.has('TargetLap')) return [];
@@ -94,9 +94,10 @@ async function targetLapStatements(client: Queryable): Promise<string[]> {
     ? `, "TargetLapStorageProvider" = 'postgres', "TargetLapStorageBucket" = NULL, "TargetLapStorageKey" = NULL,
          "TargetLapStoredBytes" = NULL, "TargetLapChecksum" = NULL`
     : '';
+  const weather = columns.has('TargetLapWeather') ? ', "TargetLapWeather" = NULL' : '';
   const has = columns.has('TargetLapStorageKey') ? '("TargetLap" IS NOT NULL OR "TargetLapStorageKey" IS NOT NULL)' : '"TargetLap" IS NOT NULL';
   return [
-    `UPDATE racingcoach."Users" SET "TargetLap" = NULL, "TargetLapFileName" = NULL, "TargetLapSetAt" = NULL${storage}
+    `UPDATE racingcoach."Users" SET "TargetLap" = NULL, "TargetLapFileName" = NULL, "TargetLapSetAt" = NULL${storage}${weather}
      WHERE id = $1 AND ${has} AND ($2::timestamptz IS NULL OR "TargetLapSetAt" <= $2)`,
   ];
 }

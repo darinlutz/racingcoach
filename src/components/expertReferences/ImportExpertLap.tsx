@@ -7,7 +7,7 @@ import { useUnits } from '@/components/UnitsProvider';
 import { RESOLUTION_PRESETS, requestedSampleCount, TESTED_SAMPLE_COUNT, type ResolutionPreset } from '@/lib/expertReferences/providers';
 import type { PreviewResult } from '@/lib/expertReferences/store';
 import type { ParsedSourceUrl } from '@/lib/expertReferences/vrsProvider';
-import { conditionsFromVrsLaps } from '@/lib/expertReferences/vrsLaps';
+import { conditionsFromVrsLaps, vrsDefaultConditions } from '@/lib/expertReferences/vrsLaps';
 import type { ReferenceConditions } from '@/lib/expertReferences/conditions';
 import ConditionsEditor, { conditionsFromDraft, draftFromConditions, type ConditionsDraft } from './ConditionsEditor';
 import ReferenceCharts, { ReferenceLine } from './ReferenceCharts';
@@ -111,7 +111,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setPreview(result.data);
   };
 
-  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: ReferenceConditions | null) => {
+  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: { conditions: ReferenceConditions; fromVrs: boolean }) => {
     if (!chosen) return;
     if (chosen.size > MAX_FILE_BYTES) {
       setError(fmt(t.errors.tooLarge, { size: formatBytes(MAX_FILE_BYTES) }));
@@ -120,8 +120,8 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setFile(chosen);
     setSource(from);
     setForm((f) => ({ ...EMPTY_FORM, sourceUrl: sourceUrl ?? f.sourceUrl }));
-    setConditions(prefill ? draftFromConditions(prefill, units) : {});
-    setVrsConditions(from.method !== 'browserExtension' ? null : prefill ? 'filled' : 'missing');
+    setConditions(prefill ? draftFromConditions(prefill.conditions, units) : {});
+    setVrsConditions(from.method !== 'browserExtension' ? null : prefill?.fromVrs ? 'filled' : 'missing');
     void runPreview(chosen, { source: from });
   };
   const chooseRef = useRef(choose);
@@ -165,7 +165,8 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
           new File([data.text], name, { type: 'text/plain' }),
           { method: 'browserExtension', requestedSamples },
           isVrsAddress(meta.pageUrl) ? meta.pageUrl : undefined,
-          fromVrs?.ok ? fromVrs.conditions : null
+          // A VRS lap always gets VRS's 50 % track usage, even when its weather couldn't be read
+          fromVrs?.ok ? { conditions: fromVrs.conditions, fromVrs: true } : { conditions: vrsDefaultConditions(), fromVrs: false }
         );
       }
     };

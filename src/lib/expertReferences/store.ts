@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { query, transaction } from '../db';
 import { isAdmin } from '../roles';
 import { setTargetLap } from '../targetLap';
+import { weatherFromReferenceConditions } from '../targetLapWeather';
 import { sha256Hex, STORAGE_PROVIDERS } from '../telemetryStorageRules';
 import { ensureUserSchema } from '../users';
 import { CHANNEL_REGISTRY, EXPECTED_CANONICAL } from './channels';
@@ -912,7 +913,12 @@ export async function setReferenceAsTargetLap(viewer: Viewer, id: string): Promi
   const fileName =
     row.lapFileName ??
     referenceLapFileName({ driver: row.expertDriverName, car: row.carName, track: row.trackName, lapSeconds: (content.split('\n').length - 2) / 60, id: row.id });
-  await setTargetLap(viewer.id, fileName, content);
+  // The reference's conditions go with it, for the Target Lap card (read after readReferenceFile's visibility check)
+  const [conditions] = await query<{ fields: ReferenceConditions | null }>(
+    `SELECT fields FROM racingcoach."ExpertReferenceConditions" WHERE reference_id = $1`,
+    [id]
+  );
+  await setTargetLap(viewer.id, fileName, content, weatherFromReferenceConditions(conditions?.fields));
   return { fileName };
 }
 

@@ -262,8 +262,8 @@ export const expertReferencesFr: ExpertReferencesText = {
     conditionsTitle: 'Conditions',
     conditionsHelp:
       'Un tour importé avec l’extension du navigateur reçoit ses conditions de VRS : les réglages météo de la session et les températures et le carburant du tour lui-même, chacun avec sa provenance. Vérifiez-les et complétez ce que VRS ne donne pas (utilisation de la piste, humidité, pneus). Pour un fichier, saisissez ce que vous savez. La météo réelle n’est jamais celle du simulateur.',
-    conditionsFromVrs: 'Rempli à partir des données VRS de ce tour : les réglages météo de la session, et les températures et le carburant du tour lui-même. Vérifiez-les avant d’importer.',
-    conditionsFromVrsMissing: 'Les conditions VRS de ce tour n’ont pas pu être lues, donc rien n’a été rempli. Saisissez ce que vous savez.',
+    conditionsFromVrs: 'Rempli à partir des données VRS de ce tour : les réglages météo de la session, les températures et le carburant du tour lui-même, et l’utilisation de la piste de 50 % de VRS. Vérifiez-les avant d’importer.',
+    conditionsFromVrsMissing: 'Les conditions VRS de ce tour n’ont pas pu être lues, donc seule l’utilisation de la piste de 50 % de VRS a été remplie. Saisissez ce que vous savez.',
     zonesTitle: 'Zones de freinage',
     mappingTitle: 'Enregistrer dans la bibliothèque',
     mappingHelp: 'Choisissez vous-même la voiture et le circuit : les suggestions viennent de la longueur et de l’emplacement du tour et ne sont jamais appliquées à votre place.',

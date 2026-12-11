@@ -10,11 +10,14 @@ import {
   setTargetLap,
   TargetLapError,
 } from '@/lib/targetLap';
+import { parseTargetLapWeather } from '@/lib/targetLapWeather';
 
 // The signed-in user's Target Lap (racingcoach."Users"."TargetLap", see src/lib/targetLap.ts), from Debrief
 // Coach's Target Lap card and Set Target buttons.
-//   GET     the lap's CSV, as a download; with ?info=1, { targetLap: { fileName, setAt } | null }
-//   PUT     multipart form with `file` = the lap CSV; answers { targetLap: { fileName, setAt } }
+//   GET     the lap's CSV, as a download; with ?info=1, { targetLap: { fileName, setAt, weather } | null }
+//   PUT     multipart form with `file` = the lap CSV and optionally `weather` = the conditions it was driven in
+//           (TargetLapWeather as JSON, from the recorded lap or session it came from; cleaned, never required);
+//           answers { targetLap: { fileName, setAt, weather } }
 //   DELETE  removes it
 
 export async function GET(request: Request) {
@@ -62,7 +65,16 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: t.targetLapErrors.tooLarge }, { status: 400 });
     }
 
-    const targetLap = await setTargetLap(user.id, file.name, await file.text());
+    const weatherField = form?.get('weather');
+    let weather = null;
+    if (typeof weatherField === 'string' && weatherField.length <= 4096) {
+      try {
+        weather = parseTargetLapWeather(JSON.parse(weatherField));
+      } catch {
+        weather = null; // a weather that isn't JSON is left out, never a reason to refuse the lap
+      }
+    }
+    const targetLap = await setTargetLap(user.id, file.name, await file.text(), weather);
     return NextResponse.json({ targetLap });
   } catch (error) {
     if (error instanceof TargetLapError) {

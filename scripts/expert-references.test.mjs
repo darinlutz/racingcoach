@@ -1121,6 +1121,7 @@ describe('VRS session conditions (getLaps)', () => {
     const found = vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'a1');
     assert.equal(found.ok, true);
     assert.deepEqual(found.conditions, {
+      trackUsagePct: { value: 50, source: 'telemetryPlanDefault' },
       airTempC: { value: 28.33, source: 'lapSpecific' },
       trackTempC: { value: 43.33, source: 'lapSpecific' },
       fuelLiters: { value: 40.47, source: 'lapSpecific' },
@@ -1133,6 +1134,8 @@ describe('VRS session conditions (getLaps)', () => {
     });
     // And they pass the routes' own check unchanged
     assert.deepEqual(conditions.parseConditions(found.conditions).problems, []);
+    // VRS's track usage, on every VRS lap
+    assert.deepEqual(vrsLaps.vrsDefaultConditions(), { trackUsagePct: { value: 50, source: 'telemetryPlanDefault' } });
     assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'Pj').reason, 'noWeather');
     assert.equal(vrsLaps.conditionsFromVrsLaps(lapsAnswer(LAPS_READING), 'zz').reason, 'lapNotFound');
   });

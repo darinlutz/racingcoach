@@ -5,8 +5,10 @@
 //  1. Notices the page's own getTelemetryJsonString request and VRS's answer, and passes them to the extension's
 //     content script (vrs-bridge.js) in this tab. It never reads cookies or storage, and never sends anything anywhere.
 //  2. When the Admin presses Import in the extension, sends that same request again from the page, with only its last
-//     three integers (start|end|count) changed. It's the page's own call, to the page's own server, so the VRS sign-in
-//     stays in the browser as it always does; the request's headers stay in this page. Any other body is refused.
+//     three integers (start|end|count) changed, and then getLaps for the same session (built here, by lapsRequest,
+//     from that request: never a body from elsewhere), whose answer has the session's weather. They're the
+//     page's own calls, to the page's own server, so the VRS sign-in stays in the browser as it always does; the
+//     request's headers stay in this page. Any other body is refused.
 (function () {
   'use strict';
   if (window.__racingCoachVrsHook) return;
@@ -56,6 +58,56 @@
       if (integers && a[at] === '0' && a[at + 1] === '2147483647' && samples >= 2 && samples <= MAX_SAMPLES) return true;
     }
     return false;
+  };
+  // The telemetry request's first parameter, the lap's key: Driver / Platform / CarTrack / Session / Lap, each a
+  // datastore Key written as <Key type>|<parent>|<kind>|<id>|<name> with the parent first (0 for none). Answers
+  // { strings, version, flags, objectifyType, datastoreType, ids } or null. Here, not in vrs-rpc.js: Chrome injects a
+  // file once per page, so a file listed for both worlds would run in only one of them.
+  var KEY_KINDS = ['Driver', 'Platform', 'CarTrack', 'Session', 'Lap'];
+  var DATASTORE_ID = /^[A-Za-z0-9$_]{1,12}$/;
+  var INTEGER = /^\d{1,10}$/;
+  var lapKey = function (body) {
+    if (!isTelemetry(body)) return null;
+    var tokens = body.split('|');
+    if (!INTEGER.test(tokens[0] || '') || !INTEGER.test(tokens[1] || '') || !INTEGER.test(tokens[2] || '')) return null;
+    var count = Number(tokens[2]);
+    var strings = tokens.slice(3, 3 + count);
+    var string = function (token) {
+      if (!INTEGER.test(token || '')) return null;
+      var index = Number(token);
+      return index >= 1 && index <= count ? strings[index - 1] : null;
+    };
+    var p = 3 + count;
+    if (string(tokens[p + 2]) !== 'com.VirtualRacingSchool.WebApp.client.DataStoreService' || string(tokens[p + 3]) !== METHOD) return null;
+    if (!INTEGER.test(tokens[p + 4] || '')) return null;
+    var paramCount = Number(tokens[p + 4]);
+    var firstType = string(tokens[p + 5]);
+    if (!/^com\.googlecode\.objectify\.Key\/\d+$/.test(firstType || '')) return null;
+    var at = p + 5 + paramCount;
+    if (string(tokens[at++]) !== firstType) return null;
+    var datastoreType = string(tokens[at]);
+    if (!/^com\.google\.appengine\.api\.datastore\.Key\/\d+$/.test(datastoreType || '')) return null;
+    // The five nested Key types, then the innermost's null parent, then each key's kind|id|name from the inside out
+    for (var k = 0; k < KEY_KINDS.length; k++) if (string(tokens[at++]) !== datastoreType) return null;
+    if (tokens[at++] !== '0') return null;
+    var ids = {};
+    for (var j = 0; j < KEY_KINDS.length; j++) {
+      if (string(tokens[at]) !== KEY_KINDS[j] || !DATASTORE_ID.test(tokens[at + 1] || '') || tokens[at + 2] !== '0') return null;
+      ids[KEY_KINDS[j]] = tokens[at + 1];
+      at += 3;
+    }
+    return { strings: strings, version: tokens[0], flags: tokens[1], objectifyType: firstType, datastoreType: datastoreType, ids: ids };
+  };
+  // DataStoreService.getLaps(Key<Session>) for the request's session, in exactly the shape the session page sends it
+  // (seen 2026-12-10), with the same module, strong name and key types; or null
+  var lapsRequest = function (body) {
+    var key = lapKey(body);
+    if (!key) return null;
+    var head = [key.strings[0], key.strings[1], key.strings[2], 'getLaps', key.objectifyType, key.datastoreType, 'Driver', 'Platform', 'CarTrack', 'Session'];
+    return [key.version, key.flags, head.length].concat(head, [
+      '1', '2', '3', '4', '1', '5', '5', '6', '6', '6', '6', '0',
+      '7', key.ids.Driver, '0', '8', key.ids.Platform, '0', '9', key.ids.CarTrack, '0', '10', key.ids.Session, '0', '',
+    ]).join('|');
   };
   var notify = function (url, headers, body, text) {
     captured = { url: url, headers: headers, body: body };
@@ -126,17 +178,29 @@
   window.addEventListener('message', function (event) {
     if (event.source !== window || event.origin !== location.origin) return;
     var data = event.data;
-    if (!data || data.source !== FROM_BRIDGE || data.type !== 'fetch' || typeof data.id !== 'string') return;
+    if (!data || data.source !== FROM_BRIDGE || (data.type !== 'fetch' && data.type !== 'fetchLaps') || typeof data.id !== 'string') return;
     if (!captured) return reply(data.id, { error: 'noCapture' });
-    // Only the page's own request, with a different stretch and sample count
-    if (!isTelemetry(data.body) || !onlySamplingChanged(data.body, captured.body)) return reply(data.id, { error: 'notSameRequest' });
+    var body;
+    if (data.type === 'fetchLaps') {
+      // getLaps for the captured request's own session, built here; nothing the message says goes into it
+      body = lapsRequest(captured.body);
+      if (!body) return reply(data.id, { error: 'noLapKey' });
+      var lapId = lapKey(captured.body).ids.Lap;
+    } else {
+      // Only the page's own request, with a different stretch and sample count
+      if (!isTelemetry(data.body) || !onlySamplingChanged(data.body, captured.body)) return reply(data.id, { error: 'notSameRequest' });
+      body = data.body;
+    }
 
     var xhr = new XMLHttpRequest();
     originalOpen.call(xhr, 'POST', captured.url, true);
     for (var name in captured.headers) originalSetHeader.call(xhr, name, captured.headers[name]);
     xhr.timeout = REPLAY_TIMEOUT_MS;
     xhr.onload = function () {
-      reply(data.id, { status: xhr.status, text: typeof xhr.responseText === 'string' ? xhr.responseText : '' });
+      var answer = { status: xhr.status, text: typeof xhr.responseText === 'string' ? xhr.responseText : '' };
+      // getLaps's answer lists every lap of the session: which one is the expert lap
+      if (data.type === 'fetchLaps') answer.lapId = lapId;
+      reply(data.id, answer);
     };
     xhr.onerror = function () {
       reply(data.id, { error: 'network' });
@@ -144,6 +208,6 @@
     xhr.ontimeout = function () {
       reply(data.id, { error: 'timeout' });
     };
-    originalSend.call(xhr, data.body);
+    originalSend.call(xhr, body);
   });
 })();

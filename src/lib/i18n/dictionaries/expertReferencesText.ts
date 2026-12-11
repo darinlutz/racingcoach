@@ -263,7 +263,9 @@ export const expertReferencesEn = {
     checksTitle: 'Validation',
     conditionsTitle: 'Conditions',
     conditionsHelp:
-      'VRS’s weather for this lap hasn’t been found in its responses yet, so nothing is filled in for you. Enter what you know, and say where it came from. Real-world weather is never the simulator’s.',
+      'A lap imported with the browser extension gets its conditions from VRS: the session’s weather settings and the lap’s own temperatures and fuel, each marked with where it came from. Check them, and fill in what VRS doesn’t give (track usage, wetness, tires). For a file, enter what you know. Real-world weather is never the simulator’s.',
+    conditionsFromVrs: 'Filled in from VRS’s data for this lap: the session’s weather settings, and the lap’s own temperatures and fuel. Check them before importing.',
+    conditionsFromVrsMissing: 'VRS’s conditions for this lap couldn’t be read, so nothing was filled in. Enter what you know.',
     zonesTitle: 'Braking zones',
     mappingTitle: 'Save to the library',
     mappingHelp: 'Pick the car and track yourself: suggestions come from the lap’s length and location and are never applied for you.',

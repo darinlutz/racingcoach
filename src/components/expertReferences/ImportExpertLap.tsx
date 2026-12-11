@@ -7,7 +7,9 @@ import { useUnits } from '@/components/UnitsProvider';
 import { RESOLUTION_PRESETS, requestedSampleCount, TESTED_SAMPLE_COUNT, type ResolutionPreset } from '@/lib/expertReferences/providers';
 import type { PreviewResult } from '@/lib/expertReferences/store';
 import type { ParsedSourceUrl } from '@/lib/expertReferences/vrsProvider';
-import ConditionsEditor, { conditionsFromDraft, type ConditionsDraft } from './ConditionsEditor';
+import { conditionsFromVrsLaps } from '@/lib/expertReferences/vrsLaps';
+import type { ReferenceConditions } from '@/lib/expertReferences/conditions';
+import ConditionsEditor, { conditionsFromDraft, draftFromConditions, type ConditionsDraft } from './ConditionsEditor';
 import ReferenceCharts, { ReferenceLine } from './ReferenceCharts';
 import { ChannelsList, ChecksList, SummaryGrid, ZonesTable } from './ReferenceDetails';
 import type { Catalog } from './ExpertReferenceWorkspace';
@@ -18,7 +20,8 @@ import { api, Badge, errorText, fmtNumber, formatBytes, formatLapTime, inputClas
 // (suggestions are only suggestions). Method B reads a Driving Analyzer URL for provenance and never fetches it.
 // Method A, the browser extension (browser-extension/vrs-importer), opens this tab with ?vrsImport=<id> and hands the
 // lap over by window.postMessage from its content script on this page; it's previewed exactly like a dropped file,
-// marked as the extension's with the sample count it asked VRS for.
+// marked as the extension's with the sample count it asked VRS for. With it comes VRS's getLaps answer for the
+// lap's session, from which the lap's conditions are filled in (vrsLaps.ts), each marked with where it came from.
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 // The messages exchanged with the extension's content script (site-bridge.js)
@@ -87,6 +90,8 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
   // The extension's version when its content script answered on this page
   const [extension, setExtension] = useState<string | null>(null);
   const [receiving, setReceiving] = useState(false);
+  // Whether the conditions were filled in from VRS (the extension's import), couldn't be, or weren't offered
+  const [vrsConditions, setVrsConditions] = useState<'filled' | 'missing' | null>(null);
 
   const runPreview = async (chosen: File, options: { datasetKey?: string | null; trackId?: number | null; source?: Source } = {}) => {
     const from = options.source ?? source;
@@ -106,7 +111,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setPreview(result.data);
   };
 
-  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string) => {
+  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: ReferenceConditions | null) => {
     if (!chosen) return;
     if (chosen.size > MAX_FILE_BYTES) {
       setError(fmt(t.errors.tooLarge, { size: formatBytes(MAX_FILE_BYTES) }));
@@ -115,7 +120,8 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setFile(chosen);
     setSource(from);
     setForm((f) => ({ ...EMPTY_FORM, sourceUrl: sourceUrl ?? f.sourceUrl }));
-    setConditions({});
+    setConditions(prefill ? draftFromConditions(prefill, units) : {});
+    setVrsConditions(from.method !== 'browserExtension' ? null : prefill ? 'filled' : 'missing');
     void runPreview(chosen, { source: from });
   };
   const chooseRef = useRef(choose);
@@ -137,7 +143,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     const onMessage = (event: MessageEvent) => {
       // Only this page's own content script, never another frame or site
       if (event.source !== window || event.origin !== window.location.origin) return;
-      const data = event.data as { source?: string; type?: string; id?: string; version?: string; text?: unknown; error?: string; meta?: Record<string, unknown> } | null;
+      const data = event.data as { source?: string; type?: string; id?: string; version?: string; text?: unknown; laps?: unknown; error?: string; meta?: Record<string, unknown> } | null;
       if (!data || data.source !== FROM_EXTENSION) return;
       if (data.type === 'pong' && typeof data.version === 'string') setExtension(data.version.slice(0, 20));
       if (data.type === 'vrs-import' && id && data.id === id) {
@@ -152,7 +158,15 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
         const meta = data.meta ?? {};
         const name = typeof meta.fileName === 'string' && /^[\w.-]{1,200}$/.test(meta.fileName) ? meta.fileName : 'vrs-telemetry.txt';
         const requestedSamples = typeof meta.requestedSamples === 'number' && Number.isInteger(meta.requestedSamples) ? meta.requestedSamples : null;
-        chooseRef.current(new File([data.text], name, { type: 'text/plain' }), { method: 'browserExtension', requestedSamples }, isVrsAddress(meta.pageUrl) ? meta.pageUrl : undefined);
+        // The lap's conditions, from the session's laps VRS gave beside it; none when it didn't or they can't be read
+        const lapId = typeof meta.lapId === 'string' ? meta.lapId : null;
+        const fromVrs = typeof data.laps === 'string' && lapId ? conditionsFromVrsLaps(data.laps, lapId) : null;
+        chooseRef.current(
+          new File([data.text], name, { type: 'text/plain' }),
+          { method: 'browserExtension', requestedSamples },
+          isVrsAddress(meta.pageUrl) ? meta.pageUrl : undefined,
+          fromVrs?.ok ? fromVrs.conditions : null
+        );
       }
     };
     window.addEventListener('message', onMessage);
@@ -183,6 +197,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setSource(FILE_SOURCE);
     setForm(EMPTY_FORM);
     setConditions({});
+    setVrsConditions(null);
     setError(null);
   };
 
@@ -349,6 +364,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
               setFile(null);
               setForm(EMPTY_FORM);
               setConditions({});
+              setVrsConditions(null);
             }}
           >
             {ti.another}
@@ -533,6 +549,11 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
 
             <h4 className="mb-1 mt-5 font-display text-sm font-bold uppercase tracking-wider text-foreground">{ti.conditionsTitle}</h4>
             <p className="mb-3 text-sm text-muted-foreground">{ti.conditionsHelp}</p>
+            {vrsConditions && (
+              <p className={`mb-3 rounded-lg border px-3 py-2 text-sm ${vrsConditions === 'filled' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700' : 'border-amber-500/40 bg-amber-500/10 text-amber-700'}`}>
+                {vrsConditions === 'filled' ? ti.conditionsFromVrs : ti.conditionsFromVrsMissing}
+              </p>
+            )}
             <ConditionsEditor draft={conditions} onChange={setConditions} problems={problems} />
 
             <div className="mt-5 flex flex-wrap items-center gap-3">

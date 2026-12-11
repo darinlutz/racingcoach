@@ -14,7 +14,7 @@ import { SPEED_UNIT, speedFromMetersPerSecond, TEMPERATURE_UNIT, temperatureFrom
 import { fmtNumber, inputClass } from './shared';
 
 // A reference's weather, track and session conditions (docs/expert-references.md), every value with where it came
-// from. Nothing is filled in for the user: VRS's lap weather hasn't been found in its responses yet. Stored metric;
+// from. A lap from the VRS Importer extension arrives with VRS's session conditions filled in (vrsLaps.ts). Stored metric;
 // temperatures, wind and fuel are shown and typed in the user's units.
 
 export type ConditionsDraft = Partial<Record<ConditionField, { value: string; source: ConditionSource }>>;

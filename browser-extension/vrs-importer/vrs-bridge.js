@@ -1,7 +1,7 @@
 // RacingCoach VRS Importer: the extension's content script in the Driving Analyzer's tab (isolated world). See README.md.
 // It keeps what vrs-hook.js saw (the page's telemetry request and the lap's length), tells the popup about it, and on
-// Import asks vrs-hook.js for the whole lap at the chosen sample count, then hands VRS's answer to the extension's
-// background worker, which opens RacingCoach's Import Expert Lap tab with it. Nothing here sends anything to
+// Import asks vrs-hook.js for the whole lap at the chosen sample count and then the session's laps (getLaps, for the
+// lap's weather and conditions), then hands VRS's answers to the extension's background worker, which opens RacingCoach's Import Expert Lap tab with it. Nothing here sends anything to
 // RacingCoach, and nothing here sees cookies or request headers.
 (function () {
   'use strict';
@@ -41,7 +41,7 @@
     }
   });
 
-  var askHook = function (body) {
+  var askHook = function (request) {
     return new Promise(function (resolve) {
       var id = Math.random().toString(36).slice(2) + Date.now().toString(36);
       var timer = setTimeout(function () {
@@ -52,7 +52,9 @@
         clearTimeout(timer);
         resolve(answer);
       };
-      window.postMessage({ source: TO_HOOK, type: 'fetch', id: id, body: body }, location.origin);
+      var message = { source: TO_HOOK, type: request.type, id: id };
+      if (request.body) message.body = request.body;
+      window.postMessage(message, location.origin);
     });
   };
 
@@ -77,17 +79,28 @@
     busy = true;
     try {
       // One request per press: never retried, never raised past what was asked for
-      var answer = await askHook(body);
+      var answer = await askHook({ type: 'fetch', body: body });
       if (answer.error) return { ok: false, error: answer.error };
       if (answer.status !== 200) return { ok: false, error: 'httpStatus', status: answer.status };
       var check = rpc.checkResponse(answer.text);
       if (!check.ok) return { ok: false, error: check.reason };
+      // The session's laps, for the lap's conditions: one request, never retried; the lap is imported without them
+      // when it fails, and the conditions are then entered by hand as before
+      var laps = null;
+      var lapId = null;
+      var lapsAnswer = await askHook({ type: 'fetchLaps' });
+      var lapsText = lapsAnswer && lapsAnswer.status === 200 ? lapsAnswer.text : null;
+      if (typeof lapsText === 'string' && typeof lapsAnswer.lapId === 'string' && lapsText.length <= rpc.MAX_LAPS_RESPONSE_CHARS && rpc.checkResponse(lapsText).ok) {
+        laps = lapsText;
+        lapId = lapsAnswer.lapId;
+      }
       var stashed = await chrome.runtime.sendMessage({
         type: 'stash',
         text: answer.text,
-        meta: { fileName: rpc.fileName(samples, new Date()), pageUrl: location.href, requestedSamples: samples },
+        laps: laps,
+        meta: { fileName: rpc.fileName(samples, new Date()), pageUrl: location.href, requestedSamples: samples, lapId: laps ? lapId : null },
       });
-      return stashed && stashed.ok ? { ok: true, bytes: answer.text.length } : { ok: false, error: (stashed && stashed.error) || 'stashFailed' };
+      return stashed && stashed.ok ? { ok: true, bytes: answer.text.length, conditions: !!laps } : { ok: false, error: (stashed && stashed.error) || 'stashFailed' };
     } catch {
       return { ok: false, error: 'failed' };
     } finally {

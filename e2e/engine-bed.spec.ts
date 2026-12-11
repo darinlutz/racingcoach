@@ -658,7 +658,8 @@ test.describe.serial('the pages', () => {
     const page = await admin.newPage();
     await page.route('**/api/live/announcer', commentaryAnswer(speechWav.toString('base64'), false));
     await page.goto('/live-racing');
-    await expect(page.getByText('Sam Driver').first()).toBeVisible({ timeout: 30_000 });
+    // The map's dot has the name only in its hover <title>, so the visible one is the lap details'
+    await expect(page.getByText('Sam Driver').filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
     const asked = page.waitForRequest('**/api/live/announcer', { timeout: 60_000 });
     await page.mouse.click(5, 5);
     await asked;

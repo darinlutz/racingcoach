@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { CatalogCar, CatalogTrackEntry, ReferenceView } from '@/lib/expertReferences/store';
+import type { IdMapping } from '@/lib/expertReferences/iracingIdRules';
 import ImportDiagnostics from './ImportDiagnostics';
 import ImportExpertLap from './ImportExpertLap';
 import ImportHistory from './ImportHistory';
@@ -15,7 +16,7 @@ import { api, errorText, secondaryButton } from './shared';
 // Admin > Expert References (docs/expert-references.md): six tabs over one library. The library and the catalog (Car
 // Data's cars, Track Data's tracks) load once and are shared; the tab is kept in the URL (?tab=) so a reload stays put.
 
-export type Catalog = { cars: CatalogCar[]; tracks: CatalogTrackEntry[]; simulators: string[] };
+export type Catalog = { cars: CatalogCar[]; tracks: CatalogTrackEntry[]; simulators: string[]; iracingIds?: IdMapping[] };
 const TABS = ['library', 'import', 'analysis', 'history', 'providers', 'diagnostics'] as const;
 export type Tab = (typeof TABS)[number];
 

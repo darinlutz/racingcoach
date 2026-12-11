@@ -17,6 +17,11 @@ import { EXPERT_REFERENCE_SCHEMA, OBJECT_KINDS, referenceObjectKey, type ObjectK
 import { coachingChannels, type ValidationResult } from './validation';
 import { parseVrsUrl, ProviderFileError, VRS_PROVIDER_ID, type ParsedProviderFile, type ProviderDataset } from './vrsProvider';
 import { SIMULATORS } from '../simulators';
+import { carPathForName } from '../carModels/carPathByName';
+import { readIdMappings, recordSiteId } from './iracingIds';
+import type { IdMapping } from './iracingIdRules';
+import { isCarSetupYaml } from './vrsLaps';
+import { parseCarSetupYaml } from '../setupYaml';
 
 // The Expert Reference Library's server side (docs/expert-references.md): importing, reading, editing and deleting
 // references, their import history and the provider settings. Every function takes the viewer and checks it here as
@@ -111,23 +116,31 @@ type TrackRow = {
 };
 
 export type CatalogTrackEntry = CatalogTrack & { key: string | null; category: string | null; hasOutline: boolean };
-export type CatalogCar = { id: number; name: string; discipline: string | null };
+// carPath: iRacing's folder for the car, when its name is in IRACING_CARS (carPathForName), for matching an iRacing
+// car ID a collector saw beside its folder
+export type CatalogCar = { id: number; name: string; discipline: string | null; carPath: string | null };
 
-export async function readCatalog(viewer: Viewer): Promise<{ cars: CatalogCar[]; tracks: CatalogTrackEntry[]; simulators: string[] }> {
+export async function readCatalog(viewer: Viewer): Promise<{ cars: CatalogCar[]; tracks: CatalogTrackEntry[]; simulators: string[]; iracingIds: IdMapping[] }> {
   requireAdmin(viewer);
   await ensureExpertReferenceSchema();
-  const [cars, tracks] = await Promise.all([
+  const [cars, tracks, iracingIds] = await Promise.all([
     query<{ id: number; car_name: string; racing_discipline: string | null }>('SELECT id, car_name, racing_discipline FROM racingcoach."Cars" ORDER BY lower(car_name)'),
     query<TrackRow>(
       `SELECT id, track_name, config_name, track_key, track_length_feet, track_latitude, track_longitude, track_category,
               (track_outline IS NOT NULL AND track_outline->>'kind' = 'latlon') AS has_outline
        FROM racingcoach."Tracks" ORDER BY lower(track_name)`
     ),
+    // The mapping only fills in the import form: without it the Admin picks as before
+    readIdMappings().catch((error) => {
+      console.error('iRacing ID mappings error:', error);
+      return [] as IdMapping[];
+    }),
   ]);
   return {
-    cars: cars.map((c) => ({ id: c.id, name: c.car_name, discipline: c.racing_discipline })),
+    cars: cars.map((c) => ({ id: c.id, name: c.car_name, discipline: c.racing_discipline, carPath: carPathForName(c.car_name) })),
     tracks: tracks.map(trackEntry),
     simulators: SIMULATORS.map((s) => s.id),
+    iracingIds,
   };
 }
 
@@ -336,7 +349,25 @@ export type ImportInput = {
   redistribution?: 'notAuthorized' | 'authorized' | 'unknown';
   notes?: string | null;
   requestedSamples?: number | null;
+  // iRacing's car and track IDs VRS gave with the lap (iracingIdRules.ts): the car and track picked are remembered
+  // for them, so the next import of the same car or track starts with them
+  iracingCarId?: number | null;
+  iracingTrackId?: number | null;
+  // The lap's setup, when VRS gave it (vrsLaps.ts' setupFromVrs): checked here by cleanSetup, unknown until then
+  setup?: unknown;
 };
+
+export type ReferenceSetup = { name: string; sha1: string | null; values: string };
+
+// A setup from the form: a file name, its SHA-1 when known, and iRacing's CarSetup values with at least one value;
+// anything else is no setup (the lap still imports)
+export function cleanSetup(value: unknown): ReferenceSetup | null {
+  if (!value || typeof value !== 'object') return null;
+  const { name, sha1, values } = value as Record<string, unknown>;
+  const fileName = cleanText(name, 200);
+  if (!fileName || !isCarSetupYaml(values) || !parseCarSetupYaml(values).parameters.length) return null;
+  return { name: fileName, sha1: typeof sha1 === 'string' && /^[0-9a-f]{40}$/.test(sha1) ? sha1 : null, values };
+}
 
 const cleanText = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 
@@ -418,6 +449,9 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
       sourceUrl = parsed.normalized;
       sourceIdentifiers = { route: parsed.route, tokens: parsed.tokens, params: parsed.params, mapped: false };
     }
+    if (input.iracingCarId || input.iracingTrackId) {
+      sourceIdentifiers = { ...sourceIdentifiers, iracingCarId: input.iracingCarId ?? null, iracingTrackId: input.iracingTrackId ?? null };
+    }
     const { conditions, problems } = parseConditions(input.conditions ?? {});
     if (problems.length) throw new ReferenceError('invalidInput', 'Some conditions are invalid', { conditions: problems satisfies ConditionProblem[] });
 
@@ -447,6 +481,7 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
     const lapTime = lapTimeMs ?? (p.ref.lapTime.seconds !== null ? Math.round(p.ref.lapTime.seconds * 1000) : null);
     const typed = typedConditionColumns(conditions);
     const thumbnail = lineSeries(p.ref, 120);
+    const setup = cleanSetup(input.setup);
 
     let importId: number | null = null;
     try {
@@ -476,8 +511,9 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
           ]
         );
         await client.query(
-          `INSERT INTO racingcoach."ExpertReferenceConditions" (reference_id, fields, provider_metadata, updated_by) VALUES ($1, $2, $3, $4)`,
-          [id, JSON.stringify(conditions), JSON.stringify(p.dataset.metadata), viewer.id]
+          `INSERT INTO racingcoach."ExpertReferenceConditions" (reference_id, fields, provider_metadata, updated_by, setup_name, setup_sha1, setup_values)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, JSON.stringify(conditions), JSON.stringify(p.dataset.metadata), viewer.id, setup?.name ?? null, setup?.sha1 ?? null, setup?.values ?? null]
         );
         if (store.provider === STORAGE_PROVIDERS.r2) {
           await client.query(`DELETE FROM racingcoach."TelemetryObjectCleanup" WHERE storage_bucket = $1 AND storage_key = ANY($2) AND reason = 'pending'`, [
@@ -490,6 +526,12 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
       // No row names them: delete them now (the pending entries would anyway)
       await deleteObjects(store, stored.map((o) => o.key));
       throw new ReferenceError('databaseFailed', error instanceof Error ? error.message : String(error));
+    }
+    if (simulator === 'iracing') {
+      await Promise.all([
+        input.iracingCarId ? recordSiteId('car', input.iracingCarId, car.id) : null,
+        input.iracingTrackId ? recordSiteId('track', input.iracingTrackId, p.track!.id) : null,
+      ]).catch((error) => console.error('iRacing ID mapping save error:', error));
     }
     importId = await finish({
       status: 'imported', referenceId: id, format: p.file.format, decoderVersion: p.provider.decoderVersion,
@@ -586,11 +628,12 @@ type ReferenceRow = {
   imported_at: Date;
   updated_at: Date;
   fields: ReferenceConditions | null;
+  setup_name: string | null;
   has_csv: boolean;
 } & Record<`${ObjectKind}_key`, string | null>;
 
 const SELECT_REFERENCE = `
-  SELECT r.*, (r.csv_key IS NOT NULL) AS has_csv, c.fields, u.user_name AS owner_name
+  SELECT r.*, (r.csv_key IS NOT NULL) AS has_csv, c.fields, c.setup_name, u.user_name AS owner_name
   FROM racingcoach."ExpertReferenceLaps" r
   LEFT JOIN racingcoach."ExpertReferenceConditions" c ON c.reference_id = r.id
   LEFT JOIN racingcoach."Users" u ON u.id = r.owner_user_id`;
@@ -644,6 +687,8 @@ function referenceView(r: ReferenceRow, viewer: Viewer) {
     sky: r.sky,
     sessionType: r.session_type,
     setupType: r.setup_type,
+    // The lap's setup file's name, when its provider gave the setup (its values: referenceAnalysis)
+    setupName: r.setup_name,
     tireCompound: r.tire_compound,
     notes: r.notes,
     isPreferred: r.is_preferred,
@@ -706,6 +751,23 @@ export async function readReferenceFile(viewer: Viewer, id: string, kind: Object
   return { content, row: referenceView(row, viewer) };
 }
 
+// The reference's setup as the Setups page reads one (setupYaml.ts), for the Analysis tab; the caller has checked the
+// viewer may see the reference
+async function readReferenceSetup(id: string) {
+  const [row] = await query<{ setup_name: string | null; setup_sha1: string | null; setup_values: string | null }>(
+    'SELECT setup_name, setup_sha1, setup_values FROM racingcoach."ExpertReferenceConditions" WHERE reference_id = $1',
+    [id]
+  );
+  if (!row?.setup_name || !row.setup_values) return null;
+  const parsed = parseCarSetupYaml(row.setup_values);
+  return {
+    name: row.setup_name,
+    sha1: row.setup_sha1,
+    parameters: parsed.parameters.map(({ path, section, group, key, raw, kind, inCar }) => ({ path, section, group, key, raw, kind, inCar })),
+  };
+}
+export type ReferenceSetupView = NonNullable<Awaited<ReturnType<typeof readReferenceSetup>>>;
+
 // The normalized telemetry for the Analysis tab: the summary, braking zones and chart series (not the stored file
 // whole, so the page gets drawing points rather than every channel's every sample)
 export async function referenceAnalysis(viewer: Viewer, id: string) {
@@ -719,6 +781,7 @@ export async function referenceAnalysis(viewer: Viewer, id: string) {
     chart: chartSeries(reference, charted, 2400),
     line: lineSeries(reference, 1000),
     resolution: reference.resolution,
+    setup: await readReferenceSetup(row.id),
     channels: Object.values(reference.channels).map((c) => ({ canonical: c.canonical, providerChannel: c.providerChannel, unit: c.unit, kind: c.kind, validation: c.validation })),
   };
 }

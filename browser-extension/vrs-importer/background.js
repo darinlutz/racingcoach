@@ -40,21 +40,26 @@ var stash = async function (message, sender) {
   // The session's laps (getLaps), for the lap's conditions: optional, and only a successful GWT answer of sane size
   var lapId = typeof meta.lapId === 'string' && /^[A-Za-z0-9$_]{1,12}$/.test(meta.lapId) ? meta.lapId : null;
   var laps = lapId && typeof message.laps === 'string' && message.laps.length <= rpc.MAX_LAPS_RESPONSE_CHARS && rpc.checkResponse(message.laps).ok ? message.laps : null;
+  // The session's setups (getCarSetups), for the lap's setup: optional, the same checks
+  var setups = typeof message.setups === 'string' && message.setups.length <= rpc.MAX_LAPS_RESPONSE_CHARS && rpc.checkResponse(message.setups).ok ? message.setups : null;
   var entry = {
     text: message.text,
     laps: laps,
+    setups: setups,
     meta: {
       fileName: String(meta.fileName || 'vrs-telemetry.txt').slice(0, 200),
       pageUrl: rpc.isVrsPage(meta.pageUrl) ? String(meta.pageUrl).slice(0, 2048) : null,
       requestedSamples: Number.isInteger(meta.requestedSamples) ? meta.requestedSamples : null,
       lapId: laps ? lapId : null,
+      // The lap key's CarTrack id (iRacing's car and track IDs), for filling in the car and track
+      carTrack: typeof meta.carTrack === 'string' && /^[A-Za-z0-9$_]{1,12}$/.test(meta.carTrack) ? meta.carTrack : null,
     },
     at: Date.now(),
   };
   await clearHeld();
   var id = crypto.randomUUID();
   held.set(id, entry);
-  if (entry.text.length + (entry.laps ? entry.laps.length : 0) <= SESSION_STORAGE_MAX_CHARS) {
+  if (entry.text.length + (entry.laps ? entry.laps.length : 0) + (entry.setups ? entry.setups.length : 0) <= SESSION_STORAGE_MAX_CHARS) {
     // Kept in the browser's memory only (session storage is never written to disk), in case the worker is stopped
     await chrome.storage.session.set({ ['import:' + id]: entry });
   }
@@ -73,7 +78,7 @@ var take = async function (message, sender) {
   held.delete(id);
   await chrome.storage.session.remove(key);
   if (!entry || Date.now() - entry.at > KEEP_MS) return { ok: false, error: 'expired' };
-  return { ok: true, text: entry.text, laps: entry.laps || null, meta: entry.meta };
+  return { ok: true, text: entry.text, laps: entry.laps || null, setups: entry.setups || null, meta: entry.meta };
 };
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {

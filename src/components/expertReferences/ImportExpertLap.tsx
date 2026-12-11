@@ -7,7 +7,9 @@ import { useUnits } from '@/components/UnitsProvider';
 import { RESOLUTION_PRESETS, requestedSampleCount, TESTED_SAMPLE_COUNT, type ResolutionPreset } from '@/lib/expertReferences/providers';
 import type { PreviewResult } from '@/lib/expertReferences/store';
 import type { ParsedSourceUrl } from '@/lib/expertReferences/vrsProvider';
-import { conditionsFromVrsLaps, vrsDefaultConditions } from '@/lib/expertReferences/vrsLaps';
+import { conditionsFromVrsLaps, setupFromVrs, setupTypeFromVrsSetup, vrsDefaultConditions, withVrsSetupType, type VrsSetup } from '@/lib/expertReferences/vrsLaps';
+import { parseCarSetupYaml } from '@/lib/setupYaml';
+import { resolveCar, resolveTrack, vrsCarTrackIds, type IRacingIds } from '@/lib/expertReferences/iracingIdRules';
 import type { ReferenceConditions } from '@/lib/expertReferences/conditions';
 import ConditionsEditor, { conditionsFromDraft, draftFromConditions, type ConditionsDraft } from './ConditionsEditor';
 import ReferenceCharts, { ReferenceLine } from './ReferenceCharts';
@@ -21,7 +23,10 @@ import { api, Badge, errorText, fmtNumber, formatBytes, formatLapTime, inputClas
 // Method A, the browser extension (browser-extension/vrs-importer), opens this tab with ?vrsImport=<id> and hands the
 // lap over by window.postMessage from its content script on this page; it's previewed exactly like a dropped file,
 // marked as the extension's with the sample count it asked VRS for. With it comes VRS's getLaps answer for the
-// lap's session, from which the lap's conditions are filled in (vrsLaps.ts), each marked with where it came from.
+// lap's session, from which the lap's conditions are filled in (vrsLaps.ts), each marked with where it came from, and
+// the lap key's CarTrack id: iRacing's car and track IDs (iracingIdRules.ts), from which the car and track are filled
+// in when an earlier import or a collector's session has matched those IDs to Car Data and Track Data; and VRS's
+// getCarSetups answer, from which the lap's setup (its file name and iRacing's CarSetup values) is kept with it.
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 // The messages exchanged with the extension's content script (site-bridge.js)
@@ -92,6 +97,19 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
   const [receiving, setReceiving] = useState(false);
   // Whether the conditions were filled in from VRS (the extension's import), couldn't be, or weren't offered
   const [vrsConditions, setVrsConditions] = useState<'filled' | 'missing' | null>(null);
+  // iRacing's car and track IDs VRS gave with the lap, and whether the car and track were filled in from them
+  const [vrsIds, setVrsIds] = useState<IRacingIds | null>(null);
+  const [vrsIdsMatched, setVrsIdsMatched] = useState<{ car: boolean; track: boolean } | null>(null);
+  // The lap's setup from VRS, with how many values it has; null when VRS gave none (or not the extension)
+  const [vrsSetup, setVrsSetup] = useState<(VrsSetup & { count: number }) | null>(null);
+  const resolveIds = (ids: IRacingIds | null) => {
+    if (!ids || !catalog) return null;
+    const mappings = catalog.iracingIds ?? [];
+    return {
+      carId: resolveCar(ids.carId, mappings, catalog.cars)?.siteId ?? null,
+      trackId: resolveTrack(ids.trackId, mappings, catalog.tracks)?.siteId ?? null,
+    };
+  };
 
   const runPreview = async (chosen: File, options: { datasetKey?: string | null; trackId?: number | null; source?: Source } = {}) => {
     const from = options.source ?? source;
@@ -111,7 +129,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setPreview(result.data);
   };
 
-  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: { conditions: ReferenceConditions; fromVrs: boolean }) => {
+  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: { conditions: ReferenceConditions; fromVrs: boolean; ids?: IRacingIds | null; setup?: VrsSetup | null }) => {
     if (!chosen) return;
     if (chosen.size > MAX_FILE_BYTES) {
       setError(fmt(t.errors.tooLarge, { size: formatBytes(MAX_FILE_BYTES) }));
@@ -119,10 +137,17 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     }
     setFile(chosen);
     setSource(from);
-    setForm((f) => ({ ...EMPTY_FORM, sourceUrl: sourceUrl ?? f.sourceUrl }));
-    setConditions(prefill ? draftFromConditions(prefill.conditions, units) : {});
+    const ids = prefill?.ids ?? null;
+    const resolved = resolveIds(ids);
+    setVrsIds(ids);
+    setVrsIdsMatched(resolved ? { car: resolved.carId !== null, track: resolved.trackId !== null } : null);
+    setForm((f) => ({ ...EMPTY_FORM, sourceUrl: sourceUrl ?? f.sourceUrl, carId: resolved?.carId ?? null, trackId: resolved?.trackId ?? null }));
+    const setup = prefill?.setup ?? null;
+    setConditions(prefill ? draftFromConditions(withVrsSetupType(prefill.conditions, setup), units) : {});
     setVrsConditions(from.method !== 'browserExtension' ? null : prefill?.fromVrs ? 'filled' : 'missing');
-    void runPreview(chosen, { source: from });
+    setVrsSetup(setup ? { ...setup, count: parseCarSetupYaml(setup.values).parameters.length } : null);
+    // The track's length and outline go into the preview, as when it's picked
+    void runPreview(chosen, { source: from, trackId: resolved?.trackId ?? null });
   };
   const chooseRef = useRef(choose);
   useEffect(() => {
@@ -143,7 +168,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     const onMessage = (event: MessageEvent) => {
       // Only this page's own content script, never another frame or site
       if (event.source !== window || event.origin !== window.location.origin) return;
-      const data = event.data as { source?: string; type?: string; id?: string; version?: string; text?: unknown; laps?: unknown; error?: string; meta?: Record<string, unknown> } | null;
+      const data = event.data as { source?: string; type?: string; id?: string; version?: string; text?: unknown; laps?: unknown; setups?: unknown; error?: string; meta?: Record<string, unknown> } | null;
       if (!data || data.source !== FROM_EXTENSION) return;
       if (data.type === 'pong' && typeof data.version === 'string') setExtension(data.version.slice(0, 20));
       if (data.type === 'vrs-import' && id && data.id === id) {
@@ -161,12 +186,16 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
         // The lap's conditions, from the session's laps VRS gave beside it; none when it didn't or they can't be read
         const lapId = typeof meta.lapId === 'string' ? meta.lapId : null;
         const fromVrs = typeof data.laps === 'string' && lapId ? conditionsFromVrsLaps(data.laps, lapId) : null;
+        const ids = vrsCarTrackIds(meta.carTrack);
+        // The lap's setup: the one its CarSetup key names (or the session's only one)
+        const fromSetups = typeof data.setups === 'string' ? setupFromVrs(data.setups, fromVrs?.ok ? fromVrs.lap : null) : null;
+        const setup = fromSetups?.ok ? fromSetups.setup : null;
         chooseRef.current(
           new File([data.text], name, { type: 'text/plain' }),
           { method: 'browserExtension', requestedSamples },
           isVrsAddress(meta.pageUrl) ? meta.pageUrl : undefined,
           // A VRS lap always gets VRS's 50 % track usage, even when its weather couldn't be read
-          fromVrs?.ok ? { conditions: fromVrs.conditions, fromVrs: true } : { conditions: vrsDefaultConditions(), fromVrs: false }
+          fromVrs?.ok ? { conditions: fromVrs.conditions, fromVrs: true, ids, setup } : { conditions: vrsDefaultConditions(), fromVrs: false, ids, setup }
         );
       }
     };
@@ -199,6 +228,9 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setForm(EMPTY_FORM);
     setConditions({});
     setVrsConditions(null);
+    setVrsIds(null);
+    setVrsIdsMatched(null);
+    setVrsSetup(null);
     setError(null);
   };
 
@@ -207,6 +239,22 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     // The track's length and outline change the lap's coverage and driving line: preview again with it
     if (file && trackId) void runPreview(file, { datasetKey: preview?.datasetKey, trackId });
   };
+
+  // The extension's lap can arrive before the catalog: match its car and track once the catalog is here
+  const pickTrackRef = useRef(pickTrack);
+  useEffect(() => {
+    pickTrackRef.current = pickTrack;
+  });
+  useEffect(() => {
+    if (!vrsIds || !catalog || vrsIdsMatched) return;
+    const mappings = catalog.iracingIds ?? [];
+    const carId = resolveCar(vrsIds.carId, mappings, catalog.cars)?.siteId ?? null;
+    const trackId = resolveTrack(vrsIds.trackId, mappings, catalog.tracks)?.siteId ?? null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fills in what the catalog now says, once
+    setVrsIdsMatched({ car: carId !== null, track: trackId !== null });
+    setForm((f) => ({ ...f, carId: f.carId ?? carId }));
+    if (trackId !== null && form.trackId === null) pickTrackRef.current(trackId);
+  }, [vrsIds, catalog, vrsIdsMatched, form.trackId]);
 
   const submit = async () => {
     if (!file || !preview) return;
@@ -239,6 +287,11 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
         notes: form.notes || null,
         method: source.method,
         requestedSamples: source.requestedSamples,
+        // Remembered with the car and track picked, for the next import of the same car or track
+        iracingCarId: vrsIds?.carId ?? null,
+        iracingTrackId: vrsIds?.trackId ?? null,
+        // Kept with the reference; the Setup type stays the Admin's to choose
+        setup: vrsSetup ? { name: vrsSetup.fileName, sha1: vrsSetup.sha1, values: vrsSetup.values } : null,
       })
     );
     const result = await api<{ id: string; validation: { status: string }; csvError: string | null }>('/api/admin/expert-references', { method: 'POST', body });
@@ -473,6 +526,17 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
 
           <Panel title={ti.mappingTitle}>
             <p className="mb-3 text-sm text-muted-foreground">{ti.mappingHelp}</p>
+            {vrsIds && (
+              <p
+                className={`mb-3 rounded-lg border px-3 py-2 text-sm ${vrsIdsMatched?.car && vrsIdsMatched.track ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700' : 'border-amber-500/40 bg-amber-500/10 text-amber-700'}`}
+              >
+                {vrsIdsMatched?.car && vrsIdsMatched.track
+                  ? fmt(ti.vrsIdsFilled, { car: vrsIds.carId, track: vrsIds.trackId })
+                  : vrsIdsMatched?.car || vrsIdsMatched?.track
+                    ? fmt(ti.vrsIdsPartial, { car: vrsIds.carId, track: vrsIds.trackId, missing: vrsIdsMatched.car ? ti.vrsIdsTrack : ti.vrsIdsCar })
+                    : fmt(ti.vrsIdsNone, { car: vrsIds.carId, track: vrsIds.trackId })}
+              </p>
+            )}
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               <label className="text-sm">
                 <span className="text-foreground">{t.library.track}</span>
@@ -553,6 +617,11 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
             {vrsConditions && (
               <p className={`mb-3 rounded-lg border px-3 py-2 text-sm ${vrsConditions === 'filled' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700' : 'border-amber-500/40 bg-amber-500/10 text-amber-700'}`}>
                 {vrsConditions === 'filled' ? ti.conditionsFromVrs : ti.conditionsFromVrsMissing}
+              </p>
+            )}
+            {vrsSetup && (
+              <p className="mb-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">
+                {fmt(setupTypeFromVrsSetup(vrsSetup.fileName) ? ti.vrsSetupFixed : ti.vrsSetup, { name: vrsSetup.fileName, count: vrsSetup.count })}
               </p>
             )}
             <ConditionsEditor draft={conditions} onChange={setConditions} problems={problems} />

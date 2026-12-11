@@ -1,6 +1,6 @@
 // RacingCoach VRS Importer: the content script on RacingCoach's Admin > Expert References page. See README.md.
 // It answers the page's "is the extension installed?" ping, and when the page was opened by the extension
-// (?vrsImport=<id>), hands it the lap the extension holds (with the session's laps, for its conditions, when VRS gave them), once, by window.postMessage to this page's own origin.
+// (?vrsImport=<id>), hands it the lap the extension holds (with the session's laps and setups, for its conditions and setup, when VRS gave them), once, by window.postMessage to this page's own origin.
 // The page then previews it as if the Admin had dropped the file, and nothing is saved until they press Import.
 (function () {
   'use strict';
@@ -31,7 +31,7 @@
       // Given once: a second ready (React mounting twice in development) gets nothing more
       lap = null;
       pending.then(function (result) {
-        post(result && result.ok ? { type: 'vrs-import', id: id, text: result.text, laps: result.laps || null, meta: result.meta } : { type: 'vrs-import', id: id, error: (result && result.error) || 'failed' });
+        post(result && result.ok ? { type: 'vrs-import', id: id, text: result.text, laps: result.laps || null, setups: result.setups || null, meta: result.meta } : { type: 'vrs-import', id: id, error: (result && result.error) || 'failed' });
       });
     }
   });

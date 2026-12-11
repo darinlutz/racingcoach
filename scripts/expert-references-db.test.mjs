@@ -147,6 +147,26 @@ describe('expert references in the database', { skip }, () => {
     );
   });
 
+  test('the lap’s setup from VRS is kept with it, read back as the garage writes it; anything else is no setup', async () => {
+    const admin = await makeUser();
+    const values = 'CarSetup:\n Chassis:\n  InCarAdjustments:\n   BrakePressureBias: 53.00%\n  LeftFront:\n   Camber: -4.0 deg\n\n';
+    const setup = { name: 'fixed.sto', sha1: '240aea3afbe3048dfdbd509b8140898fa8737db2', values };
+    const text = response(syntheticLap({ speedOffset: 4 }));
+    const result = await store.importReference(admin, { ...importInput(text), setup });
+    const ref = await store.getReference(admin, result.id);
+    assert.equal(ref.setupName, 'fixed.sto');
+    const analysis = await store.referenceAnalysis(admin, result.id);
+    assert.equal(analysis.setup.name, 'fixed.sto');
+    assert.deepEqual(
+      analysis.setup.parameters.map((p) => [p.path, p.raw, p.inCar]),
+      [['Chassis.InCarAdjustments.BrakePressureBias', '53.00%', true], ['Chassis.LeftFront.Camber', '-4.0 deg', false]]
+    );
+    // Not iRacing's CarSetup values: the lap imports without a setup
+    const plain = await store.importReference(admin, { ...importInput(response(syntheticLap({ speedOffset: 5 }))), setup: { name: 'x.sto', values: 'rm -rf /' } });
+    assert.equal((await store.getReference(admin, plain.id)).setupName, null);
+    assert.equal((await store.referenceAnalysis(admin, plain.id)).setup, null);
+  });
+
   test('the same lap twice is a duplicate, however it is named', async () => {
     const admin = await makeUser();
     const lap = syntheticLap({ speedOffset: 1 });

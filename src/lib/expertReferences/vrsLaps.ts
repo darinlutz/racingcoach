@@ -46,6 +46,8 @@ export type VrsLap = {
   fuelStartL: number | null;
   weather: VrsWeather | null;
   tires: VrsTire[] | null;
+  // The CarSetup key's name: the setup file's SHA-1, as getCarSetups lists it (vrsSetups below)
+  setupKey: string | null;
 };
 
 export class VrsLapsError extends Error {
@@ -61,6 +63,7 @@ const WEATHER = 'com.VirtualRacingSchool.WebApp.shared.WeatherInfo';
 const CLOUD_COVER = 'com.VirtualRacingSchool.WebApp.shared.WeatherInfo$CloudCover';
 const TIRES = 'com.VirtualRacingSchool.WebApp.shared.Lap$TiresData';
 const TIRE = 'com.VirtualRacingSchool.WebApp.shared.Lap$TireData';
+const CAR_SETUP = 'com.VirtualRacingSchool.WebApp.shared.CarSetups.CarSetup';
 const OBJECTIFY_KEY = 'com.googlecode.objectify.Key';
 const DATASTORE_KEY = 'com.google.appengine.api.datastore.Key';
 // Only ordinal 1 has been seen (PARTLY_CLOUDY); the others are left unknown until a capture shows them
@@ -186,7 +189,7 @@ class Reader {
         };
       case LAP: {
         const airTempC = this.float();
-        this.object(OBJECTIFY_KEY); // the CarSetup's key
+        const setup = this.object(OBJECTIFY_KEY)?.value as { name?: string | null } | null; // the CarSetup's key
         for (let k = 0; k < 5; k++) this.float();
         const id = this.long();
         this.float();
@@ -201,7 +204,16 @@ class Reader {
         const tires = this.object(TIRES);
         const trackTempC = this.float();
         const weather = this.object(WEATHER);
-        return { id, airTempC, lapTimeS, sectors: sectors?.value ?? [], fuelStartL, tires: tires?.value ?? null, trackTempC, weather: weather?.value ?? null };
+        return { id, airTempC, setupKey: setup?.name ?? null, lapTimeS, sectors: sectors?.value ?? [], fuelStartL, tires: tires?.value ?? null, trackTempC, weather: weather?.value ?? null };
+      }
+      case CAR_SETUP: {
+        this.int(); // 1 in the one capture seen; its meaning is unknown, so it isn't used
+        const sha1 = this.string();
+        const fileName = this.string();
+        this.object(OBJECTIFY_KEY); // the Session's key
+        const values = this.string();
+        const saved = this.object('java.util.Date');
+        return { sha1, fileName, values, savedAt: saved?.value ?? null };
       }
       default:
         throw new VrsLapsError('unknownType');
@@ -267,7 +279,7 @@ export function decodeVrsLaps(text: string): VrsLap[] {
   if (!list || reader.remaining !== 0) throw new VrsLapsError('notLaps');
   return (list.value as (GwtObject | null)[]).map((entry) => {
     if (!entry || entry.type !== LAP) throw new VrsLapsError('notLaps');
-    const lap = entry.value as { id: string; airTempC: number; lapTimeS: number; sectors: number[]; fuelStartL: number; tires: (VrsTire | null)[] | null; trackTempC: number; weather: Record<string, unknown> | null };
+    const lap = entry.value as { id: string; setupKey: string | null; airTempC: number; lapTimeS: number; sectors: number[]; fuelStartL: number; tires: (VrsTire | null)[] | null; trackTempC: number; weather: Record<string, unknown> | null };
     const tires = lap.tires && lap.tires.every((t): t is VrsTire => !!t) ? lap.tires : null;
     return {
       id: lap.id,
@@ -279,6 +291,7 @@ export function decodeVrsLaps(text: string): VrsLap[] {
       fuelStartL: lap.weather && lap.fuelStartL > 0 ? round(lap.fuelStartL, 2) : null,
       weather: weatherOf(lap.weather),
       tires,
+      setupKey: typeof lap.setupKey === 'string' && SHA1.test(lap.setupKey) ? lap.setupKey : null,
     };
   });
 }
@@ -325,4 +338,60 @@ export function conditionsFromVrsLaps(text: string, lapId: string): { ok: true; 
   if (!lap) return { ok: false, reason: 'lapNotFound' };
   if (!lap.weather) return { ok: false, reason: 'noWeather' };
   return { ok: true, lap, conditions: vrsLapConditions(lap) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The session's setups: DataStoreService.getCarSetups(Key<Session>), asked for in getLaps's shape (seen 2026-12-11).
+// It answers an ArrayList of CarSetups.CarSetup: an int (1, meaning unknown), the file's SHA-1 (the name of the CarSetup key each Lap carries),
+// the file name as the driver saved it (e.g. fixed.sto), the Session's key, the setup as iRacing's session info
+// CarSetup YAML ("CarSetup:\n TiresAero: ..."), and when VRS stored it.
+
+export type VrsSetup = { sha1: string; fileName: string; values: string; savedAt: number | null };
+
+const SHA1 = /^[0-9a-f]{40}$/;
+export const VRS_SETUP_LIMITS = { maxNameChars: 200, maxValuesChars: 64 * 1024 };
+
+// A setup's YAML as VRS gives it: iRacing's CarSetup section, nothing else
+export const isCarSetupYaml = (text: unknown): text is string =>
+  typeof text === 'string' && text.length <= VRS_SETUP_LIMITS.maxValuesChars && /^CarSetup:\r?\n /.test(text);
+
+export function decodeVrsSetups(text: string): VrsSetup[] {
+  const { data, strings } = payloadOf(text);
+  const reader = new Reader(data, strings);
+  const list = reader.object('java.util.ArrayList');
+  if (!list || reader.remaining !== 0) throw new VrsLapsError('notLaps');
+  return (list.value as (GwtObject | null)[]).map((entry) => {
+    if (!entry || entry.type !== CAR_SETUP) throw new VrsLapsError('notLaps');
+    const s = entry.value as { sha1: string | null; fileName: string | null; values: string | null; savedAt: number | null };
+    if (!s.sha1 || !SHA1.test(s.sha1) || !s.fileName || !isCarSetupYaml(s.values)) throw new VrsLapsError('notLaps');
+    return { sha1: s.sha1, fileName: s.fileName.slice(0, VRS_SETUP_LIMITS.maxNameChars), values: s.values, savedAt: s.savedAt };
+  });
+}
+
+// The expert lap's setup: the one whose SHA-1 is the lap's CarSetup key, else the session's only setup (a lap from
+// before VRS recorded the key); never a guess between several
+export function setupFromVrs(text: string, lap: Pick<VrsLap, 'setupKey'> | null): { ok: true; setup: VrsSetup; matched: 'lapKey' | 'onlySetup' } | { ok: false; reason: VrsLapsError['code'] | 'noSetup' | 'ambiguous' } {
+  let setups: VrsSetup[];
+  try {
+    setups = decodeVrsSetups(text);
+  } catch (error) {
+    return { ok: false, reason: error instanceof VrsLapsError ? error.code : 'malformed' };
+  }
+  const byKey = lap?.setupKey ? setups.find((s) => s.sha1 === lap.setupKey) : undefined;
+  if (byKey) return { ok: true, setup: byKey, matched: 'lapKey' };
+  if (lap?.setupKey) return { ok: false, reason: 'noSetup' };
+  if (setups.length === 1) return { ok: true, setup: setups[0], matched: 'onlySetup' };
+  return { ok: false, reason: setups.length ? 'ambiguous' : 'noSetup' };
+}
+
+// A VRS setup named exactly fixed.sto (any case) is the session's fixed setup, at the owner's request: it pre-fills
+// the Setup type as Fixed, which the Admin can still change. Any other name says nothing about it.
+export function setupTypeFromVrsSetup(name: string | null | undefined): 'fixed' | null {
+  return name?.trim().toLowerCase() === 'fixed.sto' ? 'fixed' : null;
+}
+
+// The conditions with the Setup type a fixed.sto setup gives; anything else unchanged
+export function withVrsSetupType(conditions: ReferenceConditions, setup: Pick<VrsSetup, 'fileName'> | null): ReferenceConditions {
+  if (!setup || !setupTypeFromVrsSetup(setup.fileName)) return conditions;
+  return { ...conditions, setupType: { value: 'fixed', source: 'lapSpecific', note: setup.fileName } };
 }

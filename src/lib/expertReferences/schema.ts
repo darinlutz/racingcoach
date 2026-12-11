@@ -142,6 +142,12 @@ export const EXPERT_REFERENCE_SCHEMA = [
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      updated_by INTEGER REFERENCES racingcoach."Users"(id) ON DELETE SET NULL
    )`,
+  // The lap's setup, when its provider gave it (VRS's getCarSetups): the file name, its SHA-1 and iRacing's CarSetup
+  // values as session info writes them. Here rather than on the laps table, so listing references never reads them
+  `ALTER TABLE racingcoach."ExpertReferenceConditions"
+     ADD COLUMN IF NOT EXISTS setup_name TEXT CHECK (char_length(setup_name) <= 200),
+     ADD COLUMN IF NOT EXISTS setup_sha1 TEXT CHECK (setup_sha1 ~ '^[0-9a-f]{40}$'),
+     ADD COLUMN IF NOT EXISTS setup_values TEXT CHECK (char_length(setup_values) <= 65536)`,
   `CREATE TABLE IF NOT EXISTS racingcoach."ExpertReferenceImports" (
      id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
      owner_user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,

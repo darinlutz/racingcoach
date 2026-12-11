@@ -441,6 +441,9 @@ export const NON_PERSONAL_TABLES = [
   'BroadcastQualityRuns',
   // The iRacing setup folder names collectors report (setupFolders.ts): iRacing's car paths, with no user or IP address
   'IRacingSetupFolders',
+  // iRacing's numeric car and track IDs with the car folder or track key collectors saw beside them, and the Car Data
+  // car or Track Data track an Admin picked for them (expertReferences/iracingIds.ts): no user or IP address
+  'IRacingIds',
   // The error monitor's kinds of server error (src/lib/errorMonitor.ts): scrubbed of email addresses, keys and query
   // strings, with no user or IP address, and kept 30 days after an error was last seen
   'ServerErrors',

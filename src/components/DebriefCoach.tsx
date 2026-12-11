@@ -24,11 +24,14 @@ import {
 } from '@/lib/lapData';
 import { assembleOptimalLapCsv, type OptimalLap } from '@/lib/optimalLap';
 import { uploadTargetLap } from '@/lib/targetLapUpload';
+import { weatherFromSession } from '@/lib/targetLapWeather';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 
 // Stitches the theoretical lap's CSV from the laps its plan picked, named like a lap file
 // ("RacingCoach - Driver - Car - Track - 01.17.912 - Optimal.csv") so the Target Lap card and the collector read
-// its car, track and time. The driver is "Theoretical" when the parts come from more than one driver's laps.
+// its car, track and time. The driver is "Theoretical" when the parts come from more than one driver's laps. Its
+// weather is the conditions its session ended in (the latest of the laps it's made from that has any), for the Target
+// Lap card.
 async function buildOptimalLap(plan: OptimalLap, laps: LapFile[], trackName: string) {
   const names = lapNames(laps);
   const picked = [...new Set(plan.segments.map((s) => s.lap))].map((id) => {
@@ -41,7 +44,8 @@ async function buildOptimalLap(plan: OptimalLap, laps: LapFile[], trackName: str
   const driver = drivers.size === 1 ? [...drivers][0] : 'Theoretical';
   const name = `RacingCoach - ${driver} - ${picked[0].lap.carName} - ${trackName} - ${secondsToLapTime(plan.lapTime)} - Optimal.csv`;
   const file = new File([assembleOptimalLapCsv(plan, csvs)], name, { type: 'text/csv' });
-  return { plan, file, url: URL.createObjectURL(file) };
+  const weather = weatherFromSession(picked.map(({ lap }) => lap));
+  return { plan, file, url: URL.createObjectURL(file), weather };
 }
 
 // What the read-aloud button says: the headline, each fix's area, problem and fix (not the evidence's figures), what
@@ -72,7 +76,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
   const [steps, setSteps] = useState<string[]>([]);
   const [runError, setRunError] = useState('');
   // The coach's theoretical lap (assemble_optimal_lap): its plan, the stitched CSV and a download URL for it
-  const [optimal, setOptimal] = useState<{ plan: OptimalLap; file: File; url: string } | null>(null);
+  const [optimal, setOptimal] = useState<Awaited<ReturnType<typeof buildOptimalLap>> | null>(null);
   const [optimalError, setOptimalError] = useState('');
   // Set as Target's dialog
   const [targetOpen, setTargetOpen] = useState(false);
@@ -201,7 +205,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
     setTargetError('');
     setTargetStep('saving');
     try {
-      await uploadTargetLap(optimal.file, t.api.failedSaveTargetLap);
+      await uploadTargetLap(optimal.file, t.api.failedSaveTargetLap, optimal.weather);
       setTargetStep('saved');
       setTargetLapVersion((v) => v + 1);
     } catch (err) {

@@ -173,7 +173,7 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
   {
     key: 'targetLap',
     title: 'Target Lap',
-    description: 'The lap file you chose as your Target Lap, its file name and when you set it.',
+    description: 'The lap file you chose as your Target Lap, its file name, the weather it was driven in and when you set it.',
     tables: ['Users'],
     purpose: 'Brake beeps, the Target Telemetry overlay and coaching targets.',
     legalBasis: ['contract'],

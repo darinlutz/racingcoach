@@ -107,6 +107,26 @@ describe('Target Laps in object storage', { skip }, () => {
     assert.equal((await target.readTargetLap(id)).csv, csv('b'));
   });
 
+  test('its weather is kept with it, replaced by the next one, and cleared by Remove and an erasure', async () => {
+    const weather = { origin: 'expertReference', airTempC: 28.3, trackTempC: 36.1, trackUsagePct: 50, sky: 'partlyCloudy', extra: 'dropped' };
+    const id = await makeUser();
+    const saved = await target.setTargetLap(id, FILE, csv('w'), weather);
+    assert.equal(saved.weather.trackUsagePct, 50);
+    assert.equal('extra' in saved.weather, false);
+    const info = await target.getTargetLapInfo(id);
+    assert.deepEqual([info.weather.origin, info.weather.airTempC, info.weather.sky], ['expertReference', 28.3, 'partlyCloudy']);
+    assert.equal((await target.readTargetLapForExport(id)).weather.trackTempC, 36.1);
+    // A dropped CSV has none, and loses the earlier lap's
+    await target.setTargetLap(id, FILE, csv('x'));
+    assert.equal((await target.getTargetLapInfo(id)).weather, null);
+    await target.setTargetLap(id, FILE, csv('y'), weather);
+    await target.clearTargetLap(id);
+    assert.deepEqual(await q(`SELECT "TargetLapWeather" AS w FROM racingcoach."Users" WHERE id = $1`, [id]), [{ w: null }]);
+    await target.setTargetLap(id, FILE, csv('z'), weather);
+    await erasure.eraseCategory(client, id, 'targetLap');
+    assert.deepEqual(await q(`SELECT "TargetLapWeather" AS w FROM racingcoach."Users" WHERE id = $1`, [id]), [{ w: null }]);
+  });
+
   test('a new Target Lap queues the old object; the same bytes again don’t', async () => {
     const id = await makeUser();
     await target.setTargetLap(id, FILE, csv('one'));

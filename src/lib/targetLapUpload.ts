@@ -1,11 +1,15 @@
 // Saves a lap CSV as the signed-in user's Target Lap (PUT /api/account/target-lap), from Debrief Coach's
 // Target Lap card and Set Target buttons. Throws with the server's message when it isn't saved.
 
-export type SavedTargetLap = { fileName: string; setAt: string };
+import type { TargetLapWeather } from './targetLapWeather';
 
-export async function uploadTargetLap(file: File, fallbackError: string): Promise<SavedTargetLap> {
+export type SavedTargetLap = { fileName: string; setAt: string; weather: TargetLapWeather | null };
+
+// weather: the conditions the lap was driven in, when it's a recorded lap or built from a session's laps
+export async function uploadTargetLap(file: File, fallbackError: string, weather?: TargetLapWeather | null): Promise<SavedTargetLap> {
   const form = new FormData();
   form.append('file', file);
+  if (weather) form.append('weather', JSON.stringify(weather));
   const res = await fetch('/api/account/target-lap', { method: 'PUT', body: form });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || fallbackError);

@@ -5,6 +5,11 @@
 // timestamp is more than MAX_SKEW_MS from the receiver's clock, or its nonce was seen within twice that, so a
 // captured request can't be replayed. The purpose keeps a heartbeat's signature from being reused as an inference
 // call's, and the other way round.
+//
+// Other Clarivex applications (the Clarivex website's AI Management, docs/local-ai.md's Other applications) reach the
+// same gateway as named clients: each has its own secret (LOCAL_AI_CLIENTS on the Mac), names itself in x-rc-client,
+// and its client ID is part of what's signed, so one client's secret can't sign as another, nor as RacingCoach.
+// RacingCoach's own requests carry no client and are signed exactly as before.
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -12,7 +17,11 @@ export const SIGNATURE_HEADERS = {
   timestamp: 'x-rc-timestamp',
   nonce: 'x-rc-nonce',
   signature: 'x-rc-signature',
+  client: 'x-rc-client',
 } as const;
+
+// A named client's ID: lowercase letters, digits and dashes
+export const CLIENT_ID_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
 
 // lab: the AI Lab page's calls to the gateway's /lab/* routes (docs/AI_LAB_SETUP.md), kept apart so a production
 // inference signature can never be replayed as a model download or deletion, nor the other way round
@@ -25,8 +34,11 @@ export type SignedParts = { method: string; path: string; body: string };
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-function canonical(purpose: SignaturePurpose, parts: SignedParts, timestamp: string, nonce: string): string {
-  return ['racingcoach-local-ai-v1', purpose, parts.method.toUpperCase(), parts.path, timestamp, nonce, sha256(parts.body)].join('\n');
+function canonical(purpose: SignaturePurpose, parts: SignedParts, timestamp: string, nonce: string, client: string | null = null): string {
+  const lines = ['racingcoach-local-ai-v1', purpose, parts.method.toUpperCase(), parts.path, timestamp, nonce, sha256(parts.body)];
+  // A method is never "client:...", so a client's canonical text can't equal one without a client
+  if (client !== null) lines.splice(2, 0, `client:${client}`);
+  return lines.join('\n');
 }
 
 export function secretUsable(secret: string | undefined): secret is string {
@@ -39,15 +51,22 @@ export function signRequest(
   purpose: SignaturePurpose,
   parts: SignedParts,
   now: number = Date.now(),
-  nonce: string = randomBytes(16).toString('hex')
+  nonce: string = randomBytes(16).toString('hex'),
+  client: string | null = null
 ): Record<string, string> {
   const timestamp = String(now);
-  const signature = createHmac('sha256', secret).update(canonical(purpose, parts, timestamp, nonce)).digest('hex');
+  const signature = createHmac('sha256', secret).update(canonical(purpose, parts, timestamp, nonce, client)).digest('hex');
   return {
     [SIGNATURE_HEADERS.timestamp]: timestamp,
     [SIGNATURE_HEADERS.nonce]: nonce,
     [SIGNATURE_HEADERS.signature]: signature,
+    ...(client !== null ? { [SIGNATURE_HEADERS.client]: client } : {}),
   };
+}
+
+// The x-rc-client a request names, or null for RacingCoach's own (no header)
+export function clientOf(headers: Headers | Record<string, string | string[] | undefined>): string | null {
+  return header(headers, SIGNATURE_HEADERS.client);
 }
 
 // Nonces seen recently, so each signed request is accepted once
@@ -96,7 +115,8 @@ export function verifyRequest(
   parts: SignedParts,
   headers: Headers | Record<string, string | string[] | undefined>,
   nonces: NonceCache,
-  now: number = Date.now()
+  now: number = Date.now(),
+  client: string | null = null
 ): VerifyResult {
   const timestamp = header(headers, SIGNATURE_HEADERS.timestamp);
   const nonce = header(headers, SIGNATURE_HEADERS.nonce);
@@ -106,7 +126,7 @@ export function verifyRequest(
     return { ok: false, reason: 'malformed' };
   }
   if (Math.abs(now - Number(timestamp)) > MAX_SKEW_MS) return { ok: false, reason: 'stale' };
-  const expected = createHmac('sha256', secret).update(canonical(purpose, parts, timestamp, nonce)).digest();
+  const expected = createHmac('sha256', secret).update(canonical(purpose, parts, timestamp, nonce, client)).digest();
   const given = Buffer.from(signature, 'hex');
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, reason: 'badSignature' };
   if (!nonces.remember(nonce, now)) return { ok: false, reason: 'replayed' };

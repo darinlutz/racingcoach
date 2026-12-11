@@ -283,11 +283,18 @@ export function decodeVrsLaps(text: string): VrsLap[] {
   });
 }
 
+// VRS's sessions are recorded at 50 % track usage (the session page's Track state), which getLaps doesn't carry: the
+// site owner's rule is to always set it for a VRS lap, as the provider's default rather than a reading
+export const VRS_TRACK_USAGE_PCT = 50;
+export function vrsDefaultConditions(): ReferenceConditions {
+  return { trackUsagePct: { value: VRS_TRACK_USAGE_PCT, source: 'telemetryPlanDefault' } };
+}
+
 // The conditions of one lap for the import form, each with where it came from: the lap's own readings are
-// lapSpecific (VRS gives them for that lap); WeatherInfo, the same on every lap of the session, is sessionLevel.
-// Fields VRS doesn't give (track usage, wetness, tires) stay out, for the Admin to fill in.
+// lapSpecific (VRS gives them for that lap); WeatherInfo, the same on every lap of the session, is sessionLevel;
+// track usage is VRS's default. Fields VRS doesn't give (wetness, tires) stay out, for the Admin to fill in.
 export function vrsLapConditions(lap: VrsLap): ReferenceConditions {
-  const out: ReferenceConditions = {};
+  const out: ReferenceConditions = vrsDefaultConditions();
   const put = (field: ConditionField, value: number | string | null, source: ConditionValue['source']) => {
     if (value !== null) out[field] = { value, source };
   };

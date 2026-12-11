@@ -778,6 +778,7 @@ internal sealed class CollectorEngine
             _brakeBeeps.Reload();
         }
         Live.SetTrack(siteName ?? s.Track, TrackKeys.For(s.Track), s.Car, s.SessionTypes, new Dictionary<int, string>(), null);
+        Live.SetTrackId(null);
     }
 
     // A length in feet as iRacing's session info writes it ("7.00 km"), which the beeps and overlays read
@@ -898,6 +899,7 @@ internal sealed class CollectorEngine
                 .ToDictionary(s => s.SessionNum, s => s.SessionName!.Trim()) ?? [];
             Live.SetTrack(_recorder.Session.Track, TrackKeys.For(_recorder.Session.Track), Session.Car, sessionTypes, sessionNames,
                 string.IsNullOrWhiteSpace(weekend?.TrackWeatherType) ? null : weekend.TrackWeatherType.Trim());
+            Live.SetTrackId(PositiveId(weekend?.TrackID));
             Live.SetField(weekend?.SubSessionID ?? 0, driverIdx, FieldDrivers(session));
             Live.SetEstimatedLap(session.DriverInfo?.DriverCarEstLapTime);
             Live.SetOverlaySession(weekend?.WeekendOptions?.IncidentLimit?.ToString(),
@@ -1024,6 +1026,15 @@ internal sealed class CollectorEngine
         return types.Count > 0 ? types : null;
     }
 
+    // iRacing's numeric car and track IDs from session info, whatever type the SDK reads them as; null unless positive
+    private static int? PositiveId(object? value) => value switch
+    {
+        int i when i > 0 => i,
+        long l when l > 0 && l <= int.MaxValue => (int)l,
+        string s when int.TryParse(s, out var n) && n > 0 => n,
+        _ => null,
+    };
+
     private static List<FieldDriver> FieldDrivers(TelemetrySessionInfo session) =>
         session.DriverInfo?.Drivers?
             .Where(d => d.CarIsPaceCar != 1 && d.IsSpectator != 1 && !string.IsNullOrWhiteSpace(d.UserName))
@@ -1037,6 +1048,7 @@ internal sealed class CollectorEngine
                 d.IRating > 0 ? d.IRating : null,
                 string.IsNullOrWhiteSpace(d.LicString) ? null : d.LicString.Trim(),
                 string.IsNullOrWhiteSpace(d.FlairName) ? null : d.FlairName.Trim(),
-                string.IsNullOrWhiteSpace(d.CarPath) ? null : d.CarPath.Trim()))
+                string.IsNullOrWhiteSpace(d.CarPath) ? null : d.CarPath.Trim(),
+                PositiveId(d.CarID)))
             .ToList() ?? [];
 }

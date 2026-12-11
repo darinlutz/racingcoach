@@ -6,7 +6,7 @@
 // pipe-separated tokens with three int parameters, start|end|count: the stretch of the lap (from, to) and the number
 // of samples, followed by the Set of channels asked for (samplingTokens). 0|2147483647|N is the whole lap at N samples.
 // On Import (and only then) the extension sends two requests: that request with only those three tokens changed, and
-// getLaps for the same session, which vrs-hook.js builds itself (lapsRequest there), whose answer carries the
+// getLaps for the same session, which vrs-hook.js builds itself (sessionRequest there), whose answer carries the
 // session's weather. VRS approved both for the site owner's use (2026-12-10).
 (function (root) {
   'use strict';

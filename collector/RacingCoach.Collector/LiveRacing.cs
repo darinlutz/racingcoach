@@ -32,9 +32,10 @@ internal sealed record RelativeField(IReadOnlyList<FieldDriver> Drivers, int? My
     IReadOnlySet<int> RacingCoachCars, double? EstimatedLap, int Version);
 
 /// <summary>A car in the session from session info. CarPath is iRacing's folder for the car (e.g. ferrari296gt3), which the
-/// website's Live Racing 3D map finds the car's 3D model by (from 1.116.0), as the car's name varies.</summary>
+/// website's Live Racing 3D map finds the car's 3D model by (from 1.116.0), as the car's name varies. CarId is iRacing's
+/// numeric car ID, which the website matches expert laps from VRS by (from 1.125.0).</summary>
 internal sealed record FieldDriver(int CarIdx, string Name, string? Number, string? Car, string? CarClass, string? ClassColor,
-    int? IRating, string? License, string? Flair, string? CarPath = null);
+    int? IRating, string? License, string? Flair, string? CarPath = null, int? CarId = null);
 
 /// <summary>
 /// Live Racing (src/lib/liveRacing.ts in the website): sends the driver's live position and lap details to
@@ -81,6 +82,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     private bool _hasLatest;
     private string? _track;
     private string? _trackKey;
+    private int? _trackId;
     private string? _car;
     private IReadOnlyDictionary<int, string> _sessionTypes = new Dictionary<int, string>();
     // Each session's name (e.g. "QUALIFY", "HEAT 1") and the weekend's weather type (e.g. "Static", "Dynamic")
@@ -161,6 +163,14 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
 
     /// <summary>Session info: the track being driven (as the laps name it), iRacing's key for it, the car, each
     /// session's type and name, and the weather type. A new track starts its map again.</summary>
+    /// <summary>iRacing's numeric ID of the layout (WeekendInfo.TrackID), sent with each update beside its key, which the
+    /// website matches expert laps from VRS by (from 1.125.0); null for other simulators.</summary>
+    public void SetTrackId(int? trackId)
+    {
+        lock (_lock)
+            _trackId = trackId;
+    }
+
     public void SetTrack(string track, string? trackKey, string car, IReadOnlyDictionary<int, string> sessionTypes,
         IReadOnlyDictionary<int, string> sessionNames, string? weatherType)
     {
@@ -659,6 +669,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             {
                 track = _track,
                 trackKey,
+                trackId = _trackId,
                 // The simulator read (CollectorEngine.Simulator: iracing, acc or ac), for the lighting agent's events
                 simulator = simulator?.Invoke(),
                 car = _car,
@@ -824,6 +835,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 license = f.License,
                 flair = f.Flair,
                 carPath = f.CarPath,
+                carId = f.CarId,
             }).ToArray()
             : null;
         return new { subSessionId = _subSessionId, myCarIdx = _myCarIdx, cars, drivers };

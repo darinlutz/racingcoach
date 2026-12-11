@@ -102,10 +102,10 @@
       return;
     }
     $('import').disabled = true;
-    show('Asking VRS for the whole lap at ' + number.format(samples) + ' samples, and its session conditions…');
+    show('Asking VRS for the whole lap at ' + number.format(samples) + ' samples, its session conditions and its setup…');
     try {
       var result = await chrome.tabs.sendMessage(tabId, { type: 'import', samples: samples });
-      if (result && result.ok && result.conditions) show('Done. RacingCoach opened in a new tab with the preview and the lap’s conditions.', 'ok');
+      if (result && result.ok && result.conditions) show('Done. RacingCoach opened in a new tab with the preview, the lap’s conditions' + (result.setup ? ' and its setup' : '') + '.', 'ok');
       else if (result && result.ok) show('Done. RacingCoach opened in a new tab with the preview. VRS didn’t give the session’s conditions, so enter them by hand.', 'ok');
       else {
         show(ERRORS[result && result.error] || ERRORS.failed, 'bad');

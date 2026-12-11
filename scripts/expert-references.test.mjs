@@ -972,7 +972,7 @@ describe('browser extension (VRS importer)', () => {
     assert.deepEqual(replay.sent.headers, { 'Content-Type': 'text/x-gwt-rpc; charset=utf-8', 'X-GWT-Permutation': 'ABC123' });
     assert.equal(replay.sent.body, RPC_HEAD + '|0|2147483647|5407|' + RPC_TAIL);
     replay.answer(200, '//OK[whole lap]');
-    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'one', status: 200, text: '//OK[whole lap]' });
+    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'one', status: 200, text: '//OK[whole lap]', carTrack: 'AbCdEfG' });
     // Its answer isn't taken for the page's own
     assert.equal(page.posted.filter((m) => m.data.type === 'captured').length, 1);
 
@@ -1020,7 +1020,7 @@ describe('browser extension (VRS importer)', () => {
     assert.deepEqual(sent.sent.headers, { 'X-GWT-Permutation': 'ABC123' });
     assert.equal(sent.sent.body, expected);
     sent.answer(200, '//OK[laps]');
-    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'laps', status: 200, text: '//OK[laps]', lapId: 'a1' });
+    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'laps', status: 200, text: '//OK[laps]', lapId: 'a1', carTrack: 'AbCdEfG' });
     // Its answer isn't taken for the page's telemetry
     assert.equal(page.posted.filter((m) => m.data.type === 'captured').length, 1);
     // The same for the whole-lap request
@@ -1036,6 +1036,25 @@ describe('browser extension (VRS importer)', () => {
     const fresh = hookPage();
     fresh.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetchLaps', id: 'early' });
     assert.equal(fresh.posted.at(-1).data.error, 'noCapture');
+  });
+
+  test('the page hook asks getCarSetups for the request’s own session, in getLaps’s shape', () => {
+    // The session page's own getCarSetups payload (seen 2026-12-11) is getLaps's with only the method changed
+    const expected =
+      '7|0|10|https://app.vrs.racing/WebApp/|0123456789ABCDEF0123456789ABCDEF|com.VirtualRacingSchool.WebApp.client.DataStoreService|getCarSetups|com.googlecode.objectify.Key/1892801593|com.google.appengine.api.datastore.Key/1684721567|Driver|Platform|CarTrack|Session|1|2|3|4|1|5|5|6|6|6|6|0|7|aCiXQQA|0|8|X___Yd2d6|0|9|AbCdEfG|0|10|HiJkLm|0|';
+    const page = hookPage();
+    const own = new page.FakeXhr();
+    own.open('POST', 'datastore');
+    own.send(RPC_BODY);
+    own.answer(200, '//OK[1,["{}"],0,7]');
+    page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetchSetups', id: 'setups', body: 'evil|request' });
+    const sent = page.xhrs.at(-1);
+    assert.equal(sent.sent.body, expected);
+    sent.answer(200, '//OK[setups]');
+    assert.deepEqual({ ...page.posted.at(-1).data }, { source: 'racingcoach-vrs-hook', type: 'fetched', id: 'setups', status: 200, text: '//OK[setups]', carTrack: 'AbCdEfG' });
+    // No other method is ever built
+    page.fromBridge({ source: 'racingcoach-vrs-bridge', type: 'fetchDeleteSession', id: 'nope' });
+    assert.equal(page.xhrs.at(-1), sent);
   });
 
   test('the manifest asks for as little as it can, and no script handles cookies or calls RacingCoach', () => {
@@ -1210,5 +1229,125 @@ describe('the high-resolution VRS capture', { skip: !fixture ? 'EXPERT_REFERENCE
     assert.ok(features.brakingZones(ref).length >= 5);
     const samples = lapSamplesFromText(lapCsv.referenceLapCsv(ref));
     assert.ok(Math.abs(samples.pcts.length / 60 - 104.5) < 0.2);
+  });
+});
+
+// iRacing's car and track IDs from VRS's CarTrack key (iracingIdRules.ts)
+{
+  const { vrsCarTrackIds, resolveCar, resolveTrack, iracingId } = await import('../src/lib/expertReferences/iracingIdRules.ts');
+
+  test('the CarTrack key holds iRacing’s car ID times 2^32 plus its track ID', () => {
+    // Watkins Glen, 2026-12-11: VRS's page shows Car ID 156 and Track ID 434
+    assert.deepEqual(vrsCarTrackIds('JwAAAGy'), { carId: 156, trackId: 434 });
+    // The session's other keys aren't car/track pairs
+    assert.equal(vrsCarTrackIds('SDA5l'), null);
+    assert.equal(vrsCarTrackIds('BqMR_g'), null);
+    for (const bad of [null, 3, '', 'bad key', 'A'.repeat(10)]) assert.equal(vrsCarTrackIds(bad), null);
+  });
+
+  test('IDs become Car Data and Track Data only exactly, an Admin’s pick first', () => {
+    const cars = [
+      { id: 1, carPath: 'mercedesamgevogt3' },
+      { id: 2, carPath: null },
+      { id: 3, carPath: 'twin' },
+      { id: 4, carPath: 'TWIN' },
+    ];
+    const tracks = [
+      { id: 10, key: 'watkinsglen 2021 fullcourse' },
+      { id: 11, key: null },
+    ];
+    const mappings = [
+      { kind: 'car', iracingId: 156, nativeKey: 'MercedesAMGEvoGT3', siteId: null },
+      { kind: 'car', iracingId: 157, nativeKey: 'mercedesamgevogt3', siteId: 2 },
+      { kind: 'car', iracingId: 158, nativeKey: 'twin', siteId: null },
+      { kind: 'car', iracingId: 159, nativeKey: 'other', siteId: 99 },
+      { kind: 'track', iracingId: 434, nativeKey: 'watkinsglen 2021 fullcourse', siteId: null },
+      { kind: 'track', iracingId: 435, nativeKey: 'watkinsglen 2021 fullcourse', siteId: 11 },
+      { kind: 'track', iracingId: 436, nativeKey: 'watkinsglen 2021', siteId: null },
+    ];
+    assert.deepEqual(resolveCar(156, mappings, cars), { siteId: 1, via: 'collector' });
+    assert.deepEqual(resolveCar(157, mappings, cars), { siteId: 2, via: 'admin' });
+    // Two cars share the path: neither
+    assert.equal(resolveCar(158, mappings, cars), null);
+    // The Admin's pick is gone from Car Data and the path matches nothing
+    assert.equal(resolveCar(159, mappings, cars), null);
+    assert.equal(resolveCar(1, mappings, cars), null);
+    assert.deepEqual(resolveTrack(434, mappings, tracks), { siteId: 10, via: 'collector' });
+    assert.deepEqual(resolveTrack(435, mappings, tracks), { siteId: 11, via: 'admin' });
+    // Never a similar key
+    assert.equal(resolveTrack(436, mappings, tracks), null);
+    // The car's ID is never read as a track's
+    assert.equal(resolveTrack(156, mappings, tracks), null);
+    assert.equal(iracingId(156), 156);
+    for (const bad of [0, -1, 1.5, '156', null, 2_000_000]) assert.equal(iracingId(bad), null);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// VRS's setups (vrsLaps.ts' decodeVrsSetups): a getCarSetups answer in VRS's shape (seen 2026-12-11)
+
+const SETUP_SHA1 = '240aea3afbe3048dfdbd509b8140898fa8737db2';
+const SETUP_YAML = 'CarSetup:\n TiresAero:\n  LeftFront:\n   StartingPressure: 159 kPa\n Chassis:\n  InCarAdjustments:\n   BrakePressureBias: 53.00%\n\n';
+const setupsAnswer = (setups) => {
+  const strings = ['java.util.ArrayList/4159755760', 'com.VirtualRacingSchool.WebApp.shared.CarSetups.CarSetup/2014154353', 'com.googlecode.objectify.Key/1892801593', 'com.google.appengine.api.datastore.Key/1684721567', 'Driver', 'Platform', 'CarTrack', 'Session', 'java.util.Date/3385151746'];
+  const index = (s) => {
+    if (!strings.includes(s)) strings.push(s);
+    return strings.indexOf(s) + 1;
+  };
+  // The Key objects are written once and referred back to after (-n)
+  let seen = 1;
+  const reading = [1, setups.length];
+  for (const s of setups) {
+    seen++;
+    const key = seen === 2 ? [3, 4, 4, 4, 4, 0, 5, 'SDA5l', 0, 6, 'Z7NulAA', 0, 7, 'JwAAAGy', 0, 8, 'BqMR_g', 0] : [-3];
+    reading.push(2, 1, index(s.sha1), index(s.name), ...key, index(s.yaml), ...(seen === 2 ? [9, 'Z7QDMYW'] : [-8]));
+    if (seen === 2) seen += 6;
+  }
+  return '//OK' + JSON.stringify([...reading].reverse().concat([strings, 0, 7]));
+};
+
+describe('VRS setups (getCarSetups)', () => {
+  test('reads each setup: its SHA-1, file name and iRacing CarSetup values', () => {
+    const [setup] = vrsLaps.decodeVrsSetups(setupsAnswer([{ sha1: SETUP_SHA1, name: 'fixed.sto', yaml: SETUP_YAML }]));
+    assert.deepEqual({ ...setup }, { sha1: SETUP_SHA1, fileName: 'fixed.sto', values: SETUP_YAML, savedAt: 1781606958614 });
+  });
+
+  test('the expert lap’s setup is the one its CarSetup key names, else the session’s only one, never a guess', () => {
+    const two = setupsAnswer([
+      { sha1: SETUP_SHA1, name: 'fixed.sto', yaml: SETUP_YAML },
+      { sha1: 'a'.repeat(40), name: 'quali.sto', yaml: SETUP_YAML.replace('53.00', '54.00') },
+    ]);
+    const byKey = vrsLaps.setupFromVrs(two, { setupKey: 'a'.repeat(40) });
+    assert.equal(byKey.ok && byKey.setup.fileName, 'quali.sto');
+    assert.equal(byKey.matched, 'lapKey');
+    assert.deepEqual(vrsLaps.setupFromVrs(two, { setupKey: null }), { ok: false, reason: 'ambiguous' });
+    assert.deepEqual(vrsLaps.setupFromVrs(two, { setupKey: 'b'.repeat(40) }), { ok: false, reason: 'noSetup' });
+    const one = vrsLaps.setupFromVrs(setupsAnswer([{ sha1: SETUP_SHA1, name: 'fixed.sto', yaml: SETUP_YAML }]), { setupKey: null });
+    assert.equal(one.ok && one.matched, 'onlySetup');
+    assert.deepEqual(vrsLaps.setupFromVrs(setupsAnswer([]), null), { ok: false, reason: 'noSetup' });
+  });
+
+  test('anything that isn’t a CarSetup list with iRacing’s CarSetup values is refused', () => {
+    for (const [answer, reason] of [
+      ['//EX[1,["x"],0,7]', 'notOk'],
+      [setupsAnswer([{ sha1: 'not-a-sha', name: 'fixed.sto', yaml: SETUP_YAML }]), 'notLaps'],
+      [setupsAnswer([{ sha1: SETUP_SHA1, name: 'fixed.sto', yaml: 'Driver: x\n' }]), 'notLaps'],
+      [setupsAnswer([{ sha1: SETUP_SHA1, name: 'fixed.sto', yaml: 'CarSetup:\n' + ' x: 1\n'.repeat(20000) }]), 'notLaps'],
+      [lapsAnswer(LAPS_READING), 'notLaps'],
+    ]) {
+      assert.deepEqual(vrsLaps.setupFromVrs(answer, null), { ok: false, reason });
+    }
+    assert.equal(vrsLaps.isCarSetupYaml(SETUP_YAML), true);
+    assert.equal(vrsLaps.isCarSetupYaml(' CarSetup:\n x: 1'), false);
+  });
+
+  test('pre-fills the Setup type as Fixed only for a setup named fixed.sto', () => {
+    assert.equal(vrsLaps.setupTypeFromVrsSetup('fixed.sto'), 'fixed');
+    assert.equal(vrsLaps.setupTypeFromVrsSetup(' Fixed.STO '), 'fixed');
+    for (const name of ['my fixed.sto', 'fixed', 'race.sto', '', null, undefined]) assert.equal(vrsLaps.setupTypeFromVrsSetup(name), null);
+    const base = { trackUsagePct: { value: 50, source: 'telemetryPlanDefault' } };
+    assert.deepEqual(vrsLaps.withVrsSetupType(base, { fileName: 'fixed.sto' }), { ...base, setupType: { value: 'fixed', source: 'lapSpecific', note: 'fixed.sto' } });
+    assert.equal(vrsLaps.withVrsSetupType(base, { fileName: 'race.sto' }), base);
+    assert.equal(vrsLaps.withVrsSetupType(base, null), base);
   });
 });

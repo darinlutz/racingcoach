@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollectorCached } from '@/lib/collectorKeys';
-import { clearLiveUpdate, liveUpdateSchema, liveUser, racingCoachCars, recordLiveUpdate } from '@/lib/liveRacing';
+import { recordNativeIds } from '@/lib/expertReferences/iracingIds';
+import { clearLiveUpdate, liveUpdateSchema, liveUser, racingCoachCars, recordLiveUpdate, type LiveUpdate } from '@/lib/liveRacing';
 import { readJsonLimited } from '@/lib/requestBody';
 import { hasSavedOutline } from '@/lib/trackOutlines';
 import { getDictionary } from '@/lib/i18n/server';
@@ -27,6 +28,15 @@ async function aiFeaturesOn(): Promise<boolean> {
 // and it hasn't been sent), whether to send the field's car details with it (this server doesn't have them), and
 // whether the track has a saved outline (GET /api/collector/track-outline gives it), and racingCoachCars: the other
 // RacingCoach.app drivers' cars in the session ({ idx, color }), in the colors the driver's Live Racing page gives them.
+// The IDs in an iRacing update: its layout's, and each car's when the field's details are sent (only when they change)
+function iracingIdsSeen(update: LiveUpdate): { kind: 'car' | 'track'; id: unknown; key: unknown }[] {
+  if (update.simulator && update.simulator !== 'iracing') return [];
+  const out: { kind: 'car' | 'track'; id: unknown; key: unknown }[] = [];
+  if (update.trackId && update.trackKey) out.push({ kind: 'track', id: update.trackId, key: update.trackKey });
+  for (const d of update.field?.drivers ?? []) if (d.carId && d.carPath) out.push({ kind: 'car', id: d.carId, key: d.carPath });
+  return out;
+}
+
 export async function POST(request: Request) {
   try {
     const userId = await authenticateCollectorCached(request);
@@ -43,6 +53,9 @@ export async function POST(request: Request) {
     const alertTexts =
       canUseInCarCoach(user) && (await aiFeaturesOn()) ? getDictionary(user.preferredLanguage ?? DEFAULT_LANGUAGE).coachSpeech.weather : null;
     const answer = recordLiveUpdate(user, parsed.data, savedOutline, alertTexts);
+    // iRacing's car and track IDs beside their folder and track key, for expert laps from VRS; never fails the update
+    const ids = iracingIdsSeen(parsed.data);
+    if (ids.length) void recordNativeIds(ids).catch((error) => console.error('iRacing ID record error:', error));
     // The lighting agent's events (src/lib/lighting/): a failure never stops Live Racing
     try {
       recordLightingUpdate(user.id, parsed.data);

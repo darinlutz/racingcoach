@@ -5,7 +5,8 @@ import { Loader2 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { BrakingZone } from '@/lib/expertReferences/features';
 import type { ChartSeries, LineSeries, ReferenceSummary } from '@/lib/expertReferences/normalize';
-import type { ReferenceView } from '@/lib/expertReferences/store';
+import type { ReferenceSetupView, ReferenceView } from '@/lib/expertReferences/store';
+import { keyLabel } from '@/lib/setupYaml';
 import ConditionsComparison from './ConditionsComparison';
 import { ConditionsView } from './ConditionsEditor';
 import ReferenceCharts, { ReferenceLine } from './ReferenceCharts';
@@ -22,6 +23,8 @@ type Analysis = {
   zones: BrakingZone[];
   chart: ChartSeries;
   line: LineSeries;
+  // The lap's setup, when its provider gave it (VRS's getCarSetups)
+  setup: ReferenceSetupView | null;
   channels: { canonical: string; providerChannel: string; unit: string; kind: string; validation: 'validated' | 'observed' | 'unverified' }[];
 };
 
@@ -132,6 +135,8 @@ export default function ReferenceAnalysis({
             </div>
           </div>
 
+          {a.data.setup && <SetupPanel setup={a.data.setup} />}
+
           <Panel title={t.importer.zonesTitle}>
             <ZonesTable zones={a.data.zones} compare={b.data?.zones ?? null} />
           </Panel>
@@ -172,5 +177,37 @@ export default function ReferenceAnalysis({
         </>
       )}
     </div>
+  );
+}
+
+// The lap's setup as iRacing's garage writes it, by garage tab and box; values exactly as recorded
+function SetupPanel({ setup }: { setup: ReferenceSetupView }) {
+  const { t: dictionary, fmt } = useLanguage();
+  const ta = dictionary.expertReferences.analysis;
+  const sections = new Map<string, ReferenceSetupView['parameters']>();
+  for (const p of setup.parameters) sections.set(p.section, [...(sections.get(p.section) ?? []), p]);
+  return (
+    <Panel title={`${ta.setupTitle}: ${setup.name}`}>
+      <p className="mb-3 text-sm text-muted-foreground">{fmt(ta.setupHelp, { name: setup.name })}</p>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {[...sections].map(([section, parameters]) => (
+          <div key={section}>
+            <h4 className="mb-1 font-display text-sm font-bold uppercase tracking-wider text-foreground">{keyLabel(section)}</h4>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-sm">
+              {parameters.map((p) => (
+                <div key={p.path} className="contents">
+                  <dt className="text-muted-foreground">
+                    {[p.group && p.group !== section ? keyLabel(p.group) : null, keyLabel(p.key)].filter(Boolean).join(' · ')}
+                    {p.inCar && <span className="ml-1 text-xs text-primary">({ta.setupInCar})</span>}
+                    {p.kind === 'reading' && <span className="ml-1 text-xs">({ta.setupReading})</span>}
+                  </dt>
+                  <dd className="text-right tabular-nums text-foreground">{p.raw}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </Panel>
   );
 }

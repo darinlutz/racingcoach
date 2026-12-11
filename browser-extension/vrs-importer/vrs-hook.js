@@ -5,8 +5,9 @@
 //  1. Notices the page's own getTelemetryJsonString request and VRS's answer, and passes them to the extension's
 //     content script (vrs-bridge.js) in this tab. It never reads cookies or storage, and never sends anything anywhere.
 //  2. When the Admin presses Import in the extension, sends that same request again from the page, with only its last
-//     three integers (start|end|count) changed, and then getLaps for the same session (built here, by lapsRequest,
-//     from that request: never a body from elsewhere), whose answer has the session's weather. They're the
+//     three integers (start|end|count) changed, and then getLaps and getCarSetups for the same session (built here,
+//     by sessionRequest, from that request: never a body from elsewhere), whose answers have the session's weather and
+//     the lap's setup. They're the
 //     page's own calls, to the page's own server, so the VRS sign-in stays in the browser as it always does; the
 //     request's headers stay in this page. Any other body is refused.
 (function () {
@@ -98,12 +99,14 @@
     }
     return { strings: strings, version: tokens[0], flags: tokens[1], objectifyType: firstType, datastoreType: datastoreType, ids: ids };
   };
-  // DataStoreService.getLaps(Key<Session>) for the request's session, in exactly the shape the session page sends it
-  // (seen 2026-12-10), with the same module, strong name and key types; or null
-  var lapsRequest = function (body) {
+  // DataStoreService.getLaps(Key<Session>) (or getCarSetups, which takes the same key: seen 2026-12-11) for the
+  // request's session, in exactly the shape the session page sends it (seen 2026-12-10), with the same module, strong
+  // name and key types; or null
+  var SESSION_METHODS = { getLaps: true, getCarSetups: true };
+  var sessionRequest = function (body, method) {
     var key = lapKey(body);
-    if (!key) return null;
-    var head = [key.strings[0], key.strings[1], key.strings[2], 'getLaps', key.objectifyType, key.datastoreType, 'Driver', 'Platform', 'CarTrack', 'Session'];
+    if (!key || !SESSION_METHODS[method]) return null;
+    var head = [key.strings[0], key.strings[1], key.strings[2], method, key.objectifyType, key.datastoreType, 'Driver', 'Platform', 'CarTrack', 'Session'];
     return [key.version, key.flags, head.length].concat(head, [
       '1', '2', '3', '4', '1', '5', '5', '6', '6', '6', '6', '0',
       '7', key.ids.Driver, '0', '8', key.ids.Platform, '0', '9', key.ids.CarTrack, '0', '10', key.ids.Session, '0', '',
@@ -178,12 +181,12 @@
   window.addEventListener('message', function (event) {
     if (event.source !== window || event.origin !== location.origin) return;
     var data = event.data;
-    if (!data || data.source !== FROM_BRIDGE || (data.type !== 'fetch' && data.type !== 'fetchLaps') || typeof data.id !== 'string') return;
+    if (!data || data.source !== FROM_BRIDGE || (data.type !== 'fetch' && data.type !== 'fetchLaps' && data.type !== 'fetchSetups') || typeof data.id !== 'string') return;
     if (!captured) return reply(data.id, { error: 'noCapture' });
     var body;
-    if (data.type === 'fetchLaps') {
-      // getLaps for the captured request's own session, built here; nothing the message says goes into it
-      body = lapsRequest(captured.body);
+    if (data.type === 'fetchLaps' || data.type === 'fetchSetups') {
+      // getLaps or getCarSetups for the captured request's own session, built here; nothing the message says goes into it
+      body = sessionRequest(captured.body, data.type === 'fetchLaps' ? 'getLaps' : 'getCarSetups');
       if (!body) return reply(data.id, { error: 'noLapKey' });
       var lapId = lapKey(captured.body).ids.Lap;
     } else {
@@ -200,6 +203,9 @@
       var answer = { status: xhr.status, text: typeof xhr.responseText === 'string' ? xhr.responseText : '' };
       // getLaps's answer lists every lap of the session: which one is the expert lap
       if (data.type === 'fetchLaps') answer.lapId = lapId;
+      // The lap key's CarTrack id: iRacing's car ID times 2^32 plus its track ID (iracingIdRules.ts on the site)
+      var key = lapKey(captured.body);
+      if (key) answer.carTrack = key.ids.CarTrack;
       reply(data.id, answer);
     };
     xhr.onerror = function () {

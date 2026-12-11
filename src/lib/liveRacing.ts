@@ -93,6 +93,9 @@ const fieldDriverSchema = z.object({
   // iRacing's folder for the car (e.g. ferrari296gt3), which the Live Racing 3D map finds its 3D model by (collectors
   // from 1.116.0)
   carPath: z.string().trim().max(100).nullish(),
+  // iRacing's numeric car ID (DriverInfo.Drivers[].CarID), which expert laps from VRS name their car by
+  // (expertReferences/iracingIds.ts; collectors from 1.125.0)
+  carId: z.number().int().min(1).max(1_000_000).nullish(),
 });
 
 // The weather now (src/lib/liveWeather.ts says what each value is), from collectors from 1.54.0
@@ -147,6 +150,9 @@ export type FieldDriverDetails = z.infer<typeof fieldDriverSchema> & { countryCo
 export const liveUpdateSchema = z.object({
   track: z.string().trim().min(1).max(200),
   trackKey: z.string().trim().min(1).max(200).nullish(),
+  // iRacing's numeric track ID for the layout (WeekendInfo.TrackID), which expert laps from VRS name their track by
+  // (expertReferences/iracingIds.ts; collectors from 1.125.0)
+  trackId: z.number().int().min(1).max(1_000_000).nullish(),
   car: z.string().trim().min(1).max(200),
   sessionType: z.string().trim().min(1).max(100).nullish(),
   // The session's name (e.g. "RACE", "HEAT 1"), iRacing's SessionFlags bits (src/lib/raceFlags.ts), its

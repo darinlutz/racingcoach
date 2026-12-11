@@ -28,7 +28,7 @@ reload the VRS and RacingCoach tabs.
    (0.5 m), or a custom sample count. Presets need the lap's length; until the page has loaded the whole lap, only a
    custom count is offered (4,000 is what has been tested with VRS). At most 20,000 samples.
 4. Press **Import to RacingCoach**. The extension asks VRS for the whole lap once, at that sample count, then for the
-   session's laps (`getLaps`, for the lap's weather and conditions), and opens RacingCoach's Import Expert Lap tab in a
+   session's laps (`getLaps`, for the lap's weather and conditions) and setups (`getCarSetups`, for the lap's setup), and opens RacingCoach's Import Expert Lap tab in a
    new tab with the preview and the conditions filled in.
 5. In RacingCoach, check the preview, pick the car and track (always your choice; suggestions are only suggestions),
    fill in the expert and permissions, check the conditions (each says where it came from; add what VRS doesn't give,
@@ -42,7 +42,7 @@ and drop the file on the Import Expert Lap tab.
 
 | Part | Where it runs | What it does |
 |---|---|---|
-| `vrs-hook.js` | The Driving Analyzer page itself (Chrome's MAIN world; self-contained, as Chrome injects a file once per page), `https://app.vrs.racing/*` only (the Driving Analyzer is `https://app.vrs.racing/#/DrivingAnalyzer/…`) | Notices the page's own `getTelemetryJsonString` request and VRS's answer. On Import, sends that same request again from the page, with only its last three integers (`start\|end\|count`) changed to `0\|2147483647\|<samples>`, then `getLaps` for the same session, which it builds itself from that request (`lapsRequest`), both to the same address with only GWT's own headers (`Content-Type`, `X-GWT-Permutation`, `X-GWT-Module-Base`). Any other request body is refused. |
+| `vrs-hook.js` | The Driving Analyzer page itself (Chrome's MAIN world; self-contained, as Chrome injects a file once per page), `https://app.vrs.racing/*` only (the Driving Analyzer is `https://app.vrs.racing/#/DrivingAnalyzer/…`) | Notices the page's own `getTelemetryJsonString` request and VRS's answer. On Import, sends that same request again from the page, with only its last three integers (`start\|end\|count`) changed to `0\|2147483647\|<samples>`, then `getLaps` and `getCarSetups` for the same session, which it builds itself from that request (`sessionRequest`), both to the same address with only GWT's own headers (`Content-Type`, `X-GWT-Permutation`, `X-GWT-Module-Base`). Any other request body is refused. |
 | `vrs-bridge.js` | The Driving Analyzer's tab (the extension's isolated world) | Keeps what the hook saw, answers the popup, and on Import passes VRS's answer to the background worker. |
 | `background.js` | The extension's service worker | Holds that one answer for up to 10 minutes (in memory and Chrome's in-memory session storage, never on disk), opens RacingCoach's Import Expert Lap tab, and gives the answer to that tab once. Makes no network requests at all. |
 | `site-bridge.js` | RacingCoach's `/admin/expert-references` page, at the addresses in Options only | Tells the page the extension is installed, and hands it the lap with `window.postMessage` to the page's own origin. |

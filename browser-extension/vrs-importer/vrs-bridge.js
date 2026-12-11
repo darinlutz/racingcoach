@@ -1,7 +1,7 @@
 // RacingCoach VRS Importer: the extension's content script in the Driving Analyzer's tab (isolated world). See README.md.
 // It keeps what vrs-hook.js saw (the page's telemetry request and the lap's length), tells the popup about it, and on
 // Import asks vrs-hook.js for the whole lap at the chosen sample count and then the session's laps (getLaps, for the
-// lap's weather and conditions), then hands VRS's answers to the extension's background worker, which opens RacingCoach's Import Expert Lap tab with it. Nothing here sends anything to
+// lap's weather and conditions) and its setups (getCarSetups), then hands VRS's answers to the extension's background worker, which opens RacingCoach's Import Expert Lap tab with it. Nothing here sends anything to
 // RacingCoach, and nothing here sees cookies or request headers.
 (function () {
   'use strict';
@@ -94,13 +94,25 @@
         laps = lapsText;
         lapId = lapsAnswer.lapId;
       }
+      // The session's setups (getCarSetups), for the lap's setup: the same, one request, optional
+      var setups = null;
+      var setupsAnswer = await askHook({ type: 'fetchSetups' });
+      var setupsText = setupsAnswer && setupsAnswer.status === 200 ? setupsAnswer.text : null;
+      if (typeof setupsText === 'string' && setupsText.length <= rpc.MAX_LAPS_RESPONSE_CHARS && rpc.checkResponse(setupsText).ok) setups = setupsText;
       var stashed = await chrome.runtime.sendMessage({
         type: 'stash',
         text: answer.text,
         laps: laps,
-        meta: { fileName: rpc.fileName(samples, new Date()), pageUrl: location.href, requestedSamples: samples, lapId: laps ? lapId : null },
+        setups: setups,
+        meta: {
+          fileName: rpc.fileName(samples, new Date()),
+          pageUrl: location.href,
+          requestedSamples: samples,
+          lapId: laps ? lapId : null,
+          carTrack: typeof answer.carTrack === 'string' ? answer.carTrack : null,
+        },
       });
-      return stashed && stashed.ok ? { ok: true, bytes: answer.text.length, conditions: !!laps } : { ok: false, error: (stashed && stashed.error) || 'stashFailed' };
+      return stashed && stashed.ok ? { ok: true, bytes: answer.text.length, conditions: !!laps, setup: !!setups } : { ok: false, error: (stashed && stashed.error) || 'stashFailed' };
     } catch {
       return { ok: false, error: 'failed' };
     } finally {

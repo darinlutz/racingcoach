@@ -20,6 +20,7 @@ import {
 import { STINT_LIMITS } from '@/lib/roles';
 import { sectorColors, type SectorColor } from '@/lib/sectorColors';
 import { targetLapParts, uploadTargetLap, type SavedTargetLap } from '@/lib/targetLapUpload';
+import { weatherFromLapConditions } from '@/lib/targetLapWeather';
 
 // Laps more than this far apart start a new session in the list (offline sessions have no iRacing IDs)
 const SESSION_GAP_MS = 30 * 60 * 1000;
@@ -382,7 +383,8 @@ export default function RecordedLaps({
     setTargetStep('saving');
     try {
       const file = await lapFile(targetLap);
-      await uploadTargetLap(file.file, dictionary.api.failedSaveTargetLap);
+      // With the weather the lap was driven in, for the Target Lap card
+      await uploadTargetLap(file.file, dictionary.api.failedSaveTargetLap, weatherFromLapConditions(file.conditions, 'recordedLap', file.completedAt));
       setTargetStep('saved');
       onTargetLapSet?.();
     } catch (err) {

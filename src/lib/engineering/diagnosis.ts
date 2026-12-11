@@ -13,6 +13,18 @@ type RotationPhase = 'STRAIGHT' | 'ENTRY' | 'MID_CORNER' | 'EXIT';
 
 // What the diagnosis needs of the Rotation Model's session summary (src/lib/rotationAnalysis.ts's SessionRotation),
 // written out so this file has no imports from outside the engineering folder
+export type ApproximateBalanceEvidence = {
+  hasSideslip: boolean;
+  avgBalanceDeg: number | null;
+  entryDeg: number | null;
+  midDeg: number | null;
+  exitDeg: number | null;
+  peakUndersteerDeg: number | null;
+  peakOversteerDeg: number | null;
+  peakSideslipDeg: number | null;
+  yawPer100Steer: number | null;
+};
+
 export type RotationEvidence = {
   usableLaps: number;
   understeerEvents: number;
@@ -23,6 +35,10 @@ export type RotationEvidence = {
   onThrottle: { UNDERSTEER: number; OVERSTEER: number };
   // Places it happens lap after lap
   recurring: { eventType: 'UNDERSTEER' | 'OVERSTEER'; cornerPhase: RotationPhase; laps: number }[];
+  // Uncalibrated fallback: true when events/balance come from live yaw baseline / sideslip / generic GT3 geometry
+  approximate?: boolean;
+  liveBaseline?: boolean;
+  approximateBalance?: ApproximateBalanceEvidence | null;
 };
 
 export type DiagnosisInput = {
@@ -132,9 +148,21 @@ export function diagnose(input: DiagnosisInput): Diagnosis {
   const missing: string[] = [];
 
   if (rotation && rotation.usableLaps > 0) {
-    observations.push(
-      `Rotation Model over ${rotation.usableLaps} lap${rotation.usableLaps === 1 ? '' : 's'}: ${rotation.understeerEvents} understeer and ${rotation.oversteerEvents} oversteer events.`
-    );
+    const label = rotation.approximate
+      ? `Approximate handling estimate (uncalibrated car${rotation.liveBaseline ? ', live yaw baseline' : ''}) over ${rotation.usableLaps} lap${rotation.usableLaps === 1 ? '' : 's'}`
+      : `Rotation Model over ${rotation.usableLaps} lap${rotation.usableLaps === 1 ? '' : 's'}`;
+    observations.push(`${label}: ${rotation.understeerEvents} understeer and ${rotation.oversteerEvents} oversteer events.`);
+    const ab = rotation.approximate ? rotation.approximateBalance : null;
+    if (ab && (ab.avgBalanceDeg !== null || ab.yawPer100Steer !== null)) {
+      const parts = [
+        ab.avgBalanceDeg !== null ? `avg slip balance ${ab.avgBalanceDeg >= 0 ? '+' : ''}${ab.avgBalanceDeg.toFixed(1)}° (+ understeer, - oversteer)` : null,
+        ab.entryDeg !== null ? `entry ${ab.entryDeg >= 0 ? '+' : ''}${ab.entryDeg.toFixed(1)}°` : null,
+        ab.midDeg !== null ? `mid ${ab.midDeg >= 0 ? '+' : ''}${ab.midDeg.toFixed(1)}°` : null,
+        ab.exitDeg !== null ? `exit ${ab.exitDeg >= 0 ? '+' : ''}${ab.exitDeg.toFixed(1)}°` : null,
+        ab.yawPer100Steer !== null ? `yaw gain ${ab.yawPer100Steer.toFixed(1)}°/s per 100° wheel` : null,
+      ].filter(Boolean);
+      if (parts.length) observations.push(`Approximate balance (generic GT3 geometry): ${parts.join(', ')}.`);
+    }
     for (const r of rotation.recurring.filter((x) => x.laps >= 2).slice(0, 3)) {
       observations.push(`${r.eventType.toLowerCase()} ${PHASE_WORD[PHASE_OF[r.cornerPhase]]} in the same corner on ${r.laps} laps.`);
     }

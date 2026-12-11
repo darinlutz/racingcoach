@@ -47,6 +47,9 @@ internal sealed class CollectorSettings
     /// <summary>Manage Overlays: each overlay's Enabled switch, where it was left and its opacity, by its id
     /// (<see cref="OverlayManager"/>: targetTelemetry, rotation, steering, relative). Missing: the overlay's defaults.</summary>
     public Dictionary<string, OverlayPlacement> Overlays { get; set; } = [];
+    /// <summary>Manage Overlays' Overlay Color Scheme: "racingCoach" (RacingCoach Theme, the default) or "multiColor"
+    /// (<see cref="OverlayTheme"/>), for every overlay.</summary>
+    public string OverlayColorScheme { get; set; } = OverlayTheme.RacingCoachId;
     /// <summary>The Relative overlay's cars ahead of and behind the driver (1-6 each).</summary>
     public int RelativeAhead { get; set; } = 3;
     public int RelativeBehind { get; set; } = 3;

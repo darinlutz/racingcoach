@@ -253,8 +253,50 @@ add('14c-missing-yaw-rate', 'YawRate missing for a second in a corner.',
   }),
   { events: [], neverLabel: true, reasonSeen: 'missing-telemetry' });
 
-add('14d-uncalibrated', 'Fixture 04 without a calibration: nothing can be judged.',
+add('14d-uncalibrated', 'Fixture 04 without a calibration: detects oversteer via live baseline and sideslip.',
   simulate({ seconds: 6, spec: (t) => ({ v: 30, steer: corner(t, 0.4, 5), k: ease(t, 2, 3, 1, 1.6), beta: ease(t, 2, 3, -1 * DEG, -7 * DEG) }) }),
+  { events: [{ eventType: 'OVERSTEER', count: 1, startBetween: [2.0, 3.8] }], noEventsOf: ['UNDERSTEER'] }, null);
+
+add('14e-uncalibrated-sideslip-oversteer', 'Uncalibrated car with no gentle corners still detects oversteer from sideslip and countersteer.',
+  simulate({
+    seconds: 5,
+    spec: (t) => {
+      const steer = t < 1.0 ? 0 : t < 1.8 ? ease(t, 1.0, 1.8, 0, 0.4) : ease(t, 1.8, 2.3, 0.4, -0.3) + ease(t, 3.4, 4.2, 0, 0.3);
+      return {
+        v: 30,
+        steer,
+        rate: t < 1.0 ? 0 : ease(t, 1.0, 2.2, 0.1, 0.55) - ease(t, 3.0, 4.4, 0, 0.55),
+        beta: ease(t, 1.2, 2.3, 0, -10 * DEG) - ease(t, 3.0, 4.4, 0, -10 * DEG),
+        brake: t > 1.0 && t < 2.2 ? 0.3 : 0,
+      };
+    },
+  }),
+  { events: [{ eventType: 'OVERSTEER', count: 1, startBetween: [1.3, 2.6] }], noEventsOf: ['UNDERSTEER'] }, null);
+
+add('14f-uncalibrated-live-understeer', 'Uncalibrated car learns a live identified-bicycle baseline in a gentle corner, then detects understeer.',
+  simulate({
+    seconds: 7,
+    spec: (t) => {
+      const steer = ease(t, 0.4, 1.0, 0, 0.35) + ease(t, 2.6, 5.2, 0, 0.5) - ease(t, 5.8, 6.5, 0, 0.85);
+      return {
+        v: 28,
+        steer,
+        rate: t < 2.6 ? referenceYaw(28, steer) : Math.min(referenceYaw(28, steer), referenceYaw(28, 0.38)) * Math.sign(steer || 1),
+        beta: 1 * DEG * smooth(t - 0.4),
+      };
+    },
+  }),
+  { events: [{ eventType: 'UNDERSTEER', count: 1, startBetween: [2.6, 4.6] }], noEventsOf: ['OVERSTEER'] }, null);
+
+add('14g-uncalibrated-no-velocity', 'Uncalibrated car without VelocityX/VelocityY on a straight stays UNKNOWN.',
+  simulate({
+    seconds: 4,
+    spec: () => ({ v: 30, steer: 0 }),
+    extra: (_t, s) => {
+      s.velocityX = null;
+      s.velocityY = null;
+    },
+  }),
   { events: [], neverLabel: true, reasonSeen: 'uncalibrated', alwaysUnknown: true }, null);
 
 add('15-zero-speed', 'Pulling away from a standstill with the wheel turned.',

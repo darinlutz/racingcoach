@@ -6,6 +6,8 @@ import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
+import { broadcastCamerasEn } from './broadcastCamerasText.ts';
+import { expertReferencesEn } from './expertReferencesText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -444,6 +446,27 @@ export const en = {
     remove: 'Remove',
     removeConfirm: 'Remove your Target Lap?',
     removed: 'Target Lap removed.',
+    lapTime: 'Lap time',
+    conditions: 'Conditions',
+    sources: {
+      recordedLap: 'Recorded lap',
+      optimalLap: 'Theoretical lap',
+      expertReference: 'Expert reference',
+      file: 'Lap file',
+    },
+    conditionsFrom: {
+      recordedLap: 'The weather this lap was driven in.',
+      optimalLap: 'The weather the session it was built from ended in.',
+      expertReference: 'The reference lap’s conditions.',
+    },
+    noWeather: 'No weather was recorded with this lap. Set your Target Lap from a recorded lap, a theoretical lap or an expert reference to see its conditions.',
+    driven: 'Driven {date}',
+    sky: 'Sky',
+    skies: { clear: 'Clear', partlyCloudy: 'Partly cloudy', mostlyCloudy: 'Mostly cloudy', overcast: 'Overcast' },
+    rain: 'Rain',
+    surface: 'Surface',
+    surfaces: { dry: 'Dry', damp: 'Damp', wet: 'Wet', drying: 'Drying' },
+    simTime: 'Sim time',
   },
   preferences: {
     title: 'User Preferences',
@@ -2319,6 +2342,8 @@ export const en = {
         privacy: 'Privacy Requests',
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
+        broadcastCameras: '3D Camera Manager',
+        expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
@@ -3480,10 +3505,6 @@ export const en = {
       cameras: 'Cameras',
       autoSwitch: 'Auto Switch',
       autoSwitchHelp: 'Switch between Cam 1-4 to follow the race leader round the lap',
-      cameraPitch: 'Pitch',
-      cameraPitchHelp: 'How far the cameras tilt from looking straight down: higher puts them lower, closer to the ground',
-      cameraShare: 'Area share',
-      cameraShareHelp: 'How much of the quarter\'s width each camera takes in: lower zooms in closer',
       camera: 'Cam {n}',
       cameraHelp: 'Cam {n}: looks across the lap from {from}% to {to}% of the way round',
       failed: 'The 3D map couldn\'t start in this browser.',
@@ -4571,6 +4592,10 @@ export const en = {
   lightingControl: lightingEn,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraEn,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasEn,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesEn,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEn,
 

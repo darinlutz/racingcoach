@@ -361,6 +361,18 @@ export class RotationModel {
   private latSignEvidence = 0;
   private latAccelPeak = 0;
 
+  // Live gentle-corner identified-bicycle baseline for uncalibrated cars (cleared by setCalibration)
+  private liveCount = 0;
+  private liveSumX = 0;
+  private liveSumY = 0;
+  private liveSumXX = 0;
+  private liveSumXY = 0;
+  private liveMinV = 0;
+  private liveMaxV = 0;
+  private liveA = 0;
+  private liveB = 0;
+  private liveReady = false;
+
   // State machine
   private state: RotationState = 'UNKNOWN';
   private stateSince = 0;
@@ -390,6 +402,10 @@ export class RotationModel {
     return this.calibration?.calibrationId ?? null;
   }
 
+  get hasLiveBaseline() {
+    return this.liveReady;
+  }
+
   // A new car (or none): its overrides and yaw reference, and a fresh start
   setCalibration(calibration: RotationCalibration | null) {
     this.calibration = calibration;
@@ -399,6 +415,16 @@ export class RotationModel {
     this.frameScore = 1;
     this.latSignEvidence = 0;
     this.latAccelPeak = 0;
+    this.liveCount = 0;
+    this.liveSumX = 0;
+    this.liveSumY = 0;
+    this.liveSumXX = 0;
+    this.liveSumXY = 0;
+    this.liveMinV = 0;
+    this.liveMaxV = 0;
+    this.liveA = 0;
+    this.liveB = 0;
+    this.liveReady = false;
   }
 
   // Events completed since the last call
@@ -522,11 +548,80 @@ export class RotationModel {
     }
     const vRef = sideslipValid ? (vf as number) : v;
 
-    // 3. Steering and the yaw reference
+    // 3. Steering and the yaw reference (or live gentle-corner baseline when uncalibrated)
     const ref = this.ref;
+    const brakeNow = ok(s.brake) ? s.brake : 0;
+    const ayLive = ok(s.latAccel) ? Math.abs(s.latAccel) : Math.abs(vRef * r);
+    const ayCap = this.latAccelPeak >= 10 ? 0.5 * this.latAccelPeak : 8;
+    if (
+      ref.kind === 'none' &&
+      this.liveCount < 1800 &&
+      this.warm >= val.warmupSeconds &&
+      this.bumpTimer <= 0 &&
+      !reversing &&
+      vRef >= val.minSpeedMps &&
+      Math.abs(steer) >= 0.03 &&
+      Math.abs(r) >= val.minTurnYawRate &&
+      steer * r > 0 &&
+      Math.abs(steerRate) <= 0.3 &&
+      Math.abs(yawAccel) <= 0.15 &&
+      brakeNow <= 0.05 &&
+      (!ok(s.longAccel) || Math.abs(s.longAccel) <= 3) &&
+      (!sideslipValid || Math.abs(beta as number) * RAD_TO_DEG <= 3) &&
+      ayLive >= 1.5 &&
+      ayLive <= ayCap
+    ) {
+      const y = (vRef * steer) / r;
+      if (y >= 2 && y <= 500) {
+        const x = vRef * vRef;
+        if (this.liveCount === 0) {
+          this.liveMinV = vRef;
+          this.liveMaxV = vRef;
+        } else {
+          if (vRef < this.liveMinV) this.liveMinV = vRef;
+          if (vRef > this.liveMaxV) this.liveMaxV = vRef;
+        }
+        this.liveCount++;
+        this.liveSumX += x;
+        this.liveSumY += y;
+        this.liveSumXX += x * x;
+        this.liveSumXY += x * y;
+        if (this.liveCount >= 45) {
+          let a = this.liveSumY / this.liveCount;
+          let b = 0;
+          if (this.liveCount >= 90 && this.liveMaxV - this.liveMinV >= 12) {
+            const det = this.liveCount * this.liveSumXX - this.liveSumX * this.liveSumX;
+            if (Math.abs(det) > 1e-6) {
+              const bCand = (this.liveCount * this.liveSumXY - this.liveSumX * this.liveSumY) / det;
+              const aCand = (this.liveSumY - bCand * this.liveSumX) / this.liveCount;
+              const vHi = this.liveMaxV + 10;
+              if (
+                aCand > 2 &&
+                Math.abs(bCand) <= 0.2 &&
+                aCand + bCand * val.minSpeedMps * val.minSpeedMps > 0.25 * aCand &&
+                aCand + bCand * vHi * vHi > 0.25 * aCand
+              ) {
+                a = aCand;
+                b = bCand;
+              }
+            }
+          }
+          this.liveA = a;
+          this.liveB = b;
+          this.liveReady = a > 2;
+        }
+      }
+    }
+
     const delta = ref.ratio !== null ? steer / ref.ratio : null;
     const rKin = delta !== null && ref.wheelbase !== null ? (vRef * Math.tan(delta)) / ref.wheelbase : null;
-    const rStatic = referenceYawRate(ref, vRef, steer);
+    let rStatic: number | null = null;
+    if (ref.kind !== 'none') {
+      rStatic = referenceYawRate(ref, vRef, steer);
+    } else if (this.liveReady && vRef >= val.minSpeedMps && (this.liveB >= 0 || vRef <= this.liveMaxV + 15)) {
+      const den = this.liveA + this.liveB * vRef * vRef;
+      if (den >= 0.25 * this.liveA) rStatic = (vRef * steer) / den;
+    }
     const rRef = (this.refF = rStatic === null ? null : lowPass(this.refF, rStatic, dt, f.yawResponseTau));
 
     // 4. Lateral acceleration: magnitude, its recent peak, and the kinematic residual
@@ -563,18 +658,7 @@ export class RotationModel {
       alphaR = -Math.atan2((vl as number) - ref.cgRear * r, vRef) * RAD_TO_DEG;
     }
 
-    // 7. Can the model judge this sample?
-    let reason: string | null = null;
-    if (this.warm < val.warmupSeconds) reason = 'warming-up';
-    else if (v < val.minSpeedMps) reason = 'low-speed';
-    else if (reversing) reason = 'reversing';
-    else if (ref.kind === 'none') reason = 'uncalibrated';
-    else if (rRef === null) reason = 'outside-calibrated-range';
-    else if (this.bumpTimer > 0) reason = 'disturbance';
-    else if (residual !== null && Math.abs(residual) > val.maxLatAccelResidualMps2) reason = 'inconsistent-lateral-acceleration';
-    const valid = reason === null;
-
-    // 8. Evidence
+    // 7. Turn evidence needed before validity (uncalibrated cars can still report oversteer via sideslip or countersteer)
     const throttle = ok(s.throttle) ? s.throttle : 0;
     const brake = ok(s.brake) ? s.brake : 0;
     const us = cfg.understeer;
@@ -598,15 +682,28 @@ export class RotationModel {
       (slipOut !== null ? slipOut >= os.sideslipStartDeg : yawAccel * sign(r) >= 0);
     const phase: CornerPhase = !turn ? 'STRAIGHT' : brake >= cfg.phase.brakeOn ? 'ENTRY' : throttle >= cfg.phase.throttleExit ? 'EXIT' : 'MID_CORNER';
 
-    const deficit = absRef >= minTurn && !opposite && !countersteer ? (absRef - r * sign(refValue)) / absRef : 0;
+    // Can the model judge this sample?
+    let reason: string | null = null;
+    if (this.warm < val.warmupSeconds) reason = 'warming-up';
+    else if (v < val.minSpeedMps) reason = 'low-speed';
+    else if (reversing) reason = 'reversing';
+    else if (ref.kind === 'none' && rRef === null && !sideslipValid && !countersteer) reason = 'uncalibrated';
+    else if (ref.kind !== 'none' && rRef === null) reason = 'outside-calibrated-range';
+    else if (this.bumpTimer > 0) reason = 'disturbance';
+    else if (residual !== null && Math.abs(residual) > val.maxLatAccelResidualMps2) reason = 'inconsistent-lateral-acceleration';
+    const valid = reason === null;
+
+    // 8. Evidence
+    const hasYawRef = rRef !== null;
+    const deficit = hasYawRef && absRef >= minTurn && !opposite && !countersteer ? (absRef - r * sign(refValue)) / absRef : 0;
     const deficitRate = (this.deficitRateF =
       this.prevDeficit === null || dt <= 0 ? 0 : lowPass(this.deficitRateF, (deficit - this.prevDeficit) / dt, dt, f.derivativeTau));
     this.prevDeficit = deficit;
     const rr = refValue * turnDir;
-    const excess = turn ? (r * turnDir - rr) / Math.max(Math.abs(rr), minTurn) : 0;
+    const excess = hasYawRef && turn ? (r * turnDir - rr) / Math.max(Math.abs(rr), minTurn) : 0;
     const allowance = phase === 'ENTRY' ? os.entryAllowance : 0;
 
-    const usCore = ramp(deficit, us.yawDeficitStart, us.yawDeficitFull);
+    const usCore = hasYawRef ? ramp(deficit, us.yawDeficitStart, us.yawDeficitFull) : 0;
     const usSupport = support([
       [ramp(deficitRate, us.growthStartPerSecond, us.growthFullPerSecond), us.weights.growth],
       [ramp(ayMagnitude / Math.max(this.latAccelPeak, us.latAccelPeakMinMps2), us.latAccelPlateauStart, us.latAccelPlateauFull), us.weights.plateau],
@@ -615,20 +712,30 @@ export class RotationModel {
     const steadiness = 1 - ramp(Math.abs(steerRate), us.steeringRateOkRadPerSec, us.steeringRateMaxRadPerSec);
     let usConfidence = usCore * (us.coreWeight + (1 - us.coreWeight) * usSupport) * steadiness;
 
-    const osCore = countersteer ? 1 : ramp(excess, os.yawExcessStart + allowance, os.yawExcessFull + allowance);
+    const osCore = countersteer
+      ? 1
+      : hasYawRef
+        ? ramp(excess, os.yawExcessStart + allowance, os.yawExcessFull + allowance)
+        : slipOut !== null
+          ? ramp(slipOut, os.sideslipStartDeg, os.sideslipFullDeg)
+          : 0;
     const osSupport = support([
       [slipOut !== null ? ramp(slipOut, os.sideslipStartDeg, os.sideslipFullDeg) : null, os.weights.sideslip],
       [slipOutRate !== null ? ramp(slipOutRate, os.sideslipRateStartDegPerSec, os.sideslipRateFullDegPerSec) : null, os.weights.sideslipRate],
       [countersteer ? 1 : 0, os.weights.countersteer],
       [alphaR !== null ? ramp(Math.abs(alphaR), os.rearSlipStartDeg, os.rearSlipFullDeg) : null, os.weights.rearAxle],
     ]);
-    let osConfidence = osCore * (os.coreWeight + (1 - os.coreWeight) * osSupport);
+    let osConfidence = hasYawRef
+      ? osCore * (os.coreWeight + (1 - os.coreWeight) * osSupport)
+      : countersteer
+        ? 1
+        : Math.min(1, osCore + (osCore > 0 ? 0.2 * osSupport : 0));
 
-    let usSeverity = 100 * ramp(deficit, us.yawDeficitStart, us.severityFull);
+    let usSeverity = hasYawRef ? 100 * ramp(deficit, us.yawDeficitStart, us.severityFull) : 0;
     let osSeverity =
       100 *
       Math.max(
-        countersteer ? 1 : ramp(excess, os.yawExcessStart + allowance, os.severityYawFull + allowance),
+        countersteer ? 1 : hasYawRef ? ramp(excess, os.yawExcessStart + allowance, os.severityYawFull + allowance) : 0,
         slipOut !== null ? ramp(slipOut, os.sideslipStartDeg, os.severitySideslipFullDeg) : 0
       );
     if (!valid || !turn) {

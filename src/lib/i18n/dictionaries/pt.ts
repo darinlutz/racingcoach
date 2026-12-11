@@ -3,6 +3,8 @@ import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
+import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
+import { expertReferencesPt } from './expertReferencesTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
 import { track3dPt } from './track3dTextPt.ts';
@@ -434,6 +436,27 @@ export const pt: Dictionary = {
     remove: 'Remover',
     removeConfirm: 'Remover sua Volta Alvo?',
     removed: 'Volta Alvo removida.',
+    lapTime: 'Tempo de volta',
+    conditions: 'Condições',
+    sources: {
+      recordedLap: 'Volta gravada',
+      optimalLap: 'Volta teórica',
+      expertReference: 'Referência de especialista',
+      file: 'Arquivo de volta',
+    },
+    conditionsFrom: {
+      recordedLap: 'O clima em que esta volta foi feita.',
+      optimalLap: 'O clima no fim da sessão de onde ela foi montada.',
+      expertReference: 'As condições da volta de referência.',
+    },
+    noWeather: 'Nenhum clima foi gravado com esta volta. Defina sua Volta Alvo a partir de uma volta gravada, de uma volta teórica ou de uma referência de especialista para ver as condições.',
+    driven: 'Feita em {date}',
+    sky: 'Céu',
+    skies: { clear: 'Limpo', partlyCloudy: 'Parcialmente nublado', mostlyCloudy: 'Predominantemente nublado', overcast: 'Encoberto' },
+    rain: 'Chuva',
+    surface: 'Pista',
+    surfaces: { dry: 'Seca', damp: 'Úmida', wet: 'Molhada', drying: 'Secando' },
+    simTime: 'Hora no sim',
   },
   preferences: {
     title: 'Preferências do usuário',
@@ -2278,6 +2301,8 @@ export const pt: Dictionary = {
         privacy: 'Solicitações de privacidade',
         lighting: 'Controle de iluminação',
         trackMaps: 'Gerenciador de Mapas de Pista',
+        broadcastCameras: 'Gerenciador de Câmeras 3D',
+        expertReferences: 'Referências de Especialistas',
         broadcastIntelligence: 'Inteligência de Transmissão',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
@@ -3428,10 +3453,6 @@ export const pt: Dictionary = {
       cameras: 'Câmeras',
       autoSwitch: 'Troca automática',
       autoSwitchHelp: 'Alterna entre as câmeras 1-4 seguindo o líder pela volta',
-      cameraPitch: 'Inclinação',
-      cameraPitchHelp: 'Quanto as câmeras se inclinam a partir da vista de cima: mais alto as deixa mais baixas, perto do chão',
-      cameraShare: 'Parte da área',
-      cameraShareHelp: 'Quanto da largura do quarto cada câmera mostra: menor aproxima mais',
       camera: 'Câm {n}',
       cameraHelp: 'Câmera {n}: mostra a volta de {from}% a {to}%',
       failed: 'O mapa 3D não pôde iniciar neste navegador.',
@@ -4502,6 +4523,10 @@ export const pt: Dictionary = {
   lightingControl: lightingPt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraPt,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasPt,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesPt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelPt,
   aiLab: aiLabPt,

@@ -3,7 +3,7 @@
 
     <!-- The overlay's headings and boxes, shared by OverlayStats and OverlayAreaRow -->
     <Style x:Key="Heading" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="#9A9CA3" />
+        <Setter Property="Foreground" Value="{DynamicResource Ov.Muted}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalAlignment" Value="Center" />
@@ -14,9 +14,9 @@
         <Setter Property="IsReadOnly" Value="True" />
         <Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Background" Value="#1A1B1E" />
-        <Setter Property="Foreground" Value="#F3F4F6" />
-        <Setter Property="BorderBrush" Value="#303136" />
+        <Setter Property="Background" Value="{DynamicResource Ov.Panel}" />
+        <Setter Property="Foreground" Value="{DynamicResource Ov.Text}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Ov.PanelBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="6,5" />
         <Setter Property="Margin" Value="0,0,0,5" />

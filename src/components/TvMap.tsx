@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
@@ -12,6 +13,8 @@ import { METERS_PER_FOOT } from '@/lib/units';
 // turned on (Settings). Redrawn at most FPS times a second, without the imagery's sharpening filter, for low-powered
 // TVs. The track comes from GET /api/tv/outline, asked again every OUTLINE_RETRY_MS while it's missing or
 // approximate, as on the Live Racing page.
+
+const LiveTrackMap3D = dynamic(() => import('@/components/LiveTrackMap3D'), { ssr: false });
 
 const FPS = 10;
 const OUTLINE_RETRY_MS = 60_000;
@@ -65,6 +68,24 @@ export default function TvMap({
     [cars, receivedAt]
   );
   const current = track?.key === trackKey ? track.track : null;
+
+  if (!circle && current?.outline?.kind === 'latlon' && !current.approximate) {
+    return (
+      <LiveTrackMap3D
+        key={trackKey}
+        outline={current.outline.points}
+        alts={current.outline.alts}
+        areas={current.areas}
+        cars={mapCars}
+        lengthMeters={current.lengthFeet ? current.lengthFeet * METERS_PER_FOOT : null}
+        imageryOpacity={satellite ? SATELLITE_OPACITY : 0}
+        followId={cars.find((car) => car.highlight)?.id ?? null}
+        leaderId={cars.find((car) => car.leader)?.id ?? null}
+        trackKey={trackKey}
+        tvBroadcast
+      />
+    );
+  }
 
   return (
     <div className="relative h-full w-full">

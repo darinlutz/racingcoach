@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollector } from '@/lib/collectorKeys';
 import { areaStats, lapSamplesFromText } from '@/lib/lapData';
-import { readTargetLap, targetLapTrackName } from '@/lib/targetLap';
+import { collectorLiveTarget } from '@/lib/expertReferences/liveTarget';
+import { targetLapTrackName } from '@/lib/targetLap';
 import { findTrackByKey, namesSameTrack, readTracks } from '@/lib/tracks';
 import { DEFAULT_BRAKE_BEEPS_VOLUME, isBrakeBeepsVolume } from '@/lib/brakeBeepsVolume';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
@@ -19,6 +20,9 @@ import { getUserById, setBrakeBeeps, setBrakeBeepsVolume } from '@/lib/users';
 // pct, a fraction of a lap (areas it doesn't brake in left out). (Older sites sent Track Data's targets as feet
 // without a Target Lap; BrakeBeeps.cs still reads those.) Brakepoints are empty when beeps are off, there's no such
 // track, no Target Lap, or the Target Lap is from another track.
+// For an Admin with Live target on (the Expert References page), the lap is the expert reference of the car and
+// track being driven when one lines up with the track (src/lib/expertReferences/liveTarget.ts), else the Target Lap;
+// targetSource says which: 'targetLap' or 'expertReference'.
 export async function GET(request: Request) {
   try {
     const userId = await authenticateCollector(request);
@@ -33,7 +37,8 @@ export async function GET(request: Request) {
     }
 
     const track = findTrackByKey(await readTracks(), params.get('key'));
-    const lap = user.brakeBeeps ? await readTargetLap(userId) : null;
+    const live = user.brakeBeeps ? await collectorLiveTarget(user, params, track?.lengthFeet ?? null) : null;
+    const lap = live?.lap ?? null;
     const lapTrack = lap ? targetLapTrackName(lap.fileName) : null;
     const sameTrack = lapTrack ? namesSameTrack(lapTrack, trackName, track) : null;
 
@@ -55,6 +60,7 @@ export async function GET(request: Request) {
       targetLap: lap ? { fileName: lap.fileName, track: lapTrack } : null,
       sameTrack,
       brakepoints,
+      targetSource: live?.source ?? 'targetLap',
     });
   } catch (error) {
     console.error('Collector brake beeps error:', error);

@@ -15,7 +15,7 @@
     <!-- Looks like Target Telemetry (TargetTelemetryWindow.xaml): see-through so the sim shows through, drag anywhere to move it -->
     <Window.Resources>
         <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#9A9CA3" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.Muted}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="HorizontalAlignment" Value="Center" />
@@ -26,9 +26,9 @@
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Background" Value="#1A1B1E" />
-            <Setter Property="Foreground" Value="#F3F4F6" />
-            <Setter Property="BorderBrush" Value="#303136" />
+            <Setter Property="Background" Value="{DynamicResource Ov.Panel}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Ov.PanelBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="6,2" />
             <Setter Property="FontSize" Value="24" />
@@ -38,7 +38,7 @@
         </Style>
         <!-- iRacing's own value and units, under each box -->
         <Style x:Key="Raw" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#9A9CA3" />
+            <Setter Property="Foreground" Value="{DynamicResource Ov.Muted}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontFamily" Value="Consolas" />
             <Setter Property="HorizontalAlignment" Value="Center" />
@@ -46,20 +46,30 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="#121315" BorderBrush="#303136" BorderThickness="1" CornerRadius="10" Padding="14,10,14,4">
+    <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
+            BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header and a close button -->
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <!-- Header and a close button, on the scheme's header band (OverlayTheme) -->
+            <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="14,9,14,9" Margin="0,0,0,6">
+            <DockPanel>
                 <Button DockPanel.Dock="Right" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Height="26" Padding="0" FontSize="12" Cursor="Hand" VerticalAlignment="Top"
-                        Foreground="#F3F4F6" Background="#232428" BorderBrush="#303136" />
+                        Foreground="{DynamicResource Ov.ButtonText}" Background="{DynamicResource Ov.ButtonBackground}" BorderBrush="{DynamicResource Ov.ButtonBorder}" />
                 <StackPanel>
-                    <TextBlock FontWeight="Bold" FontSize="14">
-                        <Run Text="RACINGCOACH" /><Run local:Loc.Key="rotation.title" Foreground="#DE3341" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock x:Name="StatusText" Foreground="#9A9CA3" FontSize="12" TextTrimming="CharacterEllipsis" Text="Waiting for iRacing…" />
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,5,0" Background="{DynamicResource Ov.Accent}"
+                                Visibility="{DynamicResource Ov.AccentVisibility}" />
+                        <TextBlock FontWeight="{DynamicResource Ov.TitleWeight}" FontSize="14">
+                            <Run Text="{DynamicResource Ov.Brand}" /><Run local:Loc.Key="rotation.title" Foreground="{DynamicResource Ov.TitleName}"
+                                FontWeight="{DynamicResource Ov.TitleNameWeight}" />
+                        </TextBlock>
+                    </StackPanel>
+                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Text="Waiting for iRacing…" />
                 </StackPanel>
             </DockPanel>
+            </Border>
+
+            <DockPanel Margin="14,0,14,4">
 
             <!-- The Rotation Model (RotationMonitor): its label, and the numbers behind it -->
             <Grid DockPanel.Dock="Top">
@@ -81,22 +91,22 @@
                     <!-- Balance gauges: each bar sits in the middle when neutral, moves left (blue) by the understeer and
                          right (red) by the oversteer; ticks at 50% each way. Severity is how much, Confidence how sure -->
                     <TextBlock Style="{StaticResource Heading}" local:Loc.Key="rotation.severity" Margin="0,8,0,4" />
-                    <Border Height="26" Background="#1A1B1E" BorderBrush="#303136" BorderThickness="1">
+                    <Border Height="26" Background="{DynamicResource Ov.Panel}" BorderBrush="{DynamicResource Ov.PanelBorder}" BorderThickness="1">
                         <Canvas x:Name="SeverityGauge" ClipToBounds="True" SizeChanged="Gauge_SizeChanged" />
                     </Border>
                     <DockPanel Margin="0,2,0,0">
-                        <TextBlock DockPanel.Dock="Left" local:Loc.Key="rotation.understeerLeft" Foreground="#3B8BFF" FontSize="10" FontWeight="SemiBold" />
-                        <TextBlock DockPanel.Dock="Right" local:Loc.Key="rotation.oversteerRight" Foreground="#EF4444" FontSize="10" FontWeight="SemiBold" />
-                        <TextBlock x:Name="SeverityText" Text="" Foreground="#9A9CA3" FontSize="10" HorizontalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Left" local:Loc.Key="rotation.understeerLeft" Foreground="{DynamicResource Ov.Understeer}" FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock DockPanel.Dock="Right" local:Loc.Key="rotation.oversteerRight" Foreground="{DynamicResource Ov.Oversteer}" FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SeverityText" Text="" Foreground="{DynamicResource Ov.Muted}" FontSize="10" HorizontalAlignment="Center" />
                     </DockPanel>
                     <TextBlock Style="{StaticResource Heading}" local:Loc.Key="rotation.confidence" Margin="0,8,0,4" />
-                    <Border Height="26" Background="#1A1B1E" BorderBrush="#303136" BorderThickness="1">
+                    <Border Height="26" Background="{DynamicResource Ov.Panel}" BorderBrush="{DynamicResource Ov.PanelBorder}" BorderThickness="1">
                         <Canvas x:Name="ConfidenceGauge" ClipToBounds="True" SizeChanged="Gauge_SizeChanged" />
                     </Border>
                     <DockPanel Margin="0,2,0,0">
-                        <TextBlock DockPanel.Dock="Left" local:Loc.Key="rotation.understeerLeft" Foreground="#3B8BFF" FontSize="10" FontWeight="SemiBold" />
-                        <TextBlock DockPanel.Dock="Right" local:Loc.Key="rotation.oversteerRight" Foreground="#EF4444" FontSize="10" FontWeight="SemiBold" />
-                        <TextBlock x:Name="ConfidenceText" Text="" Foreground="#9A9CA3" FontSize="10" HorizontalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Left" local:Loc.Key="rotation.understeerLeft" Foreground="{DynamicResource Ov.Understeer}" FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock DockPanel.Dock="Right" local:Loc.Key="rotation.oversteerRight" Foreground="{DynamicResource Ov.Oversteer}" FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock x:Name="ConfidenceText" Text="" Foreground="{DynamicResource Ov.Muted}" FontSize="10" HorizontalAlignment="Center" />
                     </DockPanel>
                     <TextBlock x:Name="HandlingStatus" Style="{StaticResource Raw}" TextWrapping="Wrap" TextAlignment="Center" />
                 </StackPanel>
@@ -143,13 +153,13 @@
                 </Grid.RowDefinitions>
                 <Grid.Resources>
                     <Style x:Key="DetailLabel" TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="#9A9CA3" />
+                        <Setter Property="Foreground" Value="{DynamicResource Ov.Muted}" />
                         <Setter Property="FontSize" Value="13" />
                         <Setter Property="FontWeight" Value="SemiBold" />
                         <Setter Property="Margin" Value="0,1" />
                     </Style>
                     <Style x:Key="DetailValue" TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="#F3F4F6" />
+                        <Setter Property="Foreground" Value="{DynamicResource Ov.Text}" />
                         <Setter Property="FontSize" Value="14" />
                         <Setter Property="FontWeight" Value="Bold" />
                         <Setter Property="Margin" Value="0,1" />
@@ -174,8 +184,8 @@
 
             <!-- Footer: iRacing's track ID (WeekendInfo.TrackName, e.g. "limerock full") and where the car is on the lap -->
             <DockPanel DockPanel.Dock="Bottom" Margin="0,0,0,6">
-                <TextBlock x:Name="LapPctText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#9A9CA3" FontSize="24" FontWeight="Bold" FontFamily="Consolas" />
-                <TextBlock x:Name="TrackIdText" VerticalAlignment="Center" Foreground="#9A9CA3" FontSize="24" FontWeight="Bold" FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="LapPctText" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Ov.Muted}" FontSize="24" FontWeight="Bold" FontFamily="Consolas" />
+                <TextBlock x:Name="TrackIdText" VerticalAlignment="Center" Foreground="{DynamicResource Ov.Muted}" FontSize="24" FontWeight="Bold" FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
             </DockPanel>
 
             <Grid>
@@ -199,7 +209,7 @@
                 </StackPanel>
                 <StackPanel Grid.Row="0" Grid.Column="2">
                     <TextBlock Style="{StaticResource Heading}" local:Loc.Key="rotation.speed" />
-                    <TextBox x:Name="SpeedBox" Style="{StaticResource Box}" Foreground="#8AB4F8" />
+                    <TextBox x:Name="SpeedBox" Style="{StaticResource Box}" Foreground="{DynamicResource Ov.Speed}" />
                     <TextBlock x:Name="SpeedRaw" Style="{StaticResource Raw}" />
                 </StackPanel>
 
@@ -238,15 +248,16 @@
 
                 <StackPanel Grid.Row="4" Grid.Column="0">
                     <TextBlock Style="{StaticResource Heading}" local:Loc.Key="rotation.throttle" />
-                    <TextBox x:Name="ThrottleBox" Style="{StaticResource Box}" Foreground="#4ADE80" />
+                    <TextBox x:Name="ThrottleBox" Style="{StaticResource Box}" Foreground="{DynamicResource Ov.Throttle}" />
                     <TextBlock x:Name="ThrottleRaw" Style="{StaticResource Raw}" />
                 </StackPanel>
                 <StackPanel Grid.Row="4" Grid.Column="2">
                     <TextBlock Style="{StaticResource Heading}" local:Loc.Key="rotation.brake" />
-                    <TextBox x:Name="BrakeBox" Style="{StaticResource Box}" Foreground="#EF4444" />
+                    <TextBox x:Name="BrakeBox" Style="{StaticResource Box}" Foreground="{DynamicResource Ov.Brake}" />
                     <TextBlock x:Name="BrakeRaw" Style="{StaticResource Raw}" />
                 </StackPanel>
             </Grid>
+            </DockPanel>
         </DockPanel>
     </Border>
 </Window>

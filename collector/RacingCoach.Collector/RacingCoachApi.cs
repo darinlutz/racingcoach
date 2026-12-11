@@ -85,6 +85,24 @@ internal static class TrackKeys
 
     /// <summary>"&amp;key=..." for a request's query string, or "" when the track's key isn't known.</summary>
     public static string Param(string track) => For(track) is { } key ? $"&key={Uri.EscapeDataString(key)}" : "";
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Car, string? CarPath)> Cars = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The iRacing car being driven on a track, from session info: its name and its folder (CarPath).</summary>
+    public static void SetCar(string track, string? car, string? carPath)
+    {
+        if (string.IsNullOrWhiteSpace(car))
+            Cars.TryRemove(track, out _);
+        else
+            Cars[track] = (car.Trim(), string.IsNullOrWhiteSpace(carPath) ? null : carPath.Trim());
+    }
+
+    /// <summary>"&amp;car=...&amp;carPath=...&amp;sim=iracing" for the requests about the live target (the overlay's track,
+    /// the brake beeps and the Target Lap), so the site can give an Admin the expert reference of exactly this car
+    /// (src/lib/expertReferences/liveTarget.ts); "" when the car isn't known.</summary>
+    public static string CarParam(string track) => Cars.TryGetValue(track, out var c)
+        ? $"&car={Uri.EscapeDataString(c.Car)}{(c.CarPath is null ? "" : $"&carPath={Uri.EscapeDataString(c.CarPath)}")}&sim=iracing"
+        : "";
 }
 
 /// <summary>
@@ -209,7 +227,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     /// TaskCanceledException if the site can't be reached.</summary>
     public async Task<(string? Json, bool Metric, string? TargetLap)> GetTrackJsonAsync(string trackName, CancellationToken ct)
     {
-        using var response = await _http.GetAsync($"api/collector/track?name={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}", ct);
+        using var response = await _http.GetAsync($"api/collector/track?name={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}{TrackKeys.CarParam(trackName)}", ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("RacingCoach.app doesn't accept the upload key");
         response.EnsureSuccessStatusCode();
@@ -234,7 +252,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     /// HttpRequestException for a server error.</summary>
     public async Task<BrakeTargets> GetBrakeTargetsAsync(string trackName, CancellationToken ct)
     {
-        using var response = await _http.GetAsync($"api/collector/brake-beeps?track={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}", ct);
+        using var response = await _http.GetAsync($"api/collector/brake-beeps?track={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}{TrackKeys.CarParam(trackName)}", ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("RacingCoach.app doesn't accept the upload key");
         if (!response.IsSuccessStatusCode)
@@ -249,7 +267,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     /// null) and whether their Preferred Units are Metric. Throws like GetTrackJsonAsync.</summary>
     public async Task<TargetLapResponse> GetTargetLapAsync(string? trackName, CancellationToken ct)
     {
-        var query = trackName is null ? "" : $"?track={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}";
+        var query = trackName is null ? "" : $"?track={Uri.EscapeDataString(trackName)}{TrackKeys.Param(trackName)}{TrackKeys.CarParam(trackName)}";
         using var response = await _http.GetAsync($"api/collector/target-lap{query}", ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("RacingCoach.app doesn't accept the upload key");

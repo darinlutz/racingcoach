@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { chatModel } from './aiModels';
 import type { CollectorSession } from './collectorSession';
 import { brakeChangeRule, createTools } from './debriefCoach';
+import { EXPERT_REFERENCE_ENGINEER_RULE } from './expertReferences/engineerComparison';
+import { expertReferenceTool, type EngineerExpertReference } from './expertReferences/engineerReference';
 import { engineeringKnowledgeTool } from './engineering/knowledgeTool';
 import { assessWeather, weatherFacts, type WeatherContext } from './engineering/weatherContext';
 import { describeAreaTurns } from './focusAreaTurns';
@@ -77,6 +79,7 @@ const enginePrompt = (units: Units, hasTools: boolean) =>
   (hasTools
     ? 'For questions about where they lose time or what to change, use the Debrief Coach tools: start with ' +
       'get_session_overview, then get_area_detail for the focus area that loses the most, and give one change. ' +
+      'Use get_balance_detail when checking approximate understeer/oversteer or steering-vs-yaw response in an area. ' +
       'Any brakepoint advice must follow the brakepoint verdict. ' +
       brakeChangeRule(units) +
       ' For a question about a turn ("which gear in Turn 4", "how is my braking into Turn 7"), find the focus area ' +
@@ -310,6 +313,9 @@ export async function raceEngineerReply(input: {
   weather?: WeatherContext | null;
   // The driver's memories and the shared ones (src/lib/memory/coachMemory.ts), a memory_context block; '' for none
   memory?: string;
+  // An Expert Reference of this car and track (src/lib/expertReferences/engineerReference.ts; Admins only), for the
+  // get_expert_reference tool alongside the session's measured laps; null or undefined for none
+  expertReference?: EngineerExpertReference | null;
 }): Promise<{ reply: string | null; steps: string[]; setupQuestion: boolean; strategyQuestion: boolean }> {
   if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is not configured');
   const units = input.units ?? DEFAULT_UNITS;
@@ -320,8 +326,11 @@ export async function raceEngineerReply(input: {
   // The Race Engineering knowledge base, for questions about driving technique and why the car behaves as it does
   // (src/lib/engineering/knowledgeTool.ts); setup questions still go to the Setup Engineer
   const car = input.snapshot?.update.car ?? measured?.session?.car ?? null;
+  // The expert's lap needs the driver's measured laps to be compared with
+  const expert = hasAreas && input.expertReference ? input.expertReference : null;
   const tools = [
     ...(hasAreas ? createTools(measured!.session!, units, measured!.carRpmLimit) : []),
+    ...(expert ? [expertReferenceTool(expert, measured!.session!, units)] : []),
     ...(car
       ? [
           engineeringKnowledgeTool(car, {
@@ -346,6 +355,7 @@ export async function raceEngineerReply(input: {
         : '') +
       (hasAreas ? LIVE_COACHING_METHOD : '') +
       (car ? ENGINEERING_KNOWLEDGE_RULE : '') +
+      (expert ? EXPERT_REFERENCE_ENGINEER_RULE : '') +
       varietyRule(
         ownReplies,
         'You said this to the driver on the radio in the last few minutes. When they ask the same thing again, give the ' +
@@ -405,6 +415,7 @@ export async function raceEngineerReply(input: {
     const check = await languageCheck(input.language ?? DEFAULT_LANGUAGE, [
       ...namesIn(input.snapshot),
       ...(measured?.session?.areas.map((area) => area.name) ?? []),
+      ...(expert ? [expert.header.expertDriver] : []),
     ]);
     let answer = first.response.reply.trim();
     // Much the same as something said a moment ago: one rewrite in other words

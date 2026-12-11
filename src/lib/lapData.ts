@@ -45,6 +45,9 @@ export type LapFile = {
   // The simulator the lap is from (simulators/capabilities.json's id), for laps the collector uploaded; dropped files
   // are Garage 61's, iRacing's. 3D Track Analysis picks the track's calibration by it
   simulator?: string;
+  // The Expert Reference this lap's CSV was made from (docs/expert-references.md), when Lap Compare loaded one as the
+  // Target lap; Admins only
+  expertReferenceId?: string;
 };
 
 const MAX_CSV_BYTES = MAX_LAP_CSV_BYTES;

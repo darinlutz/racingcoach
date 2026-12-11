@@ -23,8 +23,9 @@ const TAB_ROWS: Tab[][] = [
 ];
 
 // The My Sessions page's tabs (src/app/racing/page.tsx, which only shows them to signed-in users). lapSummary: the
-// user may use Lap Compare's Provide summary (canUseLapSummary); track3d: what of its 3D Track Analysis they may use (mapFeaturesOf)
-export default function CoachingAnalysis({ lapSummary, track3d = [] }: { lapSummary: boolean; track3d?: MapFeature[] }) {
+// user may use Lap Compare's Provide summary (canUseLapSummary); track3d: what of its 3D Track Analysis they may use (mapFeaturesOf);
+// expertReferences: they may pick one of their Expert References as Lap Compare's Target (Admins only)
+export default function CoachingAnalysis({ lapSummary, track3d = [], expertReferences = false }: { lapSummary: boolean; track3d?: MapFeature[]; expertReferences?: boolean }) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<Tab>('debrief');
   // Laps sent from Debrief Coach's Compare button, opened in Lap Compare (Target = the faster one)
@@ -85,6 +86,7 @@ export default function CoachingAnalysis({ lapSummary, track3d = [] }: { lapSumm
                 initialLaps={lapsToCompare}
                 lapSummary={lapSummary}
                 track3d={track3d}
+                expertReferences={expertReferences}
                 autoAnalyze={autoAnalyze}
                 onAutoAnalyzed={() => setAutoAnalyze(false)}
               />

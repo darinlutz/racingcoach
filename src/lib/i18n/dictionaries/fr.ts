@@ -3,6 +3,8 @@ import { broadcastIntelFr } from './broadcastIntelTextFr.ts';
 import { setupsFr } from './setupsTextFr.ts';
 import { lightingFr } from './lightingTextFr.ts';
 import { ptzCameraFr } from './ptzCameraTextFr.ts';
+import { broadcastCamerasFr } from './broadcastCamerasTextFr.ts';
+import { expertReferencesFr } from './expertReferencesTextFr.ts';
 import { aiLabFr } from './aiLabTextFr.ts';
 import { aiMemoryFr } from './aiMemoryTextFr.ts';
 import { track3dFr } from './track3dTextFr.ts';
@@ -432,6 +434,27 @@ export const fr: Dictionary = {
     remove: 'Retirer',
     removeConfirm: 'Retirer ton Tour Cible ?',
     removed: 'Tour Cible retiré.',
+    lapTime: 'Temps au tour',
+    conditions: 'Conditions',
+    sources: {
+      recordedLap: 'Tour enregistré',
+      optimalLap: 'Tour théorique',
+      expertReference: 'Référence d’expert',
+      file: 'Fichier de tour',
+    },
+    conditionsFrom: {
+      recordedLap: 'La météo dans laquelle ce tour a été roulé.',
+      optimalLap: 'La météo à la fin de la session dont il est tiré.',
+      expertReference: 'Les conditions du tour de référence.',
+    },
+    noWeather: 'Aucune météo n’a été enregistrée avec ce tour. Définis ton Tour Cible à partir d’un tour enregistré, d’un tour théorique ou d’une référence d’expert pour voir ses conditions.',
+    driven: 'Roulé le {date}',
+    sky: 'Ciel',
+    skies: { clear: 'Dégagé', partlyCloudy: 'Partiellement nuageux', mostlyCloudy: 'Plutôt nuageux', overcast: 'Couvert' },
+    rain: 'Pluie',
+    surface: 'Piste',
+    surfaces: { dry: 'Sèche', damp: 'Humide', wet: 'Mouillée', drying: 'En train de sécher' },
+    simTime: 'Heure dans le sim',
   },
   preferences: {
     title: 'Préférences',
@@ -2252,6 +2275,8 @@ export const fr: Dictionary = {
         privacy: 'Demandes de confidentialité',
         lighting: 'Contrôle de l’éclairage',
         trackMaps: 'Gestionnaire de cartes de circuit',
+        broadcastCameras: 'Gestionnaire de caméras 3D',
+        expertReferences: 'Références d’experts',
         broadcastIntelligence: 'Intelligence de diffusion',
         siteSettings: 'Paramètres du site',
         monitoring: 'Surveillance',
@@ -3397,10 +3422,6 @@ export const fr: Dictionary = {
       cameras: 'Caméras',
       autoSwitch: 'Changement auto',
       autoSwitchHelp: 'Passe d’une caméra 1-4 à l’autre pour suivre le leader sur le tour',
-      cameraPitch: 'Inclinaison',
-      cameraPitchHelp: 'De combien les caméras s’inclinent depuis la vue de dessus : plus haut les place plus bas, près du sol',
-      cameraShare: 'Part de la zone',
-      cameraShareHelp: 'Quelle part de la largeur du quart chaque caméra montre : moins rapproche davantage',
       camera: 'Cam {n}',
       cameraHelp: 'Caméra {n} : montre le tour de {from} % à {to} %',
       failed: 'La carte 3D n’a pas pu démarrer dans ce navigateur.',
@@ -4464,6 +4485,10 @@ export const fr: Dictionary = {
   lightingControl: lightingFr,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraFr,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasFr,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesFr,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelFr,
   aiLab: aiLabFr,

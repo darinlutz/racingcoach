@@ -24,11 +24,12 @@ public partial class RotationWindow : Window
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     private const double BalanceBarWidth = 6;
-    private static readonly Brush NeutralBrush = Frozen(Color.FromRgb(0xF3, 0xF4, 0xF6));
-    private static readonly Brush UndersteerBrush = Frozen(Color.FromRgb(0x3B, 0x8B, 0xFF));
-    private static readonly Brush OversteerBrush = Frozen(Color.FromRgb(0xEF, 0x44, 0x44));
-    private static readonly Brush TickBrush = Frozen(Color.FromRgb(0x48, 0x4A, 0x52));
-    private static readonly Brush CenterBrush = Frozen(Color.FromRgb(0x6B, 0x6D, 0x75));
+    // In the Overlay Color Scheme's colors (OverlayTheme), redrawn when it changes
+    private static Brush NeutralBrush => OverlayTheme.P.Text;
+    private static Brush UndersteerBrush => OverlayTheme.P.Understeer;
+    private static Brush OversteerBrush => OverlayTheme.P.Oversteer;
+    private static Brush TickBrush => OverlayTheme.P.Guide;
+    private static Brush CenterBrush => OverlayTheme.P.CenterLine;
 
     private readonly CollectorEngine _engine;
     private readonly BalanceGauge _severity;
@@ -47,6 +48,11 @@ public partial class RotationWindow : Window
         _confidence = new BalanceGauge(this, ConfidenceGauge, ConfidenceText);
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
+        OverlayTheme.Follow(this, () =>
+        {
+            _severity.Draw();
+            _confidence.Draw();
+        });
         Refresh();
     }
 
@@ -174,7 +180,10 @@ public partial class RotationWindow : Window
         HandlingBox.Foreground = label == "UNDERSTEER" ? Brush(rotation.Config.Display.UndersteerColor)
             : label == "OVERSTEER" ? Brush(rotation.Config.Display.OversteerColor)
             : Brushes.Gray;
-        var calibration = rotation.Calibration?.CalibrationId ?? Loc.T(_language, "rotation.noCalibration");
+        var calibration = rotation.Calibration?.CalibrationId
+            ?? (!r.IsCalibrated && r.YawRateExpected is not null
+                ? Loc.T(_language, "rotation.liveBaseline")
+                : Loc.T(_language, "rotation.noCalibration"));
         var why = r.InvalidReason is null ? StateName(r.State) : Loc.T(_language, "rotation.unknownBecause", Loc.T(_language, $"reason.{r.InvalidReason}"));
         var phase = r.CornerPhase == Rotation.CornerPhase.Straight ? "" : $" · {Loc.T(_language, $"phase.{Rotation.RotationNames.Of(r.CornerPhase)}")}";
         var capability = Loc.T(_language, r.FullCapability ? "rotation.yawAndSideslip" : "rotation.yawOnly");
@@ -271,13 +280,6 @@ public partial class RotationWindow : Window
             box.Text = "—";
         foreach (var raw in new[] { SideslipRaw, YawRatioRaw, UndersteerRaw, OversteerRaw })
             raw.Text = "";
-    }
-
-    private static Brush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private static Brush Brush(string color)

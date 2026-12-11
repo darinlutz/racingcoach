@@ -84,6 +84,11 @@ public partial class MainWindow
 
     private OverlayManager CreateOverlayManager()
     {
+        // The overlays' colors, before any opens: the Overlay Color Scheme saved in collector.json
+        OverlayTheme.Install();
+        _fillingOverlayCards = true;
+        (OverlayTheme.Current == OverlayColorScheme.MultiColor ? SchemeMultiColor : SchemeRacingCoach).IsChecked = true;
+        _fillingOverlayCards = false;
         var manager = new OverlayManager(
         [
             new(TargetTelemetryId, "overlays.targetTelemetry", "overlays.targetTelemetryDesc", true, 0.85, () => true, () =>
@@ -110,6 +115,16 @@ public partial class MainWindow
         ]);
         manager.Changed += RefreshOverlayCards;
         return manager;
+    }
+
+    // Overlay Color Scheme's radio buttons: every overlay in that scheme, open ones at once, remembered in collector.json
+    private void OverlayScheme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_fillingOverlayCards)
+            return;
+        var scheme = sender == SchemeMultiColor ? OverlayColorScheme.MultiColor : OverlayColorScheme.RacingCoach;
+        OverlayTheme.Set(scheme);
+        ActivityLog.Shared.Write($"Overlay color scheme: {(scheme == OverlayColorScheme.MultiColor ? "Multi-color" : "RacingCoach Theme")}.");
     }
 
     // Opens every enabled overlay, or closes them all while any is open. With none enabled, shows Manage Overlays

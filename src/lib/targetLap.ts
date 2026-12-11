@@ -3,6 +3,7 @@ import { query, transaction } from './db';
 import { dropPending, moveError, storeLapObjectPending, type LapObjectMove } from './lapObjects';
 import { getLapObject, lapObjectExists, telemetryStorageMode, telemetryStore } from './telemetryStorage';
 import { sha256Hex, STORAGE_PROVIDERS, targetLapObjectKey } from './telemetryStorageRules';
+import { parseTargetLapWeather, type TargetLapWeather } from './targetLapWeather';
 import { ensureUserSchema } from './users';
 
 // Each user's Target Lap: one lap CSV (gzip-compressed), with its file name and when it was set. Set on Debrief
@@ -27,7 +28,9 @@ const REQUIRED_COLUMNS = ['LapDistPct', 'Speed', 'Brake', 'Throttle'];
 // Garage 61 - {driver} - {car} - {track} - {lap time} - {id}.csv, and the collector's RacingCoach - ... the same way
 const LAP_FILE_NAME = /^(?:Garage 61|RacingCoach) - (.+?) - (.+?) - (.+) - (\d+\.\d{2}\.\d{3}) - ([A-Za-z0-9]+)\.csv$/i;
 
-export type TargetLapInfo = { fileName: string; setAt: string };
+// weather: the conditions it was driven in, when it came from a recorded lap, a session or an Expert Reference
+// (targetLapWeather.ts); null for a dropped CSV or an Expert Lap
+export type TargetLapInfo = { fileName: string; setAt: string; weather: TargetLapWeather | null };
 
 // The track a Target Lap's file name names, or null when it doesn't follow the Garage 61 / RacingCoach naming
 export function targetLapTrackName(fileName: string): string | null {
@@ -51,7 +54,7 @@ export class TargetLapError extends Error {
 // A user has a Target Lap, inline or in the bucket
 export const HAS_TARGET_LAP_SQL = '("TargetLap" IS NOT NULL OR "TargetLapStorageKey" IS NOT NULL)';
 // Removes it, wherever it is (the replace trigger queues an object)
-export const CLEAR_TARGET_LAP_SQL = `"TargetLap" = NULL, "TargetLapFileName" = NULL, "TargetLapSetAt" = NULL,
+export const CLEAR_TARGET_LAP_SQL = `"TargetLap" = NULL, "TargetLapFileName" = NULL, "TargetLapSetAt" = NULL, "TargetLapWeather" = NULL,
   "TargetLapStorageProvider" = 'postgres', "TargetLapStorageBucket" = NULL, "TargetLapStorageKey" = NULL,
   "TargetLapStoredBytes" = NULL, "TargetLapChecksum" = NULL`;
 
@@ -59,6 +62,8 @@ const TARGET_LAP_SCHEMA = [
   'ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLap" BYTEA',
   'ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLapFileName" TEXT',
   'ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLapSetAt" TIMESTAMPTZ',
+  // Its weather (targetLapWeather.ts), or NULL
+  'ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLapWeather" JSONB',
   // Where it is: existing Target Laps read as inline, which they are
   `ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLapStorageProvider" TEXT NOT NULL DEFAULT 'postgres'`,
   'ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS "TargetLapStorageBucket" TEXT',
@@ -123,8 +128,9 @@ export function checkTargetLap(fileName: string, csv: string) {
   if (missing.length > 0) throw new TargetLapError('missingColumns', missing);
 }
 
-export async function setTargetLap(userId: number, fileName: string, csv: string): Promise<TargetLapInfo> {
+export async function setTargetLap(userId: number, fileName: string, csv: string, weather: TargetLapWeather | null = null): Promise<TargetLapInfo> {
   checkTargetLap(fileName, csv);
+  const cleanWeather = parseTargetLapWeather(weather);
   await ensureTargetLapSchema();
   const gzip = gzipSync(csv);
   const sha256 = sha256Hex(gzip);
@@ -136,27 +142,29 @@ export async function setTargetLap(userId: number, fileName: string, csv: string
     const { rows } = await client.query<{ set_at: Date }>(
       `UPDATE racingcoach."Users"
        SET "TargetLap" = $1, "TargetLapFileName" = $2, "TargetLapSetAt" = now(), "TargetLapStorageProvider" = $4,
-           "TargetLapStorageBucket" = $5, "TargetLapStorageKey" = $6, "TargetLapStoredBytes" = $7, "TargetLapChecksum" = $8
+           "TargetLapStorageBucket" = $5, "TargetLapStorageKey" = $6, "TargetLapStoredBytes" = $7, "TargetLapChecksum" = $8,
+           "TargetLapWeather" = $9
        WHERE id = $3 RETURNING "TargetLapSetAt" AS set_at`,
-      [stored ? null : gzip, fileName, userId, stored?.provider ?? STORAGE_PROVIDERS.postgres, stored?.bucket ?? null, stored?.key ?? null, stored?.storedBytes ?? null, sha256]
+      [stored ? null : gzip, fileName, userId, stored?.provider ?? STORAGE_PROVIDERS.postgres, stored?.bucket ?? null, stored?.key ?? null, stored?.storedBytes ?? null, sha256,
+       cleanWeather ? JSON.stringify(cleanWeather) : null]
     );
     // Saved: the object is the row's now. No such user: the pending entry deletes it later
     if (rows[0] && stored) await dropPending(client, stored);
     return rows[0];
   });
-  return { fileName, setAt: new Date(row.set_at).toISOString() };
+  return { fileName, setAt: new Date(row.set_at).toISOString(), weather: cleanWeather };
 }
 
 // The user's Target Lap without its CSV, or null when they have none
 export async function getTargetLapInfo(userId: number): Promise<TargetLapInfo | null> {
   await ensureTargetLapSchema();
-  const [row] = await query<{ file_name: string | null; set_at: Date | null }>(
-    `SELECT "TargetLapFileName" AS file_name, "TargetLapSetAt" AS set_at FROM racingcoach."Users"
+  const [row] = await query<{ file_name: string | null; set_at: Date | null; weather: unknown }>(
+    `SELECT "TargetLapFileName" AS file_name, "TargetLapSetAt" AS set_at, "TargetLapWeather" AS weather FROM racingcoach."Users"
       WHERE id = $1 AND ${HAS_TARGET_LAP_SQL}`,
     [userId]
   );
   if (!row?.file_name || !row.set_at) return null;
-  return { fileName: row.file_name, setAt: new Date(row.set_at).toISOString() };
+  return { fileName: row.file_name, setAt: new Date(row.set_at).toISOString(), weather: parseTargetLapWeather(row.weather) };
 }
 
 type StorageRow = {
@@ -168,10 +176,11 @@ type StorageRow = {
   bucket: string | null;
   key: string | null;
   checksum: string | null;
+  weather: unknown;
 };
 const STORAGE_COLUMNS = `id, "TargetLapFileName" AS file_name, "TargetLapSetAt" AS set_at, "TargetLap" AS csv_gzip,
   "TargetLapStorageProvider" AS provider, "TargetLapStorageBucket" AS bucket, "TargetLapStorageKey" AS key,
-  "TargetLapChecksum" AS checksum`;
+  "TargetLapChecksum" AS checksum, "TargetLapWeather" AS weather`;
 
 // The compressed CSV from wherever the row says; null when the object is gone (logged). A bucket that fails, or bytes
 // that don't match the checksum, throw
@@ -197,11 +206,13 @@ export async function readTargetLap(userId: number): Promise<{ fileName: string;
 }
 
 // For Download My Data (src/lib/personalDataExport.ts): the file name, when it was set and the CSV's bytes
-export async function readTargetLapForExport(userId: number): Promise<{ fileName: string; setAt: Date | null; csv: Buffer } | null> {
+export async function readTargetLapForExport(
+  userId: number
+): Promise<{ fileName: string; setAt: Date | null; weather: TargetLapWeather | null; csv: Buffer } | null> {
   const row = await readRow(userId);
   if (!row?.file_name) return null;
   const gzip = await rowGzip(row);
-  return gzip ? { fileName: row.file_name, setAt: row.set_at, csv: gunzipSync(gzip) } : null;
+  return gzip ? { fileName: row.file_name, setAt: row.set_at, weather: parseTargetLapWeather(row.weather), csv: gunzipSync(gzip) } : null;
 }
 
 export async function clearTargetLap(userId: number): Promise<void> {

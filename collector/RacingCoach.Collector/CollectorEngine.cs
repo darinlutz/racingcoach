@@ -888,6 +888,7 @@ internal sealed class CollectorEngine
                     : weekend?.WeekendOptions?.IsFixedSetup is not null ? false : null);
 
             TrackKeys.Set(_recorder.Session.Track, weekend?.TrackName, weekend?.TrackLength, weekend?.TrackLatitude, weekend?.TrackLongitude); // before anything asks the site about the track
+            TrackKeys.SetCar(_recorder.Session.Track, Session.Car, driver?.CarPath); // the live target's car (an Admin's expert reference)
             _coach.SetTrack(_recorder.Session.Track);
             _brakeBeeps.SetTrack(_recorder.Session.Track, Session.TrackLength);
             _races?.OnSessionInfo(session, _recorder.Session.Track, Session.Car);

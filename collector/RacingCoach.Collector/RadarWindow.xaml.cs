@@ -11,7 +11,8 @@ namespace RacingCoach.Collector;
 /// The Radar overlay (Manage Overlays): every car within range of the driver along the road, seen from above with the
 /// driver's car one third down the road view pointing up (RadarPicture in collector Core). Cars are placed ahead or behind by their lap
 /// position; iRacing gives no car's place across the track, so the ones the spotter says are alongside (CarLeftRight)
-/// are drawn in distinct side lanes, retained briefly as they pass. The side lights up amber (red when two cars are there). Each car is drawn in the
+/// are drawn in distinct side lanes, retained briefly as they pass. Cars behind wander up to a car width either way
+/// (RadarMotion.Drift), each on its own, so they don't sit in a straight line. The side lights up amber (red when two cars are there). Each car is drawn in the
 /// color the Live Racing map gives it, with its number. The view spans 60 feet ahead and 120 feet behind. Twenty times a
 /// second. iRacing only.
 /// </summary>
@@ -31,6 +32,7 @@ public partial class RadarWindow : Window
         _timer.Tick += (_, _) => Refresh();
         _timer.Start();
         Closed += (_, _) => _timer.Stop();
+        OverlayTheme.Follow(this, Radar.InvalidateVisual);
         Refresh();
     }
 
@@ -100,11 +102,12 @@ internal sealed class RadarCanvas : FrameworkElement
     private const double CarLength = 4.6;
     private const double CarWidth = 1.9;
     private static readonly Typeface Label = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-    private static readonly Pen RingPen = Frozen(new Pen(DriverBadgeViews.Hex("#2A3557"), 1) { DashStyle = new DashStyle([3, 4], 0) });
-    private static readonly Pen AxisPen = Frozen(new Pen(DriverBadgeViews.Hex("#1F2946"), 1));
-    private static readonly Brush RingText = DriverBadgeViews.Hex("#56607C");
-    private static readonly Pen CarOutline = Frozen(new Pen(DriverBadgeViews.Hex("#CC0B1220"), 1.2));
-    private static readonly Brush Me = DriverBadgeViews.Hex("#FF4F7B");
+    // In the Overlay Color Scheme's colors (OverlayTheme)
+    private static Pen RingPen => OverlayTheme.P.RadarRing;
+    private static Pen AxisPen => OverlayTheme.P.RadarAxis;
+    private static Brush RingText => OverlayTheme.P.RadarText;
+    private static Pen CarOutline => OverlayTheme.P.RadarCarOutline;
+    private static Brush Me => OverlayTheme.P.RadarMe;
 
     private RadarView? _view;
     private readonly RadarMotion _motion = new();
@@ -169,7 +172,7 @@ internal sealed class RadarCanvas : FrameworkElement
             // Furthest first, so the nearest are drawn on top
             foreach (var car in _view.Cars.OrderByDescending(c => Math.Abs(c.MetersAhead)))
             {
-                var x = cx + _motion.Offset(car.CarIdx) * laneWidth;
+                var x = cx + _motion.Offset(car.CarIdx) * laneWidth + _motion.Drift(car.CarIdx) * carWidth;
                 var y = cy - car.MetersAhead * scale;
                 var fade = Math.Clamp(1.15 - Math.Abs(car.MetersAhead) / (car.MetersAhead >= 0 ? RadarViewport.AheadMeters : RadarViewport.BehindMeters), 0.35, 1);
                 var close = Math.Abs(car.MetersAhead) < 8 || car.Side != RadarSide.InLine;
@@ -181,7 +184,7 @@ internal sealed class RadarCanvas : FrameworkElement
 
     private static void Glow(DrawingContext dc, Rect area, bool danger, bool toRight)
     {
-        var color = danger ? Color.FromRgb(0xFF, 0x3B, 0x5C) : Color.FromRgb(0xFF, 0xB0, 0x20);
+        var color = danger ? OverlayTheme.P.RadarDanger : OverlayTheme.P.RadarWarn;
         var brush = new LinearGradientBrush(
             [new GradientStop(Color.FromArgb(0xB0, color.R, color.G, color.B), toRight ? 1 : 0), new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), toRight ? 0 : 1)],
             new Point(0, 0.5), new Point(1, 0.5));
@@ -196,12 +199,12 @@ internal sealed class RadarCanvas : FrameworkElement
         dc.PushOpacity(opacity);
         if (glow || close)
         {
-            var halo = DriverBadgeViews.Hex(glow ? "#55FF4F7B" : "#44FFFFFF");
+            var halo = glow ? OverlayTheme.P.RadarMeHalo : DriverBadgeViews.Hex("#44FFFFFF");
             dc.DrawRoundedRectangle(halo, null, Rect.Inflate(rect, 4, 4), width / 2 + 3, width / 2 + 3);
         }
         dc.DrawRoundedRectangle(fill, CarOutline, rect, width / 2.4, width / 2.4);
         // A windscreen, so it reads as a car pointing up
-        var glass = DriverBadgeViews.Hex("#99101828");
+        var glass = OverlayTheme.P.RadarGlass;
         dc.DrawRoundedRectangle(glass, null, new Rect(rect.X + width * 0.18, rect.Y + length * 0.24, width * 0.64, length * 0.2), 2, 2);
         if (number is not null && length >= 20)
         {
@@ -210,11 +213,5 @@ internal sealed class RadarCanvas : FrameworkElement
             dc.DrawText(text, new Point(center.X - text.Width / 2, rect.Y + length * 0.5));
         }
         dc.Pop();
-    }
-
-    private static Pen Frozen(Pen pen)
-    {
-        pen.Freeze();
-        return pen;
     }
 }

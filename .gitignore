@@ -87,3 +87,6 @@ local-ai/openwebui/backups/
 
 # The Stream Deck plugin's build (npm run streamdeck:build)
 /streamdeck-plugin/dist/
+
+# Private VRS telemetry captures (docs/expert-references.md): never committed
+/vrs-*.txt

@@ -20,6 +20,9 @@ import { fixedSetupSession } from './setupInspection';
 import type { CompareRow } from './setupCompare';
 import type { SetupParameter } from './setupYaml';
 import { removeTrackPositions } from './trackPositions';
+import type { DebriefSession } from './debriefCoach';
+import { compareWithExpert, EXPERT_REFERENCE_SETUP_RULE, expertSetupFacts } from './expertReferences/engineerComparison';
+import type { EngineerExpertReference } from './expertReferences/engineerReference';
 
 // The Setup Engineer: Driver Radio's car setup specialist. When the driver asks the Race Engineer (src/lib/raceEngineer.ts)
 // about the car's setup or its handling ("I have understeer", "what should I change on the car"), the Race Engineer hands
@@ -30,7 +33,10 @@ import { removeTrackPositions } from './trackPositions';
 // again what it said on the radio a moment ago. In a fixed setup it says so: no chassis changes are possible, only
 // in-car adjustments such as brake bias. Otherwise it suggests specific chassis changes. It also knows the track
 // conditions and the fitted tires (src/lib/engineering/weatherContext.ts, from the live update): on a wet track it
-// works from the wet-weather knowledge, and tires that don't suit the track come before any handling change.
+// works from the wet-weather knowledge, and tires that don't suit the track come before any handling change. With an
+// Expert Reference of the live car and track (Admin drivers only, src/lib/expertReferences/engineerReference.ts), it
+// also gets the driver's laps against the expert's, read for whether the problem is the driving or the car
+// (expertSetupFacts in engineerComparison.ts).
 
 type CarSetup = NonNullable<LiveUpdate['setup']>;
 
@@ -107,8 +113,7 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
   const usable = rotation.laps.filter((lap) => lap.supported);
   if (usable.length === 0) {
     return [
-      'The understeer and oversteer model could not judge this session\'s laps (the car is not calibrated for it, or ' +
-        'the laps lack what it needs), so only what the driver says is known about the balance.',
+      'The understeer and oversteer model could not judge this session\'s laps (the laps lack the channels it needs), so only what the driver says is known about the balance.',
     ];
   }
   const s = rotation.summary;
@@ -118,13 +123,18 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
       .map((phase) => `${s.byPhase[type][phase]} on ${phase === 'MID_CORNER' ? 'mid-corner' : phase.toLowerCase()}`)
       .join(', ');
   const severity = (value: number | null) => (value == null ? '' : `, average severity ${Math.round(value)} out of 100`);
-  const facts = [`Measured over ${usable.length} uploaded lap${usable.length === 1 ? '' : 's'} this session:`];
+  const approxNote = !rotation.calibrated
+    ? ` (approximate, uncalibrated car: estimated from ${rotation.liveBaseline ? 'live session yaw baseline, ' : ''}sideslip/countersteer, and generic GT3 geometry)`
+    : '';
+  const facts = [`Measured over ${usable.length} uploaded lap${usable.length === 1 ? '' : 's'} this session${approxNote}:`];
   facts.push(
     s.understeerEvents > 0
       ? `Understeer: ${s.understeerEvents} times, ${s.understeerSeconds.toFixed(1)} s in all${severity(s.averageUndersteerSeverity)}` +
           (phases('UNDERSTEER') ? ` (${phases('UNDERSTEER')})` : '') +
           `; ${s.onBrake.UNDERSTEER} on the brakes, ${s.onThrottle.UNDERSTEER} on the throttle.`
-      : 'Understeer: none measured.'
+      : rotation.calibrated || rotation.liveBaseline
+        ? 'Understeer: none measured.'
+        : 'Understeer events: not judged by yaw model (no live baseline yet; see approximate slip balance below).'
   );
   facts.push(
     s.oversteerEvents > 0
@@ -133,6 +143,23 @@ function rotationFacts(rotation: SessionRotation | null): string[] {
           `; ${s.onBrake.OVERSTEER} on the brakes, ${s.onThrottle.OVERSTEER} on the throttle.`
       : 'Oversteer: none measured.'
   );
+  const ab = rotation.approximateBalance;
+  if (ab && (!rotation.calibrated || (s.understeerEvents === 0 && s.oversteerEvents === 0))) {
+    const signed = (v: number | null) => (v === null ? null : `${v >= 0 ? '+' : ''}${v.toFixed(1)}°`);
+    const parts = [
+      ab.avgBalanceDeg !== null ? `avg balance ${signed(ab.avgBalanceDeg)} (+ understeer, - oversteer)` : null,
+      ab.entryDeg !== null ? `entry ${signed(ab.entryDeg)}` : null,
+      ab.midDeg !== null ? `mid-corner ${signed(ab.midDeg)}` : null,
+      ab.exitDeg !== null ? `exit ${signed(ab.exitDeg)}` : null,
+      ab.peakUndersteerDeg !== null ? `peak understeer ${ab.peakUndersteerDeg.toFixed(1)}°` : null,
+      ab.peakOversteerDeg !== null ? `peak oversteer ${ab.peakOversteerDeg.toFixed(1)}°` : null,
+      ab.peakSideslipDeg !== null ? `peak rear sideslip ${ab.peakSideslipDeg.toFixed(1)}°` : null,
+      ab.yawPer100Steer !== null ? `yaw gain ${ab.yawPer100Steer.toFixed(1)}°/s per 100° wheel` : null,
+    ].filter(Boolean);
+    if (parts.length) {
+      facts.push(`Approximate balance summary (generic GT3 slip-angle & steering-vs-yaw): ${parts.join('; ')}.`);
+    }
+  }
   const recurring = rotation.recurring.filter((r) => r.laps >= 2).slice(0, 4);
   if (recurring.length) {
     facts.push(
@@ -205,12 +232,23 @@ export async function setupEngineerReply(input: {
   weather?: WeatherContext | null;
   // What the engineers said on the radio in the last few minutes, oldest first, so it isn't said again
   recentReplies?: string[];
+  // An Expert Reference of the live car and track, and the session's laps measured in the same focus areas; null or
+  // undefined for none
+  expert?: { reference: EngineerExpertReference; driver: DebriefSession } | null;
 }): Promise<string | null> {
   const units = input.units ?? DEFAULT_UNITS;
   const recent = input.recentReplies ?? [];
   const setup = setupFacts(input.update);
   const { fixed, known } = setup;
   const facts = input.weather !== undefined ? [...setup.facts, ...weatherFacts(input.weather, units === 'metric' ? 'metric' : 'standard')] : setup.facts;
+  const expertFacts =
+    input.expert && input.expert.driver.areas.some((area) => area.runs.length > 0)
+      ? expertSetupFacts(
+          input.expert.reference.header,
+          compareWithExpert(input.expert.driver, input.expert.reference.expert, input.expert.reference.lengthFeet),
+          known ? fixed : null
+        )
+      : null;
   // The Race Engineering knowledge base (src/lib/engineering/); without it the engineer answers as before
   const engineering = await engineeringContext({
     question: input.said,
@@ -243,6 +281,7 @@ export async function setupEngineerReply(input: {
     systemPrompt:
       setupPrompt(fixed, known) +
       SETUP_ENGINEER_METHOD +
+      (expertFacts ? EXPERT_REFERENCE_SETUP_RULE : '') +
       wetSetupRule(input.weather) +
       (units === 'metric' ? ' Use metric units.' : ' Use US units (psi, inches).') +
       varietyRule(recent, 'You and the race engineer said this to the driver on the radio in the last few minutes.') +
@@ -255,6 +294,7 @@ export async function setupEngineerReply(input: {
     ...facts,
     '',
     ...rotationFacts(input.rotation),
+    ...(expertFacts ? ['', ...expertFacts] : []),
     ...(engineering ? ['', ...engineering.facts] : []),
     '',
     `The driver says: "${input.said}"`,

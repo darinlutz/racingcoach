@@ -4,6 +4,7 @@ import { aiErrorResponse } from '@/lib/aiErrors';
 import { authenticateCollector } from '@/lib/collectorKeys';
 import { setCoachPronunciations } from '@/lib/coachVoice';
 import { measureCollectorSession } from '@/lib/collectorSession';
+import { sessionExpertReference, withTimeout } from '@/lib/expertReferences/engineerReference';
 import { DEFAULT_LANGUAGE, LANGUAGE_LOCALES } from '@/lib/i18n/languages';
 import { inCarCoachCallouts, inCarCoachPlan } from '@/lib/inCarCoach';
 import { readEngineerSnapshot } from '@/lib/liveRacing';
@@ -36,6 +37,10 @@ const disabledResponse = () =>
 
 // The agent makes several model calls (one per tool round)
 export const maxDuration = 60;
+
+// The next lap is coming: an Expert Reference that takes longer than this (its lap fetched from storage the first
+// time in a session) is left out of this lap's callouts
+const EXPERT_REFERENCE_TIMEOUT_MS = 4000;
 
 async function userContext(request: Request) {
   const userId = await authenticateCollector(request);
@@ -114,13 +119,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'The AI coach isn’t available right now' }, { status: 500 });
     }
 
-    const measured = await measureCollectorSession(user.userId, parsed.data.clientLapIds);
+    // The driver's role: an Admin's targets follow their Live target (an expert reference) like the overlay's
+    const measured = await measureCollectorSession(user.userId, parsed.data.clientLapIds, user.user.role);
     if (!measured) {
       return NextResponse.json({ error: 'None of those laps have been uploaded' }, { status: 404 });
     }
 
     limit = await aiRateLimit(request, 'inCarCoachCallouts', user.user);
     if (limit.response) return limit.response;
+    const snapshot = readEngineerSnapshot(user.userId);
+    // An Expert Reference of this car and track (Admins only, as the library is), with a short limit as the next lap
+    // is coming
+    const expertReference = await withTimeout(
+      sessionExpertReference(user.user, measured, snapshot, user.units),
+      EXPERT_REFERENCE_TIMEOUT_MS
+    );
     const { callouts, steps } = await limit.track(() =>
       inCarCoachCallouts({
         instructions: user.instructions,
@@ -134,13 +147,15 @@ export async function POST(request: Request) {
         units: user.units,
         tires: measured.tires,
         // the live track conditions and tires, while the driver is live (src/lib/engineering/weatherContext.ts)
-        weather: (() => {
-          const snapshot = readEngineerSnapshot(user.userId);
-          return snapshot ? weatherContextFromLive(snapshot, Date.now()) : null;
-        })(),
+        weather: snapshot ? weatherContextFromLive(snapshot, Date.now()) : null,
+        expertReference,
       })
     );
-    console.log(`In-Car AI Coach: user ${user.userId}, ${measured.laps.length} laps, ${callouts.length} callouts (${steps.join(', ') || 'no tools'})`);
+    console.log(
+      `In-Car AI Coach: user ${user.userId}, ${measured.laps.length} laps, ${callouts.length} callouts (${steps.join(', ') || 'no tools'})` +
+        (expertReference ? ', with an expert reference' : '') +
+        (measured.targetSource === 'expertReference' ? ', targets from the live target' : '')
+    );
     return NextResponse.json({ callouts });
   } catch (error) {
     console.error('In-Car AI Coach error:', error);

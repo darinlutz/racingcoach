@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "RacingCoach VRS Importer",
+  "short_name": "RC VRS Import",
+  "version": "0.2.0",
+  "description": "Imports the expert lap open in your own VRS Driving Analyzer, with its session conditions, into RacingCoach.app's Expert Reference Library, after you press Import.",
+  "minimum_chrome_version": "111",
+  "action": {
+    "default_title": "Import this VRS lap to RacingCoach",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "permissions": ["storage"],
+  "host_permissions": ["https://app.vrs.racing/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://app.vrs.racing/*"],
+      "js": ["vrs-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://app.vrs.racing/*"],
+      "js": ["vrs-rpc.js", "vrs-bridge.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://racingcoach.app/admin/expert-references*", "http://localhost:3000/admin/expert-references*"],
+      "js": ["site-bridge.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

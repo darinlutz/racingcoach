@@ -41,6 +41,11 @@ internal sealed class RotationModel
     private double _latSignEvidence;
     private double _latAccelPeak;
 
+    // Live gentle-corner identified-bicycle baseline for uncalibrated cars (cleared by SetCalibration)
+    private int _liveCount;
+    private double _liveSumX, _liveSumY, _liveSumXX, _liveSumXY, _liveMinV, _liveMaxV, _liveA, _liveB;
+    private bool _liveReady;
+
     // State machine
     private RotationState _state = RotationState.Unknown;
     private double _stateSince;
@@ -76,6 +81,7 @@ internal sealed class RotationModel
     public RotationModelConfig Config => _config;
     public string? CalibrationId => _calibration?.CalibrationId;
     public bool HasEvents => _events.Count > 0;
+    public bool HasLiveBaseline => _liveReady;
 
     /// <summary>A new car (or none): its overrides and yaw reference, and a fresh start.</summary>
     public void SetCalibration(RotationModelCalibration? calibration)
@@ -87,6 +93,9 @@ internal sealed class RotationModel
         _frameScore = 1;
         _latSignEvidence = 0;
         _latAccelPeak = 0;
+        _liveCount = 0;
+        _liveSumX = _liveSumY = _liveSumXX = _liveSumXY = _liveMinV = _liveMaxV = _liveA = _liveB = 0;
+        _liveReady = false;
     }
 
     /// <summary>Events completed since the last call.</summary>
@@ -307,10 +316,86 @@ internal sealed class RotationModel
         }
         var vRef = sideslipValid ? vf!.Value : v;
 
-        // 3. Steering and the yaw reference
+        // 3. Steering and the yaw reference (or live gentle-corner baseline when uncalibrated)
+        var brakeNow = Ok(s.Brake) ? s.Brake!.Value : 0;
+        var ayLive = Ok(s.LatAccel) ? Math.Abs(s.LatAccel!.Value) : Math.Abs(vRef * r);
+        var ayCap = _latAccelPeak >= 10 ? 0.5 * _latAccelPeak : 8;
+        if (_kind == ReferenceKind.None
+            && _liveCount < 1800
+            && _warm >= val.WarmupSeconds
+            && _bumpTimer <= 0
+            && !reversing
+            && vRef >= val.MinSpeedMps
+            && Math.Abs(steer) >= 0.03
+            && Math.Abs(r) >= val.MinTurnYawRate
+            && steer * r > 0
+            && Math.Abs(steerRate) <= 0.3
+            && Math.Abs(yawAccel) <= 0.15
+            && brakeNow <= 0.05
+            && (!Ok(s.LongAccel) || Math.Abs(s.LongAccel!.Value) <= 3)
+            && (!sideslipValid || Math.Abs(beta!.Value) * RadToDeg <= 3)
+            && ayLive >= 1.5
+            && ayLive <= ayCap)
+        {
+            var y = vRef * steer / r;
+            if (y is >= 2 and <= 500)
+            {
+                var x = vRef * vRef;
+                if (_liveCount == 0)
+                {
+                    _liveMinV = vRef;
+                    _liveMaxV = vRef;
+                }
+                else
+                {
+                    if (vRef < _liveMinV) _liveMinV = vRef;
+                    if (vRef > _liveMaxV) _liveMaxV = vRef;
+                }
+                _liveCount++;
+                _liveSumX += x;
+                _liveSumY += y;
+                _liveSumXX += x * x;
+                _liveSumXY += x * y;
+                if (_liveCount >= 45)
+                {
+                    var a = _liveSumY / _liveCount;
+                    var b = 0.0;
+                    if (_liveCount >= 90 && _liveMaxV - _liveMinV >= 12)
+                    {
+                        var det = _liveCount * _liveSumXX - _liveSumX * _liveSumX;
+                        if (Math.Abs(det) > 1e-6)
+                        {
+                            var bCand = (_liveCount * _liveSumXY - _liveSumX * _liveSumY) / det;
+                            var aCand = (_liveSumY - bCand * _liveSumX) / _liveCount;
+                            var vHi = _liveMaxV + 10;
+                            if (aCand > 2
+                                && Math.Abs(bCand) <= 0.2
+                                && aCand + bCand * val.MinSpeedMps * val.MinSpeedMps > 0.25 * aCand
+                                && aCand + bCand * vHi * vHi > 0.25 * aCand)
+                            {
+                                a = aCand;
+                                b = bCand;
+                            }
+                        }
+                    }
+                    _liveA = a;
+                    _liveB = b;
+                    _liveReady = a > 2;
+                }
+            }
+        }
+
         double? delta = _ratio is { } ratio ? steer / ratio : null;
         double? rKin = delta is { } d && _wheelbase is { } wheelbase ? vRef * Math.Tan(d) / wheelbase : null;
-        var rStatic = ReferenceYawRate(vRef, steer);
+        double? rStatic = null;
+        if (_kind != ReferenceKind.None)
+            rStatic = ReferenceYawRate(vRef, steer);
+        else if (_liveReady && vRef >= val.MinSpeedMps && (_liveB >= 0 || vRef <= _liveMaxV + 15))
+        {
+            var den = _liveA + _liveB * vRef * vRef;
+            if (den >= 0.25 * _liveA)
+                rStatic = vRef * steer / den;
+        }
         var rRef = _refF = rStatic is { } staticRef ? LowPass(_refF, staticRef, dt, f.YawResponseTau) : null;
 
         // 4. Lateral acceleration: magnitude, its recent peak, and the kinematic residual
@@ -352,18 +437,7 @@ internal sealed class RotationModel
             alphaR = -Math.Atan2(vl!.Value - cgRear * r, vRef) * RadToDeg;
         }
 
-        // 7. Can the model judge this sample?
-        string? reason = null;
-        if (_warm < val.WarmupSeconds) reason = "warming-up";
-        else if (v < val.MinSpeedMps) reason = "low-speed";
-        else if (reversing) reason = "reversing";
-        else if (_kind == ReferenceKind.None) reason = "uncalibrated";
-        else if (rRef is null) reason = "outside-calibrated-range";
-        else if (_bumpTimer > 0) reason = "disturbance";
-        else if (residual is { } res && Math.Abs(res) > val.MaxLatAccelResidualMps2) reason = "inconsistent-lateral-acceleration";
-        var valid = reason is null;
-
-        // 8. Evidence
+        // 7. Turn evidence needed before validity (uncalibrated cars can still report oversteer via sideslip or countersteer)
         var throttle = Ok(s.Throttle) ? s.Throttle!.Value : 0;
         var brake = Ok(s.Brake) ? s.Brake!.Value : 0;
         var us = cfg.Understeer;
@@ -388,14 +462,27 @@ internal sealed class RotationModel
             : throttle >= cfg.Phase.ThrottleExit ? CornerPhase.Exit
             : CornerPhase.MidCorner;
 
-        var deficit = absRef >= minTurn && !opposite && !countersteer ? (absRef - r * Sign(refValue)) / absRef : 0;
+        // Can the model judge this sample?
+        string? reason = null;
+        if (_warm < val.WarmupSeconds) reason = "warming-up";
+        else if (v < val.MinSpeedMps) reason = "low-speed";
+        else if (reversing) reason = "reversing";
+        else if (_kind == ReferenceKind.None && rRef is null && !sideslipValid && !countersteer) reason = "uncalibrated";
+        else if (_kind != ReferenceKind.None && rRef is null) reason = "outside-calibrated-range";
+        else if (_bumpTimer > 0) reason = "disturbance";
+        else if (residual is { } res && Math.Abs(res) > val.MaxLatAccelResidualMps2) reason = "inconsistent-lateral-acceleration";
+        var valid = reason is null;
+
+        // 8. Evidence
+        var hasYawRef = rRef is not null;
+        var deficit = hasYawRef && absRef >= minTurn && !opposite && !countersteer ? (absRef - r * Sign(refValue)) / absRef : 0;
         var deficitRate = (_deficitRateF = _prevDeficit is null || dt <= 0 ? 0 : LowPass(_deficitRateF, (deficit - _prevDeficit.Value) / dt, dt, f.DerivativeTau)).Value;
         _prevDeficit = deficit;
         var rr = refValue * turnDir;
-        var excess = turn ? (r * turnDir - rr) / Math.Max(Math.Abs(rr), minTurn) : 0;
+        var excess = hasYawRef && turn ? (r * turnDir - rr) / Math.Max(Math.Abs(rr), minTurn) : 0;
         var allowance = phase == CornerPhase.Entry ? os.EntryAllowance : 0;
 
-        var usCore = Ramp(deficit, us.YawDeficitStart, us.YawDeficitFull);
+        var usCore = hasYawRef ? Ramp(deficit, us.YawDeficitStart, us.YawDeficitFull) : 0;
         var usNone = 1.0;
         usNone = NoneOf(usNone, Ramp(deficitRate, us.GrowthStartPerSecond, us.GrowthFullPerSecond), us.Weights.Growth);
         usNone = NoneOf(usNone, Ramp(ayMagnitude / Math.Max(_latAccelPeak, us.LatAccelPeakMinMps2), us.LatAccelPlateauStart, us.LatAccelPlateauFull), us.Weights.Plateau);
@@ -404,18 +491,28 @@ internal sealed class RotationModel
         var steadiness = 1 - Ramp(Math.Abs(steerRate), us.SteeringRateOkRadPerSec, us.SteeringRateMaxRadPerSec);
         var usConfidence = usCore * (us.CoreWeight + (1 - us.CoreWeight) * usSupport) * steadiness;
 
-        var osCore = countersteer ? 1 : Ramp(excess, os.YawExcessStart + allowance, os.YawExcessFull + allowance);
+        var osCore = countersteer
+            ? 1
+            : hasYawRef
+                ? Ramp(excess, os.YawExcessStart + allowance, os.YawExcessFull + allowance)
+                : slipOut is { } slipVal
+                    ? Ramp(slipVal, os.SideslipStartDeg, os.SideslipFullDeg)
+                    : 0;
         var osNone = 1.0;
         osNone = NoneOf(osNone, slipOut is { } s1 ? Ramp(s1, os.SideslipStartDeg, os.SideslipFullDeg) : null, os.Weights.Sideslip);
         osNone = NoneOf(osNone, slipOutRate is { } s2 ? Ramp(s2, os.SideslipRateStartDegPerSec, os.SideslipRateFullDegPerSec) : null, os.Weights.SideslipRate);
         osNone = NoneOf(osNone, countersteer ? 1 : 0, os.Weights.Countersteer);
         osNone = NoneOf(osNone, alphaR is { } rear ? Ramp(Math.Abs(rear), os.RearSlipStartDeg, os.RearSlipFullDeg) : null, os.Weights.RearAxle);
         var osSupport = 1 - osNone;
-        var osConfidence = osCore * (os.CoreWeight + (1 - os.CoreWeight) * osSupport);
+        var osConfidence = hasYawRef
+            ? osCore * (os.CoreWeight + (1 - os.CoreWeight) * osSupport)
+            : countersteer
+                ? 1
+                : Math.Min(1, osCore + (osCore > 0 ? 0.2 * osSupport : 0));
 
-        var usSeverity = 100 * Ramp(deficit, us.YawDeficitStart, us.SeverityFull);
+        var usSeverity = hasYawRef ? 100 * Ramp(deficit, us.YawDeficitStart, us.SeverityFull) : 0;
         var osSeverity = 100 * Math.Max(
-            countersteer ? 1 : Ramp(excess, os.YawExcessStart + allowance, os.SeverityYawFull + allowance),
+            countersteer ? 1 : hasYawRef ? Ramp(excess, os.YawExcessStart + allowance, os.SeverityYawFull + allowance) : 0,
             slipOut is { } s3 ? Ramp(s3, os.SideslipStartDeg, os.SeveritySideslipFullDeg) : 0);
         if (!valid || !turn)
             usConfidence = osConfidence = usSeverity = osSeverity = 0;

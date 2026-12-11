@@ -3,6 +3,8 @@ import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
+import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
+import { expertReferencesIt } from './expertReferencesTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
@@ -432,6 +434,27 @@ export const it: Dictionary = {
     remove: 'Rimuovi',
     removeConfirm: 'Rimuovere il tuo Giro Obiettivo?',
     removed: 'Giro Obiettivo rimosso.',
+    lapTime: 'Tempo sul giro',
+    conditions: 'Condizioni',
+    sources: {
+      recordedLap: 'Giro registrato',
+      optimalLap: 'Giro teorico',
+      expertReference: 'Riferimento esperto',
+      file: 'File del giro',
+    },
+    conditionsFrom: {
+      recordedLap: 'Il meteo in cui è stato fatto questo giro.',
+      optimalLap: 'Il meteo alla fine della sessione da cui è stato costruito.',
+      expertReference: 'Le condizioni del giro di riferimento.',
+    },
+    noWeather: 'Con questo giro non è stato registrato il meteo. Imposta il tuo Giro Obiettivo da un giro registrato, un giro teorico o un riferimento esperto per vederne le condizioni.',
+    driven: 'Fatto il {date}',
+    sky: 'Cielo',
+    skies: { clear: 'Sereno', partlyCloudy: 'Parzialmente nuvoloso', mostlyCloudy: 'Molto nuvoloso', overcast: 'Coperto' },
+    rain: 'Pioggia',
+    surface: 'Pista',
+    surfaces: { dry: 'Asciutta', damp: 'Umida', wet: 'Bagnata', drying: 'In asciugatura' },
+    simTime: 'Ora nel sim',
   },
   preferences: {
     title: 'Preferenze utente',
@@ -2252,6 +2275,8 @@ export const it: Dictionary = {
         privacy: 'Richieste sulla privacy',
         lighting: 'Controllo luci',
         trackMaps: 'Gestione mappe dei circuiti',
+        broadcastCameras: 'Gestione telecamere 3D',
+        expertReferences: 'Riferimenti esperti',
         broadcastIntelligence: 'Intelligenza di trasmissione',
         siteSettings: 'Impostazioni del sito',
         monitoring: 'Monitoraggio',
@@ -3397,10 +3422,6 @@ export const it: Dictionary = {
       cameras: 'Telecamere',
       autoSwitch: 'Cambio automatico',
       autoSwitchHelp: 'Passa tra le telecamere 1-4 seguendo il leader lungo il giro',
-      cameraPitch: 'Inclinazione',
-      cameraPitchHelp: 'Quanto si inclinano le telecamere dalla vista dall’alto: più alto le porta più in basso, vicino al suolo',
-      cameraShare: 'Quota dell’area',
-      cameraShareHelp: 'Quanta parte della larghezza del quarto mostra ogni telecamera: meno avvicina di più',
       camera: 'Cam {n}',
       cameraHelp: 'Telecamera {n}: mostra il giro dal {from}% al {to}%',
       failed: 'Non è stato possibile avviare la mappa 3D in questo browser.',
@@ -4464,6 +4485,10 @@ export const it: Dictionary = {
   lightingControl: lightingIt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraIt,
+  // 3D Camera Manager (broadcastCamerasText.ts)
+  broadcastCameras: broadcastCamerasIt,
+  // Expert References (expertReferencesText.ts)
+  expertReferences: expertReferencesIt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelIt,
   aiLab: aiLabIt,

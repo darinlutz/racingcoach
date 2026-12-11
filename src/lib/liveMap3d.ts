@@ -199,19 +199,22 @@ export const AREA_CAMERA_SHARE = 0.35;
 export const AREA_CAMERA_PITCH_RANGE = { min: 30, max: 80 };
 export const AREA_CAMERA_SHARE_RANGE = { min: 0.1, max: 1.2 };
 const AREA_CAMERA_MIN_WIDTH = 80;
-// deck.gl's MapView: the camera is 1.5 view heights from the point it looks at
+// deck.gl's MapView: the camera is 1.5 view heights from the point it looks at, which is a vertical field of view of
+// about 36.87°. A field of view (fovy, degrees) says the same thing another way: altitude = 0.5 / tan(fovy / 2)
 const CAMERA_ALTITUDE = 1.5;
+export const DEFAULT_FOVY = 2 * Math.atan(0.5 / CAMERA_ALTITUDE) * DEGREES;
+export const altitudeOfFovy = (fovy: number): number => 0.5 / Math.tan(fovy / 2 / DEGREES);
 
 // A camera's view: the point it looks at (meters east and north of the origin, and its height), the way it faces
-// (deck.gl's bearing: degrees clockwise from north), its tilt and its map zoom for a view width × height px, and where
-// it stands (eye, meters east and north: inside the circuit)
-export type AreaCamera = { center: [number, number]; height: number; bearing: number; pitch: number; zoom: number; eye: [number, number] };
+// (deck.gl's bearing: degrees clockwise from north), its tilt and its map zoom for a view width × height px, where it
+// stands (eye, meters east and north: inside the circuit) and its vertical field of view (degrees)
+export type AreaCamera = { center: [number, number]; height: number; bearing: number; pitch: number; zoom: number; eye: [number, number]; fovy: number };
 
 const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
-const metersPerPixelAtZoom0 = (geometry: OutlineGeometry) => (EARTH_CIRCUMFERENCE * Math.cos((geometry.origin[0] * Math.PI) / 180)) / 512;
+export const metersPerPixelAtZoom0 = (geometry: OutlineGeometry) => (EARTH_CIRCUMFERENCE * Math.cos((geometry.origin[0] * Math.PI) / 180)) / 512;
 // Meters along the ground from where a camera stands to the point it looks at
-function groundAhead(geometry: OutlineGeometry, zoom: number, pitch: number, viewHeight: number): number {
-  return ((CAMERA_ALTITUDE * viewHeight * metersPerPixelAtZoom0(geometry)) / 2 ** zoom) * Math.sin(pitch / DEGREES);
+function groundAhead(geometry: OutlineGeometry, zoom: number, pitch: number, viewHeight: number, altitude = CAMERA_ALTITUDE): number {
+  return ((altitude * viewHeight * metersPerPixelAtZoom0(geometry)) / 2 ** zoom) * Math.sin(pitch / DEGREES);
 }
 
 // Whether a point (meters east and north) is inside the circuit's outline
@@ -234,9 +237,10 @@ export function lookAtFrom(
   bearing: number,
   zoom: number,
   pitch: number,
-  viewHeight: number
+  viewHeight: number,
+  fovy = DEFAULT_FOVY
 ): [number, number] {
-  const ahead = groundAhead(geometry, zoom, pitch, viewHeight);
+  const ahead = groundAhead(geometry, zoom, pitch, viewHeight, altitudeOfFovy(fovy));
   const b = bearing / DEGREES;
   return [eye[0] + Math.sin(b) * ahead, eye[1] + Math.cos(b) * ahead];
 }
@@ -248,9 +252,10 @@ export function eyeOf(
   bearing: number,
   zoom: number,
   pitch: number,
-  viewHeight: number
+  viewHeight: number,
+  fovy = DEFAULT_FOVY
 ): [number, number] {
-  const ahead = groundAhead(geometry, zoom, pitch, viewHeight);
+  const ahead = groundAhead(geometry, zoom, pitch, viewHeight, altitudeOfFovy(fovy));
   const b = bearing / DEGREES;
   return [center[0] - Math.sin(b) * ahead, center[1] - Math.cos(b) * ahead];
 }
@@ -264,7 +269,8 @@ export function areaCamera(
     heightScale = 0,
     pitch = AREA_CAMERA_PITCH,
     share = AREA_CAMERA_SHARE,
-  }: { width: number; height: number; heightScale?: number; pitch?: number; share?: number }
+    fovy = DEFAULT_FOVY,
+  }: { width: number; height: number; heightScale?: number; pitch?: number; share?: number; fovy?: number }
 ): AreaCamera {
   const quarter = Math.min(CAMERA_AREAS - 1, Math.max(0, Math.floor(area)));
   const path = stretch(geometry, quarter / CAMERA_AREAS, (quarter + 1) / CAMERA_AREAS, heightScale);
@@ -299,25 +305,28 @@ export function areaCamera(
   const zoom = Number.isFinite(wanted) ? Math.min(AREA_CAMERA_ZOOM.max, Math.max(AREA_CAMERA_ZOOM.min, wanted)) : AREA_CAMERA_ZOOM.min;
   // Standing back from the track along the line, never behind the middle and always inside the circuit (stepping in
   // toward the middle where the outline curves in)
-  const ahead = groundAhead(geometry, zoom, pitch, height);
+  // (a wider field of view stands closer for the same framing at the track)
+  const ahead = groundAhead(geometry, zoom, pitch, height, altitudeOfFovy(fovy));
   let out = Math.max(0, track - ahead);
   for (let step = 0; step < 20 && out > 0 && !insideOutline(geometry, [middle[0] + fx * out, middle[1] + fy * out]); step++) {
     out = Math.max(0, out - Math.max(5, track * 0.05));
   }
   const eye: [number, number] = [middle[0] + fx * out, middle[1] + fy * out];
+  const b = bearing / DEGREES;
   return {
-    center: lookAtFrom(geometry, eye, bearing, zoom, pitch, height),
+    center: [eye[0] + Math.sin(b) * ahead, eye[1] + Math.cos(b) * ahead],
     height: mean(path.map((p) => p[2])),
     bearing,
     pitch,
     zoom,
     eye,
+    fovy,
   };
 }
 
 // A view of the map as deck.gl has it: the point it looks at (meters east and north), the way it faces, its zoom and
-// tilt, and the height of the point it looks at
-export type CameraPose = { center: [number, number]; bearing: number; zoom: number; pitch: number; height: number };
+// tilt, the height of the point it looks at, and its vertical field of view (degrees; DEFAULT_FOVY when not given)
+export type CameraPose = { center: [number, number]; bearing: number; zoom: number; pitch: number; height: number; fovy?: number };
 
 // The view part way (t, 0-1) through gliding from one camera view to another: the camera itself moves in a straight
 // line from where it stood to where it will stand, turning, tilting and zooming as it goes, and looks where those say,
@@ -325,9 +334,15 @@ export type CameraPose = { center: [number, number]; bearing: number; zoom: numb
 export function glideCamera(geometry: OutlineGeometry, from: CameraPose, to: CameraPose, t: number, viewHeight: number): CameraPose {
   const lerp = (a: number, b: number) => a + (b - a) * t;
   const [a, b] = [
-    eyeOf(geometry, from.center, from.bearing, from.zoom, from.pitch, viewHeight),
-    eyeOf(geometry, to.center, to.bearing, to.zoom, to.pitch, viewHeight),
+    eyeOf(geometry, from.center, from.bearing, from.zoom, from.pitch, viewHeight, from.fovy),
+    eyeOf(geometry, to.center, to.bearing, to.zoom, to.pitch, viewHeight, to.fovy),
   ];
-  const pose = { bearing: lerp(from.bearing, to.bearing), zoom: lerp(from.zoom, to.zoom), pitch: lerp(from.pitch, to.pitch), height: lerp(from.height, to.height) };
-  return { ...pose, center: lookAtFrom(geometry, [lerp(a[0], b[0]), lerp(a[1], b[1])], pose.bearing, pose.zoom, pose.pitch, viewHeight) };
+  const pose = {
+    bearing: lerp(from.bearing, to.bearing),
+    zoom: lerp(from.zoom, to.zoom),
+    pitch: lerp(from.pitch, to.pitch),
+    height: lerp(from.height, to.height),
+    fovy: lerp(from.fovy ?? DEFAULT_FOVY, to.fovy ?? DEFAULT_FOVY),
+  };
+  return { ...pose, center: lookAtFrom(geometry, [lerp(a[0], b[0]), lerp(a[1], b[1])], pose.bearing, pose.zoom, pose.pitch, viewHeight, pose.fovy) };
 }

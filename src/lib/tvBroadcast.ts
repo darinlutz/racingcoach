@@ -1,3 +1,4 @@
+import { driverMapLabel } from './driverMapLabel';
 import { readLiveDrivers, readRaceEvents, type FieldCar, type InputSample, type LiveDriver, type RaceEvent } from './liveRacing';
 import { ME_COLOR, sessionCarColors, WATCHED_COLORS, watchedDriverColors } from './driverColors';
 import { damageStatus, fittedTire, fuelStatus, isWetSession, type DamageStatus, type FittedTire, type FuelStatus } from './liveCarStatus';
@@ -63,6 +64,8 @@ export type TvRow = {
 export type TvMapCar = {
   id: string;
   label: string;
+  circleLabel?: string;
+  title?: string;
   color: string;
   pct: number | null;
   speed: number;
@@ -70,6 +73,7 @@ export type TvMapCar = {
   ageMs: number;
   moving: boolean;
   highlight: boolean;
+  focused?: boolean;
   fieldCar?: boolean;
   leader?: boolean;
   carName?: string | null;
@@ -250,7 +254,9 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
   const field = focused.field;
   const cars: TvMapCar[] = here.map((d) => ({
     id: `driver:${d.userId}`,
-    label: d.driver,
+    label: driverMapLabel(d.driver, d.isMe),
+    circleLabel: driverMapLabel(d.driver, true),
+    title: d.driver,
     carName: d.car,
     carKey: d.field?.cars.find((car) => car.idx === d.field?.myCarIdx)?.details?.carPath,
     leader: leaderIdx != null && d.field?.myCarIdx === leaderIdx && (d === focused || (!!field?.subSessionId && d.field.subSessionId === field.subSessionId)),
@@ -259,7 +265,8 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
     speed: d.speed ?? 0,
     ageMs: d.ageMs,
     moving: d.onTrack && !d.offline,
-    highlight: d.userId === focused.userId,
+    highlight: d.isMe,
+    focused: d.userId === focused.userId,
     dim: !!d.onPitRoad,
   }));
   if (field && !focused.offline) {
@@ -272,7 +279,8 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
       if (ours.has(car.idx) || !car.details) continue;
       cars.push({
         id: `car:${field.subSessionId}:${car.idx}`,
-        label: car.details.number ?? '',
+        label: driverMapLabel(car.details.name),
+        circleLabel: driverMapLabel(car.details.name, true),
         carName: car.details.car,
         carKey: car.details.carPath,
         leader: car.idx === leaderIdx,

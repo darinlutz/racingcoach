@@ -1936,6 +1936,7 @@ export const es: Dictionary = {
     none: 'Todavía no hay pistas.',
     startEnd: 'Inicio – Fin',
     trackType: 'Tipo de pista',
+    view3dTrack: 'Ver circuito 3D',
     calibrated3d: 'Mapa 3D calibrado',
     noneOfType: 'Todavía no hay pistas de tipo {type}.',
     // Labels for "Tracks".track_category; a type without one shows as stored

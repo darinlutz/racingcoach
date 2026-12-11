@@ -207,7 +207,7 @@ export default function LiveTrackMap3D({
   // Overview's camera (null: the whole track, or where the viewer moved it), and the glide to it: the view it started
   // from, the view it goes to and how far along it is (0-1), keyed by the camera view it's going to, so a new one
   // starts a new glide from wherever the last one had got to
-  const [camera, setCamera] = useState<CameraMode | null>(tvBroadcast ? 'auto' : null);
+  const [camera, setCamera] = useState<CameraMode | null>(null);
   const [glide, setGlide] = useState<{ key: string; from: CameraViewState; to: CameraViewState; t: number } | null>(null);
   const glideKey = glide?.key ?? null;
   useEffect(() => {
@@ -230,6 +230,21 @@ export default function LiveTrackMap3D({
     active: null,
     arrivedOn: null,
   });
+
+  // Apply the default once when this track's settings arrive; preserve manual choices on refresh.
+  const [initializedTrack, setInitializedTrack] = useState<string | null | undefined>(undefined);
+  const [cameraTrack, setCameraTrack] = useState(trackKey);
+  if (cameraTrack !== trackKey) {
+    setCameraTrack(trackKey);
+    setInitializedTrack(undefined);
+    setCamera(null);
+    setFollow(false);
+    setGlide(null);
+    setCameraSets({ seen: null, active: null, arrivedOn: null });
+  } else if (loadedCameras && initializedTrack !== trackKey) {
+    setInitializedTrack(trackKey);
+    setCamera(resolveCameras(loadedCameras).some((c) => c.source === 'custom') ? 'auto' : null);
+  }
 
   if (!geometry) return <p className="p-4 text-sm text-muted-foreground">{t.needsExactMap}</p>;
   const origin = geometry.origin;
@@ -337,7 +352,7 @@ export default function LiveTrackMap3D({
   );
   const layers = [
     ...trackSceneLayers({ geometry, tiles, imageryOpacity, areas, heightScale: hs }),
-    // A white ring under the RacingCoach.app drivers' cars, as on the 2D map
+    // A red ring for the signed-in driver, white under the RacingCoach.app drivers' cars, as on the 2D map
     new ScatterplotLayer<Placed>({
       id: 'watched-rings',
       data: placed.filter((p) => !p.car.fieldCar),
@@ -346,7 +361,7 @@ export default function LiveTrackMap3D({
       radiusUnits: 'meters',
       stroked: true,
       filled: false,
-      getLineColor: WHITE,
+      getLineColor: (p) => p.car.highlight ? [239, 68, 68, 255] : WHITE,
       getLineWidth: 0.5 * scale,
       lineWidthUnits: 'meters',
       lineWidthMinPixels: 1.5,

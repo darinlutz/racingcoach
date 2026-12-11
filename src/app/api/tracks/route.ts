@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/session';
 import { backfillTrackBounds } from '@/lib/collectorLaps';
+import { listCameraTracks } from '@/lib/broadcastCameras/cameraStore';
 import { readTracks } from '@/lib/tracks';
 import { calibratedTrackIds } from '@/lib/track3d/trackMapStore';
 import { apiText } from '@/lib/i18n/server';
@@ -15,8 +16,9 @@ export async function GET() {
     }
     // Once per server start: tracks driven before their bounds were kept get them from stored laps
     await backfillTrackBounds();
-    const [tracks, calibrated3d] = await Promise.all([readTracks(), calibratedTrackIds()]);
-    return NextResponse.json({ tracks, calibrated3d });
+    const [tracks, calibrated3d, cameraTracks] = await Promise.all([readTracks(), calibratedTrackIds(), listCameraTracks()]);
+    const customCameraTracks = cameraTracks.filter((track) => track.customCameras.length > 0).map((track) => track.trackId);
+    return NextResponse.json({ tracks, calibrated3d, customCameraTracks });
   } catch (error) {
     console.error('Read tracks error:', error);
     return NextResponse.json({ error: t.failedLoadTracks }, { status: 500 });

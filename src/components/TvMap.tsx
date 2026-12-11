@@ -79,7 +79,7 @@ export default function TvMap({
         cars={mapCars}
         lengthMeters={current.lengthFeet ? current.lengthFeet * METERS_PER_FOOT : null}
         imageryOpacity={satellite ? SATELLITE_OPACITY : 0}
-        followId={cars.find((car) => car.highlight)?.id ?? null}
+        followId={cars.find((car) => car.focused)?.id ?? null}
         leaderId={cars.find((car) => car.leader)?.id ?? null}
         trackKey={trackKey}
         tvBroadcast

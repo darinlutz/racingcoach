@@ -309,14 +309,14 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     title: 'Website activity log',
     description:
       'Only if you accepted analytics cookies: the pages you viewed and the controls you clicked, with time, IP address, browser user agent, screen size and language.',
-    tables: ['ActivityLog'],
-    purpose: 'Understanding how the site is used and improving it.',
+    tables: ['ActivityLog', 'MarketingVisitors', 'MarketingAttribution', 'MarketingEvents'],
+    purpose: 'Understanding website use, acquisition campaigns, activation and subscription conversions.',
     legalBasis: ['consent'],
     source: 'Your browser, with your consent.',
     storage: HOSTING,
     retention:
-      'IP address and browser details (user agent, screen size, browser language) are removed 13 months after each visit; the rest of each row is kept as long as reasonably necessary to improve the Services.',
-    recipients: [HOSTING],
+      'IP and device details and individual marketing visits: 13 months. Inactive visitor profiles and ad identifiers: 90 days. Account attribution and milestones: until erasure or account deletion.',
+    recipients: [HOSTING, 'Google Analytics and Google Ads (with permission)'],
     personalData: true,
     access: true,
     portable: true,
@@ -444,6 +444,8 @@ export const NON_PERSONAL_TABLES = [
   // iRacing's numeric car and track IDs with the car folder or track key collectors saw beside them, and the Car Data
   // car or Track Data track an Admin picked for them (expertReferences/iracingIds.ts): no user or IP address
   'IRacingIds',
+  'MarketingAds',
+  'MarketingAdsSync',
   // The error monitor's kinds of server error (src/lib/errorMonitor.ts): scrubbed of email addresses, keys and query
   // strings, with no user or IP address, and kept 30 days after an error was last seen
   'ServerErrors',

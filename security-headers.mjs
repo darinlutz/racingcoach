@@ -24,6 +24,7 @@ const CESIUM_ION = 'https://api.cesium.com https://assets.ion.cesium.com';
 // Google's Photorealistic 3D Tiles (3D Map Services, phase 7), only for viewers the Admin page allows them: the browser
 // fetches the root tileset and every tile (glTF, textures inside) from tile.googleapis.com itself
 const GOOGLE_TILES = 'https://tile.googleapis.com';
+const MEASUREMENT = 'https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://pagead2.googlesyndication.com https://stats.g.doubleclick.net';
 
 export const ENFORCED_CSP = [
   "frame-ancestors 'none'",
@@ -36,17 +37,17 @@ export function reportOnlyCsp({ dev = false } = {}) {
   return [
     "default-src 'self'",
     // Next.js's inline scripts; the dev server also evaluates code and talks over a WebSocket
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com${dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     // The profile picture cropper and the 3D view draw to canvases (blob: and data: images); the Account page shows
     // the linked Discord account's avatar from Discord's CDN
-    "img-src 'self' data: blob: https://cdn.discordapp.com",
+    `img-src 'self' data: blob: https://cdn.discordapp.com ${MEASUREMENT}`,
     "font-src 'self' data:",
     // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch)
-    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES}${dev ? ' ws: wss:' : ''}`,
+    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES} ${MEASUREMENT}${dev ? ' ws: wss:' : ''}`,
     `media-src 'self' blob: data: ${R2} ${STREAM}`,
     "worker-src 'self' blob:",
-    "frame-src 'none'",
+    "frame-src 'self' https://www.googletagmanager.com https://td.doubleclick.net",
     "manifest-src 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",

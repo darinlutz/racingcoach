@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       acceptedPolicies: { ...POLICY_VERSIONS },
     });
     recordAttempt(ip);
-    await createSession(user.id);
+    await createSession(user.id, true);
     await setLanguageCookie(preferredLanguage);
     // The address isn't confirmed yet: AI features, the upload key and checkout wait for the link (src/lib/emailVerification.ts).
     // A failed send isn't the signup's failure; the banner's Resend Link sends another

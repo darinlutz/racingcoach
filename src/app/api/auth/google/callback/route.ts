@@ -73,7 +73,7 @@ export async function GET(request: Request) {
     // page, which shows the Terms of Service and Privacy Policy
     if (!result) return back('noAccount', 'signup');
 
-    await createSession(result.user.id);
+    await createSession(result.user.id, result.created);
     await setLanguageCookie(result.user.preferredLanguage);
     if (result.created) await notifyOwner('signup', result.user.emailAddress);
     return redirect(`${origin}${next}`);

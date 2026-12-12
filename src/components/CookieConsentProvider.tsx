@@ -1,11 +1,12 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import CookieConsentBanner from '@/components/CookieConsentBanner';
 import CookiePreferencesDialog from '@/components/CookiePreferencesDialog';
 import { useLanguage } from '@/components/LanguageProvider';
 import {
   allChoices,
+  CONSENT_PURPOSES_VERSION,
   grantsAny,
   normalizeChoices,
   OFFERED_CATEGORIES,
@@ -25,6 +26,7 @@ import { storageKeysOf } from '@/lib/cookieInventory';
 // is removed. A grant only takes effect once the server has recorded it.
 
 export type ConsentInitialState = {
+  expiresAt: number | null;
   needsChoice: boolean;
   reconsent: boolean;
   granted: ConsentChoices;
@@ -72,6 +74,41 @@ export default function CookieConsentProvider({ initial, children }: { initial: 
   // Read out by screen readers when a choice is saved
   const [status, setStatus] = useState('');
   const opener = useRef<HTMLElement | null>(null);
+  const [expiresAt, setExpiresAt] = useState(initial.expiresAt);
+  const channel = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    if (!expiresAt) return;
+    let timer: number;
+    function checkExpiry() {
+      const remaining = Number(expiresAt) - Date.now();
+      window.clearTimeout(timer);
+      if (remaining > 0) timer = window.setTimeout(checkExpiry, Math.min(remaining, 86400000));
+      else {
+        setGranted(allChoices(false));
+        setBannerOpen(true);
+      }
+    }
+    timer = window.setTimeout(checkExpiry, 0);
+    window.addEventListener('pageshow', checkExpiry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', checkExpiry);
+    };
+  }, [expiresAt]);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const updates = new BroadcastChannel('cookie-consent');
+    channel.current = updates;
+    updates.onmessage = ({ data }) => {
+      const choices = normalizeChoices(data);
+      setGranted((current) => normalizeChoices({ analytics: current.analytics && choices.analytics,
+        marketing: current.marketing && choices.marketing }));
+      clearStorage(OFFERED_CATEGORIES.filter((category) => !choices[category]));
+    };
+    return () => { updates.close(); channel.current = null; };
+  }, []);
 
   const openPreferences = useCallback((from?: HTMLElement | null) => {
     opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -96,6 +133,7 @@ export default function CookieConsentProvider({ initial, children }: { initial: 
         Object.fromEntries(OFFERED_CATEGORIES.map((category) => [category, current[category] === true && next[category] === true]))
       );
       clearStorage(withdrawn);
+      if (withdrawn.length) channel.current?.postMessage(next);
 
       setSaving(true);
       setError('');
@@ -104,10 +142,11 @@ export default function CookieConsentProvider({ initial, children }: { initial: 
         const response = await fetch('/api/consent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ via, method, choices: next, language }),
+          body: JSON.stringify({ via, method, choices: next, language, purposesVersion: CONSENT_PURPOSES_VERSION }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const body = (await response.json()) as { choices: ConsentChoices };
+        const body = (await response.json()) as { choices: ConsentChoices; expiresAt: number };
+        setExpiresAt(body.expiresAt);
         setGranted(normalizeChoices(body.choices));
         setBannerOpen(false);
         if (preferencesOpen) closePreferences();

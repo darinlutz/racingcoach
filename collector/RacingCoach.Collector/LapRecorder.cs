@@ -139,7 +139,7 @@ internal static class SectorTimes
 /// car away (the checkered flag in Lone Qualify) is saved once iRacing's own LapLastLapTime confirms it (Pending).
 /// Called only from the SDK's telemetry handler, so it needs no locking; it does no I/O.
 /// </summary>
-internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<string> onLapDiscarded)
+internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<string> onLapDiscarded, Action<string>? onRecovery = null)
 {
     // LapDistPct moving more than this in one 1/60 s sample means the car was moved (reset, tow).
     private const float MaxPctStepPerSample = 0.02f;
@@ -162,6 +162,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     private bool _outLap;                 // _lap started in the pit stall
     private bool _fromPits;               // got in the car on pit road and hasn't started a lap yet
     private Pending? _pending;
+    private double? _confirmedStart;
     private TelemetryData? _prev;
     private readonly StandstillWatch _still = new();
     // Impacts in the accelerations (ImpactDamageEstimator in Core), fed every sample; a copy just after each lap's
@@ -186,13 +187,14 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     public void OnSample(in TelemetryData d)
     {
         var prev = _prev;
-        _prev = d;
+        var validPosition = d.LapDistPct is >= 0 and <= 1;
+        _prev = validPosition ? d : null;
         _damage.Update(ImpactInputs.From(d));
         if (_pending is not null)
             CheckPending(d);
 
         // Only record the player driving: not in the garage, not watching a replay.
-        if (d.IsOnTrack != true || d.IsReplayPlaying == true || d.LapDistPct is not { } pct || pct < 0
+        if (d.IsOnTrack != true || d.IsReplayPlaying == true || (!validPosition && prev?.LapDistPct is not >= NearLinePct)
             || d.SessionTime is not { } time || d.SessionTick is not { } tick)
         {
             Discard("left the car or watching a replay", d);
@@ -200,8 +202,10 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             _still.Reset();
             return;
         }
+        var pct = d.LapDistPct.GetValueOrDefault();
         if (prev is not { LapDistPct: { } prevPct, SessionTime: { } prevTime, SessionTick: { } prevTick } p)
         {
+            if (!validPosition) return;
             // First usable sample; need two to detect a crossing. Getting in the car on pit road starts an out lap.
             _fromPits = d.OnPitRoad == true;
             return;
@@ -223,6 +227,40 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             return;
         }
 
+        if (_confirmedStart is { } start)
+        {
+            if (time - start <= 0.5 && (!validPosition || pct >= NearLinePct))
+            {
+                _prev = prev;
+                return;
+            }
+            _confirmedStart = null;
+            if (validPosition && pct < 0.1f && time - start <= 0.5)
+            {
+                StartLap(d, start);
+                return;
+            }
+        }
+        if (prevPct >= NearLinePct && (!validPosition || pct >= NearLinePct))
+        {
+            if (_lap is { Count: > 0 } samples && !_outLap && samples[samples.Count / 2].Lap is { } number
+                && d.Lap == number + 1 && d.LapLastLapTime is { } official && official >= MinLapSeconds
+                && official != samples[samples.Count / 2].LapLastLapTime
+                && time - _lapStartTime - official is >= -PendingEarlySeconds and <= 0.5)
+            {
+                onLapCompleted(Complete(samples, _lapStartTime, official, _missingSamples, false, LapFlags.Bits(d), _lapDamageStart));
+                _confirmedStart = _lapStartTime + official;
+                onRecovery?.Invoke($"Lap {number} recovered from iRacing's lap counter and official time ({official:F3} s) before the distance reset.");
+                _lap = null;
+                _prev = prev;
+                return;
+            }
+            if (!validPosition)
+            {
+                _prev = prev;
+                return;
+            }
+        }
         var crossedForward = prevPct > 0.9f && pct < 0.1f;
         var crossedBackward = prevPct < 0.1f && pct > 0.9f;
         if (crossedBackward)
@@ -282,6 +320,11 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
                 onLapCompleted(Complete(_lap, _lapStartTime, lapTime, _missingSamples, _outLap, 0, _lapDamageStart));
         }
 
+        StartLap(d, crossingTime);
+    }
+
+    private void StartLap(in TelemetryData d, double crossingTime)
+    {
         _lap = [d];
         _lapDamageStart = _damage.Clone();
         _lapStartTime = crossingTime;
@@ -349,6 +392,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
     // time (CheckPending), starting with this sample
     private void Discard(string reason, TelemetryData? current = null)
     {
+        _confirmedStart = null;
         var lap = _lap;
         var outLap = _outLap;
         _lap = null;

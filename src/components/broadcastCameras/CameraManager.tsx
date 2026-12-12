@@ -11,6 +11,7 @@ import type { QuadCamera } from '@/components/broadcastCameras/CameraQuadPreview
 import {
   CAMERA_COLORS,
   CAMERA_NUMBERS,
+  cameraStart,
   configStatus,
   defaultCamera,
   fromLocalCamera,
@@ -170,6 +171,14 @@ export default function CameraManager() {
     });
   }, [geometry, defaultsInView, tab, previewDefault, selected, drafts, hs]);
   const current = cameras?.find((c) => c.number === selected)?.camera ?? null;
+
+  const setCameraStart = () => {
+    if (!geometry || !detail || (dirtyCameras.length && !window.confirm(fmt(t.confirmDiscard, { track: detail.track.name })))) return;
+    setPreviewDefault(false);
+    setMode('edit');
+    setMessage(null);
+    setDrafts(CAMERA_NUMBERS.map((number) => cameraStart(geometry, number, hs)));
+  };
 
   const editCamera = (camera: LocalCamera) => {
     if (!geometry || tab !== 'track') return;
@@ -669,6 +678,9 @@ export default function CameraManager() {
                     </button>
                     <button type="button" className={`${action} ${previewDefault ? 'border-primary text-primary' : ''}`} aria-pressed={previewDefault} onClick={() => setPreviewDefault(!previewDefault)} title={t.previewDefaultHelp} data-testid="camera-preview-default">
                       <Crosshair className="h-3.5 w-3.5" /> {t.previewDefault}
+                    </button>
+                    <button type="button" className={action} disabled={busy} onClick={setCameraStart} data-testid="camera-set-start">
+                      <Move3d className="h-3.5 w-3.5" /> {t.setCameraStart}
                     </button>
                   </div>
                   {clipboard && <p className="text-[11px] text-muted-foreground">{fmt(t.copiedFrom, { n: clipboard.number, track: clipboard.track })}</p>}

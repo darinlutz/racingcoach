@@ -49,6 +49,7 @@ export const broadcastCamerasEn = {
   capture: 'Capture current view',
   captureHelp: 'Make the selected camera stand where the preview looks from now',
   previewDefault: 'Preview default',
+  setCameraStart: 'Set Camera Start',
   previewDefaultHelp: 'Show what the selected camera would be with the default settings',
   previewingDefault: 'Showing Cam {n}’s default. Its own settings aren’t changed.',
   hills: 'Hills',

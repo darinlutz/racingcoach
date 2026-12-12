@@ -3,6 +3,17 @@
 Admin > 3D Camera Manager (`/admin/broadcast-cameras`, Admins only, 404 otherwise) sets where the Live Racing page's
 3D map's four broadcast cameras (Cam 1–4) stand on each track, and the global defaults every track inherits.
 
+## Set Camera Start
+
+Beside Preview default, **Set Camera Start** replaces all four drafts, asking first if there are unsaved edits.
+Use Save all to publish them or Discard to restore the saved views. It never changes global defaults.
+The 68 saved cameras on 17 layouts reviewed in December 2026 favored inward views, a median 56° tilt from vertical
+and a 36.87° field of view. Altitudes ranged from 103 to 1,073 m above the lowest point.
+For each quarter, `cameraStart` tests bearings every 10° relative to the inward direction and tilts from 42° to 66°.
+It projects the road at the selected elevation scale onto the four perspective frame boundaries, centers each pair
+and backs up enough to fit both axes within 90% of the 4:3 frame. It favors more overhead views for large quarters and more oblique shots for compact ones,
+keeps the eye at least 15 m above the quarter and tries wider lenses if the altitude limit prevents a fit.
+
 ## Which tracks
 
 A track takes part when the Live Racing page can draw it in 3D: it has an exact (Lat/Lon) outline

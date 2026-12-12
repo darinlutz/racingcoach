@@ -72,6 +72,10 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
   // The account's rows and the same browsers' signed-out rows (visitor_id ties them together); never another
   // account's rows from a shared browser
   activityLog: [
+    `DELETE FROM racingcoach."MarketingVisitors" WHERE user_id=$1 AND ($2::timestamptz IS NULL OR updated_at <= $2)`,
+    `DELETE FROM racingcoach."MarketingAttribution" WHERE user_id=$1 AND ($2::timestamptz IS NULL OR updated_at <= $2)`,
+    `DELETE FROM racingcoach."MarketingEvents" WHERE user_id=$1 AND name NOT IN ('purchase','refund','subscription_renewed','subscription_cancelled') AND ($2::timestamptz IS NULL OR occurred_at <= $2)`,
+    `UPDATE racingcoach."MarketingEvents" SET browser_id=NULL,ads_pending=false,ga_state='off' WHERE user_id=$1 AND browser_id IS NOT NULL AND ($2::timestamptz IS NULL OR occurred_at <= $2)`,
     `DELETE FROM racingcoach."ActivityLog" WHERE ($2::timestamptz IS NULL OR logged_at <= $2) AND (user_id = $1 OR (user_id IS NULL AND visitor_id IN (
        SELECT DISTINCT visitor_id FROM racingcoach."ActivityLog" WHERE user_id = $1)))`,
   ],

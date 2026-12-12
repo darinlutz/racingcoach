@@ -40,6 +40,7 @@ function watchNetwork(page: Page) {
   const origin = () => new URL(page.url() === 'about:blank' ? 'http://localhost' : page.url()).origin;
   return {
     activity: () => requests.filter((r) => new URL(r.url()).pathname === '/api/activity'),
+    visits: () => requests.filter((request) => new URL(request.url()).pathname === '/api/marketing/visit'),
     thirdParty: () =>
       requests.filter((r) => {
         const url = r.url();
@@ -95,6 +96,7 @@ test.describe('who is asked', () => {
     await expect(banner(page).getByRole('link', { name: 'Cookie Policy' })).toHaveAttribute('href', '/cookies');
     await page.waitForTimeout(SETTLE_MS);
     expect(net.activity()).toHaveLength(0);
+    expect(net.visits()).toHaveLength(0);
     expect(await cookie(context, 'visitor_id')).toBeUndefined();
     expect(await cookie(context, 'cookie_consent')).toBeUndefined();
     expect(await page.evaluate(() => sessionStorage.getItem('activitySessionId'))).toBeNull();
@@ -119,15 +121,15 @@ test.describe('who is asked', () => {
     }
   });
 
-  test('3b. in regional mode, a visitor outside opt-in regions sees no banner but can still opt out', async ({ browser }) => {
+  test('3b. regional mode still requires explicit measurement consent in the US', async ({ browser }) => {
     const { context, page, net } = await visitor(browser, 'US');
     await page.goto('/');
     await expect(page.getByRole('contentinfo').getByRole('button', { name: 'Cookie Settings' })).toBeVisible();
+    await expect(banner(page)).toBeVisible();
+    await banner(page).getByRole('button', { name: 'Reject All' }).click();
     await expect(banner(page)).toHaveCount(0);
-    await expect.poll(() => net.activity().length).toBeGreaterThan(0);
-    await page.getByRole('contentinfo').getByRole('button', { name: 'Cookie Settings' }).click();
-    await preferences(page).getByRole('button', { name: 'Reject All' }).click();
-    await expect(preferences(page)).toHaveCount(0);
+    expect(net.activity()).toHaveLength(0);
+    expect(net.visits()).toHaveLength(0);
     expect(await cookie(context, 'visitor_id')).toBeUndefined();
     await context.close();
   });
@@ -146,7 +148,7 @@ test.describe('choices', () => {
     expect(await page.evaluate(() => sessionStorage.getItem('activitySessionId'))).toBeNull();
     const [record] = await records(context);
     expect(record).toMatchObject({ action: 'rejected', method: 'banner', region: 'EEA', country: 'FR', notice_language: 'en' });
-    expect(record.categories).toEqual({ necessary: true, analytics: false });
+    expect(record.categories).toEqual({ necessary: true, analytics: false, marketing: false });
     await context.close();
   });
 
@@ -164,7 +166,7 @@ test.describe('choices', () => {
     await expect.poll(async () => (await activityRows(visitorCookie!.value)).length).toBeGreaterThan(0);
     const [record] = await records(context);
     expect(record).toMatchObject({ action: 'accepted', method: 'banner', purposes_version: CONSENT_PURPOSES_VERSION });
-    expect(record.categories).toEqual({ necessary: true, analytics: true });
+    expect(record.categories).toEqual({ necessary: true, analytics: true, marketing: true });
     // The consent cookie is HttpOnly and SameSite=Lax; it holds no personal data
     const consentCookie = await cookie(context, 'cookie_consent');
     expect(consentCookie?.httpOnly).toBe(true);
@@ -180,6 +182,7 @@ test.describe('choices', () => {
       await banner(page).getByRole('button', { name: 'Customize' }).click();
       const analytics = preferences(page).getByRole('switch', { name: 'Analytics' });
       await expect(analytics).not.toBeChecked();
+      await expect(preferences(page).getByRole('switch', { name: 'Marketing' })).toBeDisabled();
       await preferences(page).getByRole('button', { name: 'Save Preferences' }).click();
       await expect(preferences(page)).toHaveCount(0);
       await expect(banner(page)).toHaveCount(0);
@@ -187,7 +190,7 @@ test.describe('choices', () => {
       expect(net.activity()).toHaveLength(0);
       const [record] = await records(context);
       expect(record).toMatchObject({ action: 'customized', method: 'preferenceCenter' });
-      expect(record.categories).toEqual({ necessary: true, analytics: false });
+      expect(record.categories).toEqual({ necessary: true, analytics: false, marketing: false });
       await context.close();
     }
     // Analytics turned on: it runs
@@ -200,7 +203,7 @@ test.describe('choices', () => {
       await expect.poll(() => net.activity().length).toBeGreaterThan(0);
       const [record] = await records(context);
       expect(record).toMatchObject({ action: 'customized' });
-      expect(record.categories).toEqual({ necessary: true, analytics: true });
+      expect(record.categories).toEqual({ necessary: true, analytics: true, marketing: false });
       await context.close();
     }
   });
@@ -230,17 +233,26 @@ test.describe('choices', () => {
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('activitySessionId'))).not.toBeNull();
     const visitorId = (await cookie(context, 'visitor_id'))!.value;
 
+    const second = await context.newPage();
+    await second.goto('/terms');
+    await expect.poll(() => second.evaluate(() => sessionStorage.getItem('activitySessionId'))).not.toBeNull();
+    await context.addCookies(['_ga', '_ga_TEST', '_gcl_aw'].map((name) => ({ name, value: 'test', url: page.url() })));
+
     await page.getByRole('contentinfo').getByRole('button', { name: 'Cookie Settings' }).click();
     await expect(preferences(page).getByRole('switch', { name: 'Analytics' })).toBeChecked();
     await preferences(page).getByRole('switch', { name: 'Analytics' }).uncheck();
     await preferences(page).getByRole('button', { name: 'Save Preferences' }).click();
     await expect(preferences(page)).toHaveCount(0);
     const sentAtWithdrawal = net.activity().length;
+    const visitsAtWithdrawal = net.visits().length;
+    await expect.poll(() => second.evaluate(() => sessionStorage.getItem('activitySessionId'))).toBeNull();
+    for (const name of ['_ga', '_ga_TEST', '_gcl_aw']) expect(await cookie(context, name)).toBeUndefined();
     const rowsAtWithdrawal = (await activityRows(visitorId)).length;
 
     await browseAround(page);
     await page.waitForTimeout(SETTLE_MS);
     expect(net.activity()).toHaveLength(sentAtWithdrawal);
+    expect(net.visits()).toHaveLength(visitsAtWithdrawal);
     expect((await activityRows(visitorId)).length).toBe(rowsAtWithdrawal);
     expect(await cookie(context, 'visitor_id')).toBeUndefined();
     expect(await page.evaluate(() => sessionStorage.getItem('activitySessionId'))).toBeNull();
@@ -364,6 +376,10 @@ test.describe('enforcement', () => {
       headers: { Origin: 'https://evil.example' },
     });
     expect(crossSite.status()).toBe(403);
+    const staleBanner = await page.request.post('/api/consent', {
+      data: { via: 'acceptAll', method: 'banner', purposesVersion: CONSENT_PURPOSES_VERSION - 1 },
+    });
+    expect(staleBanner.status()).toBe(409);
     await context.close();
   });
 

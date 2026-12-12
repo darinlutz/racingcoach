@@ -335,6 +335,10 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await addCsv('logs/website_activity.csv', 'activityLog', activity);
+      for (const table of ['MarketingVisitors', 'MarketingAttribution', 'MarketingEvents']) {
+        const data = await query(`SELECT * FROM racingcoach."${table}" WHERE user_id=$1 ${table === 'MarketingEvents' ? 'AND subscription_id IS NULL' : ''}`, [userId]);
+        await addCsv(`logs/${table}.csv`, 'activityLog', data);
+      }
     }
 
     if (want('aiUsage')) {
@@ -381,6 +385,8 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         ),
       ]);
       await addCsv('billing/subscriptions.csv', 'billing', subscriptions);
+      await addCsv('billing/payments.csv', 'billing', await query(`SELECT occurred_at,name,transaction_id,subscription_id,tier,currency,amount_minor
+        FROM racingcoach."MarketingEvents" WHERE user_id=$1 AND subscription_id IS NOT NULL ORDER BY occurred_at`, [userId]));
       await addCsv('billing/discounts.csv', 'billing', discounts);
       await addCsv('billing/cancellations.csv', 'billing', cancellations);
     }

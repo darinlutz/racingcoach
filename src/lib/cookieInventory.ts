@@ -173,6 +173,18 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     duration: 'Until the browser tab is closed',
     purpose: 'A random ID that groups the page views and clicks of one browser tab in our activity log.',
   },
+  {
+    name: '_ga, _ga_*', kind: 'cookie', category: 'analytics', provider: 'Google Analytics', firstParty: true,
+    duration: 'Up to 180 days', purpose: 'Recognizes a browser and groups visits into sessions for audience and conversion measurement.',
+  },
+  {
+    name: '_gcl_*', kind: 'cookie', category: 'marketing', provider: 'Google Ads', firstParty: true,
+    duration: 'Up to 90 days', purpose: 'Relates ad clicks to signups and purchases, not personalized advertising.',
+  },
+  {
+    name: '_gcl_ls', kind: 'localStorage', category: 'marketing', provider: 'Google Ads', firstParty: true,
+    duration: 'Until cleared or withdrawn', purpose: 'Stores ad click information for conversion measurement.',
+  },
 ];
 
 // Browser storage keys (not cookies) of one category, for removing them when consent is withdrawn

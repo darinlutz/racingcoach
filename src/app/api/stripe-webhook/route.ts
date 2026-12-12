@@ -8,10 +8,15 @@ import { readTextLimited } from '@/lib/requestBody';
 import {
   claimWebhookEvent,
   finishWebhookEvent,
+  otherBillingSubscriptions,
   releaseWebhookEvent,
   revokeForReversedPayment,
   syncSubscription,
+  subscriptionOfPayment,
 } from '@/lib/stripeBilling';
+import { recordPayment, recordRefunds } from '@/lib/marketing/billing';
+import { cancellationEvent, type BillingAccount } from '@/lib/marketing/billingRules';
+import { recordMarketingEvent } from '@/lib/marketing/events';
 import { paymentReversal } from '@/lib/stripeReversalRules';
 
 export async function POST(request: Request) {
@@ -108,7 +113,8 @@ export async function POST(request: Request) {
         const subscription = invoice.parent?.subscription_details?.subscription;
         if (!subscription) break;
         const subscriptionId = typeof subscription === 'string' ? subscription : subscription.id;
-        await syncSubscription(stripe, subscriptionId, { invoiceIds: [invoice.id] });
+        const { account } = await syncSubscription(stripe, subscriptionId, { invoiceIds: [invoice.id] });
+        if (account) await recordPayment(stripe, account, invoice, otherBillingSubscriptions);
         break;
       }
       // A payment failed: the Subscribers page shows it (Stripe retries, then cancels per the Dashboard's settings)
@@ -132,7 +138,16 @@ export async function POST(request: Request) {
       // Subscription ended (canceled here, in the Dashboard, or after failed payments)
       case 'customer.subscription.deleted': {
         await setStatusBySubscriptionId(event.data.object.id, ACCOUNT_STATUS.canceled);
-        await syncSubscription(stripe, event.data.object.id);
+        const { account } = await syncSubscription(stripe, event.data.object.id);
+        const cancellation = account && cancellationEvent(account, event.data.object);
+        if (cancellation) await recordMarketingEvent(cancellation);
+        break;
+      }
+      case 'refund.created':
+      case 'refund.updated': {
+        if (event.livemode && event.data.object.status === 'succeeded') {
+          await trackRefunds(stripe, event.data.object.payment_intent);
+        }
         break;
       }
       // A payment taken back: a dispute (chargeback) or a full refund ends the paid access it bought at once
@@ -140,7 +155,10 @@ export async function POST(request: Request) {
       case 'charge.dispute.created':
       case 'charge.refunded': {
         const reversal = paymentReversal(event);
-        if (!reversal) break;
+        if (!reversal) {
+          if (event.livemode && event.type === 'charge.refunded') await trackRefunds(stripe, event.data.object.payment_intent);
+          break;
+        }
         const result = await revokeForReversedPayment(stripe, reversal);
         if (result.status === 'ignored') {
           console.log(`Stripe ${reversal.reason} payment not for one of this app's subscriptions:`, reversal.paymentIntentId);
@@ -148,7 +166,8 @@ export async function POST(request: Request) {
         }
         console.warn(`Stripe payment ${reversal.reason}: subscription ${result.subscriptionId} canceled (${result.status})`);
         // The Subscribers page's copy, now canceled
-        await syncSubscription(stripe, result.subscriptionId!);
+        const { account } = await syncSubscription(stripe, result.subscriptionId!);
+        if (account && reversal.reason === 'refunded') await trackRefunds(stripe, reversal.paymentIntentId, account);
         if (result.userId) await notifyOwnerOfReversal(reversal.reason, result.userId);
         break;
       }
@@ -169,6 +188,19 @@ export async function POST(request: Request) {
 
   await finishWebhookEvent(event.id).catch((error) => console.error('Stripe webhook finish error:', error));
   return NextResponse.json({ received: true });
+}
+
+async function trackRefunds(
+  stripe: Stripe,
+  intent: string | Stripe.PaymentIntent | null,
+  knownAccount?: BillingAccount
+) {
+  const paymentIntent = typeof intent === 'string' ? intent : intent?.id;
+  if (!paymentIntent) return;
+  const match = await subscriptionOfPayment(stripe, paymentIntent);
+  if (!match) return;
+  const account = knownAccount ?? (await syncSubscription(stripe, match.subscriptionId)).account;
+  if (account) await recordRefunds(stripe, account, match.invoiceId, { payment_intent: paymentIntent });
 }
 
 // Cancels the subscription an upgrade replaced, right away. The unused part of it is

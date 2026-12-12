@@ -13,13 +13,15 @@ import {
   normalizeChoices,
 } from '@/lib/cookieConsent';
 import { recordCookieConsent } from '@/lib/cookieConsentRecords';
-import { deleteRefusedCookies, getConsentState, setConsentCookie } from '@/lib/cookieConsentServer';
+import { consentReviewDays, deleteRefusedCookies, getConsentState, setConsentCookie } from '@/lib/cookieConsentServer';
 import { isLanguage } from '@/lib/i18n/languages';
 import { getCurrentUser } from '@/lib/session';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
 import { getSiteOrigin } from '@/lib/siteOrigin';
+import { withdrawMarketingConsent } from '@/lib/marketing/events';
 
 const consentSchema = z.object({
+  purposesVersion: z.number().int().optional(),
   via: z.enum(CONSENT_VIAS),
   method: z.enum(CONSENT_METHODS),
   // Only read for Save Preferences; Accept All and Reject All set every category
@@ -49,6 +51,9 @@ export async function POST(request: Request) {
   const choices =
     via === 'acceptAll' ? allChoices(true) : via === 'rejectAll' ? allChoices(false) : normalizeChoices(parsed.data.choices);
 
+  if (grantsAny(choices) && parsed.data.purposesVersion !== CONSENT_PURPOSES_VERSION) {
+    return NextResponse.json({ error: 'Refresh to review the current cookie choices' }, { status: 409 });
+  }
   const state = await getConsentState();
   const previous = state.current ? state.stored : null;
   const action = consentAction(previous, choices, via);
@@ -88,5 +93,9 @@ export async function POST(request: Request) {
 
   await setConsentCookie(consent);
   await deleteRefusedCookies(choices);
-  return NextResponse.json({ choices, action, recorded });
+  if (state.stored && !choices.marketing) {
+    await withdrawMarketingConsent(consent.browserId, !!choices.analytics, !!choices.marketing)
+      .catch(() => console.error('Marketing consent withdrawal failed'));
+  }
+  return NextResponse.json({ choices, action, recorded, expiresAt: consent.decidedAt + consentReviewDays() * 86400000 });
 }

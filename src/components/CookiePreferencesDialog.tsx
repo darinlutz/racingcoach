@@ -101,7 +101,13 @@ export default function CookiePreferencesDialog({ granted, saving, error, onClos
                         checked={choices[category] === true}
                         aria-checked={choices[category] === true}
                         aria-describedby={`${switchId}-description`}
-                        onChange={(e) => setChoices((current) => ({ ...current, [category]: e.target.checked }))}
+                        disabled={category === 'marketing' && !choices.analytics}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setChoices((current) => ({ ...current, [category]: checked,
+                            ...(category === 'analytics' && !checked ? { marketing: false } : {}),
+                          }));
+                        }}
                         className="peer h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-border bg-secondary transition-colors relative
                           before:absolute before:left-0.5 before:top-1/2 before:h-[18px] before:w-[18px] before:-translate-y-1/2 before:rounded-full before:bg-foreground/80 before:transition-transform
                           checked:border-primary checked:bg-primary checked:before:translate-x-5 checked:before:bg-white

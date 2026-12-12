@@ -4,7 +4,9 @@ import { query, transaction } from './db';
 import { ensureUserSchema } from './users';
 import { planForProduct, STRIPE_APP } from './stripePlans';
 import { accountProjection } from './stripeProjection';
-import { ACCOUNT_STATUS, isPlan, MEMBERSHIP_LEVEL } from './accountStatus';
+import { ACCOUNT_STATUS, isPlan, MEMBERSHIP_LEVEL, PLANS } from './accountStatus';
+import type { BillingAccount } from './marketing/billingRules';
+import { collectBillingHistory, saveBillingHistory, type BillingHistory } from './marketing/billing';
 
 // Keeps racingcoach."StripeSubscriptions" and "StripeDiscounts" (see ensureUserSchema) in step with Stripe, for the
 // Admin page's Subscribers page. Stripe is the source of truth: every webhook event about a subscription, whatever
@@ -48,7 +50,7 @@ export type SyncHints = {
   importing?: boolean;
 };
 
-export type SyncResult = { status: 'synced' | 'ignored'; discounts: number };
+export type SyncResult = { status: 'synced' | 'ignored'; discounts: number; account?: BillingAccount; invoices?: Stripe.Invoice[] };
 
 const toDate = (seconds: number | null | undefined) => (seconds ? new Date(seconds * 1000).toISOString() : null);
 const idOf = (value: string | { id: string } | null | undefined) => (value == null ? null : typeof value === 'string' ? value : value.id);
@@ -220,7 +222,7 @@ async function saveSubscription(
     if (!invoices.has(id)) invoices.set(id, await stripe.invoices.retrieve(id, { expand: ['discounts'] }));
   }
   if (hints.importing) {
-    for await (const invoice of stripe.invoices.list({ subscription: subscription.id, limit: 100, expand: ['data.discounts'] })) {
+    for await (const invoice of stripe.invoices.list({ subscription: subscription.id, limit: 100, expand: ['data.discounts', 'data.payments'] })) {
       invoices.set(invoice.id, invoice);
     }
   }
@@ -387,7 +389,13 @@ async function saveSubscription(
        AND s.user_id IS NULL AND s.deleted_user_id IS NOT NULL AND d.user_id IS NULL AND d.deleted_user_id IS NULL`,
     [subscription.id]
   );
-  return { status: 'synced', discounts: saved };
+  return {
+    status: 'synced', discounts: saved,
+    account: userId && subscription.livemode ? {
+      userId, subscriptionId: subscription.id, tier: isPlan(plan) ? PLANS[plan].level : undefined,
+    } : undefined,
+    invoices: hints.importing ? [...invoices.values()] : undefined,
+  };
 }
 
 function repeatingEnd(start: number, details: DiscountDetails): string | null {
@@ -477,6 +485,15 @@ export async function syncSubscription(stripe: Stripe, subscriptionId: string, h
 
 export type ImportResult = { scanned: number; synced: number; ignored: number; discounts: number; failed: number };
 
+export async function otherBillingSubscriptions(account: BillingAccount) {
+  const rows = await query<{ stripe_subscription_id: string }>(
+    `SELECT stripe_subscription_id FROM racingcoach."StripeSubscriptions"
+     WHERE user_id = $1 AND livemode AND stripe_subscription_id <> $2 ORDER BY last_payment_at DESC NULLS LAST`,
+    [account.userId, account.subscriptionId]
+  );
+  return rows.map(row => row.stripe_subscription_id);
+}
+
 // The Admin page's Sync from Stripe: every subscription in the Stripe account (any status), 100 per page, saved like a
 // webhook event would save it, plus the discounts on all its invoices. Safe to run again: everything is keyed by
 // Stripe's IDs, so it only adds what's missing and refreshes the rest; nothing is deleted. Other apps' subscriptions
@@ -485,6 +502,7 @@ export async function importStripeSubscriptions(stripe: Stripe): Promise<ImportR
   await ensureUserSchema();
   const result: ImportResult = { scanned: 0, synced: 0, ignored: 0, discounts: 0, failed: 0 };
   const lookups = new StripeLookups(stripe);
+  const history: BillingHistory = [];
   const list = stripe.subscriptions.list({
     status: 'all',
     limit: 100,
@@ -497,6 +515,7 @@ export async function importStripeSubscriptions(stripe: Stripe): Promise<ImportR
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`stripe_subscription:${subscription.id}`]);
         return saveSubscription(client, lookups, subscription, { importing: true });
       });
+      if (saved.account) await collectBillingHistory(stripe, history, saved.account, subscription, saved.invoices ?? []);
       result[saved.status]++;
       result.discounts += saved.discounts;
     } catch (error) {
@@ -505,6 +524,7 @@ export async function importStripeSubscriptions(stripe: Stripe): Promise<ImportR
       result.failed++;
     }
   }
+  await saveBillingHistory(history);
   return result;
 }
 
@@ -537,7 +557,7 @@ export async function releaseWebhookEvent(eventId: string): Promise<void> {
 
 // The subscription a payment paid for: the invoice its PaymentIntent paid (this API version ties them through
 // InvoicePayments, not the charge), and that invoice's subscription. null for a payment that wasn't an invoice's.
-async function subscriptionOfPayment(stripe: Stripe, paymentIntentId: string): Promise<string | null> {
+export async function subscriptionOfPayment(stripe: Stripe, paymentIntentId: string) {
   const payments = await stripe.invoicePayments.list({
     payment: { type: 'payment_intent', payment_intent: paymentIntentId },
     limit: 10,
@@ -547,7 +567,7 @@ async function subscriptionOfPayment(stripe: Stripe, paymentIntentId: string): P
       typeof payment.invoice === 'string' ? await stripe.invoices.retrieve(payment.invoice).catch(notFoundAsNull) : payment.invoice;
     if (!invoice || invoice.deleted) continue;
     const subscription = idOf(invoice.parent?.subscription_details?.subscription);
-    if (subscription) return subscription;
+    if (subscription) return { subscriptionId: subscription, invoiceId: invoice.id };
   }
   return null;
 }
@@ -571,7 +591,7 @@ export async function revokeForReversedPayment(
   reversal: { reason: 'disputed' | 'refunded'; paymentIntentId: string }
 ): Promise<ReversalResult> {
   await ensureUserSchema();
-  const subscriptionId = await subscriptionOfPayment(stripe, reversal.paymentIntentId);
+  const subscriptionId = (await subscriptionOfPayment(stripe, reversal.paymentIntentId))?.subscriptionId;
   if (!subscriptionId) return { status: 'ignored', subscriptionId: null, userId: null };
   return transaction(async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`stripe_subscription:${subscriptionId}`]);

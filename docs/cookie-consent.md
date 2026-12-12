@@ -6,6 +6,9 @@ document is for the people maintaining the site.
 
 Audit date: 2026-10-29, against commit `339690f` plus this change.
 
+**2026-12-12 update:** The audit below describes the original implementation. See [measurement consent](marketing-consent.md)
+for the Google tag, additional cookies, withdrawal behavior and the current global opt-in requirement.
+
 ## 1. Audit
 
 ### How it was done
@@ -135,8 +138,7 @@ their own cookies on their own domains when the user goes there; the Cookie Poli
 
 ### Geography
 
-`CONSENT_MODE=global` (default) asks everyone. `regional` asks the EEA, UK, Crown Dependencies, Switzerland and anyone
-whose country isn't known, and lets analytics run elsewhere until turned off. The country only comes from
+Analytics and Marketing always require explicit consent, including in `regional` mode. The country only comes from
 `CONSENT_COUNTRY_HEADER`, which must name a header the infrastructure sets and overwrites (e.g. Cloudflare's
 `cf-ipcountry`). **Render does not document passing a country header to the app**, so keep `global` unless that's
 verified; a client-supplied header must never decide consent. No IP geolocation is done.

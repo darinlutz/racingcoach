@@ -3,6 +3,7 @@ import { aiErrorResponse } from '@/lib/aiErrors';
 import { carRpmLimit } from '@/lib/carData';
 import { debriefSessionSchema, runDebriefCoach } from '@/lib/debriefCoach';
 import { readRecentDebriefAdvice, saveDebrief } from '@/lib/debriefHistory';
+import { recordBrowserEvent } from '@/lib/marketing/events';
 import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
 import { getCurrentUser } from '@/lib/session';
 import { apiText, getLanguage } from '@/lib/i18n/server';
@@ -102,6 +103,8 @@ export async function POST(request: Request) {
       runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice, memory)
     );
 
+    await recordBrowserEvent({ userId: user.id, name: 'first_ai_debrief', key: `first_ai_debrief:${user.id}` })
+      .catch(() => console.error('Unable to record debrief milestone'));
     // Kept for signed-in users (e.g. for the Discord bot's /coach debrief). Saving is extra, so a failure
     // is logged rather than costing them the debrief.
     try {

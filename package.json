@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:marketing": "node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/marketing-*-test.mjs",
     "predev": "node scripts/copyCesium.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/copyCesium.mjs",

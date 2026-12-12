@@ -188,7 +188,7 @@ internal sealed class CollectorEngine
             LapsChanged = lapsChanged,
             PlaybackStartedAt = options.IbtFile is null ? null : PlaybackStart(options.IbtFile),
         };
-        _recorder = new LapRecorder(_writer.Enqueue, message => Log(message));
+        _recorder = new LapRecorder(_writer.Enqueue, message => Log(message), message => Log(message));
         _pitStallTires = new PitStallTires((sessionNum, reading) => _writer.RecordTires(Session?.SubSessionId ?? 0, sessionNum, reading));
         _debrief = new SessionDebrief(() => Api, message => Log(message));
         _coach = new InCarCoach(() => Api, message => Log(message));

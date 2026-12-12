@@ -11,6 +11,7 @@ import {
   areaFrame,
   areaHeight,
   cameraOfView,
+  cameraStart,
   configStatus,
   coveragePercent,
   customProblems,
@@ -67,6 +68,27 @@ function oval() {
 const road = roadCourse();
 const roadGeometry = outlineGeometry(road.points, road.alts);
 const ovalGeometry = outlineGeometry(oval());
+
+test('camera starts frame every quarter on flat, hilly and long layouts after storage rounding', () => {
+  const long = roadCourse(5);
+  for (const geometry of [roadGeometry, ovalGeometry, outlineGeometry(long.points, long.alts)]) {
+    for (const number of [1, 2, 3, 4]) {
+      const start = cameraStart(geometry, number);
+      assert.deepEqual(customProblems(geometry, start), []);
+      assert.equal(coveragePercent(geometry, number, toLocalCamera(geometry, start)), 100);
+      assert.ok(start.tiltDeg >= 42 && start.tiltDeg <= 66);
+    }
+  }
+});
+
+test('camera starts rotate with the track and account for the selected hills', () => {
+  const rotated = { ...roadGeometry, points: roadGeometry.points.map(([east, north]) => [north, -east]) };
+  const original = cameraStart(roadGeometry, 1);
+  const turned = cameraStart(rotated, 1);
+  close((turned.headingDeg - original.headingDeg + 360) % 360, 90, 0.02, 'heading');
+  close(turned.altitudeM, original.altitudeM, 0.02, 'altitude');
+  assert.notDeepEqual(original, cameraStart(roadGeometry, 1, 0));
+});
 
 test('a view and the camera standing behind it turn into each other exactly', () => {
   for (const geometry of [roadGeometry, ovalGeometry]) {

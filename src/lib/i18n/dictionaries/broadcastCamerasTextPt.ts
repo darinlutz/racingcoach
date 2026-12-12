@@ -47,6 +47,7 @@ export const broadcastCamerasPt: BroadcastCamerasText = {
   capture: 'Capturar vista atual',
   captureHelp: 'Colocar a câmera selecionada no ponto de onde a prévia olha agora',
   previewDefault: 'Ver padrão',
+  setCameraStart: 'Definir posições iniciais',
   previewDefaultHelp: 'Mostrar como a câmera selecionada ficaria com os padrões',
   previewingDefault: 'Mostrando o padrão da Câm {n}. Suas próprias configurações não mudam.',
   hills: 'Relevo',

@@ -215,7 +215,7 @@ export const es: Dictionary = {
     bannerLabel: 'Consentimiento de cookies',
     title: 'Tus elecciones de cookies',
     reconsentTitle: 'Cambió nuestro uso de cookies',
-    body: 'RacingCoach.app usa cookies esenciales para operar nuestro sitio web y cookies opcionales para entender el uso del sitio y mejorar tu experiencia. Puedes aceptar todas las cookies opcionales, rechazarlas o personalizar tus preferencias. Puedes cambiar tus elecciones en cualquier momento.',
+    body: 'Usamos cookies esenciales para el sitio. Con tu permiso, medimos el uso con nuestro registro y Google Analytics, y los resultados publicitarios con Google Ads. Puedes cambiar tus opciones en Ajustes de cookies.',
     reconsentBody: 'Cambiamos la forma en que usamos las cookies opcionales, o tu elección anterior venció, así que vuelve a elegir. Las cookies opcionales siguen desactivadas hasta entonces.',
     links: 'Lee nuestra {privacy} y nuestra {cookies}.',
     privacyLink: 'Política de privacidad',
@@ -241,9 +241,9 @@ export const es: Dictionary = {
       functional: { name: 'Funcionales', description: 'Comodidades y personalización opcionales.' },
       analytics: {
         name: 'Analítica',
-        description: 'Nuestro propio registro de actividad de las páginas que visitas y los enlaces y botones en los que haces clic, que usamos para entender cómo se usa el sitio y mejorarlo. Nunca registra lo que escribes, se queda en nuestros servidores y no se comparte con anunciantes.',
+        description: 'Registramos visitas y clics. Google Analytics mide visitas, campañas, registros y compras mediante identificadores del navegador.',
       },
-      marketing: { name: 'Marketing', description: 'Publicidad, remarketing y seguimiento en otros sitios web.' },
+      marketing: { name: 'Marketing', description: 'Requiere análisis. Google Ads usa identificadores de clic para medir registros y compras de anuncios, sin publicidad personalizada.' },
     },
   },
 

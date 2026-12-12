@@ -36,6 +36,7 @@ import type { PolicyVersions } from './policyVersions';
 import { BROADCAST_VIDEO_SCHEMA } from './broadcastVideoDb';
 import { END_LAPSED_MEMBERSHIPS_SQL, LAP_RETENTION_SCHEMA } from './lapRetentionDb';
 import { PRIVACY_SCHEMA } from './privacyDb';
+import { MARKETING_SCHEMA } from './marketing/schema';
 import { ANONYMIZE_DELETED_ACCOUNT_ACTIVITY_SQL, anonymizeParams } from './activityRetention';
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
@@ -1045,6 +1046,7 @@ export function ensureUserSchema(): Promise<void> {
       await client.query('CREATE INDEX IF NOT EXISTS cookie_consents_recorded_at_idx ON racingcoach."CookieConsents" (recorded_at)');
       // Data subject rights: privacy requests, their history, jobs, exports and the erasure ledger (privacyDb.ts)
       for (const statement of PRIVACY_SCHEMA) await client.query(statement);
+      for (const statement of MARKETING_SCHEMA) await client.query(statement);
       const removed = await removeSharedIRacePlanConnections(client);
       if (removed.connections) {
         console.log(`Removed the site owner's iRacePlan connection from ${removed.connections} accounts (${removed.races} synced races)`);

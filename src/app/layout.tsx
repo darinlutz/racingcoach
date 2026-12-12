@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import MarketingVisits from "@/components/MarketingVisits";
 import { Barlow, Barlow_Condensed, JetBrains_Mono } from "next/font/google";
 import Link from "next/link";
 import ActivityTracker from "@/components/ActivityTracker";
@@ -13,7 +15,7 @@ import EmailVerificationNotice from "@/components/EmailVerificationNotice";
 import RateLimitDialog from "@/components/RateLimitDialog";
 import ConfirmProvider from "@/components/ConfirmProvider";
 import UnitsProvider from "@/components/UnitsProvider";
-import { getConsentState } from "@/lib/cookieConsentServer";
+import { consentReviewDays, getConsentState } from "@/lib/cookieConsentServer";
 import { getDictionary, getLanguage } from "@/lib/i18n/server";
 import { hasAcceptedCurrentPolicies } from "@/lib/policyAcceptances";
 import { canCoach, isAdmin } from "@/lib/roles";
@@ -89,10 +91,14 @@ export default async function RootLayout({
       <body className="min-h-screen bg-background text-foreground flex flex-col">
         <LanguageProvider language={language} dictionary={t}>
           <UnitsProvider units={units}>
-            <CookieConsentProvider initial={{ needsChoice: consent.needsChoice, reconsent: consent.reconsent, granted: consent.granted }}>
+            <CookieConsentProvider initial={{ needsChoice: consent.needsChoice, reconsent: consent.reconsent, granted: consent.granted,
+              expiresAt: consent.current && consent.stored ? consent.stored.decidedAt + consentReviewDays() * 86400000 : null }}>
               {/* The activity log is analytics: it only runs with consent */}
               <ConsentGate category="analytics">
                 <ActivityTracker />
+              </ConsentGate>
+              <ConsentGate category="analytics">
+                <Suspense fallback={null}><MarketingVisits /></Suspense>
               </ConsentGate>
               {/* The site's confirmation boxes, in place of the browser's (useConfirm) */}
               <ConfirmProvider>

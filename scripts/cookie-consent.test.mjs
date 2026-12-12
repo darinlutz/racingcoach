@@ -25,6 +25,27 @@ import {
 import { normalizeCountry, regionOf, requiresOptIn } from '../src/lib/consentRegion.ts';
 import { COOKIE_INVENTORY, storageKeysOf } from '../src/lib/cookieInventory.ts';
 import { cookiePolicy, privacyPolicy } from '../src/lib/legal.ts';
+import { googleConsent, visitFields } from '../src/lib/visitFields.ts';
+
+describe('measurement privacy', () => {
+  test('Consent Mode denies everything by default and never grants personalization', () => {
+    assert.deepEqual(new Set(Object.values(googleConsent(false, false))), new Set(['denied']));
+    assert.deepEqual(googleConsent(false, true), googleConsent(false, false));
+    assert.deepEqual(googleConsent(true, false), { analytics_storage: 'granted', ad_storage: 'denied',
+      ad_user_data: 'denied', ad_personalization: 'denied' });
+    assert.equal(googleConsent(true, true).ad_personalization, 'denied');
+    assert.equal(googleConsent(true, true).ad_user_data, 'granted');
+  });
+
+  test('redacts private routes, credentials, referral details and unknown query fields', () => {
+    const query = 'token=secret&utm_medium=email&utm_term=user%40example.org&gclid=abc&gbraid=def&wbraid=ghi';
+    assert.deepEqual(visitFields('/account/user-name', query, 'https://user:pass@example.org/private?token=secret', false),
+      { path: '/other', referrer: 'https://example.org', campaign: { utm_medium: 'email' }, clicks: {} });
+    assert.deepEqual(visitFields('/pricing', query, 'javascript:alert(1)', true), { path: '/pricing', referrer: '',
+      campaign: { utm_medium: 'email' }, clicks: { gclid: 'abc', gbraid: 'def', wbraid: 'ghi' } });
+    assert.deepEqual(visitFields('/', 'gclid=person%40example.org', '', true).clicks, {});
+  });
+});
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 9, 29, 12);
@@ -72,7 +93,7 @@ describe('where opt-in consent is required', () => {
 describe('the consent cookie', () => {
   test('round-trips', () => {
     const value = consent({ choices: { analytics: false } });
-    assert.deepEqual(parseConsent(serializeConsent(value)), { ...value, choices: { analytics: false } });
+    assert.deepEqual(parseConsent(serializeConsent(value)), { ...value, choices: allChoices(false) });
   });
 
   test('anything else is no choice at all', () => {
@@ -85,7 +106,7 @@ describe('the consent cookie', () => {
   });
 
   test('only the offered categories are stored, as booleans', () => {
-    assert.deepEqual(normalizeChoices({ analytics: 'yes', marketing: true, junk: true }), { analytics: false });
+    assert.deepEqual(normalizeChoices({ analytics: 'yes', marketing: true, junk: true }), allChoices(false));
     assert.deepEqual(allChoices(true), Object.fromEntries(OFFERED_CATEGORIES.map((c) => [c, true])));
   });
 });
@@ -127,11 +148,16 @@ describe('what may run', () => {
     assert.equal(isGranted('analytics', consent({ choices: { analytics: false } }), false, false), false);
   });
 
-  test('without a choice, outside opt-in regions, it runs until turned off', () => {
-    assert.equal(isGranted('analytics', null, false, false), true);
+  test('both categories require current explicit consent even outside opt-in regions', () => {
+    for (const category of OFFERED_CATEGORIES) {
+      assert.equal(isGranted(category, null, false, false), false);
+      assert.equal(isGranted(category, consent({ choices: allChoices(true) }), false, false), false);
+      assert.equal(isGranted(category, consent({ choices: allChoices(true) }), true, false), true);
+    }
   });
 
-  test('a category never offered is never granted by a stored choice', () => {
+  test('marketing requires both choices', () => {
+    assert.equal(isGranted('marketing', consent({ choices: { marketing: true } }), true, true), false);
     assert.equal(isGranted('marketing', consent({ choices: { analytics: true } }), true, true), false);
   });
 });
@@ -248,12 +274,15 @@ describe('source guards', () => {
     }
   });
 
-  test('no third-party scripts, pixels or embeds', () => {
+  test('only the consent-gated measurement component loads the Google tag', () => {
+    assert.match(source(path.join(root, 'app/layout.tsx')), /<ConsentGate category="analytics">\s*<Suspense fallback=\{null\}><MarketingVisits \/><\/Suspense>\s*<\/ConsentGate>/);
     for (const file of files) {
       const text = source(file);
       assert.doesNotMatch(text, /from ['"]next\/script['"]/, `${rel(file)} loads a script with next/script`);
       assert.doesNotMatch(text, /<(script|iframe)[^>]+src=\{?['"`]https?:/, `${rel(file)} embeds a third-party script or frame`);
-      assert.doesNotMatch(text, /googletagmanager|google-analytics|connect\.facebook|hotjar|segment\.com|plausible\.io|posthog/i, rel(file));
+      if (rel(file) !== 'components/MarketingVisits.tsx') assert.doesNotMatch(text, /googletagmanager/i, rel(file));
+      if (!rel(file).startsWith('lib/marketing/')) assert.doesNotMatch(text, /google-analytics/i, rel(file));
+      assert.doesNotMatch(text, /connect\.facebook|hotjar|segment\.com|plausible\.io|posthog/i, rel(file));
     }
   });
 });

@@ -225,7 +225,7 @@ export const en = {
     bannerLabel: 'Cookie consent',
     title: 'Your cookie choices',
     reconsentTitle: 'Our use of cookies has changed',
-    body: 'RacingCoach.app uses essential cookies to operate our website and optional cookies to understand site usage and improve your experience. You can accept all optional cookies, reject them, or customize your preferences. You can change your choices at any time.',
+    body: 'We use essential cookies to run the site. With your permission, we use our activity log and Google Analytics to measure usage, and Google Ads to measure ad results. Change your choices anytime in Cookie Settings.',
     reconsentBody: 'We have changed how we use optional cookies, or your earlier choice has expired, so please choose again. Optional cookies stay off until you do.',
     links: 'Read our {privacy} and {cookies}.',
     privacyLink: 'Privacy Policy',
@@ -251,9 +251,9 @@ export const en = {
       functional: { name: 'Functional', description: 'Optional conveniences and personalization.' },
       analytics: {
         name: 'Analytics',
-        description: 'Our own activity log of the pages you view and the links and buttons you click, used to understand how the site is used and to improve it. It never records what you type, stays on our servers and isn’t shared with advertisers.',
+        description: 'Our activity log records views and clicks. Google Analytics measures page views, campaigns, signups and purchases using browser identifiers.',
       },
-      marketing: { name: 'Marketing', description: 'Advertising, remarketing and tracking across other websites.' },
+      marketing: { name: 'Marketing', description: 'Requires Analytics. Google Ads uses click identifiers to measure signups and purchases from ads, without personalized advertising.' },
     },
   },
 

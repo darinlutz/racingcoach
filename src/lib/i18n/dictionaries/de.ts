@@ -223,7 +223,7 @@ export const de: Dictionary = {
     bannerLabel: 'Cookie-Einwilligung',
     title: 'Deine Cookie-Auswahl',
     reconsentTitle: 'Unsere Verwendung von Cookies hat sich geändert',
-    body: 'RacingCoach.app verwendet notwendige Cookies für den Betrieb unserer Website und optionale Cookies, um die Nutzung der Website zu verstehen und dein Erlebnis zu verbessern. Du kannst alle optionalen Cookies akzeptieren, sie ablehnen oder deine Einstellungen anpassen. Du kannst deine Auswahl jederzeit ändern.',
+    body: 'Wir benötigen Cookies für den Betrieb der Website. Mit deiner Zustimmung messen unser Protokoll und Google Analytics die Nutzung und Google Ads den Werbeerfolg. Du kannst deine Auswahl jederzeit in den Cookie-Einstellungen ändern.',
     reconsentBody: 'Wir haben die Verwendung optionaler Cookies geändert oder deine frühere Auswahl ist abgelaufen. Bitte triff deine Auswahl erneut. Optionale Cookies bleiben bis dahin deaktiviert.',
     links: 'Lies unsere {privacy} und unsere {cookies}.',
     privacyLink: 'Datenschutzerklärung',
@@ -249,9 +249,9 @@ export const de: Dictionary = {
       functional: { name: 'Funktional', description: 'Optionale Komfortfunktionen und Personalisierung.' },
       analytics: {
         name: 'Analyse',
-        description: 'Unser eigenes Aktivitätsprotokoll der Seiten, die du aufrufst, und der Links und Schaltflächen, die du anklickst. Es hilft uns zu verstehen, wie die Website genutzt wird, und sie zu verbessern. Es zeichnet nie auf, was du eingibst, bleibt auf unseren Servern und wird nicht an Werbetreibende weitergegeben.',
+        description: 'Wir protokollieren Seitenaufrufe und Klicks. Google Analytics misst Aufrufe, Kampagnen, Anmeldungen und Käufe mit Browserkennungen.',
       },
-      marketing: { name: 'Marketing', description: 'Werbung, Remarketing und Tracking über andere Websites hinweg.' },
+      marketing: { name: 'Marketing', description: 'Erfordert Analyse. Google Ads misst mit Klickkennungen Anmeldungen und Käufe aus Anzeigen, ohne personalisierte Werbung.' },
     },
   },
 

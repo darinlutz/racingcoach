@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useLanguage } from '@/components/LanguageProvider';
 import { adminSectionId, useAdminSections, type AdminSectionKey } from '@/components/AdminSection';
 
@@ -25,6 +26,11 @@ export default function AdminNav({ sections }: { sections: AdminSectionKey[] }) 
         </div>
       </div>
       <ul className="flex flex-wrap gap-2">
+        <li>
+          <Link href="/admin/marketing" className={`${chip} inline-block border-primary/50 text-primary hover:bg-primary/10`}>
+            Marketing &amp; Acquisition <span aria-hidden="true">→</span>
+          </Link>
+        </li>
         {sections.map((key) => (
           <li key={key}>
             <a

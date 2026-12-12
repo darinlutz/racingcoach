@@ -7,6 +7,8 @@
 import { COOKIE_POLICY_VERSION, DEFAULT_CONSENT_REVIEW_DAYS } from './cookieConsent.ts';
 import { COOKIE_INVENTORY, type InventoryItem } from './cookieInventory.ts';
 
+const measurementDisclosure = 'With Analytics enabled, we measure page views, campaign results, signups, product use and purchases with Google Analytics. We associate visits and referring sites with your account when you sign in. Google receives browser and session identifiers, general page categories and conversion details such as transaction identifiers, currency and value. With Marketing also enabled, we use ad click identifiers and Google Ads to measure signups and purchases from ads. We disable ad personalization. Google receives network and device information, including your IP address, when your browser connects.';
+
 // A paragraph, a bold paragraph, a bulleted list, a subheading, contact lines with links, a table, or a button that
 // opens Cookie Settings (a plain sentence pointing to the footer where there's no page to open it on)
 export type LegalBlock =
@@ -34,7 +36,7 @@ const BUSINESS_OPERATOR = 'Clarivex, LLC';
 
 export const privacyPolicy: LegalDocumentContent = {
   title: 'RacingCoach.app Privacy Policy',
-  effectiveDate: 'December 5, 2026',
+  effectiveDate: 'December 12, 2026',
   intro: [
     'RacingCoach.app ("RacingCoach," "we," "our," or "us") respects your privacy and is committed to protecting your personal information.',
     'This Privacy Policy explains how we collect, use, store, share, and protect information when you use our website, applications, telemetry collection software, coaching features, Discord integrations, and related services (collectively, the "Services").',
@@ -291,7 +293,7 @@ export const privacyPolicy: LegalDocumentContent = {
       blocks: [
         'Our website uses strictly necessary cookies and browser storage to keep you signed in, protect sign-ins, remember your cookie choices, and remember the language, theme, units, and layout you pick. These are needed to provide the website and are used on the basis of our legitimate interest in providing it as you request.',
         'With your consent only, the website also uses analytics cookies for our own activity log of page views and clicks. They are off until you choose Accept All, or turn Analytics on in Customize. Choosing Reject All, or closing or ignoring the banner, leaves them off, and you can use the website either way.',
-        'We do not use advertising cookies, remarketing pixels, third-party analytics, or social media plugins.',
+        measurementDisclosure,
         'Accepting the Terms of Service or acknowledging this Privacy Policy is not consent to optional cookies; we ask about those separately in the cookie banner.',
         'You can change or withdraw your choice at any time with the Cookie Settings link at the bottom of every page. Withdrawing takes effect immediately and deletes the analytics cookie and browser storage. Our Cookie Policy at https://racingcoach.app/cookies lists every cookie we use, what it is for, and how long it lasts.',
       ],
@@ -575,7 +577,7 @@ function inventoryTable(category: InventoryItem['category'], caption: string): L
 
 export const cookiePolicy: LegalDocumentContent = {
   title: 'RacingCoach.app Cookie Policy',
-  effectiveDate: 'October 30, 2026',
+  effectiveDate: 'December 12, 2026',
   intro: [
     `This Cookie Policy explains how RacingCoach.app, operated by ${BUSINESS_OPERATOR}, a company based in Kentucky, United States ("we," "our," or "us"), uses cookies and similar technologies on the racingcoach.app website. It should be read together with our Privacy Policy, which explains how we handle personal information more generally.`,
     `Version ${COOKIE_POLICY_VERSION}.`,
@@ -585,20 +587,20 @@ export const cookiePolicy: LegalDocumentContent = {
       heading: '1. What Cookies and Similar Technologies Are',
       blocks: [
         'Cookies are small text files that a website asks your browser to store and send back on later visits. Websites can also store information in your browser in other ways, such as local storage, which stays until it is cleared, and session storage, which is cleared when you close the browser tab. In this policy, "cookies" includes these similar technologies.',
-        'First-party cookies are set by the website you are visiting. Third-party cookies are set by a different website, for example an advertising or analytics provider. Every cookie and storage item on racingcoach.app is first-party.',
+        'First-party cookies are set on the website you are visiting. Third-party cookies are set on a different website, for example by an advertising or analytics provider. Google may receive cookies on its domains when optional measurement is enabled.',
       ],
     },
     {
       heading: '2. How We Use Them',
       blocks: [
-        'We use two kinds:',
+        'We use three kinds:',
         {
           list: [
             'Strictly necessary cookies, which the website needs to work and stay secure, or to provide something you asked for, such as staying signed in or showing pages in the language you chose. They do not require consent and cannot be turned off in Cookie Settings.',
             'Analytics cookies, which are optional and only used if you agree.',
+            'Marketing cookies, which require both Analytics and Marketing and measure advertising results, not personalized advertising.',
           ],
         },
-        'We do not use functional cookies beyond those listed as strictly necessary, and we do not use advertising cookies, remarketing pixels, cross-site tracking, third-party analytics services, or social media plugins. If that changes, we will update this policy and ask for your consent before using them.',
       ],
     },
     {
@@ -609,17 +611,19 @@ export const cookiePolicy: LegalDocumentContent = {
       ],
     },
     {
-      heading: '4. Analytics Cookies (Optional)',
+      heading: '4. Analytics and Marketing Cookies (Optional)',
       blocks: [
         'With your consent, our website keeps its own activity log: the address and title of each page you view (with any secret values removed from the address), the page you came from, each link, button, or other control you click and its visible label, your screen size and language, and, added by our server when the information arrives, your IP address, your browser user agent, and your account if you are signed in. It never records anything you type into a form. We use it to understand how the website is used and to improve it. It is stored in our own database and is not shared with advertisers or analytics companies.',
         'Until you consent, the activity log does not run: no analytics cookie or storage is set and no activity is sent, and our server refuses activity from browsers that have not consented.',
+        measurementDisclosure,
         inventoryTable('analytics', 'Analytics cookies and browser storage'),
+        inventoryTable('marketing', 'Marketing cookies'),
       ],
     },
     {
       heading: '5. Third-Party Services',
       blocks: [
-        'No third party sets cookies or loads scripts on racingcoach.app pages. Our fonts are served from our own website, and satellite map images are fetched by our server rather than your browser.',
+        'With your permission, Google loads its measurement script. Google privacy policy: https://policies.google.com/privacy. We cannot delete cookies on other domains.',
         'Some features take you to another company’s website when you choose to use them. That website may set its own cookies under its own policies, which we do not control and cannot delete:',
         {
           list: [
@@ -647,7 +651,7 @@ export const cookiePolicy: LegalDocumentContent = {
       blocks: [
         'You can change your choice at any time, as easily as you made it, with the Cookie Settings link at the bottom of every page, or here:',
         { cookieSettings: 'Open Cookie Settings' },
-        'Withdrawing consent takes effect immediately: the activity log stops, nothing further is sent, and the visitor_id cookie and activitySessionId storage are deleted. It does not sign you out or affect any other feature. Withdrawing does not affect activity recorded while you had consented; to have that deleted, contact us.',
+        'Withdrawing a choice stops the corresponding measurement and removes its cookies and storage on our site. Turning off Analytics also turns off Marketing. This does not sign you out or undo past processing. Contact us to request deletion.',
         'You can also block or delete cookies in your browser settings. If you block strictly necessary cookies, signing in and some other features will not work.',
       ],
     },

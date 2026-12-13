@@ -149,9 +149,10 @@ test('the 3D map draws the track and cars, and is kept for the next visit', asyn
   await expect(page.getByTestId('live-map-3d-cameras').getByRole('button', { name: 'Auto Switch' }))
     .toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await page.getByTestId('map-view-picker').getByRole('radio', { name: 'Circle' }).click();
-  const circle = page.locator('svg').filter({ has: page.locator('text', { hasText: /^VER$/ }) });
-  await expect(circle.locator('text', { hasText: /^VER$/ })).toBeVisible();
-  await expect(circle.locator('circle[stroke="#ef4444"]')).toBeVisible();
+  const marker = page.locator('svg g').filter({ has: page.locator('circle[stroke="#ef4444"]') });
+  await expect(marker.locator('circle[stroke="#ef4444"]')).toBeVisible();
+  await expect(marker.locator('text')).toHaveText('DRI');
+  await expect(marker.locator('text')).toBeVisible();
 
   // The public Tracks tab offers the same four views without the editing controls.
   await page.route(/\/api\/tracks$/, (route) => route.fulfill({ json: {

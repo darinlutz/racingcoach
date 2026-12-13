@@ -1,5 +1,13 @@
 # 3D Virtual Circuit
 
+### Phase 6B — vehicle presentation
+
+Use Orbit for a low rear-quarter view and Chase for a closer, grade-aware follow shot. Driver colors and contrast stripes are broadcast graphics, not imported team liveries. Generic GT cars show supplied numbers on the doors and tail, brighter headlamps at dusk and brake lamps from the watched driver's brake channel or the simulated speed profile. The lighting is decorative, not a feed of actual headlight switches.
+
+Wheel rotation uses the signed distance between rendered positions on the line, not the driver's reported speed. This works for lap wraps, half-speed replay, pauses and field cars with only lap progress. A large discontinuity resets travel. The visible spokes blend toward a rotational exposure at high angular travel; the caliper stays fixed. Generic front wheels steer from demo curvature or a watched driver's steering-wheel radians with an **approximate** 15:1 ratio and inside/outside angle correction. No opponent inputs, suspension, slip or lock-up are inferred.
+
+The R2 lite GLBs are merged by paint. Only when all four anchors are verified and a circular surface fits each rim does the renderer add rotating wheel faces. It never rotates or cuts the merged body, steers a flat overlay, or moves unidentified lights. Other models retain their original wheels. Close wheel detail is culled beyond 95 m. Geometry and textures for the wheel kit are generated locally and shared for the scene lifetime.
+
 ### Phase 6A — Road Atlanta landscape and motion
 
 Road Atlanta uses local, pre-baked assets from `public/assets/circuits/road-atlanta/v1`. The browser makes no Esri or USGS requests for this scene. Low/Medium use the 1890-pixel aerial and High/Ultra the 3780-pixel aerial. The 2048-pixel regional texture extends the view past the detailed terrain. The overview uses the photographed canopy; lower cameras add instanced, procedurally drawn trees in likely wooded areas. These locations are estimated from color, not a tree survey. Landmark shapes, signs, distances, track width and runoff remain provisional.
@@ -147,7 +155,7 @@ downloaded for this increment. Record layer, source, date, licensing and applica
 5. **Broadcast integration**: the Broadcast Director cuts between virtual cameras; the TV gets the 3D view; the
    Race Announcers' moments drive camera choices.
 6. **Better motion**: lateral position from ACC world coordinates or iRacing `.ibt` Lat/Lon replays; heading from Yaw;
-   wheels steering from SteeringWheelAngle where the live feed carries them.
+   model-specific steering ratios and independently rigged wheels and lamp meshes.
 7. **More circuits and assets**: configs for the most-driven tracks, licensed building models, night lighting.
 
 ## Tests

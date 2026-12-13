@@ -4,6 +4,7 @@ import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
+import { virtualCircuitPt } from './virtualCircuitTextPt.ts';
 import { expertReferencesPt } from './expertReferencesTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
@@ -4526,6 +4527,8 @@ export const pt: Dictionary = {
   ptzCamera: ptzCameraPt,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasPt,
+  // Live Racing's 3D Virtual Circuit tab (virtualCircuitText.ts)
+  virtualCircuit: virtualCircuitPt,
   // Expert References (expertReferencesText.ts)
   expertReferences: expertReferencesPt,
   // Broadcast Intelligence (broadcastIntelText.ts)

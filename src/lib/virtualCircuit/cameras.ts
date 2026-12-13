@@ -1,0 +1,135 @@
+// The 3D Virtual Circuit's camera rigs (docs/virtual-circuit.md): where each kind of camera wants to be and look,
+// in the circuit's frame (meters east, north, up), from the followed car's pose. The scene eases the real camera
+// towards that every frame (follow), so changes of shot and of car glide rather than jump. Pure; tested by
+// scripts/virtual-circuit.test.mjs. Kinds are named so a future AI race director, or the Race Announcers, can ask
+// for one (CameraRequest) without knowing how it's built.
+
+import type { LinePose, TrackLine, Vec3 } from './centerline.ts';
+import { poseAt } from './centerline.ts';
+import type { Corner } from './autoLayout.ts';
+import { cameraBasis, resolveCameras, resolvedCamera, type CameraSet } from '../broadcastCameras/cameraRules.ts';
+import type { OutlineGeometry } from '../liveMap3d.ts';
+
+export type CameraKind = 'overview' | 'orbit' | 'helicopter' | 'blimp' | 'trackside' | 'chase' | 'broadcast';
+export const CAMERA_KINDS: CameraKind[] = ['overview', 'orbit', 'helicopter', 'blimp', 'trackside', 'chase', 'broadcast'];
+
+// What a director asks for: a kind, which car (null: the leader or the selected driver), and optionally a camera
+export type CameraRequest = { kind: CameraKind; carId?: string | null; cameraId?: string | null };
+
+export type CameraShot = { eye: Vec3; target: Vec3; fov: number; label?: string };
+
+// A fixed camera beside the track: a TV camera on a corner or a broadcast camera from the 3D Camera Manager
+export type FixedCamera = { id: string; eye: Vec3; label: string; fov?: number; direction?: Vec3 };
+
+const RAD = Math.PI / 180;
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const forward3 = (pose: LinePose): Vec3 => [pose.tangent[0], pose.tangent[1], 0];
+const left3 = (pose: LinePose): Vec3 => [pose.left[0], pose.left[1], 0];
+
+// The whole circuit from above one side, slowly going round (seconds turns it)
+export function overviewShot(line: TrackLine, seconds: number, aspect: number): CameraShot {
+  const { minX, maxX, minY, maxY, maxZ } = line.bounds;
+  const center: Vec3 = [(minX + maxX) / 2, (minY + maxY) / 2, maxZ / 2];
+  const radius = Math.hypot(maxX - minX, maxY - minY) / 2;
+  const fov = 40;
+  const fit = (radius * 1.15) / Math.tan((fov / 2) * RAD) / Math.min(1, aspect);
+  const angle = -Math.PI / 2 + seconds * 0.02;
+  const tilt = 52 * RAD; // from straight down
+  return {
+    eye: [center[0] + Math.cos(angle) * fit * Math.sin(tilt), center[1] + Math.sin(angle) * fit * Math.sin(tilt), center[2] + fit * Math.cos(tilt)],
+    target: center,
+    fov,
+  };
+}
+
+// Above and behind the car, off to one side, drifting round it slowly like a helicopter holding station
+export function helicopterShot(pose: LinePose, seconds: number): CameraShot {
+  const swing = Math.sin(seconds * 0.07) * 0.6;
+  const back = scale(forward3(pose), -70 * Math.cos(swing));
+  const side = scale(left3(pose), 45 + 70 * Math.sin(swing));
+  return { eye: add(add(add(pose.position, back), side), [0, 0, 55]), target: add(pose.position, scale(forward3(pose), 25)), fov: 32 };
+}
+
+// High and far, the TV blimp: the car small in a wide picture of its part of the circuit
+export function blimpShot(line: TrackLine, pose: LinePose): CameraShot {
+  const { minX, maxX, minY, maxY } = line.bounds;
+  const center: Vec3 = [(minX + maxX) / 2, (minY + maxY) / 2, 0];
+  // From the circuit's middle side of the car, so the infield is in the picture
+  const away: Vec3 = [pose.position[0] - center[0], pose.position[1] - center[1], 0];
+  const d = Math.hypot(away[0], away[1]) || 1;
+  const eye: Vec3 = [pose.position[0] - (away[0] / d) * 260, pose.position[1] - (away[1] / d) * 260, pose.position[2] + 320];
+  return { eye, target: pose.position, fov: 28 };
+}
+
+// Behind and above the car, looking ahead of it
+export function chaseShot(pose: LinePose): CameraShot {
+  const f = forward3(pose);
+  const eye = add(add(pose.position, scale(f, -10)), [0, 0, 3.1 - Math.sin(pose.pitch) * 10]);
+  return { eye, target: add(add(pose.position, scale(f, 14)), [0, 0, 0.9]), fov: 58 };
+}
+
+// The fixed camera nearest the car, zoomed so the car stays about the same size as it comes and goes, like a TV camera
+export function tracksideShot(cameras: FixedCamera[], pose: LinePose): CameraShot | null {
+  if (cameras.length === 0) return null;
+  let best = cameras[0];
+  let bestD = Infinity;
+  for (const cam of cameras) {
+    const d = Math.hypot(cam.eye[0] - pose.position[0], cam.eye[1] - pose.position[1]);
+    if (d < bestD) {
+      bestD = d;
+      best = cam;
+    }
+  }
+  const distance = Math.hypot(best.eye[0] - pose.position[0], best.eye[1] - pose.position[1], best.eye[2] - pose.position[2]);
+  // About 22 m of picture height at the car
+  const fov = Math.min(55, Math.max(4, (2 * Math.atan(11 / Math.max(1, distance))) / RAD));
+  return { eye: best.eye, target: add(pose.position, [0, 0, 0.8]), fov, label: best.label };
+}
+
+// A broadcast camera exactly as the 3D Camera Manager placed it: its own position, direction and field of view
+export function fixedShot(camera: FixedCamera): CameraShot {
+  const dir = camera.direction ?? [0, 1, -0.3];
+  return { eye: camera.eye, target: add(camera.eye, scale(dir, 100)), fov: camera.fov ?? 40, label: camera.label };
+}
+
+// The Live Racing 3D map's four broadcast cameras (the 3D Camera Manager's: a track's own, else the defaults, else the
+// built-in ones; resolveCameras), exactly where they stand there: the same local frame and height reference as the
+// track line (both from liveMap3d.ts' outlineGeometry), so nothing is converted
+export function broadcastFixedCameras(geometry: OutlineGeometry, set: CameraSet | null | undefined): FixedCamera[] {
+  return resolveCameras(set).map((cam) => {
+    const c = resolvedCamera(geometry, cam);
+    return { id: `cam:${cam.number}`, eye: [c.eye[0], c.eye[1], c.altitude] as Vec3, label: `Cam ${cam.number}`, fov: c.fov, direction: cameraBasis(c).forward };
+  });
+}
+
+// TV cameras on the outside of each corner, a little after its apex, 25-40 m back and 6-9 m up, and one opposite the
+// start/finish line. Provisional: a track's own cameras (configuration or the Camera Manager) come first
+export function autoTracksideCameras(line: TrackLine, corners: Corner[], heightAt: (x: number, y: number) => number): FixedCamera[] {
+  const cams: FixedCamera[] = [];
+  const place = (pct: number, sign: number, back: number, up: number, label: string) => {
+    const pose = poseAt(line, pct);
+    const offset = sign * (pose.width / 2 + back);
+    const x = pose.position[0] + pose.left[0] * offset;
+    const y = pose.position[1] + pose.left[1] * offset;
+    cams.push({ id: `auto:${cams.length + 1}`, eye: [x, y, Math.max(heightAt(x, y), pose.position[2]) + up], label });
+  };
+  corners.forEach((corner, i) => {
+    const mid = corner.to >= corner.from ? (corner.from + corner.to) / 2 : (((corner.from + corner.to + 1) / 2) % 1);
+    place(mid, -corner.sign, corner.minRadius < 90 ? 38 : 26, corner.minRadius < 90 ? 9 : 6, `TV ${i + 1}`);
+  });
+  place(0.01, line.clockwise ? 1 : -1, 30, 12, 'TV S/F');
+  return cams;
+}
+
+// Eases a vector towards a goal: rate per second, frame-rate independent
+export function follow(current: Vec3, goal: Vec3, rate: number, dt: number): Vec3 {
+  const k = 1 - Math.exp(-rate * Math.max(0, dt));
+  return [current[0] + (goal[0] - current[0]) * k, current[1] + (goal[1] - current[1]) * k, current[2] + (goal[2] - current[2]) * k];
+}
+export function followScalar(current: number, goal: number, rate: number, dt: number): number {
+  return current + (goal - current) * (1 - Math.exp(-rate * Math.max(0, dt)));
+}
+
+// three.js has y up and z towards the viewer: the circuit's (east, north, up) as three.js' (x, y, z)
+export const toThree = ([x, y, z]: Vec3): Vec3 => [x, z, -y];

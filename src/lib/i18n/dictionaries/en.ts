@@ -7,6 +7,7 @@ import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
+import { virtualCircuitEn } from './virtualCircuitText.ts';
 import { expertReferencesEn } from './expertReferencesText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
@@ -4595,6 +4596,8 @@ export const en = {
   ptzCamera: ptzCameraEn,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasEn,
+  // Live Racing's 3D Virtual Circuit tab (virtualCircuitText.ts)
+  virtualCircuit: virtualCircuitEn,
   // Expert References (expertReferencesText.ts)
   expertReferences: expertReferencesEn,
   // Broadcast Intelligence (broadcastIntelText.ts)

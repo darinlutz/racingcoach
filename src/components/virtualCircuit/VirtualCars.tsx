@@ -1,0 +1,198 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import GenericCar3D from '@/components/car3d/GenericCar3D';
+import { acquireModel, releaseModel } from '@/components/car3d/threeModels';
+import { useCarModel } from '@/lib/carModels/carModelClient';
+import { normalizationMatrix } from '@/lib/carModels/matrix';
+import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules';
+import type { LinePose } from '@/lib/virtualCircuit/centerline';
+
+// The 3D Virtual Circuit's cars (docs/virtual-circuit.md): each its approved 3D model (docs/car-models.md: the lighter
+// copy, found by iRacing's car folder, else by its exact name, through useCarModel and acquireModel like every other
+// viewer) painted in its driver's color, or the generic GT3-class car, labelled as such in the diagnostics. Where each
+// car is comes from `positions`, a Map the scene's motion step fills every frame (live or simulated), read here in
+// useFrame: nothing re-renders React per frame. A car sits on the track line at its lap position, pointing along it
+// and pitched with the road; live telemetry has no lateral position, steering or roll, so none is drawn.
+
+export type SceneCar = { id: string; label: string; color: string; carKey: string | null; carName: string | null; dim?: boolean };
+export type CarPosition = { pct: number; speed: number };
+export type ModelStatus = 'loading' | 'model' | 'generic';
+
+export function VirtualCars({
+  cars,
+  positionsRef,
+  poser,
+  labels,
+  shadows,
+  selectedId,
+  onModelStatus,
+}: {
+  cars: SceneCar[];
+  positionsRef: React.RefObject<Map<string, CarPosition>>;
+  poser: (pct: number) => LinePose;
+  labels: boolean;
+  shadows: boolean;
+  selectedId: string | null;
+  onModelStatus: (id: string, status: ModelStatus) => void;
+}) {
+  return (
+    <group>
+      {cars.map((car) => (
+        <VirtualCar
+          key={car.id}
+          car={car}
+          positionsRef={positionsRef}
+          poser={poser}
+          label={labels}
+          shadows={shadows}
+          selected={car.id === selectedId}
+          onModelStatus={onModelStatus}
+        />
+      ))}
+    </group>
+  );
+}
+
+const euler = new THREE.Euler(0, 0, 0, 'ZYX');
+
+function VirtualCar({
+  car,
+  positionsRef,
+  poser,
+  label,
+  shadows,
+  selected,
+  onModelStatus,
+}: {
+  car: SceneCar;
+  positionsRef: React.RefObject<Map<string, CarPosition>>;
+  poser: (pct: number) => LinePose;
+  label: boolean;
+  shadows: boolean;
+  selected: boolean;
+  onModelStatus: (id: string, status: ModelStatus) => void;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const model = useCarModel({ carKey: car.carKey, carName: car.carName });
+  const [failed, setFailed] = useState<string | null>(null);
+  const ready = model.status === 'ready' && failed !== model.model.url ? model.model : null;
+  const status: ModelStatus = model.status === 'loading' ? 'loading' : ready ? 'model' : 'generic';
+  useEffect(() => onModelStatus(car.id, status), [car.id, status, onModelStatus]);
+
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const at = positionsRef.current?.get(car.id);
+    if (!at) {
+      g.visible = false;
+      return;
+    }
+    const pose = poser(at.pct);
+    g.visible = true;
+    g.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    // +x forward, +y left, z up (the canonical car frame): turned to the heading, nose up the slope
+    euler.set(0, -pose.pitch, pose.heading, 'ZYX');
+    g.rotation.copy(euler);
+  });
+
+  return (
+    <group ref={group} visible={false}>
+      {ready ? (
+        <GlbCar model={ready} color={car.color} shadows={shadows} onFailed={() => setFailed(ready.url)} />
+      ) : (
+        <GenericCar3D bodyColor={car.color} />
+      )}
+      {(label || selected) && <CarLabel text={car.label} color={car.color} selected={selected} dim={!!car.dim} />}
+    </group>
+  );
+}
+
+// The model's lighter copy, cloned for this car, with its bodywork (the lite copy paints it white, modelPaint.ts) in
+// the driver's color. The clone's materials are its own; the shared geometry is released with the model
+function GlbCar({ model, color, shadows, onFailed }: { model: ResolvedCarModel; color: string; shadows: boolean; onFailed: () => void }) {
+  const url = liteModelUrl(model.url);
+  const [scene, setScene] = useState<THREE.Group | null>(null);
+  useEffect(() => {
+    let live = true;
+    let own: THREE.Material[] = [];
+    acquireModel(url).then(
+      (clone) => {
+        if (!live) return;
+        const tint = new THREE.Color(color);
+        own = [];
+        clone.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = shadows;
+          const paint = (m: THREE.Material) => {
+            const copy = m.clone() as THREE.MeshStandardMaterial;
+            if (copy.color && copy.color.r + copy.color.g + copy.color.b > 1.5) copy.color.copy(tint);
+            own.push(copy);
+            return copy;
+          };
+          mesh.material = Array.isArray(mesh.material) ? mesh.material.map(paint) : paint(mesh.material);
+        });
+        setScene(clone);
+      },
+      (error) => {
+        console.warn('Car model failed to load:', error);
+        if (live) onFailed();
+      }
+    );
+    return () => {
+      live = false;
+      for (const m of own) m.dispose();
+      releaseModel(url);
+    };
+    // onFailed is the parent's setter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, color, shadows]);
+  const matrix = useMemo(() => new THREE.Matrix4().fromArray(normalizationMatrix(model.normalization, model.rawBounds)), [model]);
+  if (!scene) return <GenericCar3D bodyColor={color} />;
+  return (
+    <group matrixAutoUpdate={false} matrix={matrix}>
+      <primitive object={scene} />
+    </group>
+  );
+}
+
+// The driver's name over the car: a sprite of constant size on screen, drawn by three.js so it goes with the canvas
+function CarLabel({ text, color, selected, dim }: { text: string; color: string; selected: boolean; dim: boolean }) {
+  const { texture, aspect } = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const font = 'bold 30px ui-sans-serif, system-ui, sans-serif';
+    let width = 160;
+    if (ctx) {
+      ctx.font = font;
+      width = Math.ceil(ctx.measureText(text).width) + 44;
+    }
+    canvas.width = width;
+    canvas.height = 48;
+    if (ctx) {
+      ctx.font = font;
+      ctx.fillStyle = selected ? 'rgba(225, 29, 42, 0.92)' : 'rgba(10, 12, 16, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(2, 2, width - 4, 44, 10);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillRect(10, 12, 8, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 28, 25);
+    }
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return { texture: t, aspect: width / 48 };
+  }, [text, color, selected]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  const h = 0.035;
+  return (
+    <sprite position={[0, 0, 2.6]} scale={[h * aspect, h, 1]} renderOrder={20}>
+      <spriteMaterial map={texture} depthTest={false} transparent sizeAttenuation={false} opacity={dim ? 0.55 : 1} />
+    </sprite>
+  );
+}

@@ -13,6 +13,7 @@ import LiveLeaderboard, { type LeaderboardDriver, runningOrder } from '@/compone
 import LiveSessionBanner from '@/components/LiveSessionBanner';
 import LiveSessionStatus from '@/components/LiveSessionStatus';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
+import type { LiveTrackCars } from '@/components/virtualCircuit/liveCarsStore';
 import dynamic from 'next/dynamic';
 import LiveOBSPlayer, { type PlayerMetrics } from '@/components/LiveOBSPlayer';
 import PtzCameraButtons from '@/components/PtzCameraButtons';
@@ -252,12 +253,15 @@ export default function LiveRacing({
   announcersMembersOnly = false,
   engine,
   ptzCamera = false,
+  onLiveTracks,
 }: {
   announcers: boolean;
   announcersMembersOnly?: boolean;
   engine: EngineBedConfig;
   // Admins: the PTZ camera's Sim / Driver / Wheel / Auto buttons over the OBS video (docs/lighting/PTZ_CAMERA.md)
   ptzCamera?: boolean;
+  // Each track's cars as drawn on its map, after every update, for the 3D Virtual Circuit tab (liveCarsStore.ts)
+  onLiveTracks?: (tracks: LiveTrackCars[]) => void;
 }) {
   const { t, fmt } = useLanguage();
   const units = useUnits();
@@ -653,6 +657,10 @@ export default function LiveRacing({
     }
   }, [groups, tracks]);
 
+  // The cars each track's map draws (for the 3D Virtual Circuit tab), collected while rendering below and handed on
+  // after it by PublishLiveTracks
+  const published: LiveTrackCars[] = [];
+
   if (drivers === null) {
     return error ? <p className="text-sm text-red-300">{error}</p> : <p className="text-muted-foreground">{t.common.loading}</p>;
   }
@@ -693,6 +701,8 @@ export default function LiveRacing({
           carName: d.car || null,
           carKey: d.field?.cars.find((c) => c.idx === d.field?.myCarIdx)?.details?.carPath ?? null,
         }));
+        // Published with the field's cars too: the array is filled in below before the effect runs
+        published.push({ trackKey: group.find((d) => d.trackKey)?.trackKey ?? null, trackName: track?.name ?? group[0].track, cars });
         // This track's OBS stream: a live one of a driver here, else any of theirs
         const streamHere =
           liveStreams.find((s) => s.status === 'LIVE' && group.some((d) => d.userId === s.ownerId)) ?? liveStreams.find((s) => group.some((d) => d.userId === s.ownerId)) ?? null;
@@ -1057,6 +1067,15 @@ export default function LiveRacing({
           </div>
         );
       })}
+      {onLiveTracks && <PublishLiveTracks tracks={published} onPublish={onLiveTracks} />}
     </div>
   );
+}
+
+// Hands the tracks' cars, as this render drew them, to the 3D Virtual Circuit tab once the render is committed
+function PublishLiveTracks({ tracks, onPublish }: { tracks: LiveTrackCars[]; onPublish: (tracks: LiveTrackCars[]) => void }) {
+  useEffect(() => {
+    onPublish(tracks);
+  }, [tracks, onPublish]);
+  return null;
 }

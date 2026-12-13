@@ -479,6 +479,16 @@ Admin > 3D Camera Manager (`/admin/broadcast-cameras`, `src/components/broadcast
 - **Live Racing**: Live Racing and TV maps label cars with the first three surname letters (the signed-in driver and all Circle labels use the last three), and mark the signed-in driver with a red ring (`driverMapLabel.ts`). Both 3D maps start Auto when the track has any custom camera, otherwise Overview; refreshes preserve manual choices. `useBroadcastCameras` polls every 60 s; `LiveTrackMap3D` takes new cameras only when the shot changes, and keeps the built-in ones on any failure. The map's scene layers are shared with the manager's previews (`src/components/track3dSceneLayers.ts`)
 - **Tests**: `npm run test:broadcast-cameras` (the database part with `BROADCAST_CAMERAS_TEST_DATABASE_URL`)
 
+## 3D Virtual Circuit
+
+The Live Racing page's 3D Virtual Circuit tab (`src/components/virtualCircuit/LiveRacingTabs.tsx`; the original view is the Live Timing & Maps tab, unchanged and kept mounted): a circuit rendered with React Three Fiber from Track Data, the live field (or a simulated demo, always labelled) driving round it, no satellite imagery. Architecture, provenance, planned tables and Phases 2-7 in `docs/virtual-circuit.md`.
+
+- **Engine** (`src/lib/virtualCircuit/`, pure, `.ts` imports): `buildCircuit(config, outline, quality)` turns a circuit config and its Track Data outline (`/api/live/outline`, latlon only, in liveMap3d's local frame) into typed-array meshes (road, lines, curbs, runoff, barriers, pit lane, terrain), objects, trees and cameras. A circuit is data (`circuits/roadAtlanta.ts`, listed in `registry.ts` by iRacing track key, checked by `validate.ts`), never a component of its own; every element carries `provenance` (measured, provisional, decorative)
+- **Scene** (`src/components/virtualCircuit/`, `next/dynamic` with `ssr: false`, mounted only while its tab is open): per-frame work in `useFrame` on refs; geometry, materials, textures and car models released on unmount. Cars through `useCarModel`/`acquireModel` (the generic car otherwise); broadcast cameras from the 3D Camera Manager (`broadcastFixedCameras`). R3F calls `forceContextLoss` when a canvas unmounts, so only losses on a live canvas count as the graphics card resetting
+- **Live**: `LiveRacing`'s optional `onLiveTracks` publishes the cars it already polls (`liveCarsStore.ts`); nothing is polled twice. Live data has no lateral position or heading: cars ride the centre line, and the banner says so. A circuit other than the one live is never drawn in its place
+- **Storage**: `localStorage` `liveRacing.tab` and `virtualCircuit.settings` (cookie inventory). No tables, routes or dependencies in Phase 1; publishing a circuit an AI proposes will need an Admin's approval
+- **Tests**: `npm run test:virtual-circuit`
+
 ## Tire Temperature Comparison
 
 Lap Compare's Tire Temp tab opens with a dashboard comparing the Target and Compare laps tire by tire around a top view of a GT3 (`src/components/TireTempDashboard.tsx`; the design came from the Lovable project `darinlutz/gt3-tire-temp-oracle`, adapted to the site's laps, units, languages and themes). Delta is always Compare minus Target; neither direction is called better. All calculations are in `src/lib/tireTempComparison.ts` (pure; `npm run test:tire-temps`).

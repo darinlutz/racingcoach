@@ -1,0 +1,478 @@
+// The 3D Virtual Circuit engine's entry point (docs/virtual-circuit.md): a circuit configuration (types.ts) and Track
+// Data's outline in, everything the scene draws out: the road, painted lines, start/finish, curbs, runoff by surface,
+// pit lane, barriers by kind, terrain, trees, placed objects, TV camera positions, statistics and where each part
+// came from. Deterministic and pure (no React, three.js or I/O), so it's the API a future Track Studio and AI Track
+// Builder call, and scripts/virtual-circuit.test.mjs checks it with node. Nothing about any one circuit is written
+// here: Road Atlanta is only data (circuits/roadAtlanta.ts).
+
+import { autoBarriers, autoCurbs, autoRunoff, findCorners, type Corner } from './autoLayout.ts';
+import { autoTracksideCameras, type FixedCamera } from './cameras.ts';
+import { buildTrackLine, poseAt, sideSign, type TrackLine, type TrackSample, type Vec3 } from './centerline.ts';
+import { buildStrip, buildWall, mergeMeshes, resolveSide, roadHeight, triangleCount, type HeightFn, type MeshData } from './meshes.ts';
+import { mulberry32 } from './proceduralTextures.ts';
+import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
+import type {
+  BarrierDef,
+  BarrierKind,
+  CurbDef,
+  EnvironmentAssetId,
+  EnvironmentObject,
+  GraphicsQuality,
+  Provenance,
+  RunoffDef,
+  SurfaceKind,
+  VirtualCircuitConfig,
+} from './types.ts';
+import type { LatLon } from '../liveMap3d.ts';
+
+export type QualitySettings = {
+  terrainCell: number; // m
+  terrainMargin: number; // m, at most
+  treeShare: number; // of the configuration's density
+  maxTrees: number;
+  textureSize: number;
+  shadows: boolean;
+  shadowMapSize: number;
+  maxDpr: number;
+  antialias: boolean;
+  anisotropy: number;
+  sampleSpacing: number; // m between track samples
+  objectsFrom: GraphicsQuality[]; // objects whose minQuality is in this list are drawn
+};
+
+export const GRAPHICS_QUALITIES: GraphicsQuality[] = ['low', 'medium', 'high', 'ultra'];
+export const QUALITY: Record<GraphicsQuality, QualitySettings> = {
+  low: { terrainCell: 14, terrainMargin: 300, treeShare: 0.2, maxTrees: 900, textureSize: 256, shadows: false, shadowMapSize: 1024, maxDpr: 1, antialias: false, anisotropy: 1, sampleSpacing: 4, objectsFrom: ['low'] },
+  medium: { terrainCell: 9, terrainMargin: 450, treeShare: 0.45, maxTrees: 2500, textureSize: 512, shadows: true, shadowMapSize: 2048, maxDpr: 1.5, antialias: true, anisotropy: 4, sampleSpacing: 2.5, objectsFrom: ['low', 'medium'] },
+  high: { terrainCell: 6, terrainMargin: 600, treeShare: 0.75, maxTrees: 6000, textureSize: 1024, shadows: true, shadowMapSize: 4096, maxDpr: 2, antialias: true, anisotropy: 8, sampleSpacing: 2, objectsFrom: ['low', 'medium', 'high'] },
+  ultra: { terrainCell: 4, terrainMargin: 800, treeShare: 1, maxTrees: 12000, textureSize: 1024, shadows: true, shadowMapSize: 4096, maxDpr: 2.5, antialias: true, anisotropy: 16, sampleSpacing: 1.5, objectsFrom: ['low', 'medium', 'high', 'ultra'] },
+};
+
+export type Tree = { position: Vec3; height: number; radius: number; kind: 'pine' | 'broadleaf'; tint: number; yaw: number };
+
+// An object as placed: its middle at ground level, turned to face the road (yaw, radians CCW from east), its size
+// along the road, away from it and up
+export type PlacedObject = {
+  id: string;
+  asset: EnvironmentAssetId;
+  position: Vec3;
+  yaw: number;
+  size: Vec3;
+  castShadow: boolean;
+  assetUrl?: string;
+  label?: string;
+  provenance: Provenance;
+};
+
+export type Skipped = { id: string; reason: 'overlapsTrack' | 'outsideTerrain' | 'quality' | 'hidden' };
+
+export type CircuitBuild = {
+  line: TrackLine;
+  corners: Corner[];
+  meshes: {
+    road: MeshData;
+    lines: MeshData;
+    startFinish: MeshData;
+    curbs: MeshData | null;
+    runoff: Partial<Record<SurfaceKind, MeshData>>;
+    pitLane: MeshData | null;
+    barriers: Partial<Record<BarrierKind, MeshData>>;
+    terrain: MeshData;
+  };
+  terrain: TerrainField;
+  trees: Tree[];
+  objects: PlacedObject[];
+  skipped: Skipped[];
+  cameras: FixedCamera[];
+  curbs: CurbDef[];
+  runoff: RunoffDef[];
+  barriers: BarrierDef[];
+  stats: { triangles: number; roadTriangles: number; terrainTriangles: number; trees: number; objects: number; samples: number; buildMs: number };
+  provenance: { geometry: Provenance; elevation: Provenance | 'none'; terrain: string; curbs: Provenance; runoff: Provenance; objects: Provenance };
+};
+
+// Default size [along the road, away from it, up] of each built-in asset
+export const ASSET_SIZES: Record<EnvironmentAssetId, Vec3> = {
+  grandstand: [60, 16, 12],
+  pitBuilding: [110, 18, 9],
+  garageRow: [90, 14, 6],
+  controlTower: [14, 14, 20],
+  marshalPost: [3, 3, 3.2],
+  bridge: [6, 0, 7],
+  gantry: [3, 0, 8],
+  billboard: [14, 0.5, 4],
+  floodlight: [1.2, 1.2, 24],
+  tent: [12, 12, 5],
+};
+const SPANS: EnvironmentAssetId[] = ['bridge', 'gantry'];
+const CURB_WIDTH = 1.2;
+
+const wrap = (pct: number) => ((pct % 1) + 1) % 1;
+const edgeOf = (sample: TrackSample) => sample.width / 2;
+const withinRange = (pct: number, from: number, to: number) => wrap(pct - from) <= wrap(to - from);
+
+export type OutlineInput = { points: LatLon[]; alts?: number[] | null };
+
+export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput, quality: GraphicsQuality, now: () => number = () => 0): CircuitBuild | null {
+  const started = now();
+  const q = QUALITY[quality];
+  const line = buildTrackLine(outline.points, outline.alts, {
+    width: config.width,
+    banking: config.banking,
+    smoothing: config.smoothing,
+    spacing: q.sampleSpacing,
+  });
+  if (!line) return null;
+  const corners = findCorners(line);
+  const index = trackIndex(line);
+  const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index);
+  const drape = (lift: number): HeightFn => (x, y) => terrain.heightAt(x, y) + lift;
+
+  // The road and its painted lines
+  const road = buildStrip(line, { columns: (s) => [-edgeOf(s), 0, edgeOf(s)], repeatAlong: 8, repeatAcross: 8 });
+  const paint = (inset: number, width: number) => [
+    buildStrip(line, { columns: (s) => [-edgeOf(s) + inset, -edgeOf(s) + inset + width], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),
+    buildStrip(line, { columns: (s) => [edgeOf(s) - inset - width, edgeOf(s) - inset], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),
+  ];
+  const lineParts = config.edgeLines ? paint(0.3, 0.2) : [];
+  // Grid slots behind the line: a short line across each slot's half of the road, alternate sides
+  const slotMeters = 8;
+  for (let k = 1; k <= (config.gridSlots ?? 0); k++) {
+    const at = wrap(config.startFinish.pct - (k * slotMeters) / line.length);
+    const to = wrap(at + 0.5 / line.length);
+    const left = k % 2 === 1;
+    lineParts.push(
+      buildStrip(line, {
+        range: { from: at, to },
+        columns: (s) => (left ? [0.6, edgeOf(s) - 0.6] : [-edgeOf(s) + 0.6, -0.6]),
+        repeatAlong: 1,
+        repeatAcross: 1,
+        height: lift(roadHeight, 0.012),
+      })
+    );
+  }
+  const lines = mergeMeshes(lineParts);
+  const sf = config.startFinish.pct;
+  const startFinish = buildStrip(line, {
+    range: { from: wrap(sf - 1 / line.length), to: wrap(sf + 1 / line.length) },
+    columns: (s) => [-edgeOf(s), edgeOf(s)],
+    // A checker of 1 m squares: the texture is 12 squares across and 2 along
+    repeatAlong: 2,
+    repeatAcross: 12,
+    height: lift(roadHeight, 0.014),
+  });
+
+  // Curbs: the configuration's, or proposed from the corners
+  const curbs = [...(config.curbs === 'auto' ? autoCurbs(line, corners) : config.curbs), ...(config.extraCurbs ?? [])];
+  const curbMeshes = curbs.map((curb) => {
+    const sign = resolveSide(line, curb.side, curb);
+    const width = curb.width ?? CURB_WIDTH;
+    const tall = curb.height ?? 0.05;
+    return buildStrip(line, {
+      range: curb,
+      columns: (s) => (sign > 0 ? [edgeOf(s), edgeOf(s) + width] : [-edgeOf(s) - width, -edgeOf(s)]),
+      // Flush at the road, raised at the outer edge
+      height: (x, y, s, offset) => roadHeight(x, y, s, sign * edgeOf(s)) + 0.012 + (tall * Math.max(0, Math.abs(offset) - edgeOf(s))) / width,
+      repeatAlong: (curb.segment ?? 2.5) * 2,
+      repeatAcross: width,
+    });
+  });
+
+  // Runoff, by surface: draped on the land just above it
+  const runoff = [...(config.runoff === 'auto' ? autoRunoff(line, corners) : config.runoff), ...(config.extraRunoff ?? [])];
+  const runoffBySurface: Partial<Record<SurfaceKind, MeshData[]>> = {};
+  runoff.forEach((r, i) => {
+    const sign = resolveSide(line, r.side, r);
+    const inner = r.inner ?? 0;
+    const mesh = buildStrip(line, {
+      range: r,
+      columns: (s) => (sign > 0 ? [edgeOf(s) + inner, edgeOf(s) + r.outer] : [-edgeOf(s) - r.outer, -edgeOf(s) - inner]),
+      height: drape(0.02 + (i % 4) * 0.004),
+      repeatAlong: r.surface === 'gravel' ? 6 : 8,
+      repeatAcross: r.surface === 'gravel' ? 6 : 8,
+    });
+    (runoffBySurface[r.surface] ??= []).push(mesh);
+  });
+
+  // The pit lane: alongside the track over its range, easing in from and out to the track's edge at each end
+  let pitLane: MeshData | null = null;
+  const pitWalls: MeshData[] = [];
+  if (config.pitLane) {
+    const pit = config.pitLane;
+    const sign = sideSign(line, pit.side);
+    const span = wrap(pit.to - pit.from) * line.length;
+    const fade = (s: TrackSample) => {
+      const into = wrap(s.pct - pit.from) * line.length;
+      return Math.min(1, into / pit.blend, (span - into) / pit.blend);
+    };
+    const inner = (s: TrackSample) => edgeOf(s) + pit.offset * Math.max(0, fade(s));
+    pitLane = buildStrip(line, {
+      range: pit,
+      columns: (s) => (sign > 0 ? [inner(s), inner(s) + pit.width] : [-inner(s) - pit.width, -inner(s)]),
+      height: (x, y, s) => Math.max(terrain.heightAt(x, y) + 0.03, s.position[2] - 0.02),
+      repeatAlong: 8,
+      repeatAcross: 8,
+    });
+    // The pit wall between it and the track, where the lane is fully apart
+    const wallFrom = wrap(pit.from + pit.blend / line.length);
+    const wallTo = wrap(pit.to - pit.blend / line.length);
+    if (wrap(wallTo - wallFrom) < wrap(pit.to - pit.from)) {
+      pitWalls.push(buildWall(line, { from: wallFrom, to: wallTo }, (s) => sign * (edgeOf(s) + pit.offset * 0.45), drape(0), 1.1, 4));
+    }
+  }
+
+  // Barriers and fencing, by kind
+  const barriers = [...(config.barriers === 'auto' ? autoBarriers(line, corners) : config.barriers), ...(config.extraBarriers ?? [])];
+  const barrierMeshes: Partial<Record<BarrierKind, MeshData[]>> = {};
+  for (const b of barriers) {
+    const sign = resolveSide(line, b.side, b);
+    // A barrier never stands across the pit lane: kept to the track side of it there
+    const mesh = buildWall(line, b, (s) => sign * (edgeOf(s) + b.offset), drape(-0.05), b.height ?? defaultBarrierHeight(b.kind), b.kind === 'fence' ? 3 : 4);
+    (barrierMeshes[b.kind] ??= []).push(mesh);
+  }
+  if (pitWalls.length) (barrierMeshes.concrete ??= []).push(...pitWalls);
+
+  // Objects
+  const skipped: Skipped[] = [];
+  const objects: PlacedObject[] = [];
+  const marshals: EnvironmentObject[] = config.autoMarshalPosts
+    ? corners.map((corner, i) => ({
+        id: `auto-marshal-${i + 1}`,
+        asset: 'marshalPost' as const,
+        at: { pct: wrap(corner.from + (corner.lengthMeters * 0.5) / line.length), side: corner.sign > 0 ? ('right' as const) : ('left' as const), offset: corner.minRadius < 90 ? 33 : 18 },
+        provenance: 'provisional' as const,
+      }))
+    : [];
+  for (const object of [...config.objects, ...marshals]) {
+    if (object.visible === false) {
+      skipped.push({ id: object.id, reason: 'hidden' });
+      continue;
+    }
+    if (object.minQuality && !q.objectsFrom.includes(object.minQuality)) {
+      skipped.push({ id: object.id, reason: 'quality' });
+      continue;
+    }
+    const placed = placeObject(line, terrain, object);
+    if (!placed) {
+      skipped.push({ id: object.id, reason: 'outsideTerrain' });
+      continue;
+    }
+    if (!SPANS.includes(object.asset) && overlapsTrack(index, line, placed)) {
+      skipped.push({ id: object.id, reason: 'overlapsTrack' });
+      continue;
+    }
+    objects.push(placed);
+  }
+
+  const trees = scatterTrees(line, terrain, index, config, q, objects, config.pitLane ? pitLaneZone(line, config) : null);
+
+  const cameras = [
+    ...config.cameras.map((c) => {
+      const pose = poseAt(line, c.at.pct);
+      const sign = sideSign(line, c.at.side);
+      const o = sign * (pose.width / 2 + c.at.offset);
+      const x = pose.position[0] + pose.left[0] * o;
+      const y = pose.position[1] + pose.left[1] * o;
+      return { id: c.id, eye: [x, y, terrain.heightAt(x, y) + c.height] as Vec3, label: c.id, fov: c.fov };
+    }),
+    ...(config.cameras.length ? [] : autoTracksideCameras(line, corners, terrain.heightAt)),
+  ];
+
+  const terrainData = terrainMesh(terrain, 6);
+  const meshes = {
+    road,
+    lines,
+    startFinish,
+    curbs: curbMeshes.length ? mergeMeshes(curbMeshes) : null,
+    runoff: Object.fromEntries(Object.entries(runoffBySurface).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<SurfaceKind, MeshData>>,
+    pitLane,
+    barriers: Object.fromEntries(Object.entries(barrierMeshes).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<BarrierKind, MeshData>>,
+    terrain: terrainData,
+  };
+  const all = [road, lines, startFinish, meshes.curbs, pitLane, terrainData, ...Object.values(meshes.runoff), ...Object.values(meshes.barriers)].filter(
+    (m): m is MeshData => !!m
+  );
+  const explicitCurbs = config.curbs !== 'auto';
+  return {
+    line,
+    corners,
+    meshes,
+    terrain,
+    trees,
+    objects,
+    skipped,
+    cameras,
+    curbs,
+    runoff,
+    barriers,
+    stats: {
+      triangles: all.reduce((sum, m) => sum + triangleCount(m), 0),
+      roadTriangles: triangleCount(road),
+      terrainTriangles: triangleCount(terrainData),
+      trees: trees.length,
+      objects: objects.length,
+      samples: line.samples.length,
+      buildMs: now() - started,
+    },
+    provenance: {
+      geometry: 'measured',
+      elevation: line.hasAltitudes ? 'measured' : 'none',
+      terrain: config.terrain.mode,
+      curbs: explicitCurbs && curbs.every((c) => c.provenance === 'measured') ? 'measured' : 'provisional',
+      runoff: config.runoff !== 'auto' && runoff.every((r) => r.provenance === 'measured') ? 'measured' : 'provisional',
+      objects: objects.every((o) => o.provenance === 'measured') && objects.length > 0 ? 'measured' : 'provisional',
+    },
+  };
+}
+
+const lift = (fn: HeightFn, by: number): HeightFn => (x, y, s, o) => fn(x, y, s, o) + by;
+const defaultBarrierHeight = (kind: BarrierKind) => (kind === 'fence' ? 4 : kind === 'tires' ? 0.9 : kind === 'concrete' ? 1 : 0.75);
+
+function placeObject(line: TrackLine, terrain: TerrainField, object: EnvironmentObject): PlacedObject | null {
+  const base = ASSET_SIZES[object.asset];
+  const scale = object.scale ?? 1;
+  const size: Vec3 = Array.isArray(scale) ? [base[0] * scale[0], base[1] * scale[1], base[2] * scale[2]] : [base[0] * scale, base[1] * scale, base[2] * scale];
+  let x: number;
+  let y: number;
+  let yaw: number;
+  if ('pct' in object.at) {
+    const pose = poseAt(line, object.at.pct);
+    if (SPANS.includes(object.asset)) {
+      // Across the road: centered on it, as long as the road is wide plus room either side
+      x = pose.position[0];
+      y = pose.position[1];
+      yaw = pose.heading;
+      size[1] = pose.width + 8;
+    } else {
+      const sign = sideSign(line, object.at.side);
+      const o = sign * (pose.width / 2 + object.at.offset + size[1] / 2);
+      x = pose.position[0] + pose.left[0] * o;
+      y = pose.position[1] + pose.left[1] * o;
+      // Local +y faces the road
+      yaw = pose.heading + (sign > 0 ? Math.PI : 0);
+    }
+  } else {
+    x = object.at.east;
+    y = object.at.north;
+    yaw = 0;
+  }
+  yaw += ((object.rotation ?? 0) * Math.PI) / 180;
+  const margin = terrain.cell;
+  const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
+  const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
+  if (x < terrain.minX + margin || x > maxX - margin || y < terrain.minY + margin || y > maxY - margin) return null;
+  // Stood on the lowest of its corners, so it never floats over a slope (it sinks into the hill instead)
+  const corners = footprint({ position: [x, y, 0], yaw, size } as PlacedObject);
+  let ground = terrain.heightAt(x, y);
+  if (!SPANS.includes(object.asset)) for (const [cx, cy] of corners) ground = Math.min(ground, terrain.heightAt(cx, cy));
+  else ground = poseAt(line, (object.at as { pct: number }).pct).position[2];
+  return {
+    id: object.id,
+    asset: object.asset,
+    position: [x, y, ground + (object.elevationOffset ?? 0)],
+    yaw,
+    size,
+    castShadow: object.castShadow ?? object.asset !== 'marshalPost',
+    assetUrl: object.assetUrl,
+    label: object.label,
+    provenance: object.provenance,
+  };
+}
+
+// The four corners of an object's footprint
+export function footprint(o: Pick<PlacedObject, 'position' | 'yaw' | 'size'>): [number, number][] {
+  const [x, y] = o.position;
+  const c = Math.cos(o.yaw);
+  const s = Math.sin(o.yaw);
+  const hx = o.size[0] / 2;
+  const hy = o.size[1] / 2;
+  return [
+    [-hx, -hy],
+    [hx, -hy],
+    [hx, hy],
+    [-hx, hy],
+  ].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]);
+}
+
+// Whether any of an object's footprint (corners, middle and edge midpoints) is on or right beside the road
+function overlapsTrack(index: ReturnType<typeof trackIndex>, line: TrackLine, o: PlacedObject): boolean {
+  const corners = footprint(o);
+  const points: [number, number][] = [...corners, [o.position[0], o.position[1]]];
+  for (let k = 0; k < 4; k++) {
+    const [a, b] = [corners[k], corners[(k + 1) % 4]];
+    for (let t = 0.25; t < 1; t += 0.25) points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return points.some(([x, y]) => {
+    const near = index.nearest(x, y, 60);
+    return !!near && near.distance < line.samples[near.index].width / 2 + 3;
+  });
+}
+
+// Where the pit lane runs, so trees keep off it
+function pitLaneZone(line: TrackLine, config: VirtualCircuitConfig) {
+  const pit = config.pitLane!;
+  return { from: pit.from, to: pit.to, sign: sideSign(line, pit.side), outer: pit.offset + pit.width + 25 };
+}
+
+// Trees: a jittered grid over the land, kept where seeded noise says it's wooded, clear of the road, runoff, pit lane
+// and objects; decorative (where real woods are is for Track Studio)
+function scatterTrees(
+  line: TrackLine,
+  terrain: TerrainField,
+  index: ReturnType<typeof trackIndex>,
+  config: VirtualCircuitConfig,
+  q: QualitySettings,
+  objects: PlacedObject[],
+  pit: { from: number; to: number; sign: number; outer: number } | null
+): Tree[] {
+  const v = config.vegetation;
+  const density = Math.max(0, v.density * q.treeShare);
+  if (density <= 0) return [];
+  const spacing = Math.sqrt(10000 / density);
+  const rng = mulberry32(v.seed);
+  const patch = patchNoise(v.seed + 1);
+  const trees: Tree[] = [];
+  const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
+  const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
+  const objectBoxes = objects.map((o) => ({ o, r: Math.hypot(o.size[0], o.size[1]) / 2 + 6 }));
+  for (let y = terrain.minY + spacing / 2; y < maxY; y += spacing) {
+    for (let x = terrain.minX + spacing / 2; x < maxX; x += spacing) {
+      const px = x + (rng() - 0.5) * spacing;
+      const py = y + (rng() - 0.5) * spacing;
+      const keep = rng();
+      if (patch(px, py) < 1 - v.cover) continue;
+      if (keep > 0.92) continue;
+      const near = index.nearest(px, py, 400);
+      if (near) {
+        const sample = line.samples[near.index];
+        const beyond = near.distance - sample.width / 2;
+        if (beyond < v.clearance) continue;
+        if (pit && withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer) continue;
+      }
+      if (objectBoxes.some(({ o, r }) => Math.hypot(o.position[0] - px, o.position[1] - py) < r)) continue;
+      const pine = rng() < 0.62;
+      const height = pine ? 14 + rng() * 12 : 9 + rng() * 9;
+      trees.push({
+        position: [px, py, terrain.heightAt(px, py) - 0.2],
+        height,
+        radius: pine ? height * (0.18 + rng() * 0.06) : height * (0.32 + rng() * 0.1),
+        kind: pine ? 'pine' : 'broadleaf',
+        tint: rng(),
+        yaw: rng() * Math.PI * 2,
+      });
+      if (trees.length >= q.maxTrees) return trees;
+    }
+  }
+  return trees;
+}
+
+// 0..1 patches a few hundred meters across
+function patchNoise(seed: number): (x: number, y: number) => number {
+  const rng = mulberry32(seed);
+  const waves = Array.from({ length: 5 }, (_, k) => ({ a: rng() * Math.PI * 2, l: 140 + rng() * 260 / (1 + k * 0.5), p: rng() * Math.PI * 2 }));
+  return (x, y) => {
+    let sum = 0;
+    for (const w of waves) sum += Math.sin(((x * Math.cos(w.a) + y * Math.sin(w.a)) / w.l) * Math.PI * 2 + w.p);
+    return 0.5 + sum / (waves.length * 2);
+  };
+}

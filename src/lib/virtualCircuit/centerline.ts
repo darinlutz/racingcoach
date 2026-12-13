@@ -101,6 +101,7 @@ function smoothClosed(values: number[], each: number): number[] {
 }
 
 export type TrackLineOptions = {
+  adjustments?: { pct: number; east: number; north: number; up: number }[];
   width: number | WidthPoint[];
   banking?: BankPoint[];
   smoothing?: number; // control points each way
@@ -114,7 +115,18 @@ export function buildTrackLine(points: LatLon[], alts: number[] | null | undefin
   const smoothing = Math.max(0, Math.round(options.smoothing ?? 0));
   const xs = smoothClosed(geometry.points.map((p) => p[0]), smoothing);
   const ys = smoothClosed(geometry.points.map((p) => p[1]), smoothing);
-  const heights = geometry.heights ?? new Array<number>(xs.length).fill(0);
+  const heights = geometry.heights?.slice() ?? new Array<number>(xs.length).fill(0);
+  for (const point of options.adjustments ?? []) {
+    for (let index = 0; index < xs.length; index++) {
+      const delta = Math.abs(index / xs.length - point.pct);
+      const distance = Math.min(delta, 1 - delta) * geometry.length;
+      if (distance >= 60) continue;
+      const weight = (1 + Math.cos(Math.PI * distance / 60)) / 2;
+      xs[index] += point.east * weight;
+      ys[index] += point.north * weight;
+      heights[index] += point.up * weight;
+    }
+  }
   const control: Vec2[] = xs.map((x, i) => [x, ys[i]]);
   const baseAltitude = alts && geometry.heights ? Math.min(...smoothClosed(alts, 2)) : 0;
 

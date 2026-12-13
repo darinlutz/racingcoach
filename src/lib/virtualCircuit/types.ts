@@ -140,6 +140,7 @@ export type VirtualCircuitConfig = {
   status: 'draft' | 'validated' | 'published';
   // The road
   width: number | WidthPoint[];
+  adjustments?: { pct: number; east: number; north: number; up: number }[];
   banking?: BankPoint[];
   // Light smoothing of the driven line (points each way), 0 for none
   smoothing: number;

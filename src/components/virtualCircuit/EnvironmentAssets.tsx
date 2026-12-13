@@ -3,6 +3,8 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import type { PlacedObject, Tree } from '@/lib/virtualCircuit/generate';
+import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
+import { venueDetails } from '@/lib/virtualCircuit/venueDetails';
 
 // The 3D Virtual Circuit's built-in environment assets (docs/virtual-circuit.md): generic grandstands, pit building,
 // garages, race control, marshal posts, the bridge, the start gantry, billboards, floodlights and paddock tents, built
@@ -118,8 +120,8 @@ function PitBuilding({ size: [l, d, h], m }: { size: [number, number, number]; m
       {Array.from({ length: doors }, (_, k) => (
         <Box key={k} size={[(l / doors) * 0.7, 0.1, h * 0.42]} at={[-l / 2 + (l / doors) * (k + 0.5), d / 2 + 0.05, h * 0.21]} mat={m.door} shadow={false} />
       ))}
-      <mesh position={[0, d / 2 + 0.06, h * 0.5]} rotation={FACE_ROAD} material={m.banner}>
-        <planeGeometry args={[Math.min(40, l * 0.4), 2.2]} />
+      <mesh position={[0, d / 2 + 0.06, h * 0.485]} rotation={FACE_ROAD} material={m.banner}>
+        <planeGeometry args={[Math.min(40, l * 0.4), h * 0.09]} />
       </mesh>
     </group>
   );
@@ -236,7 +238,22 @@ const ASSETS = {
   tent: Tent,
 } as const;
 
-export function EnvironmentObjects({ objects }: { objects: PlacedObject[] }) {
+function VenueDetails({ object, quality }: { object: PlacedObject; quality: GraphicsQuality }) {
+  const parts = useMemo(() => venueDetails(object, quality), [object, quality]);
+  const geometry = useMemo(() => new THREE.BoxGeometry(), []);
+  const material = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.65 }), []);
+  useEffect(() => () => {
+    geometry.dispose();
+    material.dispose();
+  }, [geometry, material]);
+  return parts.length ? <Instanced source={parts} count={parts.length} geometry={geometry} material={material} shadows={false} set={(index, matrix, color) => {
+    const part = parts[index];
+    matrix.makeScale(...part.size).setPosition(...part.at);
+    color.set(part.color);
+  }} /> : null;
+}
+
+export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject[]; quality: GraphicsQuality }) {
   const mats = useMemo(() => makeMaterials(), []);
   useEffect(() => () => disposeMats(mats), [mats]);
   return (
@@ -246,6 +263,9 @@ export function EnvironmentObjects({ objects }: { objects: PlacedObject[] }) {
         return (
           <group key={o.id} position={o.position} rotation={[0, 0, o.yaw]}>
             <Asset size={o.size} m={mats} />
+            {quality !== 'low' && ['grandstand', 'pitBuilding', 'garageRow'].includes(o.asset) && (
+              <VenueDetails object={o} quality={quality} />
+            )}
           </group>
         );
       })}
@@ -293,12 +313,14 @@ export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
 }
 
 function Instanced({
+  source,
   count,
   geometry,
   material,
   shadows,
   set,
 }: {
+  source?: readonly unknown[];
   count: number;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
@@ -321,7 +343,7 @@ function Instanced({
     return m;
     // set is rebuilt each render; the trees are what it reads
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, geometry, material]);
+  }, [count, geometry, material, source]);
   useEffect(() => () => mesh.dispose(), [mesh]);
   return <primitive object={mesh} castShadow={shadows} receiveShadow={false} />;
 }

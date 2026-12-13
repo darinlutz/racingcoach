@@ -481,6 +481,8 @@ Admin > 3D Camera Manager (`/admin/broadcast-cameras`, `src/components/broadcast
 
 ## 3D Virtual Circuit
 
+Track Studio (`/admin/track-studio`, Admin only) edits registered layouts without changing Track Data. `src/lib/virtualCircuit/studio.ts` bounds editable fields and checks all presets. `studioStore.ts` appends draft, validated and explicitly published revisions to `racingcoach."VirtualCircuitVersions"` on first use. Only published layouts reach the viewer through `/api/live/virtual-circuit`. See `docs/virtual-circuit.md`, `npm run test:virtual-circuit` and `e2e/track-studio.spec.ts`. Keep the background grass below the full terrain grid, not just its edges.
+
 The Live Racing page's 3D Virtual Circuit tab (`src/components/virtualCircuit/LiveRacingTabs.tsx`; the original view is the Live Timing & Maps tab, unchanged and kept mounted): a circuit rendered with React Three Fiber from Track Data, the live field (or a simulated demo, always labelled) driving round it, no satellite imagery. Architecture, provenance, planned tables and Phases 2-7 in `docs/virtual-circuit.md`.
 
 - **Engine** (`src/lib/virtualCircuit/`, pure, `.ts` imports): `buildCircuit(config, outline, quality)` turns a circuit config and its Track Data outline (`/api/live/outline`, latlon only, in liveMap3d's local frame) into typed-array meshes (road, lines, curbs, runoff, barriers, pit lane, terrain), objects, trees and cameras. A circuit is data (`circuits/roadAtlanta.ts`, listed in `registry.ts` by iRacing track key, checked by `validate.ts`), never a component of its own; every element carries `provenance` (measured, provisional, decorative)

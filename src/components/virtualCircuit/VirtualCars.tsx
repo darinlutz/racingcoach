@@ -94,7 +94,7 @@ function VirtualCar({
     g.visible = true;
     g.position.set(pose.position[0], pose.position[1], pose.position[2]);
     // +x forward, +y left, z up (the canonical car frame): turned to the heading, nose up the slope
-    euler.set(0, -pose.pitch, pose.heading, 'ZYX');
+    euler.set(pose.bank, -pose.pitch, pose.heading, 'ZYX');
     g.rotation.copy(euler);
   });
 

@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { POLICY_VERSIONS } from '../src/lib/policyVersions';
+import { readFileSync } from 'node:fs';
+
+const outline = JSON.parse(readFileSync('scripts/fixtures/road-atlanta-outline.json', 'utf8'));
+
+test('only admins edit layouts and only validated snapshots reach Live Racing', async ({ page }) => {
+  const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
+  await db.connect();
+  const email = `studio-${randomUUID()}@example.test`;
+  const admin = '/api/admin/track-studio';
+  const id = 'road-atlanta-full';
+  const live = `/api/live/virtual-circuit?id=${id}`;
+  const key = 'roadatlanta full';
+  let original;
+  try {
+    await page.goto('/cookies');
+    await page.getByRole('button', { name: 'Reject All' }).first().click();
+    const signup = await page.request.post('/api/auth/signup', { data: {
+      userName: 'Studio Driver', emailAddress: email, password: 'correct-horse-9', preferredLanguage: 'en', acceptedPolicies: POLICY_VERSIONS,
+    } });
+    expect(signup.status()).toBe(201);
+    expect((await page.request.get(`${admin}?id=${id}`)).status()).toBe(404);
+    expect((await page.request.put(admin, { data: {} })).status()).toBe(404);
+    await db.query(`UPDATE racingcoach."Users" SET role = 'Admin' WHERE email_address = $1`, [email]);
+    original = (await db.query('SELECT track_outline FROM racingcoach."Tracks" WHERE track_key = $1', [key])).rows[0];
+    await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [{ ...outline, kind: 'latlon' }, key]);
+    await page.goto('/admin/track-studio');
+    await expect(page.getByRole('button', { name: 'Validate & save' })).toBeEnabled();
+    await page.getByLabel('Editing').selectOption('Road');
+    await page.getByLabel('Width (m)').fill('13');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Revision 1 · draft' })).toBeVisible();
+    expect(await (await page.request.get(live)).json()).toBeNull();
+    expect((await page.request.put(admin, { data: { id, expected: 1, action: 'publish' } })).status()).toBe(400);
+    await page.getByRole('button', { name: 'Validate & save' }).click();
+    await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
+    expect((await page.request.put(admin, { data: { id, expected: 1, action: 'publish' } })).status()).toBe(409);
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Revision 3 · published' })).toBeVisible();
+    expect(await (await page.request.get(live)).json()).toMatchObject({ version: 3, status: 'published', width: [{ width: 13 }] });
+    await page.getByLabel('Restore revision').selectOption('0');
+    await expect(page.getByLabel('Width (m)')).toHaveValue('12');
+    await page.getByRole('button', { name: '3D preview' }).click();
+    await expect(page.getByRole('heading', { name: '3D Virtual Circuit' })).toBeVisible();
+  } finally {
+    if (original) {
+      await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [original.track_outline, key]);
+      await db.query(`DELETE FROM racingcoach."VirtualCircuitVersions" WHERE created_by IN (SELECT id FROM racingcoach."Users" WHERE email_address = $1)`, [email]);
+    }
+    await db.end();
+  }
+});

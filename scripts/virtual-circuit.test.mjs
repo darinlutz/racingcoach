@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { toLocal } from '../src/lib/liveMap3d.ts';
 import { buildTrackLine, distanceAt, pctAtDistance, poseAt, poser, sideSign, sampleIndexAt } from '../src/lib/virtualCircuit/centerline.ts';
 import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '../src/lib/virtualCircuit/meshes.ts';
-import { buildTerrainField, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
+import { buildTerrainField, horizonHeight, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
 import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
 import { demoField, demoPositions, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
 import { broadcastFixedCameras, chaseShot, follow, overviewShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
@@ -18,11 +18,59 @@ import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } fro
 import { circuitById, circuitForTrackKey } from '../src/lib/virtualCircuit/registry.ts';
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
+import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
+import { studioConfig, checkStudioBuild } from '../src/lib/virtualCircuit/studio.ts';
 import { outlineGeometry } from '../src/lib/liveMap3d.ts';
 import { CANONICAL_TO_THREE, transformPoint } from '../src/lib/carModels/matrix.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/road-atlanta-outline.json', import.meta.url), 'utf8'));
+
+test('venue details follow placed dimensions and scale with graphics quality', () => {
+  const { objects } = buildCircuit(ROAD_ATLANTA, fixture, 'high');
+  for (const asset of ['pitBuilding', 'garageRow', 'grandstand']) {
+    const placed = objects.filter((object) => object.asset === asset);
+    assert.ok(placed.length, asset);
+    for (const object of placed) {
+      assert.deepEqual(venueDetails(object, 'low'), []);
+      const medium = venueDetails(object, 'medium');
+      const high = venueDetails(object, 'high');
+      assert.ok(medium.length > 0 && high.length > medium.length);
+      assert.deepEqual(venueDetails(object, 'ultra'), high);
+      const [length, depth, height] = object.size;
+      for (const { at, size } of high) {
+        assert.ok(size.every((value) => Number.isFinite(value) && value > 0));
+        assert.ok(Math.abs(at[0]) + size[0] / 2 <= length / 2 + 1);
+        assert.ok(Math.abs(at[1]) + size[1] / 2 <= depth / 2 + 1);
+        assert.ok(at[2] - size[2] / 2 >= -0.01 && at[2] + size[2] / 2 <= height + 1);
+      }
+    }
+  }
+});
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message ?? ''} ${a} vs ${b} (±${tolerance})`);
+
+test('Studio rejects unsafe edits and preserves the registered layout and sources', () => {
+  const draft = (patch) => studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA, ...patch });
+  assert.equal(draft({ width: 150 }), null);
+  assert.equal(draft({ objects: [{ ...ROAD_ATLANTA.objects[0], asset: 'unknown' }] }), null);
+  assert.equal(draft({ banking: [{ pct: 0, degrees: 1 }, { pct: 1, degrees: 3 }] }), null);
+  assert.equal(draft({ extraCurbs: [{ from: 0, to: 1, side: 'left', width: 1, height: 0.1, provenance: 'provisional' }] }), null);
+  const config = draft({ trackKeys: ['other'], id: 'other', status: 'published', sources: [] });
+  assert.equal(config.status, 'draft');
+  assert.equal(config.id, ROAD_ATLANTA.id);
+  assert.deepEqual(config.trackKeys, ROAD_ATLANTA.trackKeys);
+  assert.equal(config.sources.at(-1).provenance, 'provisional');
+});
+
+test('Studio moves the road and car together through the seam and clears banked terrain at every quality', () => {
+  const config = studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA, adjustments: [{ pct: 0, east: 2, north: -1, up: 3 }], banking: [{ pct: 0, degrees: 5 }] });
+  const before = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
+  const after = buildCircuit(config, fixture, 'medium');
+  const start = poseAt(before.line, 0).position;
+  const moved = poseAt(after.line, 1).position;
+  [2, -1, 3].forEach((delta, index) => near(moved[index] - start[index], delta, 1e-6));
+  assert.deepEqual(poseAt(after.line, 0.5).position, poseAt(before.line, 0.5).position);
+  assert.equal(checkStudioBuild(config, fixture), null);
+});
 
 // A circle of radius r m round (34, -83), 500 points, anticlockwise from the east unless clockwise; heights a slow
 // sine of amplitude `hill` m
@@ -315,6 +363,9 @@ test('build: Road Atlanta at every quality, sound and within budget', () => {
   let previous = 0;
   for (const quality of GRAPHICS_QUALITIES) {
     const build = buildCircuit(ROAD_ATLANTA, fixture, quality);
+    const horizon = horizonHeight(build.terrain);
+    assert.ok(build.terrain.heights.every((height) => height > horizon));
+    assert.ok(build.line.samples.every((sample) => sample.position[2] > horizon));
     assert.ok(build, quality);
     assert.deepEqual(validateBuild(build), [], quality);
     // The line is Track Data's, within half a percent of iRacing's own length

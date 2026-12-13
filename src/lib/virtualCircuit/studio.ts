@@ -1,0 +1,65 @@
+import { z } from 'zod';
+import { ASSET_SIZES, buildCircuit, GRAPHICS_QUALITIES, type OutlineInput } from './generate.ts';
+import { validateBuild, validateConfig } from './validate.ts';
+import type { EnvironmentAssetId, VirtualCircuitConfig } from './types.ts';
+
+const pct = z.number().min(0).max(1);
+const side = z.enum(['inside', 'outside', 'left', 'right']);
+const provenance = z.enum(['provisional', 'decorative']);
+const range = { from: pct, to: pct, side, provenance };
+const anchor = z.object({ pct, side, offset: z.number().min(0).max(300) });
+const scale = z.number().min(0.2).max(3);
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+const shift = z.number().min(-5).max(5);
+const width = z.number().min(4).max(40);
+const object = z.object({
+  id, asset: z.enum(Object.keys(ASSET_SIZES) as EnvironmentAssetId[]),
+  at: z.union([anchor, z.object({ east: z.number().min(-10000).max(10000), north: z.number().min(-10000).max(10000) })]),
+  rotation: z.number().min(-360).max(360).optional(), scale: z.union([scale, z.tuple([scale, scale, scale])]).optional(),
+  elevationOffset: z.number().min(-10).max(30).optional(), visible: z.boolean().optional(),
+  minQuality: z.enum(GRAPHICS_QUALITIES).optional(), label: z.string().max(100).optional(), provenance,
+});
+const editable = z.object({
+  width: z.union([width, z.array(z.object({ pct, width })).min(1).max(64)]),
+  banking: z.array(z.object({ pct, degrees: z.number().min(-15).max(15) })).max(64).optional(),
+  adjustments: z.array(z.object({ pct, east: shift, north: shift, up: shift })).max(48).optional(),
+  objects: z.array(object).max(150), edgeLines: z.boolean(),
+  terrain: z.object({ undulation: z.number().min(0).max(25) }),
+  vegetation: z.object({ density: z.number().min(0).max(500), cover: pct, clearance: z.number().min(10).max(200) }),
+  pitLane: z.object({ ...range, offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500) }).optional(),
+  extraCurbs: z.array(z.object({ ...range, width: z.number().min(0.1).max(4), height: z.number().min(0).max(0.25) })).max(48).optional(),
+  extraRunoff: z.array(z.object({ ...range, outer: z.number().min(1).max(100), surface: z.enum(['asphalt','grass','gravel','concrete','dirt']) })).max(48).optional(),
+  extraBarriers: z.array(z.object({ ...range, offset: z.number().min(0).max(200), kind: z.enum(['armco','concrete','tires','fence']), height: z.number().min(0.2).max(8).optional() })).max(64).optional(),
+  cameras: z.array(z.object({ id, kind: z.literal('trackside'), at: anchor, height: z.number().min(1).max(100), fov: z.number().min(10).max(100).optional(), provenance })).max(32),
+});
+
+export function studioConfig(base: VirtualCircuitConfig, input: unknown): VirtualCircuitConfig | null {
+  const parsed = editable.safeParse(input);
+  if (!parsed.success) return null;
+  const data = parsed.data;
+  for (const section of [...(data.extraCurbs ?? []), ...(data.extraRunoff ?? []), ...(data.extraBarriers ?? []), ...(data.pitLane ? [data.pitLane] : [])]) {
+    const span = (section.to - section.from + 1) % 1;
+    if (span < 0.001 || span > 0.5) return null;
+  }
+  for (const profile of [data.adjustments, data.banking, typeof data.width === 'number' ? [] : data.width]) {
+    const points = (profile ?? []).map(point => point.pct % 1).sort((first, second) => first - second);
+    if (points.some((point, index) => (points[index + 1] ?? points[0] + 1) - point < 0.005)) return null;
+  }
+  const config: VirtualCircuitConfig = {
+    ...base, ...data, status: 'draft', terrain: { ...base.terrain, ...data.terrain }, vegetation: { ...base.vegetation, ...data.vegetation },
+    sources: [...base.sources, { what: 'Manual layout edits', source: 'Track Studio', provenance: 'provisional' }],
+  };
+  return validateConfig(config).length ? null : config;
+}
+
+export function checkStudioBuild(config: VirtualCircuitConfig, outline: OutlineInput) {
+  for (const quality of GRAPHICS_QUALITIES) {
+    const build = buildCircuit(config, outline, quality);
+    if (!build) return 'Missing or invalid track outline';
+    const problem = validateBuild(build)[0];
+    if (problem) return `${quality}: ${problem.code} at ${problem.at}`;
+    const skipped = build.skipped.find(item => ['outsideTerrain', 'overlapsTrack'].includes(item.reason) && config.objects.some(object => object.id === item.id));
+    if (skipped) return `${quality}: ${skipped.id} — ${skipped.reason}`;
+  }
+  return null;
+}

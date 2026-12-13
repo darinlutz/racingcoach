@@ -46,7 +46,7 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
   already polls it (`LiveRacing`'s new optional `onLiveTracks` prop publishes each track's cars; nothing is polled
   twice), 3D Car Models (`useCarModel`, `acquireModel(liteModelUrl())`, `normalizationMatrix`, `GenericCar3D`), the
   3D Camera Manager's per-track cameras (`useBroadcastCameras`, `resolveCameras`), the dictionaries and the cookie
-  inventory. No new API route, table or dependency (three, @react-three/fiber and drei were already installed).
+  inventory. Track Studio adds the routes and storage below, without new dependencies.
 - **Performance**: geometry is built once per circuit and quality (≈ 50 ms at Medium); everything per frame happens in
   `useFrame` on refs (no React render per frame); trees are instanced; materials and textures are shared; every
   geometry, material, texture and model reference is disposed or released on unmount; the canvas is keyed by quality.
@@ -79,19 +79,32 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
 No Esri (or other) imagery is used. Every object and source in a config carries `provenance`, and the Diagnostics panel
 shows the track data, elevation and terrain sources.
 
-## Database
+## Phase 2: environment
 
-None in Phase 1. Planned for Phase 2 (additive, created on first use, not personal data):
-`"VirtualCircuits"` (id, track keys, version, status draft/review/approved/published, config JSONB, created_by,
-approved_by), `"VirtualCircuitEvents"` (audit), `"VirtualCircuitAssets"` (custom building/asset meshes in object
-storage, with licence). Publication needs an Admin's approval; nothing an AI proposes is published automatically.
+Venue details use instanced geometry above Low. The horizon disk sits below the minimum of the entire terrain
+grid, not just its perimeter: otherwise the background grass hides low sections of the road. Terrain under banked
+sections accounts for the cross-slope of nearby samples. The surrounding hills are still decorative, not lidar.
 
-## Phases 2-7 (plans)
+## Phase 3: Track Studio
 
-2. **Track Studio** (Admins): edit a config visually (width per section, curbs, runoff, objects), versioned with
-   draft → review → approved → published; per-section edges from laps' spread (needs track positions).
-3. **Elevation**: USGS 3DEP (public domain, 1 m lidar where available) or other openly licensed DEMs for terrain beyond
-   the road, cached per circuit, with the licence recorded; the road keeps its measured line.
+Admin → Track Studio (`/admin/track-studio`). Select a registered circuit, click the plan to set a lap cursor,
+then place an asset or add a road marker or section. Drag an asset to move it along the lap; use Side and Offset
+to move across it. Width sets both edges symmetrically. Centerline and elevation offsets are in meters and fade
+over 60 m each way, including across the finish. They never modify Track Data. Sections supplement automatic
+curbs, barriers and runoff. Landscape includes vegetation, terrain and trackside cameras. The 3D preview uses
+simulated cars, the viewer's cameras, daylight and a preview-only haze toggle; no viewer preferences are written.
+
+Save draft, or **Validate & save** to build all four presets on the server against the exact outline. Review in 3D,
+then **Publish** explicitly. Publishing rechecks the stored validated revision, not a client-supplied replacement.
+Edits require revalidation. Restore any of the latest 100 revisions or the built-in layout as a new draft to roll back.
+The admin-only `GET/PUT /api/admin/track-studio` appends immutable JSONB snapshots with actor and timestamp to
+`racingcoach."VirtualCircuitVersions"`, created on first use. A per-circuit transaction lock and expected revision
+prevent lost updates. Signed-in viewers load only the last publication from `GET /api/live/virtual-circuit?id=…`
+on opening the tab, falling back to the registered layout. No draft changes reach live sessions automatically.
+
+## Future work
+
+Higher-resolution terrain can use USGS 3DEP or another openly licensed DEM with provenance recorded.
 4. **AI Track Builder**: an agent proposes a config from public, openly licensed sources (OpenStreetMap ODbL for
    buildings and roads, with attribution); output is a draft only, validated by `validate.ts` and approved by a person.
 5. **Broadcast integration**: the Broadcast Director cuts between virtual cameras; the TV gets the 3D view; the

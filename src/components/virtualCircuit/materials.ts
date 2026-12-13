@@ -117,20 +117,23 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
 
   // Catch fencing: chain-link diamonds, cut out with alphaTest
   const fenceTexture = keep(
-    canvasTexture(64, 64, (ctx) => {
-      ctx.clearRect(0, 0, 64, 64);
+    canvasTexture(256, 256, (ctx) => {
+      ctx.clearRect(0, 0, 256, 256);
       ctx.strokeStyle = '#c9cdd1';
       ctx.lineWidth = 2;
-      for (let k = -64; k <= 64; k += 16) {
+      for (let k = -256; k <= 256; k += 16) {
         ctx.beginPath();
         ctx.moveTo(k, 0);
-        ctx.lineTo(k + 64, 64);
-        ctx.moveTo(k + 64, 0);
-        ctx.lineTo(k, 64);
+        ctx.lineTo(k + 256, 256);
+        ctx.moveTo(k + 256, 0);
+        ctx.lineTo(k, 256);
         ctx.stroke();
       }
-      ctx.fillStyle = '#8a9096';
-      ctx.fillRect(0, 0, 3, 64);
+      ctx.fillStyle = '#59636c';
+      ctx.fillRect(0, 0, 8, 256);
+      for (const rail of [0, 84, 168, 252]) ctx.fillRect(0, rail, 256, 4);
+      ctx.fillStyle = '#bac3ca';
+      ctx.fillRect(1, 0, 2, 256);
     })
   );
   // Tire walls: stacked tires seen from the side, a band of color every few stacks

@@ -6,6 +6,7 @@ import { Environment, Lightformer, OrbitControls, Sky } from '@react-three/drei'
 import * as THREE from 'three';
 import { CANONICAL_TO_THREE } from '@/lib/carModels/matrix';
 import { poser, type LinePose, type Vec3 } from '@/lib/virtualCircuit/centerline';
+import { horizonHeight } from '@/lib/virtualCircuit/terrain';
 import { demoPositions, stepLivePositions, type DemoCar, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
 import {
   blimpShot,
@@ -67,6 +68,7 @@ export type VirtualCircuitSceneProps = {
   labels: boolean;
   environment: boolean;
   timeOfDay: number;
+  haze: boolean;
   broadcastCameras: FixedCamera[];
   onStats: (stats: SceneStats) => void;
   onModelStatus: (id: string, status: ModelStatus) => void;
@@ -131,6 +133,7 @@ function SceneContent({
   labels,
   environment,
   timeOfDay,
+  haze,
   broadcastCameras,
   onStats,
   onModelStatus,
@@ -143,7 +146,10 @@ function SceneContent({
   const pose = useMemo(() => poser(build.line), [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
   const followedRef = useRef<string | null>(null);
-  const sun = useMemo(() => sunAt(timeOfDay), [timeOfDay]);
+  const sun = useMemo(() => {
+    const daylight = sunAt(timeOfDay);
+    return haze ? { ...daylight, intensity: daylight.intensity * 0.55 } : daylight;
+  }, [timeOfDay, haze]);
   const targetRef = useRef<Vec3>([0, 0, 0]);
 
   return (
@@ -160,8 +166,8 @@ function SceneContent({
         targetRef={targetRef}
       />
       <Lighting sun={sun} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
-      <SkyDome sun={sun} />
-      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', 1800, 9000]} />
+      <SkyDome sun={sun} haze={haze} />
+      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', haze ? 120 : 1800, haze ? 3200 : 9000]} />
       {/* Reflections for the cars' paint: a few soft lights rendered once, no image files (and no Drei presets) */}
       <Environment resolution={64} frames={1}>
         <Lightformer form="rect" intensity={1.2} position={[0, 8, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} />
@@ -171,7 +177,7 @@ function SceneContent({
       <group matrixAutoUpdate={false} matrix={ROOT}>
         <GroundBeyond build={build} material={materials.terrain} />
         <TrackMeshes build={build} materials={materials} shadows={q.shadows} />
-        {environment && <EnvironmentObjects objects={build.objects} />}
+        {environment && <EnvironmentObjects objects={build.objects} quality={quality} />}
         {environment && <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />}
         <VirtualCars
           cars={cars}
@@ -190,7 +196,7 @@ function SceneContent({
 }
 
 // The sky, never fogged (the fog is for the land: a fogged sky dome is a white wall)
-function SkyDome({ sun }: { sun: ReturnType<typeof sunAt> }) {
+function SkyDome({ sun, haze }: { sun: ReturnType<typeof sunAt>; haze: boolean }) {
   const ref = useRef<ComponentRef<typeof Sky>>(null);
   useEffect(() => {
     const m = (ref.current as unknown as THREE.Mesh | null)?.material as THREE.ShaderMaterial | undefined;
@@ -201,7 +207,7 @@ function SkyDome({ sun }: { sun: ReturnType<typeof sunAt> }) {
       ref={ref}
       distance={9500}
       sunPosition={toThree([sun.direction[0] * 1000, sun.direction[1] * 1000, sun.direction[2] * 1000])}
-      turbidity={4}
+      turbidity={haze ? 16 : 4}
       rayleigh={sun.elevation > 0 ? 0.8 : 0.3}
       mieCoefficient={0.003}
       mieDirectionalG={0.8}
@@ -209,7 +215,7 @@ function SkyDome({ sun }: { sun: ReturnType<typeof sunAt> }) {
   );
 }
 
-// Flat land out to the horizon beyond the modelled terrain, at the level of its lowest edge, with a skirt from the
+// Flat land out to the horizon below the entire modelled terrain, with a skirt from the
 // terrain's edges down to it, so the circuit never sits on a slab. Decorative, and fades into the fog
 function GroundBeyond({ build, material }: { build: CircuitBuild; material: THREE.Material }) {
   const { ground, skirt, z } = useMemo(() => {
@@ -220,7 +226,7 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
     for (let j = 0; j < t.rows - 1; j++) edge.push(node(t.cols - 1, j));
     for (let i = t.cols - 1; i > 0; i--) edge.push(node(i, t.rows - 1));
     for (let j = t.rows - 1; j > 0; j--) edge.push(node(0, j));
-    const low = Math.min(...edge.map((p) => p[2])) - 0.5;
+    const low = horizonHeight(t);
     const tint = [0.86, 0.9, 0.84];
     // The skirt: a quad per edge step, from the terrain's edge straight down to the ground, facing out
     const n = edge.length;

@@ -221,6 +221,27 @@ describe('expert references in the database', { skip }, () => {
     }
   });
 
+  test('publication shares only a target lap, and withdrawing it blocks stale links', async () => {
+    const owner = await makeUser();
+    const driver = await makeUser('User');
+    const other = await makeUser();
+    const { id } = await store.importReference(owner, importInput(response(syntheticLap({ speedOffset: 15 }))));
+    const published = async () => (await store.listPublishedLaps()).find((lap) => lap.id === id);
+    assert.equal(await published(), undefined);
+    assert.equal((await errorOf(store.updateReference(owner, id, { isPublic: true })))?.code, 'invalidInput');
+    const ref = await store.updateReference(owner, id, { isPublic: true, redistribution: 'authorized' });
+    assert.equal(ref.isPublic, true);
+    assert.deepEqual(await published(), { id, car: ref.carName, track: ref.trackName, simulator: ref.simulator, lapTimeMs: ref.lapTimeMs });
+    assert.equal((await errorOf(store.getReference(other, id)))?.code, 'notFound');
+    assert.match((await store.setPublishedLapAsTarget(driver.id, id)).fileName, /^RacingCoach - Expert - Test GT3/);
+    for (const patch of [{ isPublic: false }, { redistribution: 'unknown' }, { isArchived: true }]) {
+      await store.updateReference(owner, id, { isPublic: true, redistribution: 'authorized' });
+      assert.equal((await store.updateReference(owner, id, patch)).isPublic, false);
+      assert.equal(await published(), undefined);
+      assert.equal(await store.setPublishedLapAsTarget(driver.id, id), null);
+    }
+  });
+
   test('one preferred reference per car, track and surface', async () => {
     const admin = await makeUser();
     const a = await store.importReference(admin, importInput(response(syntheticLap({ speedOffset: 5 }))));

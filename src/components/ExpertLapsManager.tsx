@@ -4,11 +4,16 @@ import { useCallback, useRef, useState } from 'react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { ExpertLapInfo } from '@/lib/expertLaps';
+import type { PublishedLap } from '@/lib/expertReferences/store';
+import { formatLapTime as formatMilliseconds } from '@/components/expertReferences/shared';
+import { DEFAULT_SIMULATOR, SIMULATORS, findSimulator } from '@/lib/simulators';
 import { formatLapTime } from '@/lib/lapData';
 
 type Message = { ok: boolean; text: string };
 
-const byTrackAndCar = (a: ExpertLapInfo, b: ExpertLapInfo) =>
+type Lap = ExpertLapInfo | PublishedLap;
+const simulatorOf = (lap: Lap) => 'simulator' in lap ? lap.simulator : DEFAULT_SIMULATOR;
+const byTrackAndCar = (a: Lap, b: Lap) =>
   a.track.localeCompare(b.track, undefined, { sensitivity: 'base' }) ||
   a.car.localeCompare(b.car, undefined, { sensitivity: 'base' });
 
@@ -17,10 +22,19 @@ const byTrackAndCar = (a: ExpertLapInfo, b: ExpertLapInfo) =>
 // one's car and track already has an Expert Lap, a modal asks whether to replace it, and the upload waits for
 // the answer. Lists the Expert Laps with Set Target (copies it into the user's own Target Lap), Download and
 // Remove. readOnly (the nav bar's Expert Laps page, for every signed-in user) lists them with Set Target only.
-export default function ExpertLapsManager({ expertLaps: initial, readOnly = false }: { expertLaps: ExpertLapInfo[]; readOnly?: boolean }) {
+export default function ExpertLapsManager({ expertLaps: initial, published = [], readOnly = false }: { expertLaps: ExpertLapInfo[]; published?: PublishedLap[]; readOnly?: boolean }) {
   const { t, fmt, locale } = useLanguage();
   const c = t.coach;
   const [expertLaps, setExpertLaps] = useState(initial);
+  const [simulator, setSimulator] = useState<string>(DEFAULT_SIMULATOR);
+  const [track, setTrack] = useState('');
+  const [car, setCar] = useState('');
+  const library = t.expertReferences.library;
+  const laps = readOnly ? [...initial, ...published].sort(byTrackAndCar) : expertLaps;
+  const simulatorLaps = laps.filter((lap) => !simulator || simulatorOf(lap) === simulator);
+  const trackLaps = simulatorLaps.filter((lap) => !track || lap.track === track);
+  const shown = trackLaps.filter((lap) => !car || lap.car === car);
+  const selectClass = 'mt-1 block w-full rounded-lg border border-border bg-card px-3 py-2 text-foreground';
   const [dragging, setDragging] = useState(false);
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -29,7 +43,7 @@ export default function ExpertLapsManager({ expertLaps: initial, readOnly = fals
   const fileInputRef = useRef<HTMLInputElement>(null);
   const busy = busyFile !== null;
 
-  const names = (lap: ExpertLapInfo) => ({ car: lap.car, track: lap.track });
+  const names = (lap: Lap) => ({ car: lap.car, track: lap.track });
 
   // Opens the replace modal and resolves with the answer
   const askReplace = (existing: ExpertLapInfo) =>
@@ -109,9 +123,9 @@ export default function ExpertLapsManager({ expertLaps: initial, readOnly = fals
     }
   };
 
-  const setTarget = async (lap: ExpertLapInfo) => {
+  const setTarget = async (lap: Lap) => {
     if (busy) return;
-    setBusyFile(lap.fileName);
+    setBusyFile(String(lap.id));
     setMessages([]);
     try {
       const res = await fetch(`/api/coach/expert-laps/${lap.id}/target`, { method: 'POST' });
@@ -185,29 +199,63 @@ export default function ExpertLapsManager({ expertLaps: initial, readOnly = fals
         </div>
       )}
 
-      {expertLaps.length > 0 ? (
+      {readOnly && (
+        <div className="grid gap-3 text-sm sm:grid-cols-3">
+          <label>{library.simulator}
+            <select className={selectClass} value={simulator} onChange={(event) => {
+              setSimulator(event.target.value);
+              setTrack('');
+              setCar('');
+            }}>
+              <option value="">{library.all}</option>
+              {SIMULATORS.filter((sim) => sim.id === DEFAULT_SIMULATOR || laps.some((lap) => simulatorOf(lap) === sim.id)).map((sim) => (
+                <option key={sim.id} value={sim.id}>{sim.displayName}</option>
+              ))}
+            </select>
+          </label>
+          <label>{c.expertLapsTrack}
+            <select className={selectClass} value={track} onChange={(event) => {
+              setTrack(event.target.value);
+              setCar('');
+            }}>
+              <option value="">{library.all}</option>
+              {[...new Set(simulatorLaps.map((lap) => lap.track))].map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+          <label>{c.expertLapsCar}
+            <select className={selectClass} value={car} onChange={(event) => setCar(event.target.value)}>
+              <option value="">{library.all}</option>
+              {[...new Set(trackLaps.map((lap) => lap.car))].sort().map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {shown.length > 0 ? (
         <div className="mt-4 overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm text-left">
             <thead className="bg-card text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">{c.expertLapsTrack}</th>
                 <th className="px-3 py-2 font-medium">{c.expertLapsCar}</th>
-                <th className="px-3 py-2 font-medium">{c.expertLapsDriver}</th>
+                {!simulator && <th className="px-3 py-2 font-medium">{library.simulator}</th>}
+                {!readOnly && <th className="px-3 py-2 font-medium">{c.expertLapsDriver}</th>}
                 <th className="px-3 py-2 font-medium">{c.expertLapsLapTime}</th>
-                <th className="px-3 py-2 font-medium">{c.expertLapsUploaded}</th>
+                {!readOnly && <th className="px-3 py-2 font-medium">{c.expertLapsUploaded}</th>}
                 <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {expertLaps.map((lap) => (
+              {shown.map((lap) => (
                 <tr key={lap.id} className="text-foreground">
                   <td className="px-3 py-2">{lap.track}</td>
                   <td className="px-3 py-2">{lap.car}</td>
-                  <td className="px-3 py-2">{lap.driver}</td>
-                  <td className="px-3 py-2 font-semibold tabular-nums">{formatLapTime(lap.lapTime)}</td>
-                  <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
+                  {!simulator && <td className="px-3 py-2">{findSimulator(simulatorOf(lap))?.displayName}</td>}
+                  {!readOnly && 'driver' in lap && <td className="px-3 py-2">{lap.driver}</td>}
+                  <td className="px-3 py-2 font-semibold tabular-nums">{'lapTimeMs' in lap ? formatMilliseconds(lap.lapTimeMs) : formatLapTime(lap.lapTime)}</td>
+                  {!readOnly && 'uploadedAt' in lap && <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
                     {new Date(lap.uploadedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
-                  </td>
+                  </td>}
                   <td className="px-3 py-2">
                     <div className="flex justify-end gap-2">
                       <button
@@ -223,7 +271,7 @@ export default function ExpertLapsManager({ expertLaps: initial, readOnly = fals
                       >
                         {c.expertLapsSetTarget}
                       </button>
-                      {!readOnly && (
+                      {!readOnly && 'fileName' in lap && (
                       <>
                       <a
                         href={`/api/coach/expert-laps/${lap.id}`}
@@ -246,7 +294,7 @@ export default function ExpertLapsManager({ expertLaps: initial, readOnly = fals
           </table>
         </div>
       ) : (
-        <p className="mt-4 text-sm text-muted-foreground">{c.expertLapsNone}</p>
+        <p className="mt-4 text-sm text-muted-foreground">{laps.length ? library.noMatches : c.expertLapsNone}</p>
       )}
 
       <ConfirmDialog

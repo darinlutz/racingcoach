@@ -2166,7 +2166,7 @@ export const es: Dictionary = {
     characters: '{n} / {max} caracteres',
     expertLapsTitle: 'Vueltas de expertos',
     expertLapsIntro: 'Vueltas de referencia de pilotos expertos, una por auto y pista. Suelta aquí CSV de vueltas de Garage 61 o RacingCoach; el auto y la pista se toman del nombre del archivo.',
-    expertLapsViewIntro: 'Vueltas de referencia de pilotos expertos, una por auto y pista. Pulsa Fijar objetivo para que una sea tu vuelta objetivo.',
+    expertLapsViewIntro: 'Vueltas de referencia de pilotos expertos. Pulsa Fijar objetivo para que una sea tu vuelta objetivo.',
     expertLapsDrop: 'Arrastra y suelta aquí CSV de vueltas',
     expertLapsSaving: 'Guardando {file}…',
     expertLapsSaved: 'Vuelta de experto para {car} en {track} guardada.',

@@ -1,5 +1,18 @@
 # 3D Virtual Circuit
 
+### Phase 6A — Road Atlanta landscape and motion
+
+Road Atlanta uses local, pre-baked assets from `public/assets/circuits/road-atlanta/v1`. The browser makes no Esri or USGS requests for this scene. Low/Medium use the 1890-pixel aerial and High/Ultra the 3780-pixel aerial. The 2048-pixel regional texture extends the view past the detailed terrain. The overview uses the photographed canopy; lower cameras add instanced, procedurally drawn trees in likely wooded areas. These locations are estimated from color, not a tree survey. Landmark shapes, signs, distances, track width and runoff remain provisional.
+
+Exported December 13, 2026 (retrieval date, not imagery capture date). Source images: Esri World Imagery, credits **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site owner's confirmed imagery license. Retain credit in the viewer; do not treat the imagery as open data. Ground: USGS 3DEP Elevation ImageServer, public USGS elevation data. The 540 × 580 raster samples at 0.00005° (roughly 5 m); that is the export spacing, not an accuracy claim. The road still uses iRacing Track Data. The engine subtracts the median difference at road samples from DEM heights and blends into the protected road corridor. Missing ground data or absent track elevations fall back to procedural terrain.
+
+Rebuild with `node scripts/bake-circuit-landscape.mjs road-atlanta-full venue.jpg ground.tif region.jpg` using matching north-up EPSG:4326 exports:
+
+- `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export`: JPEG, bbox `-83.828,34.129,-83.801,34.158`, size `3780,4060`; region bbox `-83.8845,34.0735,-83.7445,34.2135`, size `2048,2048`.
+- `https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage`: venue bbox, `540,580`, TIFF F32, bilinear, `adjustAspectRatio=false`. Use `bboxSR=4326`, `imageSR=4326`, `f=image` for all exports. The binary is row-major north to south, little-endian unsigned 16-bit, decimeters in the low 15 bits, estimated woodland in the high bit.
+
+Live positions retain velocity through corrections with a critically damped filter over wrapped lap distance. Prediction remains capped at two seconds. Demo timing integrates actual segment distances and acceleration. Moving cameras damp their offsets relative to the car. Rendering reduces pixel ratio after sustained low frame rates and recovers within the quality preset's cap.
+
 ### Phase 5 — TV Director preview
 
 In Live Racing → 3D Virtual Circuit choose **TV Director**. Leave the driver unpinned for automatic coverage. The director samples existing positions four times a second. A pin takes priority over the listener’s focused driver during commentary playback; it does not infer names from speech. Otherwise the director rotates shots every eight seconds, responds to lead changes after a three-second minimum and frames close pairs within 55 m in the same session. Without lap counts, proximity alone cannot distinguish lapped traffic. Diagnostics hide the standings and driver graphics.
@@ -9,8 +22,7 @@ Rubber shading, mowing stripes and vegetation are procedural, not surveyed. Medi
 **Instant replay** stores up to eight seconds of displayed car positions in browser memory at roughly 10 Hz, not video, commentary or raw telemetry. Once buffered, select a driver or use the current subject. Playback runs at half speed through aerial, chase and rising front-quarter shots while the source continues. End replay to return early. The replay uses the current car models and roster; leaving the tab discards history. This does not change the separate TV feed, archive sessions or control OBS.
 
 The Live Racing page's **3D Virtual Circuit** tab: a circuit rendered on the viewer's own graphics card from Track Data,
-with the live field (or a labelled simulated demo) driving round it. No satellite imagery is used, downloaded or baked
-in. Phase 1 of the Virtual Motorsport Broadcast Engine; Phases 2-7 below are plans only.
+with the live field (or a labelled simulated demo) driving round it.
 
 ## Where it is
 
@@ -78,13 +90,13 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
 | Road width (12 m) | FIA minimum; iRacing gives no edges | Provisional |
 | Curbs, runoff, barriers, marshal posts | Proposed from the line's curvature | Provisional |
 | Pit lane, pit building, grandstands, bridge, gantry | Placed approximately from public knowledge of the venue | Provisional |
-| Terrain beyond the road | Carried out from the road's altitudes, plus decorative undulation | Decorative |
+| Terrain beyond the road | USGS 3DEP blended near road, procedural fallback | Approximate |
 | Trees, billboards, tents | Procedural | Decorative |
 | Sun position | Time of day, not date or location | Decorative |
-| Textures | Drawn in code (`proceduralTextures.ts`) | Own work |
+| Textures | Esri World Imagery and original procedural materials | Licensed / own work |
 | Car models | The 3D Car Models system (licence and credit per model, shown there) | Per model |
 
-No Esri (or other) imagery is used. Every object and source in a config carries `provenance`, and the Diagnostics panel
+Every object and source in a config carries `provenance`, and the Diagnostics panel
 shows the track data, elevation and terrain sources.
 
 ## Phase 2: environment
@@ -130,7 +142,6 @@ downloaded for this increment. Record layer, source, date, licensing and applica
 
 ## Future work
 
-Higher-resolution terrain can use USGS 3DEP or another openly licensed DEM with provenance recorded.
 4. **AI Track Builder expansion**: onboard unregistered layouts and propose a config from geographic sources (OpenStreetMap ODbL for
    buildings and roads, with attribution); output is a draft only, validated by `validate.ts` and approved by a person.
 5. **Broadcast integration**: the Broadcast Director cuts between virtual cameras; the TV gets the 3D view; the

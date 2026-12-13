@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 const PATCH_FIELDS = [
-  'expertDriverName', 'carId', 'simulator', 'lapTimeMs', 'sourceUrl', 'conditions', 'visibility', 'permissionNotes', 'redistribution', 'notes', 'isArchived', 'isPreferred',
+  'expertDriverName', 'carId', 'simulator', 'lapTimeMs', 'sourceUrl', 'conditions', 'visibility', 'permissionNotes', 'redistribution', 'notes', 'isArchived', 'isPreferred', 'isPublic',
 ] as const;
 
 export async function PATCH(request: Request, { params }: Params) {

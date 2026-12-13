@@ -11,6 +11,7 @@ import { buildTrackLine, poseAt, sideSign, type TrackLine, type TrackSample, typ
 import { buildStrip, buildWall, mergeMeshes, resolveSide, roadHeight, triangleCount, type HeightFn, type MeshData } from './meshes.ts';
 import { mulberry32 } from './proceduralTextures.ts';
 import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
+import { projectLandscape, type Landscape } from './landscape.ts';
 import type {
   BarrierDef,
   BarrierKind,
@@ -112,7 +113,7 @@ const wrap = (pct: number) => ((pct % 1) + 1) % 1;
 const edgeOf = (sample: TrackSample) => sample.width / 2;
 const withinRange = (pct: number, from: number, to: number) => wrap(pct - from) <= wrap(to - from);
 
-export type OutlineInput = { points: LatLon[]; alts?: number[] | null };
+export type OutlineInput = { points: LatLon[]; alts?: number[] | null; landscape?: Landscape | null };
 
 export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput, quality: GraphicsQuality, now: () => number = () => 0): CircuitBuild | null {
   const started = now();
@@ -127,7 +128,8 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   if (!line) return null;
   const corners = findCorners(line);
   const index = trackIndex(line);
-  const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index);
+  const landscape = outline.landscape?.id === config.id && outline.alts?.length === outline.points.length ? projectLandscape(line, outline.landscape) : null;
+  const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index, 7, landscape);
   const drape = (lift: number): HeightFn => (x, y) => terrain.heightAt(x, y) + lift;
 
   // The road and its painted lines
@@ -329,7 +331,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     provenance: {
       geometry: 'measured',
       elevation: line.hasAltitudes ? 'measured' : 'none',
-      terrain: config.terrain.mode,
+      terrain: landscape ? 'USGS 3DEP' : config.terrain.mode,
       curbs: explicitCurbs && curbs.every((c) => c.provenance === 'measured') ? 'measured' : 'provisional',
       runoff: config.runoff !== 'auto' && runoff.every((r) => r.provenance === 'measured') ? 'measured' : 'provisional',
       objects: objects.every((o) => o.provenance === 'measured') && objects.length > 0 ? 'measured' : 'provisional',
@@ -444,6 +446,8 @@ function scatterTrees(
   const rng = mulberry32(v.seed);
   const patch = patchNoise(v.seed + 1);
   const trees: Tree[] = [];
+  const select = mulberry32(v.seed + 2);
+  let candidates = 0;
   const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
   const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
   const objectBoxes = objects.map((o) => ({ o, r: Math.hypot(o.size[0], o.size[1]) / 2 + 6 }));
@@ -452,9 +456,10 @@ function scatterTrees(
       const px = x + (rng() - 0.5) * spacing;
       const py = y + (rng() - 0.5) * spacing;
       const keep = rng();
-      if (patch(px, py) < 1 - v.cover) continue;
+      if (terrain.landscape ? !terrain.landscape.wooded(px, py) || keep > v.cover : patch(px, py) < 1 - v.cover) continue;
       if (keep > 0.92) continue;
-      const near = index.nearest(px, py, 400);
+      const near = index.nearest(px, py, 240);
+      if (terrain.landscape && keep > v.cover * Math.max(0.045, 1 - (near?.distance ?? 240) / 240)) continue;
       if (near) {
         const sample = line.samples[near.index];
         const beyond = near.distance - sample.width / 2;
@@ -464,15 +469,17 @@ function scatterTrees(
       if (objectBoxes.some(({ o, r }) => Math.hypot(o.position[0] - px, o.position[1] - py) < r)) continue;
       const pine = rng() < 0.62;
       const height = pine ? 14 + rng() * 12 : 9 + rng() * 9;
-      trees.push({
+      candidates++;
+      const slot = candidates <= q.maxTrees ? candidates - 1 : Math.floor(select() * candidates);
+      if (slot >= q.maxTrees) continue;
+      trees[slot] = {
         position: [px, py, terrain.heightAt(px, py) - 0.2],
         height,
         radius: pine ? height * (0.18 + rng() * 0.06) : height * (0.32 + rng() * 0.1),
         kind: pine ? 'pine' : 'broadleaf',
         tint: rng(),
         yaw: rng() * Math.PI * 2,
-      });
-      if (trees.length >= q.maxTrees) return trees;
+      };
     }
   }
   return trees;

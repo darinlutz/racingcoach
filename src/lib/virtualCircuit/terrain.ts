@@ -9,6 +9,7 @@ import type { TrackLine } from './centerline.ts';
 import type { MeshData } from './meshes.ts';
 import { mulberry32 } from './proceduralTextures.ts';
 import type { TerrainDef } from './types.ts';
+import type { ProjectedLandscape } from './landscape.ts';
 
 // Nearest track sample to a point, quickly: samples bucketed on a grid
 export type TrackIndex = {
@@ -70,6 +71,7 @@ export function trackIndex(line: TrackLine): TrackIndex {
 }
 
 export type TerrainField = {
+  landscape?: ProjectedLandscape | null;
   minX: number;
   minY: number;
   cell: number;
@@ -111,7 +113,7 @@ function undulation(seed: number): (x: number, y: number) => number {
     waves.reduce((sum, w) => sum + w.weight * Math.sin(((x * Math.cos(w.angle) + y * Math.sin(w.angle)) / w.wavelength) * Math.PI * 2 + w.phase), 0) / total;
 }
 
-export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: number, index = trackIndex(line), seed = 7): TerrainField {
+export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: number, index = trackIndex(line), seed = 7, landscape?: ProjectedLandscape | null): TerrainField {
   const margin = Math.max(50, terrain.margin);
   const minX = Math.floor((line.bounds.minX - margin) / cell) * cell;
   const minY = Math.floor((line.bounds.minY - margin) / cell) * cell;
@@ -155,14 +157,14 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
     const at = (cc: number, rr: number) => grid[rr * coarseCols + cc];
     return (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - ty) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * ty;
   };
-  const outward = (x: number, y: number) => bilinear(coarse, x, y);
+  const outward = landscape?.heightAt ?? ((x: number, y: number) => bilinear(coarse, x, y));
   // The exact search only where the road shapes the land; further out the coarse distance is plenty
   const searchTo = SHOULDER + BLEND + 40 + cell;
   // Samples each way a corridor vertex takes the lowest road height over, so the land between grid points (straight
   // lines) never rises through a road that dips between them
   const sampleStep = line.length / line.samples.length;
   const reach = Math.max(1, Math.ceil(cell / sampleStep));
-  const decorate = terrain.mode === 'decorated' && terrain.undulation > 0 ? undulation(seed) : null;
+  const decorate = !landscape && terrain.mode === 'decorated' && terrain.undulation > 0 ? undulation(seed) : null;
 
   const heights = new Float32Array(cols * rows);
   const roadDistance = new Float32Array(cols * rows);
@@ -192,7 +194,7 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
         }
       }
       const roadLevel = lowest - UNDER_ROAD;
-      const t = smoothstep(SHOULDER, SHOULDER + BLEND, beyond);
+      const t = smoothstep(SHOULDER, landscape ? Math.max(28, cell * 3) : SHOULDER + BLEND, beyond);
       let h = roadLevel + (outward(x, y) - roadLevel) * t;
       if (decorate) h += decorate(x, y) * terrain.undulation * smoothstep(SHOULDER + 30, SHOULDER + 320, beyond);
       heights[i] = h;
@@ -212,7 +214,7 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
     const h11 = heights[(r + 1) * cols + c + 1];
     return tx >= ty ? h00 + (h10 - h00) * tx + (h11 - h10) * ty : h00 + (h11 - h01) * tx + (h01 - h00) * ty;
   };
-  return { minX, minY, cell, cols, rows, heights, roadDistance, heightAt };
+  return { minX, minY, cell, cols, rows, heights, roadDistance, heightAt, landscape };
 }
 
 // The grid as a mesh, texture coordinates in meters / repeat, and a gentle color variation so the grass doesn't

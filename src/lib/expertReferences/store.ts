@@ -625,6 +625,7 @@ type ReferenceRow = {
   notes: string | null;
   is_preferred: boolean;
   is_archived: boolean;
+  is_public: boolean;
   imported_at: Date;
   updated_at: Date;
   fields: ReferenceConditions | null;
@@ -693,6 +694,7 @@ function referenceView(r: ReferenceRow, viewer: Viewer) {
     notes: r.notes,
     isPreferred: r.is_preferred,
     isArchived: r.is_archived,
+    isPublic: r.is_public,
     importedAt: r.imported_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
     conditions: r.fields ?? {},
@@ -706,6 +708,34 @@ function referenceView(r: ReferenceRow, viewer: Viewer) {
   };
 }
 export type ReferenceView = ReturnType<typeof referenceView>;
+
+const PUBLIC_LAP = `r.is_public AND NOT r.is_archived AND r.redistribution = 'authorized'
+  AND r.csv_key IS NOT NULL AND r.validation_status <> 'invalid'`;
+
+export type PublishedLap = { id: string; simulator: string; car: string; track: string; lapTimeMs: number | null };
+
+export async function listPublishedLaps() {
+  await ensureExpertReferenceSchema();
+  return query<PublishedLap>(`SELECT r.id, r.simulator, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs"
+    FROM racingcoach."ExpertReferenceLaps" r WHERE ${PUBLIC_LAP} ORDER BY r.lap_time_ms, r.id`);
+}
+
+export async function setPublishedLapAsTarget(userId: number, id: string) {
+  await ensureExpertReferenceSchema();
+  const [row] = await query<Omit<PublishedLap, 'simulator'> & { csv_key: string; storage_bucket: string; fields: ReferenceConditions | null }>(
+    `SELECT r.id, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs", r.csv_key, r.storage_bucket, c.fields
+     FROM racingcoach."ExpertReferenceLaps" r LEFT JOIN racingcoach."ExpertReferenceConditions" c ON c.reference_id = r.id
+     WHERE r.id = $1 AND ${PUBLIC_LAP}`, [id]
+  );
+  if (!row) return null;
+  const store = referenceStore();
+  if (!store || store.bucket !== row.storage_bucket) throw new ReferenceError('storageNotConfigured', 'Reference storage unavailable');
+  const csv = await readObject(store, 'csv', row.csv_key);
+  if (!csv) return null;
+  const lapSeconds = row.lapTimeMs ? row.lapTimeMs / 1000 : (csv.split('\n').length - 2) / 60;
+  const fileName = referenceLapFileName({ driver: 'Expert', car: row.car, track: row.track, lapSeconds, id });
+  return setTargetLap(userId, fileName, csv, weatherFromReferenceConditions(row.fields));
+}
 
 export async function listReferences(viewer: Viewer): Promise<ReferenceView[]> {
   requireAdmin(viewer);
@@ -801,6 +831,7 @@ export type ReferencePatch = {
   redistribution?: 'notAuthorized' | 'authorized' | 'unknown';
   notes?: string | null;
   isArchived?: boolean;
+  isPublic?: boolean;
   isPreferred?: boolean;
 };
 
@@ -854,6 +885,14 @@ export async function updateReference(viewer: Viewer, id: string, patch: Referen
   if (patch.permissionNotes !== undefined) set('permission_notes', cleanText(patch.permissionNotes, 2000));
   if (patch.redistribution !== undefined) set('redistribution', ['authorized', 'unknown'].includes(patch.redistribution) ? patch.redistribution : 'notAuthorized');
   if (patch.notes !== undefined) set('notes', cleanText(patch.notes, 4000));
+  if (patch.isPublic !== undefined && typeof patch.isPublic !== 'boolean') throw new ReferenceError('invalidInput', 'Invalid publication status');
+  const authorized = (patch.redistribution ?? row.redistribution) === 'authorized';
+  if (patch.isPublic && (!authorized || row.is_archived || patch.isArchived || !row.has_csv || row.validation_status === 'invalid')) {
+    throw new ReferenceError('invalidInput', 'Only authorized, active full laps can be published');
+  }
+  if (patch.isPublic !== undefined || patch.isArchived || (patch.redistribution !== undefined && !authorized)) {
+    set('is_public', patch.isPublic === true);
+  }
   if (patch.isArchived !== undefined) {
     set('is_archived', !!patch.isArchived);
     if (patch.isArchived) set('is_preferred', false);
@@ -937,6 +976,7 @@ export async function revalidateReference(viewer: Viewer, id: string): Promise<R
   await transaction(async (client) => {
     await client.query(
       `UPDATE racingcoach."ExpertReferenceLaps" SET validation_status = $3, validation = $4, validated_at = now(), decoder_version = $5,
+         is_public = is_public AND $7::text IS NOT NULL AND $3 <> 'invalid',
          provenance = $6, csv_key = $7, available_channels = $8, missing_channels = $9, channel_count = $10, position_source = $11,
          line_thumbnail = $12, summary = $13, full_lap = $14, track_length_m = $15, lap_distance_m = $16, spatial_resolution_m = $17,
          lap_time_ms = CASE WHEN lap_time_source = 'manual' THEN lap_time_ms ELSE $18 END,

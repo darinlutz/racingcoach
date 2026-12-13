@@ -2140,7 +2140,7 @@ export const fr: Dictionary = {
     characters: '{n} / {max} caractères',
     expertLapsTitle: 'Tours d’experts',
     expertLapsIntro: 'Des tours de référence de pilotes experts, un par voiture et par circuit. Dépose ici des CSV de tours Garage 61 ou RacingCoach ; la voiture et le circuit viennent du nom du fichier.',
-    expertLapsViewIntro: 'Des tours de référence de pilotes experts, un par voiture et par circuit. Clique sur Définir la cible pour en faire ton Tour Cible.',
+    expertLapsViewIntro: 'Des tours de référence de pilotes experts. Clique sur Définir la cible pour en faire ton Tour Cible.',
     expertLapsDrop: 'Glisse-dépose des CSV de tours ici',
     expertLapsSaving: 'Enregistrement de {file}…',
     expertLapsSaved: 'Tour d’expert pour {car} à {track} enregistré.',

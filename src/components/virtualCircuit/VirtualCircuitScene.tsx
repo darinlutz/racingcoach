@@ -184,7 +184,7 @@ function SceneContent({
       />
       <Lighting sun={sun} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
       <SkyDome sun={sun} haze={haze} />
-      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', haze ? 120 : 1800, haze ? 3200 : 9000]} />
+      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', haze ? 120 : 450, haze ? 3200 : 7500]} />
       {/* Reflections for the cars' paint: a few soft lights rendered once, no image files (and no Drei presets) */}
       <Environment resolution={64} frames={1}>
         <Lightformer form="rect" intensity={1.2} position={[0, 8, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} />
@@ -195,7 +195,9 @@ function SceneContent({
         <GroundBeyond build={build} material={materials.terrain} />
         <TrackMeshes build={build} materials={materials} shadows={q.shadows} />
         {environment && <EnvironmentObjects objects={build.objects} quality={quality} />}
-        {environment && <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />}
+        {environment && <group visible={camera !== 'overview' || !build.terrain.landscape}>
+          <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
+        </group>}
         <VirtualCars
           cars={cars}
           positionsRef={positionsRef}
@@ -207,7 +209,7 @@ function SceneContent({
         />
       </group>
       {camera === 'orbit' && <OrbitControlsFollow pose={pose} positionsRef={positionsRef} followedRef={followedRef} resetToken={resetToken} />}
-      <StatsProbe onStats={onStats} positionsRef={positionsRef} cameraLabel={camera} />
+      <StatsProbe onStats={onStats} positionsRef={positionsRef} cameraLabel={camera} maxDpr={q.maxDpr} />
     </>
   );
 }
@@ -261,6 +263,7 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
     });
     const skirt = new THREE.BufferGeometry();
     skirt.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    skirt.setAttribute('landUV', new THREE.BufferAttribute(new Float32Array(n * 2 * 4).fill(0).map((_, index) => index % 4 === 2 ? 20 : 0), 4));
     skirt.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     skirt.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     skirt.setIndex(indices);
@@ -270,6 +273,7 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
     const groundColors = new Float32Array(ground.attributes.position.count * 3);
     for (let i = 0; i < groundColors.length; i += 3) groundColors.set(tint, i);
     ground.setAttribute('color', new THREE.BufferAttribute(groundColors, 3));
+    ground.setAttribute('landUV', new THREE.BufferAttribute(new Float32Array(ground.attributes.position.count * 4).map((_, index) => index % 4 === 2 ? 20 : 0), 4));
     const uv = ground.attributes.uv as THREE.BufferAttribute;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6000, uv.getY(i) * 6000);
     return { ground, skirt, z: low };
@@ -316,6 +320,7 @@ function Motion({
   onLeader: (id: string | null) => void;
 }) {
   const livePcts = useRef(new Map<string, number>());
+  const velocities = useRef(new Map<string, number>());
   const lastLeader = useRef<string | null>(null);
   useFrame((_, delta) => {
     const map = positionsRef.current;
@@ -341,7 +346,7 @@ function Motion({
       }
     } else {
       const cars = liveCarsRef.current;
-      stepLivePositions(livePcts.current, cars, performance.now(), dt, build.line.length);
+      stepLivePositions(livePcts.current, cars, performance.now(), delta, build.line.length, velocities.current);
       map.clear();
       for (const car of cars) {
         const pct = livePcts.current.get(car.id);
@@ -393,6 +398,7 @@ function CameraRig({
 }) {
   const programme = useRef<Programme | null>(null);
   const previousSubject = useRef<string | undefined>(undefined);
+  const previousAnchor = useRef<Vec3 | null>(null);
   const nextUpdate = useRef(0);
   const rigRef = useRef<{ eye: Vec3 | null; target: Vec3; fov: number; kind: CameraKind | null; since: number; fixedId: string | null; reset: number; seconds: number }>({
     eye: null,
@@ -431,7 +437,18 @@ function CameraRig({
     const id = followedRef.current;
     const at = id ? positionsRef.current.get(id) : undefined;
     const carPose = pose(at?.pct ?? 0);
-    const snap = replaying || s.eye === null || s.reset !== resetToken || kind === 'onboard' || (!!active && (s.kind !== kind || active.subject.id !== previousSubject.current));
+    const anchor = previousAnchor.current;
+    previousAnchor.current = carPose.position;
+    const tracking = kind === 'chase' || kind === 'helicopter' || kind === 'cinematic';
+    const jump = tracking && anchor && Math.hypot(carPose.position[0] - anchor[0], carPose.position[1] - anchor[1]) > 90;
+    const snap = replaying || jump || s.eye === null || s.reset !== resetToken || kind === 'onboard' || (!!active && (s.kind !== kind || active.subject.id !== previousSubject.current));
+    if (!snap && tracking && s.kind === kind && anchor && s.eye) {
+      for (let axis = 0; axis < 3; axis++) {
+        const change = carPose.position[axis] - anchor[axis];
+        s.eye[axis] += change;
+        s.target[axis] += change;
+      }
+    }
     previousSubject.current = active?.subject.id;
     s.reset = resetToken;
     if (s.kind !== kind) {
@@ -493,18 +510,17 @@ function CameraRig({
     }
     if (!shot) shot = chaseShot(carPose);
     // A change of kind glides for about two seconds; within a kind each eases at its own pace
-    const gliding = s.seconds - s.since < 2.2;
-    const eyeRate = gliding ? 2.2 : kind === 'chase' ? 9 : kind === 'overview' ? 1.2 : 3.5;
-    const targetRate = gliding ? 2.8 : kind === 'chase' ? 14 : 6;
+    const transition = Math.min(1, (s.seconds - s.since) / 1.6);
+    const eyeRate = 2.2 + transition * (kind === 'chase' ? 8 : kind === 'overview' ? -1 : 1.3);
+    const targetRate = 2.8 + transition * (kind === 'chase' ? 11 : 3.2);
     if (snap || cut || !s.eye) {
       s.eye = shot.eye;
-      if (snap || !s.eye) s.target = shot.target;
       s.fov = shot.fov;
     } else {
       s.eye = follow(s.eye, shot.eye, eyeRate, dt);
       s.fov = followScalar(s.fov, shot.fov, 3, dt);
     }
-    s.target = snap ? shot.target : follow(s.target, shot.target, targetRate, dt);
+    s.target = snap || cut ? shot.target : follow(s.target, shot.target, targetRate, dt);
     targetRef.current = s.target;
     const [ex, ey, ez] = toThree(s.eye);
     const [tx, ty, tz] = toThree(s.target);
@@ -613,19 +629,35 @@ function Lighting({ sun, shadows, shadowMapSize, targetRef }: { sun: ReturnType<
 }
 
 // What the diagnostics panel shows, measured over half a second: frames per second, the renderer's own counts
-function StatsProbe({ onStats, positionsRef, cameraLabel }: { onStats: (s: SceneStats) => void; positionsRef: React.RefObject<Map<string, CarPosition>>; cameraLabel: string }) {
-  const acc = useRef({ frames: 0, since: 0, worst: 0 });
+function StatsProbe({ onStats, positionsRef, cameraLabel, maxDpr }: { onStats: (s: SceneStats) => void; positionsRef: React.RefObject<Map<string, CarPosition>>; cameraLabel: string; maxDpr: number }) {
+  const acc = useRef({ frames: 0, since: 0, slow: 0, fast: 0 });
   useFrame((state, delta) => {
     const gl = state.gl;
     const a = acc.current;
     if (a.since === 0) a.since = performance.now();
     a.frames++;
-    a.worst = Math.max(a.worst, delta);
+    if (delta > 1) {
+      a.since = performance.now();
+      a.frames = a.slow = a.fast = 0;
+      return;
+    }
     const now = performance.now();
     if (now - a.since < 500) return;
     const seconds = (now - a.since) / 1000;
+    const fps = a.frames / seconds;
+    a.slow = fps < 40 ? a.slow + 1 : 0;
+    a.fast = fps > 57 ? a.fast + 1 : 0;
+    const current = gl.getPixelRatio();
+    const limit = Math.min(window.devicePixelRatio, maxDpr);
+    if (a.slow >= 4 && current > 1) {
+      state.setDpr(Math.max(1, current - 0.25));
+      a.slow = 0;
+    } else if (a.fast >= 12 && current < limit) {
+      state.setDpr(Math.min(limit, current + 0.25));
+      a.fast = 0;
+    }
     onStats({
-      fps: a.frames / seconds,
+      fps,
       frameMs: (seconds * 1000) / a.frames,
       triangles: gl.info.render.triangles,
       drawCalls: gl.info.render.calls,
@@ -637,7 +669,6 @@ function StatsProbe({ onStats, positionsRef, cameraLabel }: { onStats: (s: Scene
       carsOnTrack: positionsRef.current.size,
     });
     a.frames = 0;
-    a.worst = 0;
     a.since = now;
   });
   return null;

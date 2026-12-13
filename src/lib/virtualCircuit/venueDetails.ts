@@ -16,7 +16,25 @@ export function venueDetails({ asset, size }: Pick<PlacedObject, 'asset' | 'size
   function box(at: Vec3, size: Vec3, color: string) {
     parts.push({ at, size, color });
   }
-  if (asset === 'grandstand') {
+  if (asset === 'controlTower') {
+    for (const side of [-1, 1]) {
+      for (let floor = 1; floor <= 4; floor++) {
+        const top = floor * height * 0.16;
+        box([0, side * depth * 0.353, top], [length * 0.64, 0.14, height * 0.077], '#25394c');
+        box([0, side * depth * 0.36, top - height * 0.04], [length * 0.68, 0.4, 0.13], steel);
+        for (let post = -2; post <= 2; post++) box([post * length * 0.11, side * depth * 0.36, top], [0.08, 0.1, height * 0.08], steel);
+      }
+      box([0, side * front, height * 0.75], [length + 0.4, 0.3, 0.36], fascia);
+      for (let post = -4; post <= 4; post++) box([post * length / 8, side * front, height * 0.85], [0.12, 0.15, height * 0.2], steel);
+    }
+    if (fine) box([0, 0, height + 1.8], [0.15, 0.15, 5], steel);
+  } else if (asset === 'bridge') {
+    for (const side of [-1, 1]) {
+      box([side * length * 0.5, 0, height - 1.25], [0.32, depth + 5, 2.5], '#143d72');
+      box([side * length * 0.5, 0, height - 2.52], [0.4, depth + 5, 0.15], '#fbc632');
+      for (let post = -6; post <= 6; post++) box([side * length * 0.5, post * (depth + 5) / 12, height + 1.15], [0.21, 0.17, 1.4], '#465765');
+    }
+  } else if (asset === 'grandstand') {
     const sections = Math.max(2, Math.round(length / 14));
     const tread = depth * 0.75 / 8;
     const rise = height * 0.7 / 8;

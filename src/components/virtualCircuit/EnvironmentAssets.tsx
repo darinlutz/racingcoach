@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { PlacedObject, Tree } from '@/lib/virtualCircuit/generate';
 import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
 import { venueDetails } from '@/lib/virtualCircuit/venueDetails';
+import { mulberry32 } from '@/lib/virtualCircuit/proceduralTextures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // The 3D Virtual Circuit's built-in environment assets (docs/virtual-circuit.md): generic grandstands, pit building,
 // garages, race control, marshal posts, the bridge, the start gantry, billboards, floodlights and paddock tents, built
@@ -168,7 +170,29 @@ function MarshalPost({ size: [l, d, h], m }: { size: [number, number, number]; m
 }
 
 // Across the road: local y is across, x along it
-function Bridge({ size: [l, span, h], m }: { size: [number, number, number]; m: Mats }) {
+function SignFace({ label, fallback, marker = false }: { label?: string; fallback: THREE.Material; marker?: boolean }) {
+  const graphic = useMemo(() => {
+    if (!label) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = marker ? 384 : 1024;
+    canvas.height = 160;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = marker ? '#f3f4e9' : '#143d72';
+    context.fillRect(0, 0, canvas.width, 160);
+    context.fillStyle = marker ? '#121621' : '#ffffff';
+    context.font = 'italic 900 112px sans-serif';
+    context.textAlign = 'center';
+    context.fillText(label, canvas.width / 2, 120, canvas.width * 0.9);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return texture;
+  }, [label, marker]);
+  useEffect(() => () => graphic?.dispose(), [graphic]);
+  return graphic ? <meshStandardMaterial map={graphic} /> : <primitive object={fallback} attach="material" />;
+}
+
+function Bridge({ size: [l, span, h], m, label }: { size: [number, number, number]; m: Mats; label?: string }) {
   return (
     <group>
       <Box size={[l, span + 6, 1]} at={[0, 0, h]} mat={m.concrete} />
@@ -176,10 +200,12 @@ function Bridge({ size: [l, span, h], m }: { size: [number, number, number]; m: 
       <Box size={[0.2, span + 6, 1.2]} at={[-l / 2 + 0.1, 0, h + 1.1]} mat={m.steel} />
       <Box size={[l * 0.9, 2, h]} at={[0, span / 2 + 2, h / 2]} mat={m.darkConcrete} />
       <Box size={[l * 0.9, 2, h]} at={[0, -span / 2 - 2, h / 2]} mat={m.darkConcrete} />
-      <mesh position={[l / 2 + 0.25, 0, h - 1.3]} rotation={[Math.PI / 2, Math.PI / 2, 0]} material={m.banner}>
+      <mesh position={[l / 2 + 0.25, 0, h - 1.3]} rotation={[Math.PI / 2, Math.PI / 2, 0]}>
+        <SignFace label={label} fallback={m.banner} />
         <planeGeometry args={[Math.min(span, 18), 2.4]} />
       </mesh>
-      <mesh position={[-l / 2 - 0.25, 0, h - 1.3]} rotation={[Math.PI / 2, -Math.PI / 2, 0]} material={m.banner}>
+      <mesh position={[-l / 2 - 0.25, 0, h - 1.3]} rotation={[Math.PI / 2, -Math.PI / 2, 0]}>
+        <SignFace label={label} fallback={m.banner} />
         <planeGeometry args={[Math.min(span, 18), 2.4]} />
       </mesh>
     </group>
@@ -201,13 +227,14 @@ function Gantry({ size: [, span, h], m }: { size: [number, number, number]; m: M
   );
 }
 
-function Billboard({ size: [l, , h], m }: { size: [number, number, number]; m: Mats }) {
+function Billboard({ size: [l, , h], m, label }: { size: [number, number, number]; m: Mats; label?: string }) {
   return (
     <group>
       <Box size={[0.2, 0.2, h]} at={[-l / 3, 0, h / 2]} mat={m.steel} shadow={false} />
       <Box size={[0.2, 0.2, h]} at={[l / 3, 0, h / 2]} mat={m.steel} shadow={false} />
       <Box size={[l + 0.14, 0.16, h * 0.55 + 0.14]} at={[0, 0, h * 0.7]} mat={m.roof} />
-      <mesh position={[0, 0.12, h * 0.7]} rotation={FACE_ROAD} material={m.banner} castShadow>
+      <mesh position={[0, 0.12, h * 0.7]} rotation={FACE_ROAD} castShadow>
+        <SignFace marker label={label} fallback={m.banner} />
         <planeGeometry args={[l, h * 0.55]} />
       </mesh>
     </group>
@@ -271,8 +298,8 @@ export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject
         const Asset = ASSETS[o.asset];
         return (
           <group key={o.id} position={o.position} rotation={[0, 0, o.yaw]}>
-            <Asset size={o.size} m={o.asset === 'billboard' ? { ...mats, banner: [mats.banner, mats.redBoard, mats.blueBoard][index % 3] } : mats} />
-            {quality !== 'low' && ['grandstand', 'pitBuilding', 'garageRow'].includes(o.asset) && (
+            <Asset size={o.size} label={o.label} m={o.asset === 'billboard' ? { ...mats, banner: [mats.banner, mats.redBoard, mats.blueBoard][index % 3] } : mats} />
+            {quality !== 'low' && ['grandstand', 'pitBuilding', 'garageRow', 'controlTower', 'bridge'].includes(o.asset) && (
               <VenueDetails object={o} quality={quality} />
             )}
           </group>
@@ -282,25 +309,57 @@ export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject
   );
 }
 
-// Trees: two instanced meshes per kind (trunk and foliage), tinted per tree
+function canopy(pine: boolean) {
+  const random = mulberry32(pine ? 332 : 509);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 768;
+  const context = canvas.getContext('2d')!;
+  context.strokeStyle = '#746858';
+  context.lineWidth = 5;
+  context.fillStyle = '#746858';
+  context.fillRect(251, 72, 10, 696);
+  for (let branch = 0; branch < 115; branch++) {
+    const level = random();
+    const top = 64 + level * 610;
+    const span = pine ? 16 + 178 * level : 172 * Math.sqrt(1 - (2 * level - 1) ** 2);
+    const end = 256 + span * (0.2 + random() * 0.8) * (branch % 2 ? 1 : -1);
+    context.beginPath();
+    context.moveTo(256, top + (pine ? 35 : 100));
+    context.lineTo(end, top);
+    context.stroke();
+    for (let cluster = 0; cluster < 12; cluster++) {
+      const along = random();
+      const center = 256 + (end - 256) * along + random() * 34 - 17;
+      const elevation = top + (1 - along) * (pine ? -34 : 62) + random() * 47 - 24;
+      const tone = 98 + random() * 94 + (1 - level) * 34;
+      for (let leaf = 0; leaf < 65; leaf++) {
+        const angle = random() * Math.PI * 2;
+        const radius = Math.sqrt(random());
+        const horizontal = Math.cos(angle) * radius * (pine ? 29 : 39);
+        const vertical = Math.sin(angle) * radius * (pine ? 16 : 36);
+        const light = Math.round(tone + random() * 48 - vertical * 1.5);
+        context.fillStyle = `rgb(${light},${light},${light})`;
+        context.fillRect(center + horizontal, elevation + vertical, 3 + random() * 7, 3 + random() * 6);
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
   const parts = useMemo(() => {
     const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-    const profile = [[0, 0], [1, 0.03], [0.5, 0.39], [0.82, 0.31], [0.35, 0.65], [0.58, 0.57], [0, 1]];
-    const pine = new THREE.LatheGeometry(profile.map(([radius, height]) => new THREE.Vector2(radius, height)), 7).rotateX(Math.PI / 2);
-    const broad = new THREE.IcosahedronGeometry(1, 1);
-    const crown = broad.getAttribute('position');
-    for (let index = 0; index < crown.count; index++) {
-      const point = new THREE.Vector3().fromBufferAttribute(crown, index);
-      const variation = Math.sin(point.x * 9 + point.z * 3) * Math.cos(point.y * 6);
-      point.multiplyScalar(0.92 + 0.16 * variation);
-      crown.setXYZ(index, point.x, point.y * 0.91, point.z);
-    }
-    broad.computeVertexNormals();
+    const panels = [0, 1, 2].map(index => new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0).rotateX(Math.PI / 2).rotateZ(index * Math.PI / 3));
+    const pine = mergeGeometries(panels);
+    panels.forEach(panel => panel.dispose());
+    const evergreen = canopy(true);
+    const deciduous = canopy(false);
     const bark = new THREE.MeshStandardMaterial({ color: '#4a3526', roughness: 1 });
-    const needles = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true });
-    const leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true });
-    return { trunk, pine, broad, bark, needles, leaves };
+    const foliage = (map: THREE.Texture) => new THREE.MeshLambertMaterial({ map, alphaTest: 0.38, side: THREE.DoubleSide, emissive: '#364520', emissiveMap: map });
+    return { trunk, pine, evergreen, deciduous, bark, needles: foliage(evergreen), leaves: foliage(deciduous) };
   }, []);
   useEffect(
     () => () => {
@@ -308,24 +367,25 @@ export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
     },
     [parts]
   );
-  const pines = trees.filter((t) => t.kind === 'pine');
-  const broads = trees.filter((t) => t.kind === 'broadleaf');
+  const pines = useMemo(() => trees.filter(tree => tree.kind === 'pine'), [trees]);
+  const broads = useMemo(() => trees.filter(tree => tree.kind === 'broadleaf'), [trees]);
   return (
     <group>
       <Instanced source={trees} count={trees.length} geometry={parts.trunk} material={parts.bark} shadows={shadows} set={(i, m, color) => {
         color.setScalar(1);
         const t = trees[i];
-        m.compose(new THREE.Vector3(...t.position), new THREE.Quaternion(), new THREE.Vector3(t.radius * 1.4, t.radius * 1.4, t.height * 0.45));
+        const trunkScale = t.height * 0.065;
+        m.compose(new THREE.Vector3(...t.position), new THREE.Quaternion(), new THREE.Vector3(trunkScale, trunkScale, t.height * 0.45));
       }} />
       <Instanced source={trees} count={pines.length} geometry={parts.pine} material={parts.needles} shadows={shadows} set={(i, m, c) => {
         const t = pines[i];
         m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.25), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.78));
-        c.setHSL(0.3 + t.tint * 0.04, 0.42, 0.17 + t.tint * 0.06);
+        c.setHSL(0.245 + t.tint * 0.06, 0.32, 0.19 + t.tint * 0.11, THREE.SRGBColorSpace);
       }} />
-      <Instanced source={trees} count={broads.length} geometry={parts.broad} material={parts.leaves} shadows={shadows} set={(i, m, c) => {
+      <Instanced source={trees} count={broads.length} geometry={parts.pine} material={parts.leaves} shadows={shadows} set={(i, m, c) => {
         const t = broads[i];
-        m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.62), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.42));
-        c.setHSL(0.22 + t.tint * 0.08, 0.45, 0.2 + t.tint * 0.08);
+        m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.19), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.83));
+        c.setHSL(0.215 + t.tint * 0.07, 0.38, 0.25 + t.tint * 0.13, THREE.SRGBColorSpace);
       }} />
     </group>
   );

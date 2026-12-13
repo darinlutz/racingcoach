@@ -130,6 +130,7 @@ export const EXPERT_REFERENCE_SCHEMA = [
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      UNIQUE (owner_user_id, content_hash)
    )`,
+  `ALTER TABLE racingcoach."ExpertReferenceLaps" ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT false`,
   `CREATE INDEX IF NOT EXISTS expert_reference_laps_owner ON racingcoach."ExpertReferenceLaps" (owner_user_id, imported_at DESC)`,
   `CREATE INDEX IF NOT EXISTS expert_reference_laps_shared ON racingcoach."ExpertReferenceLaps" (imported_at DESC) WHERE visibility = 'admins'`,
   // One preferred reference per owner, simulator, car, layout and surface (wet and dry can each have one)

@@ -22,27 +22,46 @@ export type LiveCarInput = import('./visionDirector.ts').RaceContext & {
 };
 
 const MAX_PREDICT_S = 2;
-const EASE_RATE = 8;
+const EASE_RATE = 5;
 const SNAP_DISTANCE = 0.05;
 export const wrapDelta = (a: number, b: number) => ((((b - a) % 1) + 1.5) % 1) - 0.5;
 
 // One frame: positions (by car id) moved on to `now`; cars no longer listed (left the session) are dropped
-export function stepLivePositions(positions: Map<string, number>, cars: LiveCarInput[], now: number, dt: number, lapMeters: number) {
+export function stepLivePositions(positions: Map<string, number>, cars: LiveCarInput[], now: number, dt: number, lapMeters: number, velocities = new Map<string, number>()) {
   const seen = new Set<string>();
+  const decay = Math.exp(-EASE_RATE * dt);
   for (const car of cars) {
     if (car.pct == null || !Number.isFinite(car.pct)) continue;
     seen.add(car.id);
     const elapsed = Math.min(Math.max((now - car.sampledAt) / 1000, 0), MAX_PREDICT_S);
-    const rate = car.rate ?? (lapMeters > 0 ? car.speed / lapMeters : 0);
+    const pace = car.rate ?? (lapMeters > 0 ? car.speed / lapMeters : 0);
+    const rate = Number.isFinite(pace) ? pace : 0;
     const target = car.moving ? (((car.pct + rate * elapsed) % 1) + 1) % 1 : car.pct;
     const previous = positions.get(car.id);
     const delta = previous == null ? 0 : wrapDelta(previous, target);
-    positions.set(
-      car.id,
-      previous == null || Math.abs(delta) > SNAP_DISTANCE ? target : (((previous + delta * Math.min(1, dt * EASE_RATE)) % 1) + 1) % 1
-    );
+    const velocity = car.moving && elapsed < MAX_PREDICT_S ? rate : 0;
+    if (previous == null || Math.abs(delta) > SNAP_DISTANCE || dt >= 0.5) {
+      positions.set(car.id, target);
+      velocities.set(car.id, velocity);
+      continue;
+    }
+    const error = velocity * dt - delta;
+    const relative = (velocities.get(car.id) ?? velocity) - velocity;
+    const slope = relative + EASE_RATE * error;
+    const advance = delta + (error + slope * dt) * decay;
+    if (velocity === 0 && (Math.abs(delta) < 1e-7 || Math.abs(advance) >= Math.abs(delta))) {
+      positions.set(car.id, target);
+      velocities.set(car.id, 0);
+      continue;
+    }
+    const forward = velocity > 0 && advance < 0;
+    positions.set(car.id, forward ? previous : (previous + advance + 1) % 1);
+    velocities.set(car.id, forward ? 0 : velocity + (relative - EASE_RATE * slope * dt) * decay);
   }
-  for (const id of [...positions.keys()]) if (!seen.has(id)) positions.delete(id);
+  for (const id of positions.keys()) if (!seen.has(id)) {
+    positions.delete(id);
+    velocities.delete(id);
+  }
 }
 
 export type SpeedProfile = {
@@ -58,7 +77,7 @@ export const DEMO_CAR = { topSpeed: 74, lateralG: 2.0, brakingG: 1.8, accelerati
 // out of them (forwards pass), twice round so the start/finish line joins up
 export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
   const n = line.samples.length;
-  const step = line.length / n;
+  const distances = line.samples.map((sample, index) => (line.samples[index + 1]?.s ?? line.length) - sample.s);
   const speeds = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     // Curvature over a little more than the line's own, so one noisy sample doesn't stop the car
@@ -70,19 +89,19 @@ export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
     for (let k = 2 * n - 1; k >= 0; k--) {
       const i = k % n;
       const next = speeds[(i + 1) % n];
-      speeds[i] = Math.min(speeds[i], Math.sqrt(next * next + 2 * car.brakingG * G * step));
+      speeds[i] = Math.min(speeds[i], Math.sqrt(next * next + 2 * car.brakingG * G * distances[i]));
     }
     for (let k = 0; k < 2 * n; k++) {
       const i = k % n;
       const prev = speeds[(i - 1 + n) % n];
       // Less acceleration as the car nears its top speed (drag)
       const a = car.accelerationG * G * Math.max(0.15, 1 - (prev / car.dragAt) ** 2);
-      speeds[i] = Math.min(speeds[i], Math.sqrt(prev * prev + 2 * a * step));
+      speeds[i] = Math.min(speeds[i], Math.sqrt(prev * prev + 2 * a * distances[(i - 1 + n) % n]));
     }
   }
   const times = new Float64Array(n);
-  for (let k = 1; k < n; k++) times[k] = times[k - 1] + (2 * step) / (speeds[k - 1] + speeds[k]);
-  const lapTime = times[n - 1] + (2 * step) / (speeds[n - 1] + speeds[0]);
+  for (let k = 1; k < n; k++) times[k] = times[k - 1] + (2 * distances[k - 1]) / (speeds[k - 1] + speeds[k]);
+  const lapTime = times[n - 1] + (2 * distances[n - 1]) / (speeds[n - 1] + speeds[0]);
   return { speeds, times, lapTime };
 }
 
@@ -110,7 +129,8 @@ export function demoPositions(profile: SpeedProfile, cars: DemoCar[], seconds: n
     const f = t1 > t0 ? Math.min(1, (into - t0) / (t1 - t0)) : 0;
     const s0 = profile.speeds[lo];
     const s1 = profile.speeds[(lo + 1) % n];
-    return { id: car.id, pct: (lo + f) / n, speed: (s0 + (s1 - s0) * f) * car.pace, lap };
+    const distanceFraction = f * (2 * s0 + (s1 - s0) * f) / (s0 + s1);
+    return { id: car.id, pct: (lo + distanceFraction) / n, speed: (s0 + (s1 - s0) * f) * car.pace, lap };
   });
 }
 

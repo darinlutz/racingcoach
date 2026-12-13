@@ -45,7 +45,7 @@ export const virtualCircuitEn = {
   endReplay: 'End replay',
   diagnostics: 'Diagnostics',
   simulatedBanner: 'SIMULATED DEMO — not real cars or telemetry',
-  liveBanner: 'LIVE — cars placed by lap position only (no lateral position)',
+  liveBanner: 'LIVE — measured lap progress · estimated racing line',
   noLiveHere: 'Nobody you can watch is on {circuit} right now. Showing the simulated demo.',
   liveElsewhere: 'The live session is at {track}, which has no 3D Virtual Circuit yet.',
   liveElsewhereHint: 'Pick Demo to look round {circuit}, or follow the session on Live Timing & Maps.',

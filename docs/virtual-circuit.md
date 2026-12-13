@@ -1,5 +1,11 @@
 # 3D Virtual Circuit
 
+### Automatic racing line
+
+`planRacingLine` runs once per circuit build, including Track Studio previews. It uses the same signed corner detection as the AI Track Builder, weights apex locations by curvature, and connects outside approach and exit points around the closed lap. Close opposite corners link directly from apex to apex. The planner narrows the usable corridor ahead of width changes, reserves 1.8 m from the road edge for the car center, and smooths across start/finish. No per-track points, model inference, downloads or database writes are needed. Without identifiable corners the original path is retained.
+
+The generated path shares the road's lap percentages, not its arc length. It follows banking and supplies the vehicle pose, wheel travel, demo speed profile, replay, camera targets and asphalt wear. Track geometry and timing still use the original reference line. This is a plausible shared path, not an optimal-lap solver, measured lateral telemetry or a simulation of passing.
+
 ### Phase 6B — vehicle presentation
 
 Use Orbit for a low rear-quarter view and Chase for a closer, grade-aware follow shot. Driver colors and contrast stripes are broadcast graphics, not imported team liveries. Generic GT cars show supplied numbers on the doors and tail, brighter headlamps at dusk and brake lamps from the watched driver's brake channel or the simulated speed profile. The lighting is decorative, not a feed of actual headlight switches.
@@ -82,12 +88,11 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
 ## Live and demo
 
 - **Live**: shown when someone the viewer may watch is on a track whose key the circuit lists. Each car is placed by
-  its live LapDistPct on the road's centre line, eased between updates (prediction capped at 2 s). Live data has no
-  lateral position, heading or attitude: cars run on the centre line, pointing along it, pitched with the road. The
-  banner says so.
+  its live LapDistPct on the estimated racing line, eased between updates (prediction capped at 2 s). The banner
+  distinguishes measured lap progress from generated lateral placement.
 - **Elsewhere**: when watched drivers are live at another circuit, no Road Atlanta geometry is shown; a message says
   which track they're at, with a button to see the demo.
-- **Demo**: twelve simulated cars on a physically plausible speed profile (≈ 82 s lap), deterministic in time, under
+- **Demo**: twelve simulated cars on a physically plausible speed profile, deterministic in time, under
   an amber **SIMULATED DEMO** banner. Play/pause and 0.25-4× speed.
 
 ## Provenance and licensing

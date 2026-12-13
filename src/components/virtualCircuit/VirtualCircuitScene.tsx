@@ -156,7 +156,7 @@ function SceneContent({
   const gl = useThree((s) => s.gl);
   const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
   useEffect(() => () => materials.dispose(), [materials]);
-  const pose = useMemo(() => poser(build.line), [build]);
+  const pose = useMemo(() => poser(build.racingLine), [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
   const followedRef = useRef<string | null>(null);
   const sun = useMemo(() => {
@@ -199,7 +199,7 @@ function SceneContent({
           <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
         </group>}
         <VirtualCars
-          line={build.line}
+          line={build.racingLine}
           dusk={timeOfDay < 7 || timeOfDay > 18}
           cars={cars}
           positionsRef={positionsRef}

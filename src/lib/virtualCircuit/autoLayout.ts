@@ -24,12 +24,12 @@ const MERGE_METERS = 12;
 
 const wrap = (pct: number) => ((pct % 1) + 1) % 1;
 
-export function findCorners(line: TrackLine): Corner[] {
+export function findCorners(line: TrackLine, radius = CORNER_RADIUS): Corner[] {
   const n = line.samples.length;
   const step = line.length / n;
   const sign = (k: number) => {
     const c = line.samples[k].curvature;
-    return Math.abs(c) > 1 / CORNER_RADIUS ? (c > 0 ? 1 : -1) : 0;
+    return Math.abs(c) > 1 / radius ? (c > 0 ? 1 : -1) : 0;
   };
   // Start somewhere that isn't in a corner, so a corner across the line isn't split
   let start = 0;

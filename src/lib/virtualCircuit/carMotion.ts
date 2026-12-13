@@ -3,8 +3,7 @@
 // Live: the Live Racing page's cars (LapDistPct, speed or pace round the lap, when sampled), moved on between the
 // page's once-a-second updates at their last pace and eased to where each update puts them: the same rules as the 2D
 // and deck.gl maps (useLiveCarPositions), but stepped from a render loop into a Map, so the scene never re-renders
-// React per frame. Live telemetry has only each car's place round the lap: every car is drawn on the track line
-// (no lateral position, steering or attitude is invented), pointing along it and pitched with the road.
+// React per frame.
 //
 // Demo: no live session. A speed for every meter of the lap from the line's curvature (a cornering grip, braking and
 // acceleration of a GT3-like car), and simulated cars round it, each a function of time alone, so seeking is free.

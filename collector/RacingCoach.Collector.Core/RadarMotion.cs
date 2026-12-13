@@ -17,16 +17,14 @@ public static class RadarViewport
 /// Animates inferred lateral lanes without delaying measured road gaps or spotter warnings.
 /// A side change eases out in about half a second; returning to center is gentler.
 /// State belongs to one radar window and is discarded on telemetry/session discontinuities.
-/// Cars behind the driver also wander from side to side (<see cref="Drift"/>), each its own way, so the cars following
-/// don't sit in a straight line. The wander is decoration, never a measured position.
+/// Forward-moving opponents wander independently. The wander is decoration, never a measured position.
 /// </summary>
 public sealed class RadarMotion
 {
-    /// <summary>The most a car behind wanders either way, in car widths.</summary>
     public const double MaxDriftCarWidths = 1;
 
     private readonly Dictionary<int, double> _offsets = [];
-    private readonly Dictionary<int, double> _drifts = [];
+    private readonly Dictionary<int, (double LapFraction, double Widths)> _drifts = [];
     private double? _lastTime;
 
     public void Reset()
@@ -38,19 +36,17 @@ public sealed class RadarMotion
 
     public double Offset(int carIdx) => _offsets.GetValueOrDefault(carIdx);
 
-    /// <summary>How far a car behind has wandered sideways, in car widths (-1 to 1; 0 for a car ahead or beside).</summary>
-    public double Drift(int carIdx) => _drifts.GetValueOrDefault(carIdx);
+    public double Drift(int carIdx) => _drifts.GetValueOrDefault(carIdx).Widths;
 
     /// <summary>
     /// A car's wander at a time: two slow sine waves of its own (frequencies and phases from its car index), so each car
-    /// moves smoothly and independently, at most one car width either way. It fades in over the first car length behind
-    /// the driver, so a car passing from ahead to behind never jumps.
+    /// moves smoothly and independently, fading to zero alongside the driver.
     /// </summary>
     public static double DriftAt(int carIdx, double metersAhead, double seconds)
     {
-        if (!double.IsFinite(metersAhead) || !double.IsFinite(seconds) || metersAhead >= 0)
+        if (!double.IsFinite(metersAhead) || !double.IsFinite(seconds))
             return 0;
-        var weight = Math.Clamp(-metersAhead / RadarPicture.OverlapMeters, 0, 1);
+        var weight = Math.Clamp(Math.Abs(metersAhead) / RadarPicture.OverlapMeters, 0, 1);
         var random = new Random(unchecked(carIdx * 7919 + 104729));
         var f1 = 0.05 + random.NextDouble() * 0.07; // Hz: a slow sway, 8 to 20 s
         var f2 = 0.12 + random.NextDouble() * 0.10; // and a quicker ripple, 4.5 to 8 s
@@ -73,11 +69,25 @@ public sealed class RadarMotion
         _lastTime = now;
         var present = view.Cars.Select(c => c.CarIdx).ToHashSet();
         foreach (var id in _offsets.Keys.Where(id => !present.Contains(id)).ToList())
+        {
             _offsets.Remove(id);
-        _drifts.Clear();
+            _drifts.Remove(id);
+        }
         foreach (var car in view.Cars)
         {
-            _drifts[car.CarIdx] = DriftAt(car.CarIdx, car.MetersAhead, now);
+            var drift = 0.0;
+            if (_drifts.TryGetValue(car.CarIdx, out var prior))
+            {
+                var progress = car.LapFraction - prior.LapFraction;
+                if (dt == 0)
+                    drift = prior.Widths;
+                else if (progress - Math.Round(progress) > 0)
+                {
+                    var desired = DriftAt(car.CarIdx, car.MetersAhead, now);
+                    drift = prior.Widths + (desired - prior.Widths) * (1 - Math.Exp(-dt / 0.18));
+                }
+            }
+            _drifts[car.CarIdx] = (car.LapFraction, drift);
             double target = (car.Side switch { RadarSide.Left => -1, RadarSide.Right => 1, _ => 0 }) * car.Lane;
             // Once clear, gradually merge toward the center as separation grows, ahead OR behind.
             // Recent side memory expires in RadarPicture; the final return still passes through this filter.

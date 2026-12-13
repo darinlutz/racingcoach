@@ -11,7 +11,7 @@ namespace RacingCoach.Collector;
 /// The Radar overlay (Manage Overlays): every car within range of the driver along the road, seen from above with the
 /// driver's car one third down the road view pointing up (RadarPicture in collector Core). Cars are placed ahead or behind by their lap
 /// position; iRacing gives no car's place across the track, so the ones the spotter says are alongside (CarLeftRight)
-/// are drawn in distinct side lanes, retained briefly as they pass. Cars behind wander up to a car width either way
+/// are drawn in distinct side lanes, retained briefly as they pass. Forward-moving cars wander up to a car width either way
 /// (RadarMotion.Drift), each on its own, so they don't sit in a straight line. The side lights up amber (red when two cars are there). Each car is drawn in the
 /// color the Live Racing map gives it, with its number. The view spans 60 feet ahead and 120 feet behind. Twenty times a
 /// second. iRacing only.

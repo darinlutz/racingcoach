@@ -325,6 +325,11 @@ function Motion({
       const clock = clockRef.current;
       if (clock.playing) clock.seconds += dt * clock.speed;
       const seconds = clock.seconds;
+      if (replay.snapshot() === 'buffering') {
+        replay.primeDemo(seconds, time => new Map(demoPositions(motion.profile, motion.field, time).map(car => [
+          car.id, { pct: car.pct, speed: car.speed, session: 'demo', lap: car.lap, measuredSpeed: true },
+        ])));
+      }
       map.clear();
       let best = -Infinity;
       for (const p of demoPositions(motion.profile, motion.field, seconds)) {
@@ -344,7 +349,7 @@ function Motion({
       }
       leader = (cars.find(car => car.position === 1 && map.has(car.id)) ?? cars.find(car => map.has(car.id)))?.id ?? null;
     }
-    replay.frame(performance.now() / 1000, dt, map, motion.kind === 'live' || clockRef.current.playing);
+    replay.frame(motion.kind === 'demo' ? clockRef.current.seconds : performance.now() / 1000, dt, map, motion.kind === 'live' || clockRef.current.playing);
     followedRef.current = replay.snapshot() === 'playing'
       ? (replay.subject && map.has(replay.subject) ? replay.subject : map.keys().next().value ?? null)
       : selectedId && map.has(selectedId) ? selectedId : leader;

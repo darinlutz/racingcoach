@@ -10,6 +10,20 @@ import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
 import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
 
+test('replay can start on the first simulated frame and after two seconds of low-rate live frames', () => {
+  const sample = seconds => new Map([['driver', { pct: 0.5 + seconds / 100, speed: 40 }]]);
+  const demo = new InstantReplay('demo');
+  demo.primeDemo(0, sample);
+  demo.start('driver');
+  const cars = sample(0);
+  demo.frame(0, 0.1, cars, false);
+  assert.equal(demo.snapshot(), 'playing');
+  assert.ok(Math.abs(cars.get('driver').pct - 0.4205) < 1e-6);
+  const live = new InstantReplay('live');
+  for (const time of [0, 0.5, 1, 1.5, 2]) live.frame(time, 0.1, sample(time), true);
+  assert.equal(live.snapshot(), 'ready');
+});
+
 test('instant replay interpolates across the line, records independently and returns to current positions', () => {
   const replay = new InstantReplay('demo');
   const frame = pct => new Map([['car', { pct, speed: 45 }]]);

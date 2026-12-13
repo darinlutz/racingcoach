@@ -20,8 +20,18 @@ export class InstantReplay {
   };
   snapshot = () => this.state;
 
+  primeDemo(time: number, sample: (seconds: number) => Map<string, Position>) {
+    if (this.history.length) return;
+    for (let index = 80; index > 0; index--) {
+      const seconds = time - index / 10;
+      this.history.push({ time: seconds, cars: sample(seconds) });
+    }
+    this.update();
+  }
+
   private update() {
-    const next = this.clip.length ? 'playing' : this.history.length >= 20 ? 'ready' : 'buffering';
+    const buffered = this.history.length ? this.history[this.history.length - 1].time - this.history[0].time : 0;
+    const next = this.clip.length ? 'playing' : buffered >= 2 ? 'ready' : 'buffering';
     if (next === this.state) return;
     this.state = next;
     this.listeners.forEach(listener => listener());

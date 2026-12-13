@@ -15,6 +15,7 @@ export type MemoryRow = {
   id: string;
   title: string;
   content: string;
+  sourceEmail: string | null;
   namespaceId: string;
   namespacePath: string;
   categoryId: string;
@@ -286,7 +287,7 @@ export default function MmLibrary({ openId, onOpened, preset, clearPreset }: { o
                         {i.isSensitive && <ShieldAlert size={14} className="shrink-0 text-yellow-600 dark:text-yellow-400" aria-label={m.fields.sensitive} />}
                         <span className="truncate">{i.title}</span>
                       </div>
-                      <div className="text-xs text-muted-foreground truncate">{i.content}</div>
+                      <div className="text-xs text-muted-foreground truncate">{i.content}{i.sourceEmail && ` (${i.sourceEmail})`}</div>
                     </td>
                     <td className="py-2 pr-3"><Pill color={i.categoryColor}>{i.categoryName}</Pill></td>
                     <td className="py-2 pr-3 text-xs text-muted-foreground whitespace-nowrap">{i.namespacePath}</td>

@@ -10,6 +10,8 @@ import { ensureMemorySchema } from './schema';
 
 export type Candidate = {
   id: string;
+  userId: number | null;
+  sourceEmail: string | null;
   jobId: string | null;
   namespaceId: string;
   namespacePath: string;
@@ -74,6 +76,8 @@ export async function listCandidates(f: { status?: string; namespaceIds?: string
     total: total[0]?.n ?? 0,
     items: rows.map((r) => ({
       id: r.id as string,
+      userId: (r.user_id as number) ?? null,
+      sourceEmail: (r.source_email as string) ?? null,
       jobId: (r.job_id as string) ?? null,
       namespaceId: r.namespace_id as string,
       namespacePath: r.namespace_path as string,
@@ -151,6 +155,8 @@ export async function approveCandidate(id: string, edits: ApproveEdits, actor: A
       isSensitive: c.sensitivity === 'personal',
       sourceModel: c.sourceModel,
       sourceConversationId: c.sourceConversationId,
+      ownerUserId: c.userId,
+      sourceEmail: c.sourceEmail,
       sourceApplication: c.sourceApplication,
       sourceType: 'extraction',
       sourceReference: `candidate:${id}`,
@@ -202,6 +208,8 @@ export async function replaceWithCandidate(id: string, targetId: string, actor: 
         importance: edits.importance ?? Math.max(c.importance, old.importance),
         confidence: c.confidence,
         supersedesMemoryId: targetId,
+        ownerUserId: c.userId,
+        sourceEmail: c.sourceEmail,
         sourceApplication: c.sourceApplication,
         sourceModel: c.sourceModel,
         sourceType: 'extraction',
@@ -259,8 +267,8 @@ export type Conflict = {
   recommended: string;
   detectedBy: string;
   createdAt: string;
-  existing: { id: string; title: string; content: string; isLocked: boolean; confidence: number; updatedAt: string; createdAt: string; version: number; sourceApplication: string; namespacePath: string } | null;
-  proposed: { kind: 'candidate' | 'memory'; id: string; title: string; content: string; confidence: number; createdAt: string; evidence: string; sourceApplication: string } | null;
+  existing: { id: string; sourceEmail: string | null; title: string; content: string; isLocked: boolean; confidence: number; updatedAt: string; createdAt: string; version: number; sourceApplication: string; namespacePath: string } | null;
+  proposed: { kind: 'candidate' | 'memory'; sourceEmail: string | null; id: string; title: string; content: string; confidence: number; createdAt: string; evidence: string; sourceApplication: string } | null;
   resolution: string | null;
 };
 
@@ -274,10 +282,10 @@ export async function listConflicts(f: { status?: 'open' | 'resolved' | 'all'; n
     where.push(`e.namespace_id = ANY($${params.length}::uuid[])`);
   }
   const rows = await query<Record<string, unknown>>(
-    `SELECT k.*, e.title AS e_title, e.content AS e_content, e.is_locked AS e_locked, e.confidence AS e_conf, e.updated_at AS e_updated, e.created_at AS e_created,
+    `SELECT k.*, e.title AS e_title, e.content AS e_content, e.source_email AS e_email, e.is_locked AS e_locked, e.confidence AS e_conf, e.updated_at AS e_updated, e.created_at AS e_created,
             e.version AS e_version, e.source_application AS e_app, n.path AS e_ns,
-            c.title AS c_title, c.content AS c_content, c.confidence AS c_conf, c.created_at AS c_created, c.evidence AS c_evidence, c.source_application AS c_app,
-            o.title AS o_title, o.content AS o_content, o.confidence AS o_conf, o.created_at AS o_created, o.source_application AS o_app
+            c.title AS c_title, c.content AS c_content, c.source_email AS c_email, c.confidence AS c_conf, c.created_at AS c_created, c.evidence AS c_evidence, c.source_application AS c_app,
+            o.title AS o_title, o.content AS o_content, o.source_email AS o_email, o.confidence AS o_conf, o.created_at AS o_created, o.source_application AS o_app
      FROM ai_memory."MemoryConflicts" k
      JOIN ai_memory."Memories" e ON e.id = k.existing_memory_id
      JOIN ai_memory."MemoryNamespaces" n ON n.id = e.namespace_id
@@ -299,7 +307,7 @@ export async function listConflicts(f: { status?: 'open' | 'resolved' | 'all'; n
     existing: {
       id: r.existing_memory_id as string,
       title: r.e_title as string,
-      content: r.e_content as string,
+      content: r.e_content as string, sourceEmail: (r.e_email as string) ?? null,
       isLocked: r.e_locked as boolean,
       confidence: Number(r.e_conf),
       updatedAt: new Date(r.e_updated as Date).toISOString(),
@@ -309,9 +317,9 @@ export async function listConflicts(f: { status?: 'open' | 'resolved' | 'all'; n
       namespacePath: r.e_ns as string,
     },
     proposed: r.candidate_id
-      ? { kind: 'candidate', id: r.candidate_id as string, title: r.c_title as string, content: r.c_content as string, confidence: Number(r.c_conf), createdAt: new Date(r.c_created as Date).toISOString(), evidence: r.c_evidence as string, sourceApplication: r.c_app as string }
+      ? { kind: 'candidate', id: r.candidate_id as string, title: r.c_title as string, content: r.c_content as string, sourceEmail: (r.c_email as string) ?? null, confidence: Number(r.c_conf), createdAt: new Date(r.c_created as Date).toISOString(), evidence: r.c_evidence as string, sourceApplication: r.c_app as string }
       : r.other_memory_id
-        ? { kind: 'memory', id: r.other_memory_id as string, title: r.o_title as string, content: r.o_content as string, confidence: Number(r.o_conf), createdAt: new Date(r.o_created as Date).toISOString(), evidence: '', sourceApplication: r.o_app as string }
+        ? { kind: 'memory', id: r.other_memory_id as string, title: r.o_title as string, content: r.o_content as string, sourceEmail: (r.o_email as string) ?? null, confidence: Number(r.o_conf), createdAt: new Date(r.o_created as Date).toISOString(), evidence: '', sourceApplication: r.o_app as string }
         : null,
   }));
 }

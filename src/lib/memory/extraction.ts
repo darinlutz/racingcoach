@@ -27,6 +27,7 @@ export type ExtractPayload = {
   conversationId?: string | null;
   messageId?: string | null;
   sourceModel?: string | null;
+  sourceEmail?: string | null;
   trigger?: string;
   userId: number | null;
   // Who queued it, for the owner check (the end user a key acts for, or an Admin's override)
@@ -227,6 +228,7 @@ export async function runExtraction(jobId: string, payload: ExtractPayload): Pro
             sourceApplication: payload.application,
             sourceType: 'extraction',
             sourceReference: `job:${jobId}`,
+            sourceEmail: payload.sourceEmail,
             ownerUserId: payload.userId,
             metadata: { extraction: { provider: picked.provider.id, rationale: c.rationale, evidence: c.evidence } },
           },
@@ -276,8 +278,12 @@ async function insertCandidate(
   const rows = await query<{ id: string }>(
     `INSERT INTO ai_memory."MemoryCandidates" (job_id, user_id, namespace_id, category_id, title, content, importance, confidence, operation, target_memory_id,
        duplicate_of, evidence, rationale, speaker, sensitivity, flags, expires_at, source_application, source_model, source_conversation_id, source_message_id,
-       provider, content_hash, status, result_memory_id, decided_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26) RETURNING id`,
+       provider, content_hash, status, result_memory_id, decided_at, source_email)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
+       (SELECT CASE WHEN n.kind = 'personal' THEN
+          CASE WHEN n.owner_user_id IS NULL AND $18 = 'clarivex' THEN $27 ELSE u.email_address END
+        END FROM ai_memory."MemoryNamespaces" n LEFT JOIN racingcoach."Users" u ON u.id = coalesce(n.owner_user_id, $2::int) WHERE n.id = $3)
+     ) RETURNING id`,
     [
       jobId,
       p.userId,
@@ -305,6 +311,7 @@ async function insertCandidate(
       status,
       resultMemoryId,
       status === 'Pending' ? null : new Date(),
+      p.sourceEmail ?? null,
     ]
   );
   return rows[0].id;

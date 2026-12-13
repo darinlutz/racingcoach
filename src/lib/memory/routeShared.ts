@@ -4,6 +4,13 @@ import { getConfig, getMemory, listCategories, type MemoryRecord } from './store
 // Lookups the Memory API's routes share: a memory the caller may see (404 otherwise, so another namespace's memory
 // isn't even confirmed to exist), and a category by ID or key
 
+// Clarivex authenticates its users on its own server and writes through a shared client key.
+export function clarivexSourceEmail(caller: MemoryCaller, value: unknown): string | undefined {
+  if (caller.kind !== 'client' || caller.client !== 'clarivex' || caller.actingUserId !== null || value == null) return undefined;
+  if (typeof value !== 'string' || value.length > 320 || !/^[^\s@()]+@[^\s@()]+$/.test(value)) throw new ApiError(400, 'invalid', 'Invalid sourceEmail');
+  return value;
+}
+
 export async function memoryFor(caller: MemoryCaller, id: string): Promise<MemoryRecord> {
   const config = await getConfig();
   const m = await getMemory(id, config.providers.embeddingModel);

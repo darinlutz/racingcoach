@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, body, memoryRoute, namespacesFor } from '@/lib/memory/api';
 import { kickJobs } from '@/lib/memory/jobs';
-import { writeNamespace } from '@/lib/memory/routeShared';
+import { clarivexSourceEmail, writeNamespace } from '@/lib/memory/routeShared';
 import { enqueueJob, getConfig } from '@/lib/memory/store';
 import { str } from '@/lib/memory/validate';
 
@@ -41,6 +41,7 @@ export const POST = memoryRoute({ scope: 'memory:extract', perMinute: 30 }, asyn
       sourceModel: str(b.model, 100, 'model') ?? null,
       trigger: str(b.trigger, 40, 'trigger') ?? 'explicit',
       // The account the memories belong to: the end user a user-acting key speaks for, else the key's Admin
+      sourceEmail: clarivexSourceEmail(caller, b.sourceEmail),
       userId: caller.actingUserId ?? caller.user.id,
       actingUserId: caller.actingUserId,
       ownerOverride: caller.ownerOverride,

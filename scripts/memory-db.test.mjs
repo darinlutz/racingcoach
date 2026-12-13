@@ -723,4 +723,22 @@ describe('Memory Service with a database', { skip }, () => {
     assert.equal((await q(`SELECT count(*)::int AS n FROM ai_memory."Memories" WHERE id = $1`, [memory.id]))[0].n, 0);
     assert.equal((await q(`SELECT count(*)::int AS n FROM ai_memory."MemoryEmbeddings" WHERE memory_id = $1`, [memory.id]))[0].n, 0);
   });
+  test('personal memories retain the originating account across edits and review', async () => {
+    const personal = await store.ensureUserNamespace(user.id, 'racingcoach');
+    const { memory } = await store.createMemory({ content: 'My third car was a Corvette.', namespaceId: personal.id, categoryId: cat.semantic }, adminActor());
+    assert.equal(memory.sourceEmail, user.emailAddress);
+    const edited = await store.updateMemory(memory.id, { content: 'My third car was a BMW.' }, memory.version, adminActor());
+    assert.equal(edited.sourceEmail, user.emailAddress);
+
+    const sourceEmail = 'clarivex-driver@example.test';
+    fakeExtract = [{ content: 'I collect vintage road atlases.', category: 'semantic', importance: 7, confidence: 0.9, speaker: 'user', evidence: 'I collect atlases', operation: 'add', rationale: 'stated' }];
+    const job = await store.enqueueJob(null, 'extract', { messages: [{ role: 'user', content: 'I collect vintage road atlases.' }], namespaceId: ns.personal, allowedNamespaceIds: [ns.personal], application: 'clarivex', sourceEmail, userId: admin.id }, {});
+    await drain();
+    const [candidate] = await q('SELECT id FROM ai_memory."MemoryCandidates" WHERE job_id = $1', [job.id]);
+    const approved = await decisions.approveCandidate(candidate.id, {}, adminActor());
+    assert.equal(approved.sourceEmail, sourceEmail);
+    const shared = await store.updateMemory(approved.id, { namespaceId: ns.racingcoach }, approved.version, adminActor());
+    assert.equal(shared.sourceEmail, null);
+  });
+
 });

@@ -340,6 +340,7 @@ export type MemoryRecord = {
   sourceMessageId: string | null;
   sourceApplication: string;
   sourceType: string;
+  sourceEmail: string | null;
   sourceReference: string | null;
   isPinned: boolean;
   isLocked: boolean;
@@ -389,6 +390,7 @@ export function toRecord(r: Record<string, unknown>): MemoryRecord {
     sourceMessageId: (r.source_message_id as string) ?? null,
     sourceApplication: r.source_application as string,
     sourceType: r.source_type as string,
+    sourceEmail: (r.source_email as string) ?? null,
     sourceReference: (r.source_reference as string) ?? null,
     isPinned: r.is_pinned as boolean,
     isLocked: r.is_locked as boolean,
@@ -572,6 +574,7 @@ export type CreateInput = {
   sourceMessageId?: string | null;
   sourceApplication?: string;
   sourceType?: 'manual' | 'extraction' | 'import' | 'openWebuiMigration' | 'api' | 'merge';
+  sourceEmail?: string | null;
   sourceReference?: string | null;
   supersedesMemoryId?: string | null;
   metadata?: Record<string, unknown>;
@@ -618,8 +621,8 @@ export async function createMemory(
     const r = await db.query(
       `INSERT INTO ai_memory."Memories" (user_id, namespace_id, category_id, title, content, summary, importance, confidence, source_model,
          source_conversation_id, source_message_id, source_application, source_type, source_reference, is_pinned, is_locked, is_active, is_sensitive,
-         status, expires_at, supersedes_memory_id, content_hash, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
+         status, expires_at, supersedes_memory_id, content_hash, metadata, source_email)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id`,
       [
         input.ownerUserId ?? actor.userId,
         input.namespaceId,
@@ -644,6 +647,7 @@ export async function createMemory(
         input.supersedesMemoryId ?? null,
         hash,
         JSON.stringify(input.metadata ?? {}),
+        input.sourceEmail ?? null,
       ]
     );
     const memory = (await getMemory(r.rows[0].id, config.providers.embeddingModel, db))!;

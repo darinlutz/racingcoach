@@ -16,6 +16,7 @@ type Candidate = {
   categoryName: string;
   title: string;
   content: string;
+  sourceEmail?: string | null;
   importance: number;
   confidence: number;
   operation: 'add' | 'update' | 'merge' | 'delete';
@@ -119,7 +120,7 @@ export default function MmApprovals() {
                     <Pill>{m.fields.confidence} {number(c.confidence, { maximumFractionDigits: 2 })}</Pill>
                     <Pill>{(a.operations as Record<string, string>)[c.operation]}</Pill>
                   </div>
-                  <p className="text-sm text-foreground">{c.content}</p>
+                  <p className="text-sm text-foreground">{c.content}{c.sourceEmail && ` (${c.sourceEmail})`}</p>
                   {c.evidence && (
                     <blockquote className="text-xs text-muted-foreground border-l-2 border-border pl-2">
                       <span className="font-semibold">{a.evidence}: </span>“{c.evidence}”

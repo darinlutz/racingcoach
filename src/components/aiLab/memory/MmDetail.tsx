@@ -13,6 +13,7 @@ type Memory = {
   id: string;
   title: string;
   content: string;
+  sourceEmail: string | null;
   summary: string | null;
   namespaceId: string;
   namespacePath: string;
@@ -326,7 +327,7 @@ export default function MmDetail({ id, categories, onClose, onChanged, onOpen }:
       {id && tab === 'source' && mem && (
         <dl className="text-sm space-y-2">
           <div><dt className="text-xs text-muted-foreground">{m.fields.sourceType}</dt><dd className="text-foreground">{mem.sourceType}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">{m.fields.sourceApplication}</dt><dd className="text-foreground">{mem.sourceApplication}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">{m.fields.sourceApplication}</dt><dd className="text-foreground">{mem.sourceApplication}{mem.sourceEmail && ` (${mem.sourceEmail})`}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{m.fields.sourceModel}</dt><dd className="text-foreground">{mem.sourceModel ?? '—'}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{d.sourceInfo.conversation}</dt><dd className="text-foreground break-all">{mem.sourceConversationId ?? '—'}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{d.sourceInfo.message}</dt><dd className="text-foreground break-all">{mem.sourceMessageId ?? '—'}</dd></div>

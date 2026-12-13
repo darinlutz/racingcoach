@@ -41,6 +41,7 @@ export function ownsMemory(memory: { namespaceId: string; userId: number | null 
 
 // What the card shows for one memory: no scores, sources, versions history or embeddings, only what the user needs
 export type OwnMemoryView = {
+  sourceEmail?: string | null;
   id: string;
   content: string;
   kind: OwnMemoryKind | 'other';
@@ -51,11 +52,12 @@ export type OwnMemoryView = {
   expiresAt: string | null;
 };
 
-export function ownMemoryView(m: { id: string; content: string; categoryKey: string; status: MemoryStatus; isActive: boolean; version: number; createdAt: string; updatedAt: string; expiresAt: string | null }): OwnMemoryView {
+export function ownMemoryView(m: { sourceEmail?: string | null; id: string; content: string; categoryKey: string; status: MemoryStatus; isActive: boolean; version: number; createdAt: string; updatedAt: string; expiresAt: string | null }): OwnMemoryView {
   const status = m.status === 'Pending' || m.status === 'Approved' ? 'pending' : m.status === 'Active' && m.isActive ? 'active' : 'inactive';
   return {
     id: m.id,
     content: m.content,
+    ...(m.sourceEmail && { sourceEmail: m.sourceEmail }),
     kind: isOwnKind(m.categoryKey) ? m.categoryKey : 'other',
     status,
     version: m.version,

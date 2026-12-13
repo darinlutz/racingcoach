@@ -91,14 +91,24 @@ export const MEMORY_SCHEMA = [
      CONSTRAINT memories_active_status CHECK (NOT is_active OR status = 'Active'),
      CONSTRAINT memories_deleted_at CHECK ((status = 'Deleted') = (deleted_at IS NOT NULL))
    )`,
+  `ALTER TABLE ai_memory."Memories" ADD COLUMN IF NOT EXISTS source_email TEXT`,
   // Defense in depth for per-user memory: a memory in a user's own namespace always belongs to that user, whoever
   // wrote it (an Admin, an import, extraction), so Delete Account's cascade and the privacy export find it, and it
   // can't be moved into someone else's space without becoming theirs
   `CREATE OR REPLACE FUNCTION ai_memory.memories_owner() RETURNS trigger LANGUAGE plpgsql AS $$
-   DECLARE owner INTEGER;
+   DECLARE owner INTEGER; personal BOOLEAN;
    BEGIN
-     SELECT owner_user_id INTO owner FROM ai_memory."MemoryNamespaces" WHERE id = NEW.namespace_id;
+     SELECT owner_user_id, kind = 'personal' INTO owner, personal FROM ai_memory."MemoryNamespaces" WHERE id = NEW.namespace_id;
      IF owner IS NOT NULL THEN NEW.user_id := owner; END IF;
+     IF NOT personal THEN
+       NEW.source_email := NULL;
+     ELSIF TG_OP = 'INSERT' THEN
+       IF owner IS NOT NULL OR (NEW.source_email IS NULL AND NEW.source_application <> 'clarivex') THEN
+         SELECT email_address INTO NEW.source_email FROM racingcoach."Users" WHERE id = NEW.user_id;
+       END IF;
+     ELSIF NEW.namespace_id IS DISTINCT FROM OLD.namespace_id AND owner IS NOT NULL THEN
+       SELECT email_address INTO NEW.source_email FROM racingcoach."Users" WHERE id = owner;
+     END IF;
      RETURN NEW;
    END $$`,
   `DROP TRIGGER IF EXISTS memories_owner ON ai_memory."Memories"`,
@@ -193,6 +203,7 @@ export const MEMORY_SCHEMA = [
      result_memory_id UUID REFERENCES ai_memory."Memories"(id) ON DELETE SET NULL,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
+  `ALTER TABLE ai_memory."MemoryCandidates" ADD COLUMN IF NOT EXISTS source_email TEXT`,
   `CREATE INDEX IF NOT EXISTS memory_candidates_pending ON ai_memory."MemoryCandidates" (created_at DESC) WHERE status = 'Pending'`,
   `CREATE TABLE IF NOT EXISTS ai_memory."MemoryConflicts" (
      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -18,7 +18,7 @@ type Conflict = {
   createdAt: string;
   resolution: string | null;
   existing: { id: string; title: string; content: string; isLocked: boolean; confidence: number; updatedAt: string; createdAt: string; sourceApplication: string; namespacePath: string };
-  proposed: { kind: string; id: string; title: string; content: string; confidence: number; createdAt: string; evidence: string; sourceApplication: string } | null;
+  proposed: { kind: string; id: string; title: string; content: string; sourceEmail?: string | null; confidence: number; createdAt: string; evidence: string; sourceApplication: string } | null;
 };
 
 const RESOLUTIONS = ['keepExisting', 'replace', 'merge', 'keepBoth', 'supersede', 'reject', 'defer'] as const;
@@ -42,11 +42,11 @@ export default function MmConflicts() {
       setMessage(errorText(e));
     }
   };
-  const side = (title: string, x: { title: string; content: string; confidence: number; createdAt: string; sourceApplication: string }, extra?: React.ReactNode) => (
+  const side = (title: string, x: { title: string; content: string; sourceEmail?: string | null; confidence: number; createdAt: string; sourceApplication: string }, extra?: React.ReactNode) => (
     <div className="rounded-lg border border-border p-3 space-y-1">
       <div className="text-xs font-semibold text-muted-foreground">{title}</div>
       <div className="font-medium text-foreground">{x.title}</div>
-      <p className="text-sm text-foreground">{x.content}</p>
+      <p className="text-sm text-foreground">{x.content}{x.sourceEmail && ` (${x.sourceEmail})`}</p>
       <p className="text-xs text-muted-foreground">{m.fields.confidence} {number(x.confidence, { maximumFractionDigits: 2 })} · {day(x.createdAt)} · {x.sourceApplication}</p>
       {extra}
     </div>

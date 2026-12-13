@@ -224,7 +224,7 @@ export default function MyMemories() {
             ) : (
               <li key={memory.id} className={`rounded border border-border p-3 flex gap-3 ${memory.status === 'inactive' ? 'opacity-60' : ''}`}>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm text-foreground whitespace-pre-wrap break-words">{memory.content}</p>
+                  <p className="text-sm text-foreground whitespace-pre-wrap break-words">{memory.content}{memory.sourceEmail && ` (${memory.sourceEmail})`}</p>
                   <p className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-x-3">
                     <span>{kindName(memory.kind)}</span>
                     <span>{date(memory.updatedAt)}</span>

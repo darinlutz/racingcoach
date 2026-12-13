@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { CLIENT_ID_PATTERN, clientOf, NonceCache, secretUsable, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
 import { createLab } from './lab.ts';
 
-const AGENT_VERSION = '1.3.0';
+const AGENT_VERSION = '1.4.0';
 const STARTED_AT = Date.now();
 
 // ---- Settings ----
@@ -325,6 +325,22 @@ async function generate(res: ServerResponse, request: Record<string, unknown>, c
 const MAX_EMBED_INPUTS = 64;
 const MAX_EMBED_CHARS = 8_000;
 
+const imageJobRoute = /^(GET|DELETE) \/v1\/images\/jobs\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+async function forwardImage(res: ServerResponse, method: string, path: string, body: string) {
+  if (method === 'POST' && (shuttingDown || developmentMode())) return refuse(res, 503, 'local_development', 'Not accepting requests (development)');
+  try {
+    const port = Number(env('LOCAL_AI_IMAGE_PORT', '8791'));
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method, headers: { 'content-type': 'application/json', 'X-Image-Worker': '1' },
+      body: method === 'POST' ? body : undefined, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    });
+    return send(res, response.status, await response.json());
+  } catch {
+    return refuse(res, 503, 'image_offline', 'The Mac image worker is offline');
+  }
+}
+
 // A named client's request: its own secret, and only health, chat completions and embeddings
 async function handleClient(req: IncomingMessage, res: ServerResponse, url: URL, route: string, clientId: string) {
   const client = clients.get(clientId);
@@ -332,14 +348,16 @@ async function handleClient(req: IncomingMessage, res: ServerResponse, url: URL,
     logAuthFailure('unknown client');
     return refuse(res, 401, 'unauthorized', 'Unauthorized');
   }
-  if (route !== 'GET /health' && route !== 'POST /v1/chat/completions' && route !== 'POST /v1/embeddings') return refuse(res, 404, 'not_found', 'Not found');
-  const body = await readBody(req, config.maxBodyBytes);
+  const imageRoute = client.id === 'clarivex' && (route === 'GET /v1/images/models' || route === 'POST /v1/images/generations' || imageJobRoute.test(route));
+  if (!imageRoute && route !== 'GET /health' && route !== 'POST /v1/chat/completions' && route !== 'POST /v1/embeddings') return refuse(res, 404, 'not_found', 'Not found');
+  const body = await readBody(req, imageRoute && req.method === 'POST' ? 17 * 1024 * 1024 : config.maxBodyBytes);
   if (body === null) return refuse(res, 413, 'too_large', 'Request too large');
   const verdict = verifyRequest(client.secret, 'inference', { method: req.method ?? 'GET', path: url.pathname, body }, req.headers, nonces, Date.now(), client.id);
   if (!verdict.ok) {
     logAuthFailure(`${client.id} ${verdict.reason}`);
     return refuse(res, 401, 'unauthorized', 'Unauthorized');
   }
+  if (imageRoute) return forwardImage(res, req.method!, url.pathname, body);
   if (route === 'GET /health') {
     const state = await ollamaState();
     return send(res, 200, {

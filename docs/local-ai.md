@@ -4,6 +4,36 @@ RacingCoach can answer AI features with open-weight models (GPT-OSS 20B, Qwen3 8
 
 The AI Lab (Open WebUI, model management, the playground, memory and knowledge bases) uses this same gateway and tunnel on separately signed `/lab/*` routes: docs/AI_LAB_SETUP.md.
 
+## Clarivex image worker
+
+The named `clarivex` client reaches the Mac through its existing Access-protected tunnel to port 8787.
+Only that client's inference signatures authorize `GET /v1/images/models`, `POST /v1/images/generations`,
+and `GET` or `DELETE /v1/images/jobs/{uuid}`. The gateway forwards only these paths to 127.0.0.1:8791;
+never publish the worker port. The development switch stops new submissions without preventing cancellation.
+Configure `LOCAL_AI_CLIENTS` and `LOCAL_AI_CLIENT_CLARIVEX_SECRET` as for Clarivex chat. No new token is needed.
+
+From the RacingCoach repository on the Mac (skip environment setup if already installed):
+
+```sh
+python3 -m venv ~/AI/image-venv
+~/AI/image-venv/bin/pip install torch torchvision Pillow diffusers==0.43.0 transformers==5.27.1 accelerate sentencepiece
+~/AI/image-venv/bin/python -B -m unittest discover -s local-ai/images
+agent=app.racingcoach.images.plist
+sed -e "s|HOME_DIR|$HOME|g" -e "s|REPO|$PWD|g" "local-ai/launchd/$agent" > "$HOME/Library/LaunchAgents/$agent"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$agent"
+launchctl kickstart -k "gui/$(id -u)/app.racingcoach.local-ai"
+```
+
+Install trusted Diffusers `ZImagePipeline` directories in `~/AI/Models` (default `Z-Image-Turbo`). The worker
+uses MPS on Apple Silicon and reuses weights between prompt and image jobs. Four jobs can be outstanding, one
+runs at a time, cancellation is cooperative, and idle weights unload after five minutes. Up to 16 completed jobs
+stay in memory for ten minutes. No prompts or images are written to disk. For custom paths set `IMAGE_MODEL_DIR`
+in the worker plist; if changing `IMAGE_PORT` there, match `LOCAL_AI_IMAGE_PORT` in the gateway environment.
+
+Check discovery locally with `curl -H 'X-Image-Worker: 1' http://127.0.0.1:8791/v1/images/models`. Check startup
+errors in `~/Library/Logs/racingcoach-images.log`. Restart with `launchctl kickstart -k gui/$(id -u)/app.racingcoach.images`
+after changes, or unload with `launchctl bootout gui/$(id -u)/app.racingcoach.images`. Restarting drops in-memory jobs.
+
 ## Architecture
 
 ```

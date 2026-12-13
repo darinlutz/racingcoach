@@ -11,7 +11,8 @@ import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '
 import { buildTerrainField, horizonHeight, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
 import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
 import { demoField, demoPositions, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
-import { broadcastFixedCameras, chaseShot, follow, overviewShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
 import { sunAt } from '../src/lib/virtualCircuit/lighting.ts';
 import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } from '../src/lib/virtualCircuit/proceduralTextures.ts';
@@ -284,10 +285,34 @@ test('demo: a believable GT3 lap of Road Atlanta, cars a pure function of time',
   near(demoPositions(profile, one, 10).find(() => true).pct, demoPositions(profile, one, 10 + profile.lapTime)[0].pct, 1e-6);
 });
 
+test('builder limits model choices, preserves manual cameras and never publishes', () => {
+  const build = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
+  const manual = { id: 'manual', kind: 'trackside', at: { pct: 0, side: 'left', offset: 10 }, height: 6, provenance: 'provisional' };
+  const config = { ...ROAD_ATLANTA, cameras: [manual], status: 'published' };
+  const answer = JSON.stringify({ featureCorners: [1, 3], angle: 'low', asset: 'none' });
+  const result = proposeLayout(config, build, answer);
+  assert.equal(result.config.status, 'draft');
+  assert.equal(result.config.cameras[0], manual);
+  assert.equal(result.config.builderSource, 'local');
+  assert.deepEqual(proposeLayout(result.config, build, answer), result);
+  assert.equal(config.cameras.length, 1);
+  assert.throws(() => proposeLayout(config, build, answer.replace('[1,3]', '[999]')));
+  assert.throws(() => proposeLayout(config, build, answer.replace('{', '{"status":"published",')));
+  const rules = proposeLayout(config, build, null);
+  assert.equal(rules.config.builderSource, 'rules');
+  assert.equal(checkStudioBuild(studioConfig(ROAD_ATLANTA, rules.config), fixture), null);
+});
+
 test('cameras: shots look at the car, glide frame-rate independently, broadcast cameras come from the Camera Manager', () => {
   const line = roadAtlanta();
   const pose = poseAt(line, 0.3);
   const chase = chaseShot(pose);
+  assert.deepEqual(battleShot(pose, null), chase);
+  const rival = poseAt(line, 0.301);
+  near(battleShot(pose, rival).target[0], (pose.position[0] + rival.position[0]) / 2, 1e-6);
+  assert.ok(onboardShot(pose).eye[2] > pose.position[2]);
+  assert.ok(pitShot(line, ROAD_ATLANTA.pitLane).eye.every(Number.isFinite));
+  assert.notDeepEqual(cinematicShot(pose, 0).eye, cinematicShot(pose, 5).eye);
   // Behind the car (against its direction of travel) and above it
   const back = (chase.eye[0] - pose.position[0]) * pose.tangent[0] + (chase.eye[1] - pose.position[1]) * pose.tangent[1];
   assert.ok(back < -5);
@@ -307,6 +332,8 @@ test('cameras: shots look at the car, glide frame-rate independently, broadcast 
   const cams = broadcastFixedCameras(geometry, null);
   assert.equal(cams.length, 4);
   for (const c of cams) {
+    assert.equal(fixedShot(c).fov, c.fov);
+    assert.deepEqual(fixedShot(c).eye, c.eye);
     assert.ok(c.eye.every(Number.isFinite));
     near(Math.hypot(...c.direction), 1, 1e-9);
   }

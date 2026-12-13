@@ -7,9 +7,15 @@ import * as THREE from 'three';
 import { CANONICAL_TO_THREE } from '@/lib/carModels/matrix';
 import { poser, type LinePose, type Vec3 } from '@/lib/virtualCircuit/centerline';
 import { horizonHeight } from '@/lib/virtualCircuit/terrain';
+import { cameraArea } from '@/lib/liveMap3d';
 import { demoPositions, stepLivePositions, type DemoCar, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
 import {
   blimpShot,
+  battleShot,
+  cinematicShot,
+  fixedShot,
+  onboardShot,
+  pitShot,
   chaseShot,
   follow,
   followScalar,
@@ -375,7 +381,7 @@ function CameraRig({
     const id = followedRef.current;
     const at = id ? positionsRef.current.get(id) : undefined;
     const carPose = pose(at?.pct ?? 0);
-    const snap = s.eye === null || s.reset !== resetToken;
+    const snap = s.eye === null || s.reset !== resetToken || kind === 'onboard';
     s.reset = resetToken;
     if (s.kind !== kind) {
       s.kind = kind;
@@ -394,6 +400,26 @@ function CameraRig({
     else if (kind === 'helicopter') shot = helicopterShot(carPose, s.seconds);
     else if (kind === 'blimp') shot = blimpShot(build.line, carPose);
     else if (kind === 'chase') shot = chaseShot(carPose);
+    else if (kind === 'onboard') shot = onboardShot(carPose);
+    else if (kind === 'cinematic') shot = cinematicShot(carPose, s.seconds);
+    else if (kind === 'pit' && build.pit) shot = pitShot(build.line, build.pit);
+    else if (kind === 'battle') {
+      let closest = 55 / build.line.length;
+      let rival = null;
+      if (at) for (const [otherId, other] of positionsRef.current) {
+        if (otherId === id) continue;
+        const difference = Math.abs(at.pct - other.pct);
+        const gap = Math.min(difference, 1 - difference);
+        if (gap < closest) {
+          closest = gap;
+          rival = other;
+        }
+      }
+      shot = battleShot(carPose, rival ? pose(rival.pct) : null);
+    } else if (kind.startsWith('cam')) {
+      const camera = broadcastCameras.find(item => item.id === `cam:${kind.slice(3)}`);
+      if (camera) shot = fixedShot(camera);
+    }
     else if (kind === 'trackside') {
       shot = tracksideShot(build.cameras, carPose);
       if (shot && shot.label !== s.fixedId) {
@@ -402,7 +428,7 @@ function CameraRig({
       }
     } else if (kind === 'broadcast') {
       // The 3D Camera Manager's camera for the quarter of the lap the car is in, pointed at the car
-      const cam = broadcastCameras[Math.min(broadcastCameras.length - 1, Math.floor((at?.pct ?? 0) * broadcastCameras.length))];
+      const cam = broadcastCameras[cameraArea(at?.pct ?? 0)];
       if (cam) {
         const d = Math.hypot(cam.eye[0] - carPose.position[0], cam.eye[1] - carPose.position[1], cam.eye[2] - carPose.position[2]);
         const fov = Math.min(cam.fov ?? 40, Math.max(6, (2 * Math.atan(18 / Math.max(1, d)) * 180) / Math.PI));

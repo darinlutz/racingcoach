@@ -268,12 +268,11 @@ describe('driver colors', () => {
 });
 
 
-test('map labels use surname letters, with endings for the circle and signed-in driver', async () => {
+test('map labels always use the first three surname letters', async () => {
   const { driverMapLabel } = await import('../src/lib/driverMapLabel.ts');
   assert.equal(driverMapLabel('Darin Lutz'), 'LUT');
-  assert.equal(driverMapLabel('Darin Lutz', true), 'UTZ');
   assert.equal(driverMapLabel('  Alex Smith12  '), 'SMI');
-  assert.equal(driverMapLabel('Alex Smith12', true), 'ITH');
-  assert.equal(driverMapLabel('Bo Li', true), 'LI');
+  assert.equal(driverMapLabel('Jo O’Connor'), 'OCO');
+  assert.equal(driverMapLabel('Bo Li'), 'LI');
   assert.equal(driverMapLabel(''), '?');
 });

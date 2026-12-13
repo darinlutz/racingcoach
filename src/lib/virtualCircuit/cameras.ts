@@ -5,13 +5,14 @@
 // for one (CameraRequest) without knowing how it's built.
 
 import type { LinePose, TrackLine, Vec3 } from './centerline.ts';
-import { poseAt } from './centerline.ts';
+import { poseAt, sideSign } from './centerline.ts';
+import type { PitLaneDef } from './types.ts';
 import type { Corner } from './autoLayout.ts';
 import { cameraBasis, resolveCameras, resolvedCamera, type CameraSet } from '../broadcastCameras/cameraRules.ts';
 import type { OutlineGeometry } from '../liveMap3d.ts';
 
-export type CameraKind = 'overview' | 'orbit' | 'helicopter' | 'blimp' | 'trackside' | 'chase' | 'broadcast';
-export const CAMERA_KINDS: CameraKind[] = ['overview', 'orbit', 'helicopter', 'blimp', 'trackside', 'chase', 'broadcast'];
+export const CAMERA_KINDS = ['overview', 'orbit', 'helicopter', 'blimp', 'trackside', 'chase', 'onboard', 'battle', 'pit', 'cinematic', 'broadcast', 'cam1', 'cam2', 'cam3', 'cam4'] as const;
+export type CameraKind = typeof CAMERA_KINDS[number];
 
 // What a director asks for: a kind, which car (null: the leader or the selected driver), and optionally a camera
 export type CameraRequest = { kind: CameraKind; carId?: string | null; cameraId?: string | null };
@@ -69,6 +70,33 @@ export function chaseShot(pose: LinePose): CameraShot {
   return { eye, target: add(add(pose.position, scale(f, 14)), [0, 0, 0.9]), fov: 58 };
 }
 
+export function onboardShot(pose: LinePose): CameraShot {
+  const eye = add(pose.position, [0, 0, 1.95]);
+  return { eye, target: add(add(eye, scale(forward3(pose), 30)), [0, 0, 30 * Math.tan(pose.pitch) - 1]), fov: 76 };
+}
+
+export function battleShot(pose: LinePose, rival: LinePose | null): CameraShot {
+  if (!rival) return chaseShot(pose);
+  const target = scale(add(pose.position, rival.position), 0.5);
+  const gap = Math.hypot(...add(pose.position, scale(rival.position, -1)));
+  const eye = add(add(target, scale(left3(pose), 16 + gap)), [0, 0, 10 + gap * 0.55]);
+  return { eye, target, fov: 52 };
+}
+
+export function pitShot(line: TrackLine, pit: PitLaneDef): CameraShot {
+  const mid = (pit.from + ((pit.to - pit.from + 1) % 1) / 2) % 1;
+  const pose = poseAt(line, mid);
+  const lateral = scale(left3(pose), sideSign(line, pit.side));
+  const target = add(pose.position, scale(lateral, pose.width / 2 + pit.offset + pit.width / 2));
+  return { eye: add(add(target, scale(forward3(pose), -45)), [0, 0, 16]), target, fov: 48 };
+}
+
+export function cinematicShot(pose: LinePose, seconds: number): CameraShot {
+  const angle = seconds * 0.17;
+  const radius = 19 + 7 * Math.cos(angle);
+  return { eye: add(pose.position, [radius * Math.cos(angle), radius * Math.sin(angle), 9 + 4 * Math.sin(angle)]), target: add(pose.position, [0, 0, 0.8]), fov: 36 };
+}
+
 // The fixed camera nearest the car, zoomed so the car stays about the same size as it comes and goes, like a TV camera
 export function tracksideShot(cameras: FixedCamera[], pose: LinePose): CameraShot | null {
   if (cameras.length === 0) return null;
@@ -83,7 +111,7 @@ export function tracksideShot(cameras: FixedCamera[], pose: LinePose): CameraSho
   }
   const distance = Math.hypot(best.eye[0] - pose.position[0], best.eye[1] - pose.position[1], best.eye[2] - pose.position[2]);
   // About 22 m of picture height at the car
-  const fov = Math.min(55, Math.max(4, (2 * Math.atan(11 / Math.max(1, distance))) / RAD));
+  const fov = best.fov ?? Math.min(55, Math.max(4, (2 * Math.atan(11 / Math.max(1, distance))) / RAD));
   return { eye: best.eye, target: add(pose.position, [0, 0, 0.8]), fov, label: best.label };
 }
 

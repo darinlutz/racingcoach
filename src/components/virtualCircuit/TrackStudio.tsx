@@ -7,9 +7,14 @@ import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/v
 import { poseAt } from '@/lib/virtualCircuit/centerline';
 import type { EnvironmentAssetId, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { createLiveCarsStore } from './liveCarsStore';
+import Link from 'next/link';
 
 const Preview = dynamic(() => import('./VirtualCircuitTab'), { ssr: false });
 const api = '/api/admin/track-studio';
+type Proposal = {
+  config: VirtualCircuitConfig; corners: number; elevation: boolean; curbs: number; runoff: number; barriers: number;
+  plan: { featureCorners: number[]; angle: string; asset: string };
+};
 type Snapshot = { config: VirtualCircuitConfig; expected: number; history: { revision: number; status: string; created_at: string }[] };
 const button = 'rounded-md border border-border bg-secondary px-3 py-2 font-semibold hover:text-primary disabled:opacity-40';
 const input = 'block w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground';
@@ -56,6 +61,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   const [message, setMessage] = useState('Loading layout…');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
   const [selected, select] = useState(0);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pct, setPct] = useState(0);
@@ -68,6 +74,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   const bounds = build?.line.bounds;
   const cursor = build && poseAt(build.line, pct);
   const update = (patch: Partial<VirtualCircuitConfig>) => {
+    setProposal(null);
     setConfig({ ...config, ...patch, status: 'draft' });
     setMessage('Unsaved changes');
   };
@@ -90,6 +97,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   async function save(action: 'save' | 'validate' | 'publish') {
     if (!saved || (action === 'publish' && !confirm(`Publish validated revision ${saved.expected} to Live Racing?`))) return;
     setBusy(true);
+    setProposal(null);
     setMessage('Checking layout…');
     try {
       const data = await snapshot(api, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -104,12 +112,27 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   async function restore(revision: number) {
     if (dirty && !confirm('Discard unsaved changes?')) return;
     setBusy(true);
+    setProposal(null);
     try {
       const source = revision ? (await snapshot(`${api}?id=${base.id}&revision=${revision}`)).config : base;
       setConfig({ ...source, status: 'draft' });
       select(0);
       setMessage('Restored locally. Validate before publishing.');
     } catch { setMessage('Restore failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function propose(mode: 'local' | 'rules') {
+    setBusy(true);
+    setProposal(null);
+    setMessage(mode === 'local' ? 'Requesting a local AI proposal…' : 'Generating a geometry-only proposal…');
+    try {
+      const response = await fetch(`${api}/propose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: base.id, config, mode }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Proposal failed');
+      setProposal(result);
+      setMessage('All four quality checks passed. No changes saved.');
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Builder unavailable'); }
     finally { setBusy(false); }
   }
 
@@ -130,6 +153,21 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
       <button className={button} disabled={!build || busy} onClick={() => setPreview(!preview)}>{preview ? 'Back to editor' : '3D preview'}</button>
     </div>
     <p role="status" className="text-primary">{message}</p>
+    {!preview && <details className={panel}>
+      <summary className="cursor-pointer font-semibold">AI Track Builder</summary>
+      <p>Propose trackside cameras and scenery from the current outline. Generated placements are estimates. Rebuilding replaces builder-generated entries, not manually added entries or the four <Link className="underline" href="/admin/broadcast-cameras" target="_blank">3D Camera Manager</Link> cameras.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={button} disabled={busy || !build} onClick={() => propose('local')}>Generate with local AI</button>
+        <button className={button} disabled={busy || !build} onClick={() => propose('rules')}>Use geometry rules</button>
+      </div>
+      {proposal && <div className="space-y-2 border-t border-border pt-3">
+        <strong>{proposal.config.builderSource === 'local' ? 'Local AI' : 'Geometry rules'} · provisional layout</strong>
+        <p>{proposal.corners} detected corners · {proposal.elevation ? 'Recorded elevation' : 'No recorded elevation'} · {proposal.curbs} curbs · {proposal.runoff} runoff sections · {proposal.barriers} barriers</p>
+        <p>{proposal.config.cameras.length} trackside cameras total. Featured corners: {proposal.plan.featureCorners.join(', ')}. Angle: {proposal.plan.angle}. Scenery: {proposal.plan.asset}.</p>
+        <div className="flex gap-2"><button className={button} onClick={() => { update(proposal.config); select(0); setTool('Landscape'); }}>Apply to draft</button>
+          <button className={button} onClick={() => { setProposal(null); setMessage('Proposal discarded'); }}>Discard</button></div>
+      </div>}
+    </details>}
     {preview ? <Preview store={store} preview={config} /> : <fieldset disabled={busy || !saved} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
       <div className={panel}>
         <div className="flex flex-wrap justify-between gap-2"><strong>Plan view · north up</strong><span>{build ? `${build.line.length.toFixed(0)} m · ${build.objects.length} objects` : 'Waiting for outline'}</span></div>
@@ -231,6 +269,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
             return <div key={camera.id} className="grid grid-cols-2 gap-2">{lap(camera.at.pct, value => change({ at: { ...camera.at, pct: value } }))}
               <Choice label="Side" value={camera.at.side} options={sides} change={side => change({ at: { ...camera.at, side } })} />
               <NumberField label="Height (m)" value={camera.height} min={1} max={100} change={height => change({ height })} />
+              <NumberField label="Field of view (°)" value={camera.fov ?? 40} min={10} max={100} change={fov => change({ fov })} />
               <NumberField label="Offset (m)" value={camera.at.offset} min={0} max={300} change={offset => change({ at: { ...camera.at, offset } })} />
               <button onClick={() => update({ cameras: config.cameras.filter(item => item !== camera) })}>Remove camera</button>
             </div>;

@@ -102,10 +102,28 @@ The admin-only `GET/PUT /api/admin/track-studio` appends immutable JSONB snapsho
 prevent lost updates. Signed-in viewers load only the last publication from `GET /api/live/virtual-circuit?id=…`
 on opening the tab, falling back to the registered layout. No draft changes reach live sessions automatically.
 
+## Phase 4: AI Track Builder and cameras
+
+Admin → Track Studio → AI Track Builder. Start with a registered layout and its exact outline. Local generation
+uses `qwen3-coder:30b` through AI Lab's signed gateway, sending only numbered corner measurements. There is no
+cloud fallback. Geometry rules are a separate explicit choice. The model chooses featured corners, an angle and
+a scenery type, not coordinates or code. The engine places cameras and optional assets, preserving manual entries;
+`builder-` IDs are reserved for regenerated placements. The proposal endpoint checks all presets but writes nothing.
+Apply to draft, inspect the preview, then follow the same validation and publication process as manual edits.
+
+Broadcast cam tracks the selected car by lap quarter. Cam 1–4 lock to the manager's resolved location, direction
+and FOV. Trackside uses Studio cameras with optional fixed FOV. Onboard is a roof view, Battle frames the closest
+car within 55 m along the lap or falls back to Chase, Pit lane looks down the configured pit lane, and Cinematic
+orbits the followed car. These views do not infer actual pit activity or side-by-side positions.
+
+**Imagery authorization for Phases 4 and 5 (December 13, 2026):** The site owner confirmed their license permits
+downloading Esri imagery and baking it into track textures and authorized doing so where useful. No imagery was
+downloaded for this increment. Record layer, source, date, licensing and applicable attribution with derived assets.
+
 ## Future work
 
 Higher-resolution terrain can use USGS 3DEP or another openly licensed DEM with provenance recorded.
-4. **AI Track Builder**: an agent proposes a config from public, openly licensed sources (OpenStreetMap ODbL for
+4. **AI Track Builder expansion**: onboard unregistered layouts and propose a config from geographic sources (OpenStreetMap ODbL for
    buildings and roads, with attribution); output is a draft only, validated by `validate.ts` and approved by a person.
 5. **Broadcast integration**: the Broadcast Director cuts between virtual cameras; the TV gets the 3D view; the
    Race Announcers' moments drive camera choices.

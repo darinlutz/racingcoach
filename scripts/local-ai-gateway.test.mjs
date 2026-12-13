@@ -14,6 +14,8 @@ import { localChatModel } from '../src/lib/localAi/localModel.ts';
 import { NonceCache, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
 
 const SECRET = 'test-secret-'.padEnd(48, 'z');
+const imageSecret = 'image-secret-'.padEnd(48, 'z');
+let imageServer;
 const dir = mkdtempSync(join(tmpdir(), 'local-ai-gateway-'));
 const devFlag = join(dir, 'development');
 let ollamaDelayMs = 0;
@@ -78,6 +80,12 @@ before(async () => {
     res.end(JSON.stringify({ ok: verdict.ok, mode: 'automatic' }));
   });
   const heartbeatPort = await listen(heartbeatServer);
+  imageServer = createServer(async (req, res) => {
+    assert.equal(req.headers['x-image-worker'], '1');
+    assert.equal(req.headers['x-rc-signature'], undefined);
+    res.end(JSON.stringify({ method: req.method, path: req.url, size: (await read(req)).length }));
+  });
+  const imagePort = await listen(imageServer);
 
   const probe = createServer();
   const port = await listen(probe);
@@ -91,6 +99,10 @@ before(async () => {
       ...process.env,
       LOCAL_AI_ENV_FILE: envFile,
       LOCAL_AI_SHARED_SECRET: SECRET,
+      LOCAL_AI_CLIENTS: 'clarivex,other',
+      LOCAL_AI_CLIENT_CLARIVEX_SECRET: imageSecret,
+      LOCAL_AI_CLIENT_OTHER_SECRET: 'o'.repeat(48),
+      LOCAL_AI_IMAGE_PORT: String(imagePort),
       LOCAL_AI_SERVER_ID: 'test-mac',
       LOCAL_AI_HEARTBEAT_URL: `http://127.0.0.1:${heartbeatPort}/api/local-ai/heartbeat`,
       LOCAL_AI_GATEWAY_PORT: String(port),
@@ -114,6 +126,7 @@ after(async () => {
   await new Promise((r) => setTimeout(r, 300));
   ollamaServer?.close();
   heartbeatServer?.close();
+  imageServer?.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -143,6 +156,22 @@ test("only health and chat completions exist: Ollama's own API is not reachable"
   ]) {
     const response = await fetch(`${gatewayUrl}${path}`, { method, headers: signed(method, path) });
     assert.equal(response.status, 404, `${method} ${path}`);
+  }
+});
+
+test('only signed Clarivex image requests reach the worker, including uploads over the chat limit', async () => {
+  const path = '/v1/images/models';
+  const sign = (method, path, body = '', client = 'clarivex', secret = imageSecret) =>
+    signRequest(secret, 'inference', { method, path, body }, Date.now(), undefined, client);
+  const headers = sign('GET', path);
+  assert.equal((await fetch(gatewayUrl + path, { headers })).status, 200);
+  assert.equal((await fetch(gatewayUrl + path, { headers })).status, 401);
+  assert.equal((await fetch(gatewayUrl + path, { headers: sign('GET', path, '', 'other', 'o'.repeat(48)) })).status, 404);
+  assert.equal((await fetch(gatewayUrl + path, { headers: signed('GET', path) })).status, 404);
+  const job = '/v1/images/jobs/3a56f628-9b09-41da-93dc-9f14670f2501';
+  for (const [method, route, body] of [['POST', '/v1/images/generations', 'a'.repeat(5 * 1024 * 1024)], ['GET', job], ['DELETE', job]]) {
+    const response = await fetch(gatewayUrl + route, { method, headers: sign(method, route, body), body });
+    assert.deepEqual(await response.json(), { method, path: route, size: body?.length ?? 0 });
   }
 });
 

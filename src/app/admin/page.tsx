@@ -198,6 +198,7 @@ export default async function AdminPage({
               <h2 className="text-xl font-bold text-foreground">{t.broadcastCameras.title}</h2>
               <p className="text-sm text-muted-foreground">{t.broadcastCameras.adminLinkHint}</p>
             </div>
+            <Link href="/admin/track-studio" className="px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">Track Studio</Link>
             <Link href="/admin/broadcast-cameras" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.broadcastCameras.open}
             </Link>

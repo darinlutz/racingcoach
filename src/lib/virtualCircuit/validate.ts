@@ -83,7 +83,7 @@ export function validateBuild(build: CircuitBuild): ConfigProblem[] {
   const road = build.meshes.road.positions;
   if (!road.every(Number.isFinite)) problems.push({ code: 'notFinite', at: 'road' });
   // Every road vertex above the land under it
-  for (let i = 0; i < road.length; i += 9) {
+  for (let i = 0; i < road.length; i += 3) {
     if (road[i + 2] < build.terrain.heightAt(road[i], road[i + 1]) - 0.01) {
       problems.push({ code: 'roadUnderground', at: `road[${i / 3}]` });
       break;

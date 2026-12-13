@@ -93,6 +93,10 @@ const BLEND = 70;
 // How far below the road surface the flat corridor sits, so the road never flickers against it
 export const UNDER_ROAD = 0.06;
 
+export function horizonHeight(field: TerrainField) {
+  return field.heights.reduce((lowest, height) => Math.min(lowest, height), Infinity) - 0.5;
+}
+
 // A periodic-free smooth noise for decorative undulation: a few seeded sine waves
 function undulation(seed: number): (x: number, y: number) => number {
   const rng = mulberry32(seed);
@@ -178,12 +182,16 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
       const edge = sample.width / 2;
       const beyond = Math.max(0, near.distance - edge);
       roadDistance[i] = beyond;
-      let lowest = sample.position[2];
+      let lowest = sample.position[2] + Math.tan(sample.bank) * Math.max(-edge, Math.min(edge, near.offset));
       if (beyond < SHOULDER + cell) {
         const n = line.samples.length;
-        for (let k = -reach; k <= reach; k++) lowest = Math.min(lowest, line.samples[(near.index + k + n) % n].position[2]);
+        for (let k = -reach; k <= reach; k++) {
+          const nearby = line.samples[(near.index + k + n) % n];
+          const lateral = (x - nearby.position[0]) * nearby.left[0] + (y - nearby.position[1]) * nearby.left[1];
+          lowest = Math.min(lowest, nearby.position[2] + Math.tan(nearby.bank) * lateral);
+        }
       }
-      const roadLevel = lowest + Math.tan(sample.bank) * Math.max(-edge, Math.min(edge, near.offset)) - UNDER_ROAD;
+      const roadLevel = lowest - UNDER_ROAD;
       const t = smoothstep(SHOULDER, SHOULDER + BLEND, beyond);
       let h = roadLevel + (outward(x, y) - roadLevel) * t;
       if (decorate) h += decorate(x, y) * terrain.undulation * smoothstep(SHOULDER + 30, SHOULDER + 320, beyond);

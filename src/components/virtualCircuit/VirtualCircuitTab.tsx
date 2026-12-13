@@ -86,17 +86,20 @@ type OutlineState =
 
 const noTracks: LiveTrackCars[] = [];
 
-export default function VirtualCircuitTab({ store }: { store: LiveCarsStore }) {
+export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsStore; preview?: VirtualCircuitConfig }) {
   const { t, fmt } = useLanguage();
   const tv = t.virtualCircuit;
-  const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [settings, setSettings] = useState<Settings>(preview ? { ...DEFAULTS, source: 'demo' } : DEFAULTS);
+  const inStudio = !!preview;
+  const [haze, setHaze] = useState(false);
   const [loadedSettings, setLoadedSettings] = useState(false);
   useEffect(() => {
+    if (inStudio) return;
     // Read after mounting, as the server has no localStorage
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSettings(readSettings());
     setLoadedSettings(true);
-  }, []);
+  }, [inStudio]);
   useEffect(() => {
     if (!loadedSettings) return;
     try {
@@ -107,7 +110,18 @@ export default function VirtualCircuitTab({ store }: { store: LiveCarsStore }) {
   }, [settings, loadedSettings]);
   const set = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((s) => ({ ...s, [key]: value })), []);
 
-  const config = circuitById(settings.circuit) ?? VIRTUAL_CIRCUITS[0];
+  const base = circuitById(settings.circuit) ?? VIRTUAL_CIRCUITS[0];
+  const [published, setPublished] = useState<VirtualCircuitConfig | null>(null);
+  useEffect(() => {
+    if (inStudio) return;
+    const controller = new AbortController();
+    fetch(`/api/live/virtual-circuit?id=${encodeURIComponent(base.id)}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(value => { if (!controller.signal.aborted) setPublished(value); })
+      .catch(() => { if (!controller.signal.aborted) setPublished(null); });
+    return () => controller.abort();
+  }, [base.id, inStudio]);
+  const config = preview ?? (published?.id === base.id ? published : base);
   const trackKey = config.trackKeys[0];
 
   // Track Data's outline for the circuit, through the Live Racing maps' own route
@@ -236,8 +250,9 @@ export default function VirtualCircuitTab({ store }: { store: LiveCarsStore }) {
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3 text-sm">
+        {inStudio && <label><input type="checkbox" checked={haze} onChange={event => setHaze(event.target.checked)} /> Hazy sky preview</label>}
         <Field label={tv.circuit}>
-          <select className={SELECT} value={config.id} onChange={(e) => set('circuit', e.target.value)}>
+          <select disabled={inStudio} className={SELECT} value={config.id} onChange={(e) => set('circuit', e.target.value)}>
             {VIRTUAL_CIRCUITS.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -246,7 +261,7 @@ export default function VirtualCircuitTab({ store }: { store: LiveCarsStore }) {
           </select>
         </Field>
         <Field label={tv.source}>
-          <select className={SELECT} value={settings.source} onChange={(e) => set('source', e.target.value as Source)}>
+          <select disabled={inStudio} className={SELECT} value={settings.source} onChange={(e) => set('source', e.target.value as Source)}>
             {(['auto', 'live', 'demo'] as Source[]).map((s) => (
               <option key={s} value={s}>
                 {tv.sources[s]}
@@ -380,6 +395,7 @@ export default function VirtualCircuitTab({ store }: { store: LiveCarsStore }) {
             labels={settings.labels}
             environment={settings.environment}
             timeOfDay={settings.timeOfDay}
+            haze={haze}
             broadcastCameras={broadcastCameras}
             onStats={onStats}
             onModelStatus={onModelStatus}

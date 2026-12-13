@@ -118,6 +118,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   const q = QUALITY[quality];
   const line = buildTrackLine(outline.points, outline.alts, {
     width: config.width,
+    adjustments: config.adjustments,
     banking: config.banking,
     smoothing: config.smoothing,
     spacing: q.sampleSpacing,

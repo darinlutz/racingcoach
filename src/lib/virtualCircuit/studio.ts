@@ -20,6 +20,7 @@ const object = z.object({
   minQuality: z.enum(GRAPHICS_QUALITIES).optional(), label: z.string().max(100).optional(), provenance,
 });
 const editable = z.object({
+  builderSource: z.enum(['local', 'rules']).optional(),
   width: z.union([width, z.array(z.object({ pct, width })).min(1).max(64)]),
   banking: z.array(z.object({ pct, degrees: z.number().min(-15).max(15) })).max(64).optional(),
   adjustments: z.array(z.object({ pct, east: shift, north: shift, up: shift })).max(48).optional(),
@@ -49,6 +50,7 @@ export function studioConfig(base: VirtualCircuitConfig, input: unknown): Virtua
     ...base, ...data, status: 'draft', terrain: { ...base.terrain, ...data.terrain }, vegetation: { ...base.vegetation, ...data.vegetation },
     sources: [...base.sources, { what: 'Manual layout edits', source: 'Track Studio', provenance: 'provisional' }],
   };
+  if (data.builderSource) config.sources.push({ what: 'Generated camera and scenery proposals', source: data.builderSource === 'local' ? 'AI Track Builder · local AI' : 'Track Builder · geometry rules', provenance: 'provisional' });
   return validateConfig(config).length ? null : config;
 }
 

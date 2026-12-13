@@ -24,11 +24,17 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     expect(signup.status()).toBe(201);
     expect((await page.request.get(`${admin}?id=${id}`)).status()).toBe(404);
     expect((await page.request.put(admin, { data: {} })).status()).toBe(404);
+    expect((await page.request.post(`${admin}/propose`, { data: {} })).status()).toBe(404);
     await db.query(`UPDATE racingcoach."Users" SET role = 'Admin' WHERE email_address = $1`, [email]);
     original = (await db.query('SELECT track_outline FROM racingcoach."Tracks" WHERE track_key = $1', [key])).rows[0];
     await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [{ ...outline, kind: 'latlon' }, key]);
     await page.goto('/admin/track-studio');
     await expect(page.getByRole('button', { name: 'Validate & save' })).toBeEnabled();
+    await page.getByText('AI Track Builder', { exact: true }).click();
+    await page.getByRole('button', { name: 'Use geometry rules' }).click();
+    await page.getByRole('button', { name: 'Apply to draft' }).click();
+    await expect(page.getByLabel('Field of view (°)').first()).toBeVisible();
+    expect(await (await page.request.get(live)).json()).toBeNull();
     await page.getByLabel('Editing').selectOption('Road');
     await page.getByLabel('Width (m)').fill('13');
     await page.getByRole('button', { name: 'Save draft' }).click();
@@ -46,6 +52,7 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await expect(page.getByLabel('Width (m)')).toHaveValue('12');
     await page.getByRole('button', { name: '3D preview' }).click();
     await expect(page.getByRole('heading', { name: '3D Virtual Circuit' })).toBeVisible();
+    await expect(page.locator('option[value="cam4"]')).toHaveCount(1);
   } finally {
     if (original) {
       await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [original.track_outline, key]);

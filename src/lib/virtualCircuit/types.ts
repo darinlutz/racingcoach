@@ -138,6 +138,7 @@ export type VirtualCircuitConfig = {
   // iRacing's track keys (WeekendInfo.TrackName) this layout is drawn for; the outline comes from Track Data by key
   trackKeys: string[];
   status: 'draft' | 'validated' | 'published';
+  builderSource?: 'local' | 'rules';
   // The road
   width: number | WidthPoint[];
   adjustments?: { pct: number; east: number; north: number; up: number }[];

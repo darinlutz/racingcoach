@@ -254,8 +254,7 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
   const field = focused.field;
   const cars: TvMapCar[] = here.map((d) => ({
     id: `driver:${d.userId}`,
-    label: driverMapLabel(d.driver, d.isMe),
-    circleLabel: driverMapLabel(d.driver, true),
+    label: driverMapLabel(d.driver),
     title: d.driver,
     carName: d.car,
     carKey: d.field?.cars.find((car) => car.idx === d.field?.myCarIdx)?.details?.carPath,
@@ -280,7 +279,6 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
       cars.push({
         id: `car:${field.subSessionId}:${car.idx}`,
         label: driverMapLabel(car.details.name),
-        circleLabel: driverMapLabel(car.details.name, true),
         carName: car.details.car,
         carKey: car.details.carPath,
         leader: car.idx === leaderIdx,

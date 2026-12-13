@@ -84,6 +84,7 @@ export type CircuitBuild = {
   objects: PlacedObject[];
   skipped: Skipped[];
   cameras: FixedCamera[];
+  pit?: VirtualCircuitConfig['pitLane'];
   curbs: CurbDef[];
   runoff: RunoffDef[];
   barriers: BarrierDef[];
@@ -303,6 +304,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     objects,
     skipped,
     cameras,
+    pit: config.pitLane,
     curbs,
     runoff,
     barriers,

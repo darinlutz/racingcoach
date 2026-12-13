@@ -2140,7 +2140,7 @@ export const it: Dictionary = {
     characters: '{n} / {max} caratteri',
     expertLapsTitle: 'Giri degli esperti',
     expertLapsIntro: 'Giri di riferimento di piloti esperti, uno per auto e circuito. Trascina qui i CSV dei giri di Garage 61 o RacingCoach; auto e circuito vengono dal nome del file.',
-    expertLapsViewIntro: 'Giri di riferimento di piloti esperti, uno per auto e circuito. Premi Imposta obiettivo per renderne uno il tuo Giro Obiettivo.',
+    expertLapsViewIntro: 'Giri di riferimento di piloti esperti. Premi Imposta obiettivo per renderne uno il tuo Giro Obiettivo.',
     expertLapsDrop: 'Trascina qui i CSV dei giri',
     expertLapsSaving: 'Salvataggio di {file}…',
     expertLapsSaved: 'Giro dell’esperto per {car} a {track} salvato.',

@@ -271,7 +271,7 @@ export default function ReferenceLibrary({
                 const picture = carPictureUrl(r.carName);
                 const working = (key: string) => busy === `${r.id}:${key}`;
                 return (
-                  <tr key={r.id} className={`border-t border-border/70 align-middle ${r.isArchived ? 'opacity-60' : ''}`}>
+                  <tr key={r.id} className={`border-t border-border/70 align-middle ${r.isArchived ? 'opacity-60' : ''} ${r.isPublic ? 'outline-2 -outline-offset-2 outline-green-500' : ''}`}>
                     <td className="px-2 py-2">
                       <input type="checkbox" aria-label={tl.actions.compare} checked={selected.includes(r.id)} onChange={() => toggleSelected(r.id)} />
                     </td>
@@ -317,6 +317,20 @@ export default function ReferenceLibrary({
                     </td>
                     <td className="px-2 py-2">
                       <div className="flex items-center gap-1">
+                        {r.isOwner && (
+                          <button
+                            type="button"
+                            className="whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-xs font-semibold hover:border-primary disabled:opacity-40"
+                            disabled={working('isPublic') || (!r.isPublic && (r.isArchived || !r.hasTargetLapCsv || r.validationStatus === 'invalid'))}
+                            onClick={() => {
+                              if (!r.isPublic && r.redistribution !== 'authorized') {
+                                if (window.confirm(tl.actions.confirmPermission)) void patch(r, { isPublic: true, redistribution: 'authorized' });
+                              } else void patch(r, { isPublic: !r.isPublic });
+                            }}
+                          >
+                            {r.isPublic ? tl.actions.makePrivate : tl.actions.makePublic}
+                          </button>
+                        )}
                         <IconButton label={tl.actions.analyze} onClick={() => onOpen(r.id)}>
                           <BarChart3 className="h-4 w-4" />
                         </IconButton>

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readExpertLap } from '@/lib/expertLaps';
+import { referenceIdOf } from '@/lib/expertReferences/routes';
+import { setPublishedLapAsTarget } from '@/lib/expertReferences/store';
 import { apiText } from '@/lib/i18n/server';
 import { getCurrentUser } from '@/lib/session';
 import { setTargetLap } from '@/lib/targetLap';
@@ -19,10 +21,11 @@ export async function POST(request: Request, { params }: Params) {
     }
     const { id } = await params;
     const lap = /^\d{1,9}$/.test(id) ? await readExpertLap(Number(id)) : null;
-    if (!lap) {
+    const targetLap = lap ? await setTargetLap(user.id, lap.fileName, lap.csv)
+      : referenceIdOf(id) ? await setPublishedLapAsTarget(user.id, id) : null;
+    if (!targetLap) {
       return NextResponse.json({ error: t.expertLapNotFound }, { status: 404 });
     }
-    const targetLap = await setTargetLap(user.id, lap.fileName, lap.csv);
     console.log(`Expert Lap ${id} set as the Target Lap of user ${user.id}`);
     return NextResponse.json({ targetLap });
   } catch (error) {

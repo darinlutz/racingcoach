@@ -4,7 +4,8 @@ Admin > Expert References (`/admin/expert-references`): expert reference laps fr
 
 ## Who can see what
 
-- **Admins only.** The page and every route under `/api/admin/expert-references/` answer 404 to anyone else (`referenceAdmin()` in `src/lib/expertReferences/routes.ts`). Members never see a reference.
+- **Admins only.** The page and every route under `/api/admin/expert-references/` answer 404 to anyone else (`referenceAdmin()` in `src/lib/expertReferences/routes.ts`).
+- **Expert Laps.** Make Public (`is_public`, off by default) lets signed-in members find a full lap by simulator, track and car and copy its CSV and weather into their Target Lap. This is separate from Admin visibility. Only the owner can publish, confirming redistribution permission if not already authorized. The listing and Set Target both check publication and eligibility in SQL. Make Private, archiving, losing eligibility or deleting the reference prevents new copies without removing targets already set.
 - **Private by default.** A reference belongs to the Admin who imported it (`owner_user_id`). Its visibility is `private` (only them) unless they set `admins` (every Admin can view and analyze it). Only the owner can change, revalidate, archive, delete or download it. This is enforced in SQL by every read (`VISIBLE` in `store.ts`: `owner_user_id = $viewer OR visibility = 'admins'`), not just in the page.
 - **Files** are in the private telemetry R2 bucket under `expert-references/u{ownerId}/{referenceId}/…` and are only ever read by the server and streamed to an allowed Admin (`GET …/[id]/files/[kind]`). No signed URL or storage credential reaches a browser.
 - **Never stored or logged:** VRS passwords, cookies, session tokens or request headers. The importer takes only the response body. The URL parser keeps a URL's host, path and identifiers and never fetches it.
@@ -179,7 +180,7 @@ Two parts, both for Admin drivers only.
 
 ### Still to do
 
-The Setup Engineer's use of the reference's slip and balance channels, once verified; the Setups page's workbench; Debrief Coach and Multi-Lap Analysis on the website. Members won't get expert references until their redistribution status allows it.
+The Setup Engineer's use of the reference's slip and balance channels, once verified; the Setups page's workbench; Debrief Coach and Multi-Lap Analysis on the website.
 
 ## Operations
 

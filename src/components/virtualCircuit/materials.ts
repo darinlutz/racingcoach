@@ -15,6 +15,9 @@ export type MaterialSet = {
   road: THREE.MeshStandardMaterial;
   surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial>;
   terrain: THREE.MeshStandardMaterial;
+  aerial: { value: THREE.Texture | null };
+  region: { value: THREE.Texture | null };
+  regionBounds: { value: THREE.Vector4 };
   paint: THREE.MeshStandardMaterial;
   curb: THREE.MeshStandardMaterial;
   checker: THREE.MeshStandardMaterial;
@@ -82,6 +85,9 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     dirt: surface('dirt', 6, PAINT_OFFSET),
   };
   const terrain = surface('grass', 7, { vertexColors: true });
+  const aerial = { value: null as THREE.Texture | null };
+  const region = { value: null as THREE.Texture | null };
+  const regionBounds = { value: new THREE.Vector4(0, 0, 1, 1) };
   if (textureSize >= 512) {
     terrain.onBeforeCompile = shader => {
       shader.uniforms.soilMap = { value: surfaces.dirt.map };
@@ -97,8 +103,35 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
       `);
     };
   }
+  const grassShader = terrain.onBeforeCompile;
+  terrain.customProgramCacheKey = () => `landscape-${textureSize}`;
+  terrain.onBeforeCompile = (shader, renderer) => {
+    grassShader.call(terrain, shader, renderer);
+    shader.uniforms.aerialPhoto = aerial;
+    shader.uniforms.regionPhoto = region;
+    shader.uniforms.regionBounds = regionBounds;
+    shader.vertexShader = 'attribute vec4 landUV; varying vec4 groundUV; varying vec2 regionUV; uniform vec4 regionBounds;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      groundUV = landUV;
+      vec3 worldPoint = (modelMatrix * vec4(position, 1.0)).xyz;
+      regionUV = (vec2(worldPoint.x, -worldPoint.z) - regionBounds.xy) / regionBounds.zw + 0.5;
+    `);
+    shader.fragmentShader = 'uniform sampler2D aerialPhoto; uniform sampler2D regionPhoto; varying vec4 groundUV; varying vec2 regionUV;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      vec4 distant = texture2D(regionPhoto, regionUV);
+      vec4 closeup = texture2D(aerialPhoto, groundUV.xy);
+      vec4 photograph = mix(distant, closeup, smoothstep(0.0, 145.0, groundUV.w) * closeup.a);
+      float roadside = smoothstep(0.8, 11.0, groundUV.z);
+      float distanceFade = smoothstep(25.0, 190.0, length(vViewPosition));
+      float detail = clamp(dot(diffuseColor.rgb, vec3(0.25, 0.65, 0.1)) * 5.0, 0.55, 1.45);
+      vec3 natural = photograph.rgb * mix(0.85 + 0.4 * detail, 1.15, distanceFade);
+      diffuseColor.rgb = mix(diffuseColor.rgb, natural, photograph.a * roadside * mix(0.78, 0.96, distanceFade));
+    `);
+  };
   const road = surfaces.asphalt.clone();
   road.vertexColors = true;
+  road.normalScale.set(0.19, 0.19);
+  road.roughness = 0.93;
 
   const paint = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6, ...PAINT_OFFSET });
   // Red and white blocks along the curb (v), one texel each
@@ -156,21 +189,28 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   );
   // Tire walls: stacked tires seen from the side, a band of color every few stacks
   const tireTexture = keep(
-    canvasTexture(64, 32, (ctx) => {
+    canvasTexture(512, 128, (ctx) => {
       ctx.fillStyle = '#18191b';
-      ctx.fillRect(0, 0, 64, 32);
-      for (let x = 0; x < 64; x += 8) {
-        for (let y = 0; y < 32; y += 8) {
-          ctx.fillStyle = '#2a2b2e';
+      ctx.fillRect(0, 0, 512, 128);
+      for (let column = 0; column < 6; column++) {
+        const start = column * 512 / 6;
+        for (let row = 0; row < 4; row++) {
+          const top = row * 32;
+          const rubber = ctx.createLinearGradient(start, top, start, top + 32);
+          rubber.addColorStop(0, '#1a1b1d');
+          rubber.addColorStop(0.2, '#525457');
+          rubber.addColorStop(0.7, '#34373b');
+          rubber.addColorStop(1, '#101114');
+          ctx.fillStyle = rubber;
           ctx.beginPath();
-          ctx.arc(x + 4, y + 4, 3.4, 0, Math.PI * 2);
+          ctx.roundRect(start + 1, top, 83, 31, 8);
           ctx.fill();
+          ctx.fillStyle = '#1e2023';
+          for (const groove of [9, 15, 22]) ctx.fillRect(start + 2, top + groove, 80, 1.5);
         }
+        ctx.fillStyle = '#16181a';
+        ctx.fillRect(start + 38, 0, 7, 128);
       }
-      ctx.fillStyle = '#e8e8e8';
-      ctx.fillRect(0, 12, 64, 3);
-      ctx.fillStyle = '#c81e1e';
-      ctx.fillRect(32, 12, 32, 3);
     })
   );
   const armcoTexture = keep(
@@ -189,7 +229,7 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   );
   const barriers: Record<BarrierKind, THREE.MeshStandardMaterial> = {
     armco: new THREE.MeshStandardMaterial({ map: armcoTexture, metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }),
-    concrete: new THREE.MeshStandardMaterial({ color: '#c9c7c0', roughness: 0.85, side: THREE.DoubleSide }),
+    concrete: new THREE.MeshStandardMaterial({ map: surfaces.concrete.map, normalMap: surfaces.concrete.normalMap, roughness: 0.85, side: THREE.DoubleSide }),
     tires: new THREE.MeshStandardMaterial({ map: tireTexture, roughness: 0.95, side: THREE.DoubleSide }),
     fence: new THREE.MeshStandardMaterial({ map: fenceTexture, alphaTest: 0.4, transparent: false, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }),
   };
@@ -198,6 +238,9 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     road,
     surfaces,
     terrain,
+    aerial,
+    region,
+    regionBounds,
     paint,
     curb,
     checker,

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import ExpertLapsManager from '@/components/ExpertLapsManager';
 import { listExpertLaps } from '@/lib/expertLaps';
+import { listPublishedLaps } from '@/lib/expertReferences/store';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { withReturnTo } from '@/lib/returnTo';
 import { getCurrentUser } from '@/lib/session';
@@ -11,7 +12,7 @@ export default async function ExpertLapsPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/expert-laps'));
   const dictionary = getDictionary(await getLanguage(user));
-  const expertLaps = await listExpertLaps();
+  const [expertLaps, published] = await Promise.all([listExpertLaps(), listPublishedLaps()]);
 
   return (
     <section className="py-10 px-4">
@@ -19,7 +20,7 @@ export default async function ExpertLapsPage() {
         <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-strong via-primary to-primary-strong bg-clip-text text-transparent">
           {dictionary.nav.expertLaps}
         </h1>
-        <ExpertLapsManager expertLaps={expertLaps} readOnly />
+        <ExpertLapsManager expertLaps={expertLaps} published={published} readOnly />
       </div>
     </section>
   );

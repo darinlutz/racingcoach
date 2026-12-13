@@ -20,6 +20,7 @@ import type { LinePose } from '@/lib/virtualCircuit/centerline';
 export type SceneCar = { id: string; label: string; color: string; carKey: string | null; carName: string | null; dim?: boolean };
 export type CarPosition = import('@/lib/virtualCircuit/visionDirector').RaceContext & { pct: number; speed: number };
 export type ModelStatus = 'loading' | 'model' | 'generic';
+type LabelSpace = React.RefObject<{ horizontal: number; vertical: number; width: number; height: number }[]>;
 
 export function VirtualCars({
   cars,
@@ -38,11 +39,28 @@ export function VirtualCars({
   selectedId: string | null;
   onModelStatus: (id: string, status: ModelStatus) => void;
 }) {
+  const occupied: LabelSpace = useRef([]);
+  useFrame(() => { occupied.current.length = 0; }, -1.8);
+  const contact = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const context = canvas.getContext('2d')!;
+    const shade = context.createRadialGradient(32, 32, 8, 32, 32, 32);
+    shade.addColorStop(0, 'rgba(0,0,0,0.83)');
+    shade.addColorStop(0.56, 'rgba(0,0,0,0.55)');
+    shade.addColorStop(1, 'rgba(0,0,0,0)');
+    context.fillStyle = shade;
+    context.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(canvas);
+  }, []);
+  useEffect(() => () => contact.dispose(), [contact]);
   return (
     <group>
       {cars.map((car) => (
         <VirtualCar
           key={car.id}
+          occupied={occupied}
+          contact={contact}
           car={car}
           positionsRef={positionsRef}
           poser={poser}
@@ -59,6 +77,8 @@ export function VirtualCars({
 const euler = new THREE.Euler(0, 0, 0, 'ZYX');
 
 function VirtualCar({
+  occupied,
+  contact,
   car,
   positionsRef,
   poser,
@@ -68,6 +88,8 @@ function VirtualCar({
   onModelStatus,
 }: {
   car: SceneCar;
+  occupied: LabelSpace;
+  contact: THREE.Texture;
   positionsRef: React.RefObject<Map<string, CarPosition>>;
   poser: (pct: number) => LinePose;
   label: boolean;
@@ -96,16 +118,20 @@ function VirtualCar({
     // +x forward, +y left, z up (the canonical car frame): turned to the heading, nose up the slope
     euler.set(pose.bank, -pose.pitch, pose.heading, 'ZYX');
     g.rotation.copy(euler);
-  });
+  }, -1.5);
 
   return (
     <group ref={group} visible={false}>
+      <mesh position={[0, 0, 0.035]}>
+        <planeGeometry args={[6, 3]} />
+        <meshBasicMaterial map={contact} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-4} />
+      </mesh>
       {ready ? (
         <GlbCar model={ready} color={car.color} shadows={shadows} onFailed={() => setFailed(ready.url)} />
       ) : (
         <GenericCar3D bodyColor={car.color} />
       )}
-      {(label || selected) && <CarLabel text={car.label} color={car.color} selected={selected} dim={!!car.dim} />}
+      {(label || selected) && <CarLabel occupied={occupied} text={car.label} color={car.color} selected={selected} dim={!!car.dim} />}
     </group>
   );
 }
@@ -160,7 +186,7 @@ function GlbCar({ model, color, shadows, onFailed }: { model: ResolvedCarModel; 
 }
 
 // The driver's name over the car: a sprite of constant size on screen, drawn by three.js so it goes with the canvas
-function CarLabel({ text, color, selected, dim }: { text: string; color: string; selected: boolean; dim: boolean }) {
+function CarLabel({ occupied, text, color, selected, dim }: { occupied: LabelSpace; text: string; color: string; selected: boolean; dim: boolean }) {
   const { texture, aspect } = useMemo(() => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -189,9 +215,22 @@ function CarLabel({ text, color, selected, dim }: { text: string; color: string;
     return { texture: t, aspect: width / 48 };
   }, [text, color, selected]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const h = 0.035;
+  const h = 0.029;
+  const sprite = useRef<THREE.Sprite>(null);
+  const projected = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    const label = sprite.current;
+    if (!label?.parent?.visible) return;
+    camera.updateMatrixWorld();
+    label.getWorldPosition(projected).project(camera);
+    const width = h * aspect * camera.projectionMatrix.elements[0];
+    const height = h * camera.projectionMatrix.elements[5];
+    label.visible = projected.z <= 1 && projected.z >= -1 && (selected || !occupied.current.some(box =>
+      Math.abs(box.horizontal - projected.x) < (box.width + width) * 0.52 && Math.abs(box.vertical - projected.y) < (box.height + height) * 0.54));
+    if (label.visible) occupied.current.push({ horizontal: projected.x, vertical: projected.y, width, height });
+  }, selected ? -0.5 : 0);
   return (
-    <sprite position={[0, 0, 2.6]} scale={[h * aspect, h, 1]} renderOrder={20}>
+    <sprite ref={sprite} position={[0, 0, 2.6]} scale={[h * aspect, h, 1]} renderOrder={20}>
       <spriteMaterial map={texture} depthTest={false} transparent sizeAttenuation={false} opacity={dim ? 0.55 : 1} />
     </sprite>
   );

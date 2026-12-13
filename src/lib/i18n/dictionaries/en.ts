@@ -2201,7 +2201,7 @@ export const en = {
     characters: '{n} / {max} characters',
     expertLapsTitle: 'Expert Laps',
     expertLapsIntro: 'Reference laps from expert drivers, one per car and track. Drop Garage 61 or RacingCoach lap CSVs here; the car and track come from the file name.',
-    expertLapsViewIntro: 'Reference laps from expert drivers, one per car and track. Press Set Target to make one your Target Lap.',
+    expertLapsViewIntro: 'Reference laps from expert drivers. Press Set Target to make one your Target Lap.',
     expertLapsDrop: 'Drag and drop lap CSVs here',
     expertLapsSaving: 'Saving {file}…',
     expertLapsSaved: 'Expert lap for {car} at {track} saved.',

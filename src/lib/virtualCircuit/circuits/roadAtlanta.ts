@@ -42,7 +42,12 @@ export const ROAD_ATLANTA: VirtualCircuitConfig = {
     { id: 'main-grandstand-2', asset: 'grandstand', at: { pct: 0.012, side: 'outside', offset: 12 }, provenance: 'provisional' },
     { id: 't1-grandstand', asset: 'grandstand', at: { pct: 0.1, side: 'outside', offset: 34 }, scale: [0.7, 1, 0.9], provenance: 'provisional' },
     { id: 't10-grandstand', asset: 'grandstand', at: { pct: 0.84, side: 'outside', offset: 34 }, scale: [0.8, 1, 1], provenance: 'provisional' },
-    { id: 'bridge', asset: 'bridge', at: { pct: 0.915, side: 'inside', offset: 0 }, provenance: 'provisional', label: 'Bridge' },
+    { id: 'bridge', asset: 'bridge', at: { pct: 0.915, side: 'inside', offset: 0 }, provenance: 'provisional', label: 'ROAD ATLANTA' },
+    ...[150, 100, 50].map(meters => ({
+      id: `t10-${meters}`, asset: 'billboard' as const, label: `${meters} m`, rotation: 80,
+      at: { pct: 0.854 - meters / 4050, side: 'right' as const, offset: 6 },
+      scale: [0.2, 0.6, 0.52] as [number, number, number], provenance: 'provisional' as const,
+    })),
     { id: 'board-1', asset: 'billboard', at: { pct: 0.97, side: 'outside', offset: 9 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'board-2', asset: 'billboard', at: { pct: 0.4, side: 'outside', offset: 16 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'board-3', asset: 'billboard', at: { pct: 0.68, side: 'outside', offset: 16 }, provenance: 'decorative', minQuality: 'medium' },

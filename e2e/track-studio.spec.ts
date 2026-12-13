@@ -50,9 +50,16 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     expect(await (await page.request.get(live)).json()).toMatchObject({ version: 3, status: 'published', width: [{ width: 13 }] });
     await page.getByLabel('Restore revision').selectOption('0');
     await expect(page.getByLabel('Width (m)')).toHaveValue('12');
+    const shaderErrors: string[] = [];
+    page.on('console', message => {
+      if (message.type() === 'error' && /shader|WebGLProgram/i.test(message.text())) shaderErrors.push(message.text());
+    });
+    const aerial = page.waitForResponse(response => response.url().endsWith('/aerial-1890.webp'));
     await page.getByRole('button', { name: '3D preview' }).click();
     await expect(page.getByRole('heading', { name: '3D Virtual Circuit' })).toBeVisible();
     await expect(page.locator('option[value="cam4"]')).toHaveCount(1);
+    expect((await aerial).ok()).toBeTruthy();
+    await expect(page.getByText(/Esri, Vantor/)).toBeVisible();
     const camera = page.locator('select').filter({ has: page.locator('option[value="director"]') });
     await camera.selectOption('director');
     await expect(page.getByText('RACINGCOACH TV', { exact: true })).toBeVisible({ timeout: 30000 });
@@ -64,6 +71,7 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await expect(page.getByText('RACINGCOACH TV', { exact: true })).toBeVisible();
     await camera.selectOption('overview');
     await expect(page.getByText('RACINGCOACH TV', { exact: true })).toHaveCount(0);
+    expect(shaderErrors).toEqual([]);
   } finally {
     if (original) {
       await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [original.track_outline, key]);

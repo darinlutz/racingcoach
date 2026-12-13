@@ -8,6 +8,7 @@ import { useUnits } from '@/components/UnitsProvider';
 import { formatSpeed } from '@/lib/units';
 import type { Programme } from '@/lib/virtualCircuit/visionDirector';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
+import { decodeLandscape, landscapes, type Landscape } from '@/lib/virtualCircuit/landscape';
 import { useBroadcastCameras } from '@/components/useBroadcastCameras';
 import { webglAvailable } from '@/components/car3d/threeModels';
 import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
@@ -85,7 +86,7 @@ type OutlineState =
   | { status: 'loading'; circuit: string }
   | { status: 'error'; circuit: string }
   | { status: 'none'; circuit: string }
-  | { status: 'ready'; circuit: string; points: LatLon[]; alts: number[] | null; lengthFeet: number | null };
+  | { status: 'ready'; circuit: string; points: LatLon[]; alts: number[] | null; lengthFeet: number | null; landscape: Landscape | null };
 
 const noTracks: LiveTrackCars[] = [];
 
@@ -134,23 +135,30 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOutline({ status: 'loading', circuit: config.id });
-    fetch(`/api/live/outline?key=${encodeURIComponent(trackKey)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`outline ${r.status}`))))
-      .then((data: { track: { outline: TrackOutline | null; approximate?: boolean; lengthFeet: number | null } | null }) => {
+    const source = landscapes.get(config.id);
+    const controller = new AbortController();
+    const ground = source ? fetch(`${source.base}/ground.bin`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
+      .then(response => response.ok ? response.arrayBuffer() : null)
+      .then(data => data && decodeLandscape(config.id, data)).catch(() => null) : null;
+    const outlineRequest = fetch(`/api/live/outline?key=${encodeURIComponent(trackKey)}`, { signal: controller.signal })
+      .then((response): Promise<{ track: { outline: TrackOutline | null; approximate?: boolean; lengthFeet: number | null } | null }> => response.ok ? response.json() : Promise.reject(new Error(`outline ${response.status}`)));
+    Promise.all([outlineRequest, ground])
+      .then(([data, landscape]) => {
         if (!live) return;
         const o = data.track?.outline;
         if (!o || o.kind !== 'latlon' || data.track?.approximate) return setOutline({ status: 'none', circuit: config.id });
-        setOutline({ status: 'ready', circuit: config.id, points: o.points as LatLon[], alts: o.alts?.length === o.points.length ? o.alts : null, lengthFeet: data.track?.lengthFeet ?? null });
+        setOutline({ status: 'ready', circuit: config.id, points: o.points as LatLon[], alts: o.alts?.length === o.points.length ? o.alts : null, lengthFeet: data.track?.lengthFeet ?? null, landscape });
       })
       .catch(() => live && setOutline({ status: 'error', circuit: config.id }));
     return () => {
       live = false;
+      controller.abort();
     };
   }, [config.id, trackKey, attempt]);
 
   const ready = outline.status === 'ready' && outline.circuit === config.id ? outline : null;
   const build = useMemo<CircuitBuild | null>(
-    () => (ready ? buildCircuit(config, { points: ready.points, alts: ready.alts }, settings.quality, now) : null),
+    () => (ready ? buildCircuit(config, ready, settings.quality, now) : null),
     [ready, config, settings.quality]
   );
   const geometry = useMemo(() => (ready ? outlineGeometry(ready.points, ready.alts) : null), [ready]);
@@ -434,6 +442,7 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.provisionalNote}</span>
           </div>
         )}
+        {showScene && build.terrain.landscape && <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{build.terrain.landscape.source.credit}</span>}
         {showScene && !replaying && settings.camera === 'director' && programme && !settings.diagnostics && (
           <BroadcastGraphics programme={programme} cars={sceneCars} circuit={config.name} />
         )}
@@ -562,7 +571,7 @@ function Diagnostics({
     [d.trackGeometry, `${provenance(build.provenance.geometry)} · ${fmt(d.samples, { n: build.stats.samples, corners: build.corners.length })}`],
     [d.trackSource, fmt(d.trackDataSource, { points: build.line.points.length, length: meters(lengthFeet ? lengthFeet * 0.3048 : build.line.length) })],
     [d.elevationSource, build.provenance.elevation === 'none' ? d.none : fmt(d.iracingAlt, { range: meters(elevationRange) })],
-    [d.terrain, d[config.terrain.mode]],
+    [d.terrain, build.terrain.landscape ? 'USGS 3DEP' : d[config.terrain.mode]],
     [d.layout, `${provenance(build.provenance.curbs)} / ${provenance(build.provenance.objects)}`],
     [d.assets, `${fmt(d.models, { loaded, total: carCount, generic })}${generic ? ` (${t.virtualCircuit.genericCar})` : ''}`],
     [d.telemetry, mode === 'live' ? fmt(d.connected, { n: carCount }) : mode === 'demo' ? d.simulated : d.waiting],

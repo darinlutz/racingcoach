@@ -2190,7 +2190,7 @@ export const de: Dictionary = {
     characters: '{n} / {max} Zeichen',
     expertLapsTitle: 'Expertenrunden',
     expertLapsIntro: 'Referenzrunden von Expertenfahrern, eine pro Auto und Strecke. Lege hier Runden-CSVs von Garage 61 oder RacingCoach ab; Auto und Strecke werden aus dem Dateinamen übernommen.',
-    expertLapsViewIntro: 'Referenzrunden von Expertenfahrern, eine pro Auto und Strecke. Klicke auf Als Ziel setzen, um eine davon zu deiner Zielrunde zu machen.',
+    expertLapsViewIntro: 'Referenzrunden von Expertenfahrern. Klicke auf Als Ziel setzen, um eine davon zu deiner Zielrunde zu machen.',
     expertLapsDrop: 'Runden-CSVs hierher ziehen und ablegen',
     expertLapsSaving: '{file} wird gespeichert…',
     expertLapsSaved: 'Expertenrunde für {car} auf {track} gespeichert.',

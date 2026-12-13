@@ -9,6 +9,7 @@ import { toLocal } from '../src/lib/liveMap3d.ts';
 import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
 import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { decodeLandscape } from '../src/lib/virtualCircuit/landscape.ts';
 
 test('replay can start on the first simulated frame and after two seconds of low-rate live frames', () => {
   const sample = seconds => new Map([['driver', { pct: 0.5 + seconds / 100, speed: 40 }]]);
@@ -288,6 +289,29 @@ test('terrain: never above the road, under it by a little, and heightAt matches 
   assert.ok(field.heights.every(Number.isFinite));
 });
 
+test('Road Atlanta regional DEM stays aligned and below the road at every quality', () => {
+  const data = readFileSync(new URL('../public/assets/circuits/road-atlanta/v1/ground.bin', import.meta.url));
+  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.length);
+  const landscape = decodeLandscape(ROAD_ATLANTA.id, buffer);
+  assert.ok(landscape);
+  assert.equal(decodeLandscape('unknown', buffer), null);
+  assert.equal(decodeLandscape(ROAD_ATLANTA.id, buffer.slice(2)), null);
+  for (const quality of GRAPHICS_QUALITIES) {
+    const build = buildCircuit(ROAD_ATLANTA, { ...fixture, landscape }, quality);
+    const { terrain, line, trees } = build;
+    assert.ok(terrain.landscape);
+    assert.ok(terrain.heights.every(Number.isFinite));
+    assert.ok(trees.length > 0 && trees.every(tree => terrain.landscape.wooded(...tree.position)));
+    assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
+    assert.ok(trees.some(tree => tree.position[1] < line.bounds.minY));
+    for (const sample of line.samples) {
+      const [east, north, road] = sample.position;
+      assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < 7);
+      assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
+    }
+  }
+});
+
 test('auto layout: Road Atlanta has twelve corners, each on a consistent side', () => {
   const line = roadAtlanta();
   const corners = findCorners(line);
@@ -296,6 +320,24 @@ test('auto layout: Road Atlanta has twelve corners, each on a consistent side', 
     assert.ok(c.minRadius < 160 && c.lengthMeters >= 18);
     assert.ok(c.sign === 1 || c.sign === -1);
   }
+});
+
+test('live corrections preserve forward motion and agree across frame rates through the lap seam', () => {
+  const results = [30, 60, 120].map(fps => {
+    const positions = new Map();
+    const velocities = new Map();
+    const car = { id: 'driver', pct: 0.995, speed: 40, moving: true, sampledAt: 0 };
+    stepLivePositions(positions, [car], 0, 0, 4000, velocities);
+    for (let frame = 1; frame <= 2 * fps; frame++) {
+      const previous = positions.get(car.id);
+      if (frame === fps + 1) Object.assign(car, { pct: 0.003, sampledAt: 1000 });
+      stepLivePositions(positions, [car], frame * 1000 / fps, 1 / fps, 4000, velocities);
+      const speed = wrapDelta(previous, positions.get(car.id)) * fps * 4000;
+      assert.ok(speed > 24 && speed < 41, `correction speed: ${speed}`);
+    }
+    return positions.get(car.id);
+  });
+  near(Math.max(...results), Math.min(...results), 1e-9);
 });
 
 test('live positions: moved on at the last pace, eased to updates, snapped after a jump, dropped when gone', () => {

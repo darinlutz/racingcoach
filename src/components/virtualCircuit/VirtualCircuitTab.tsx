@@ -188,7 +188,7 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.race?.number ?? ''}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
 
   const field = useMemo(() => demoField(12), []);
-  const profile = useMemo(() => (build ? speedProfile(build.line) : null), [build]);
+  const profile = useMemo(() => (build ? speedProfile(build.racingLine) : null), [build]);
   const clockRef = useRef<DemoClock>({ seconds: 0, playing: true, speed: DEFAULTS.speed });
   const [playing, setPlaying] = useState(true);
   useEffect(() => {

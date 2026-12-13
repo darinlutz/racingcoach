@@ -12,6 +12,15 @@
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
 
+    <Window.Template>
+        <ControlTemplate TargetType="Window">
+            <Grid HorizontalAlignment="Left" VerticalAlignment="Top">
+                <ContentPresenter />
+                <ResizeGrip HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" />
+            </Grid>
+        </ControlTemplate>
+    </Window.Template>
+
     <!-- In the Overlay Color Scheme's colors (OverlayTheme). The Radar overlay: the cars around the driver from above (RadarCanvas). No RacingCoach branding; dragged
          anywhere, scaled to its size (the Viewbox) -->
     <Viewbox Stretch="Uniform" VerticalAlignment="Top" HorizontalAlignment="Left">

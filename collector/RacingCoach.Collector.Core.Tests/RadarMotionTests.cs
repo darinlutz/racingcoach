@@ -92,9 +92,9 @@ public class RadarMotionTests
     }
 
     [Fact]
-    public void CarsBehindWanderSmoothlyAndIndependentlyWithinOneCarWidth()
+    public void MovingCarsWanderSmoothlyAndIndependentlyWithinOneCarWidth()
     {
-        Assert.Equal(0, RadarMotion.DriftAt(1, 10, 5));
+        Assert.Equal(RadarMotion.DriftAt(1, -10, 5), RadarMotion.DriftAt(1, 10, 5));
         Assert.Equal(0, RadarMotion.DriftAt(1, 0, 5));
         Assert.Equal(0, RadarMotion.DriftAt(1, -20, double.NaN));
         double min = 0, max = 0, previous = RadarMotion.DriftAt(1, -20, 0), apart = 0;
@@ -111,9 +111,24 @@ public class RadarMotionTests
         // Fades in just behind the driver, so a car going from ahead to behind never jumps
         Assert.True(Math.Abs(RadarMotion.DriftAt(1, -0.05, 30)) < 0.02);
 
+    }
+
+    [Fact]
+    public void DriftRequiresEachOpponentsOwnForwardProgressAcrossTheFinishLine()
+    {
+        static RadarView Frame(float driver, float behind, float ahead) =>
+            RadarPicture.Build(0, [0, 1, 2], [driver, behind, ahead], null, 1000, 0, 36);
+
         var motion = new RadarMotion();
-        motion.Update(new([new RadarCar(1, -20, RadarSide.InLine), new RadarCar(2, 20, RadarSide.InLine)], false, false), 30);
-        Assert.Equal(RadarMotion.DriftAt(1, -20, 30), motion.Drift(1));
+        motion.Update(Frame(.990f, .980f, .999f), 30);
+        motion.Update(Frame(.992f, .980f, .999f), 30.1);
+        Assert.Equal(0, motion.Drift(1));
+        Assert.Equal(0, motion.Drift(2));
+        motion.Update(Frame(.994f, .982f, .001f), 30.2);
+        Assert.NotEqual(0, motion.Drift(1));
+        Assert.NotEqual(0, motion.Drift(2));
+        motion.Update(Frame(.995f, .982f, .999f), 30.3);
+        Assert.Equal(0, motion.Drift(1));
         Assert.Equal(0, motion.Drift(2));
         Assert.Equal(0, motion.Offset(1));
     }

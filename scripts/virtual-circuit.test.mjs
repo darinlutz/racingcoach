@@ -5,6 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { CylinderGeometry, Group, Matrix4, Mesh } from 'three';
+import { fitWheelFaces } from '../src/lib/virtualCircuit/wheelFaces.ts';
+import { spokeBlur, steerAngle, wheelRoll, wheelTravel } from '../src/lib/virtualCircuit/wheelMotion.ts';
 import { toLocal } from '../src/lib/liveMap3d.ts';
 import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
@@ -114,6 +117,45 @@ test('venue details follow placed dimensions and scale with graphics quality', (
   }
 });
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message ?? ''} ${a} vs ${b} (±${tolerance})`);
+
+test('wheels roll by signed distance across the seam and freeze for pauses and jumps', () => {
+  near(wheelTravel(3999.8, 0.3, 4000, 1 / 60), 0.5, 1e-9);
+  near(wheelTravel(0.3, 3999.8, 4000, 1 / 60), -0.5, 1e-9);
+  assert.equal(wheelTravel(40, 40, 4000, 0.05), 0);
+  assert.equal(wheelTravel(80, 1700, 4000, 0.05), 0);
+  near(wheelRoll(2 * Math.PI * 0.34, 0.34, 0.83, 0, 0), 2 * Math.PI, 1e-10);
+  assert.equal(spokeBlur(0), 0);
+  assert.equal(spokeBlur(-2), 1);
+});
+
+test('inside front wheel steers further but covers less ground', () => {
+  const inner = steerAngle(0.05, 2.7, 0.83);
+  const outer = steerAngle(0.05, 2.7, -0.83);
+  assert.ok(inner > outer && outer > 0);
+  near(steerAngle(-0.05, 2.7, -0.83), -inner, 1e-9);
+  assert.ok(wheelRoll(1, 0.34, 0.83, 0.05, inner) < wheelRoll(1, 0.34, -0.83, 0.05, outer));
+});
+
+test('wheel faces require verified anchors and circular support in normalized geometry', () => {
+  const scene = new Group();
+  const anchors = {};
+  for (const corner of ['LF', 'RF', 'LR', 'RR']) {
+    const axle = corner.endsWith('F') ? 1.35 : -1.35;
+    const lateral = corner.startsWith('L') ? 0.83 : -0.83;
+    anchors[corner] = { x: axle, y: lateral, z: 0.34, verified: true };
+    const mesh = new Mesh(new CylinderGeometry(0.25, 0.25, 0.31, 48));
+    mesh.position.set(axle - 1, lateral, 0.34);
+    mesh.updateMatrix();
+    scene.add(mesh);
+  }
+  const matrix = new Matrix4().makeTranslation(1, 0, 0);
+  const faces = fitWheelFaces(scene, matrix, anchors);
+  assert.equal(faces.length, 4);
+  near(faces[0].face, 0.158, 1e-6);
+  assert.deepEqual(fitWheelFaces(scene, new Matrix4(), anchors), []);
+  anchors.LF.verified = false;
+  assert.deepEqual(fitWheelFaces(scene, matrix, anchors), []);
+});
 
 test('Studio rejects unsafe edits and preserves the registered layout and sources', () => {
   const draft = (patch) => studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA, ...patch });

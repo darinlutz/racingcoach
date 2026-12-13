@@ -185,7 +185,7 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   useEffect(() => {
     liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ ...c.race, id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving }));
   }, [liveHere]);
-  const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
+  const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.race?.number ?? ''}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
 
   const field = useMemo(() => demoField(12), []);
   const profile = useMemo(() => (build ? speedProfile(build.line) : null), [build]);
@@ -201,9 +201,9 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const motion = useMemo<MotionSource | null>(() => (mode === 'demo' ? (profile ? { kind: 'demo', profile, field } : null) : { kind: 'live' }), [mode, profile, field]);
 
   const sceneCars = useMemo<SceneCar[]>(() => {
-    if (mode === 'demo') return field.map((c) => ({ id: c.id, label: `#${c.number} ${c.name}`, color: c.color, carKey: c.carKey, carName: c.carName }));
+    if (mode === 'demo') return field.map((c) => ({ id: c.id, number: String(c.number), label: `#${c.number} ${c.name}`, color: c.color, carKey: c.carKey, carName: c.carName }));
     if (mode !== 'live') return [];
-    return (liveHere?.cars ?? []).map((c) => ({ id: c.id, label: c.label, color: c.color, carKey: c.carKey ?? null, carName: c.carName ?? null, dim: c.dim }));
+    return (liveHere?.cars ?? []).map((c) => ({ id: c.id, number: c.race?.number, label: c.label, color: c.color, carKey: c.carKey ?? null, carName: c.carName ?? null, dim: c.dim }));
     // liveIds is what the list depends on: positions alone don't rebuild the cars
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, field, liveIds]);

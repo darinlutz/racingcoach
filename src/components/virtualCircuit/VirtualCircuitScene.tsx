@@ -199,6 +199,8 @@ function SceneContent({
           <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
         </group>}
         <VirtualCars
+          line={build.line}
+          dusk={timeOfDay < 7 || timeOfDay > 18}
           cars={cars}
           positionsRef={positionsRef}
           poser={pose}
@@ -332,13 +334,13 @@ function Motion({
       const seconds = clock.seconds;
       if (replay.snapshot() === 'buffering') {
         replay.primeDemo(seconds, time => new Map(demoPositions(motion.profile, motion.field, time).map(car => [
-          car.id, { pct: car.pct, speed: car.speed, session: 'demo', lap: car.lap, measuredSpeed: true },
+          car.id, { pct: car.pct, speed: car.speed, brake: car.brake, session: 'demo', lap: car.lap, measuredSpeed: true },
         ])));
       }
       map.clear();
       let best = -Infinity;
       for (const p of demoPositions(motion.profile, motion.field, seconds)) {
-        map.set(p.id, { pct: p.pct, speed: p.speed, session: 'demo', lap: p.lap, measuredSpeed: true });
+        map.set(p.id, { pct: p.pct, speed: p.speed, brake: p.brake, session: 'demo', lap: p.lap, measuredSpeed: true });
         if (p.lap + p.pct > best) {
           best = p.lap + p.pct;
           leader = p.id;
@@ -563,7 +565,7 @@ function OrbitControlsFollow({
     const [x, y, z] = toThree([p.position[0], p.position[1], p.position[2] + 0.8]);
     if (placedRef.current !== resetToken) {
       placedRef.current = resetToken;
-      const back = toThree([p.position[0] - p.tangent[0] * 14 + p.left[0] * 6, p.position[1] - p.tangent[1] * 14 + p.left[1] * 6, p.position[2] + 5]);
+      const back = toThree([p.position[0] - p.tangent[0] * 3.5 + p.left[0] * 6, p.position[1] - p.tangent[1] * 3.5 + p.left[1] * 6, p.position[2] + 1.45 - 3.5 * Math.tan(p.pitch)]);
       camera.position.set(...back);
       camera.near = 0.1;
       camera.fov = 45;

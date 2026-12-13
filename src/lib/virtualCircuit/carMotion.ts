@@ -106,7 +106,7 @@ export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
 }
 
 export type DemoCar = { id: string; number: number; name: string; color: string; carKey: string | null; carName: string; pace: number; start: number };
-export type DemoPosition = { id: string; pct: number; speed: number; lap: number };
+export type DemoPosition = { id: string; pct: number; speed: number; lap: number; brake: number };
 
 // Where every demo car is `seconds` into the demo: car j is `start` seconds of lap behind the leader at the start and
 // laps at `pace` (1 the profile's lap time, 0.99 1% slower)
@@ -130,7 +130,8 @@ export function demoPositions(profile: SpeedProfile, cars: DemoCar[], seconds: n
     const s0 = profile.speeds[lo];
     const s1 = profile.speeds[(lo + 1) % n];
     const distanceFraction = f * (2 * s0 + (s1 - s0) * f) / (s0 + s1);
-    return { id: car.id, pct: (lo + distanceFraction) / n, speed: (s0 + (s1 - s0) * f) * car.pace, lap };
+    const brake = Math.min(1, Math.max(0, (s0 - s1) / (t1 - t0) / 12));
+    return { id: car.id, pct: (lo + distanceFraction) / n, speed: (s0 + (s1 - s0) * f) * car.pace, lap, brake };
   });
 }
 

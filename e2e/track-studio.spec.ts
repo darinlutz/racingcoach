@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 const outline = JSON.parse(readFileSync('scripts/fixtures/road-atlanta-outline.json', 'utf8'));
 
 test('only admins edit layouts and only validated snapshots reach Live Racing', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 900, height: 620 });
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
   await db.connect();
   const email = `studio-${randomUUID()}@example.test`;

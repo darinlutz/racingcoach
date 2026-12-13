@@ -12,7 +12,7 @@
 
 import type { TrackLine } from './centerline.ts';
 
-export type LiveCarInput = {
+export type LiveCarInput = import('./visionDirector.ts').RaceContext & {
   id: string;
   pct: number | null;
   speed: number; // m/s

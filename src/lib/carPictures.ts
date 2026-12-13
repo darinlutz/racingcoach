@@ -95,6 +95,7 @@ const CAR_PICTURES = new Set([
   'lamborghini-gallardo-g3-reiter',
   'lamborghini-huracan-gt3-evo',
   'lamborghini-huracan-st-evo2',
+  'lamborghini-temerario-gt3',
   'late-model-stock',
   'legends-ford-34-coupe',
   'lexus-rcf-gt3',
@@ -442,6 +443,7 @@ const ACC_CAR_PICTURES: [string, string][] = [
 
 // A name's own picture wins over another car's name, so a Car Data name that is a picture's never moves
 const PICTURE_BY_NAME = new Map([
+  ['lamborghini-temerario', 'lamborghini-temerario-gt3'] as const,
   ...IRACING_CARS.flatMap(([, picture, ...names]) => names.map((name) => [slug(name).replace(/^legacy-/, ''), picture] as const)),
   ...ACC_CAR_PICTURES.map(([name, picture]) => [slug(name), picture] as const),
 ]);

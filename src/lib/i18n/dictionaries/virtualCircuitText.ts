@@ -9,6 +9,7 @@ export const virtualCircuitEn = {
   circuit: 'Circuit',
   camera: 'Camera',
   cameras: {
+    director: 'TV Director',
     overview: 'Overview',
     orbit: 'Orbit',
     helicopter: 'Helicopter',
@@ -40,6 +41,8 @@ export const virtualCircuitEn = {
   play: 'Play',
   pause: 'Pause',
   speed: 'Speed',
+  replay: 'Instant replay',
+  endReplay: 'End replay',
   diagnostics: 'Diagnostics',
   simulatedBanner: 'SIMULATED DEMO — not real cars or telemetry',
   liveBanner: 'LIVE — cars placed by lap position only (no lateral position)',

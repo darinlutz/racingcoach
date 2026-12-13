@@ -18,7 +18,7 @@ import type { LinePose } from '@/lib/virtualCircuit/centerline';
 // and pitched with the road; live telemetry has no lateral position, steering or roll, so none is drawn.
 
 export type SceneCar = { id: string; label: string; color: string; carKey: string | null; carName: string | null; dim?: boolean };
-export type CarPosition = { pct: number; speed: number };
+export type CarPosition = import('@/lib/virtualCircuit/visionDirector').RaceContext & { pct: number; speed: number };
 export type ModelStatus = 'loading' | 'model' | 'generic';
 
 export function VirtualCars({

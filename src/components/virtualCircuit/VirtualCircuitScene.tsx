@@ -8,10 +8,13 @@ import { CANONICAL_TO_THREE } from '@/lib/carModels/matrix';
 import { poser, type LinePose, type Vec3 } from '@/lib/virtualCircuit/centerline';
 import { horizonHeight } from '@/lib/virtualCircuit/terrain';
 import { cameraArea } from '@/lib/liveMap3d';
+import { directVision, type Programme } from '@/lib/virtualCircuit/visionDirector';
+import type { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { demoPositions, stepLivePositions, type DemoCar, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
 import {
   blimpShot,
   battleShot,
+  replayCraneShot,
   cinematicShot,
   fixedShot,
   onboardShot,
@@ -62,6 +65,8 @@ export type SceneStats = {
 };
 
 export type VirtualCircuitSceneProps = {
+  replay: InstantReplay;
+  onProgramme: (programme: Programme | null) => void;
   build: CircuitBuild;
   quality: GraphicsQuality;
   cars: SceneCar[];
@@ -127,6 +132,8 @@ export default function VirtualCircuitScene(props: VirtualCircuitSceneProps) {
 }
 
 function SceneContent({
+  replay,
+  onProgramme,
   build,
   quality,
   cars,
@@ -160,8 +167,12 @@ function SceneContent({
 
   return (
     <>
-      <Motion build={build} motion={motion} liveCarsRef={liveCarsRef} clockRef={clockRef} positionsRef={positionsRef} selectedId={selectedId} followedRef={followedRef} onLeader={onLeader} />
+      <Motion replay={replay} build={build} motion={motion} liveCarsRef={liveCarsRef} clockRef={clockRef} positionsRef={positionsRef} selectedId={selectedId} followedRef={followedRef} onLeader={onLeader} />
       <CameraRig
+        replay={replay}
+        onProgramme={onProgramme}
+        selectedId={selectedId}
+        demo={motion.kind === 'demo' ? clockRef : null}
         build={build}
         kind={camera}
         pose={pose}
@@ -284,6 +295,7 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
 // Every car's place this frame: the live field eased between the page's updates, or the simulated field at the
 // playback clock. Also which car the cameras follow: the selected one, else the leader (simulated) or the first car
 function Motion({
+  replay,
   build,
   motion,
   liveCarsRef,
@@ -293,6 +305,7 @@ function Motion({
   followedRef,
   onLeader,
 }: {
+  replay: InstantReplay;
   build: CircuitBuild;
   motion: MotionSource;
   liveCarsRef: React.RefObject<LiveCarInput[]>;
@@ -315,7 +328,7 @@ function Motion({
       map.clear();
       let best = -Infinity;
       for (const p of demoPositions(motion.profile, motion.field, seconds)) {
-        map.set(p.id, { pct: p.pct, speed: p.speed });
+        map.set(p.id, { pct: p.pct, speed: p.speed, session: 'demo', lap: p.lap, measuredSpeed: true });
         if (p.lap + p.pct > best) {
           best = p.lap + p.pct;
           leader = p.id;
@@ -327,11 +340,14 @@ function Motion({
       map.clear();
       for (const car of cars) {
         const pct = livePcts.current.get(car.id);
-        if (pct != null) map.set(car.id, { pct, speed: car.speed });
+        if (pct != null) map.set(car.id, { ...car, pct });
       }
-      leader = cars.find((c) => map.has(c.id))?.id ?? null;
+      leader = (cars.find(car => car.position === 1 && map.has(car.id)) ?? cars.find(car => map.has(car.id)))?.id ?? null;
     }
-    followedRef.current = selectedId && map.has(selectedId) ? selectedId : leader;
+    replay.frame(performance.now() / 1000, dt, map, motion.kind === 'live' || clockRef.current.playing);
+    followedRef.current = replay.snapshot() === 'playing'
+      ? (replay.subject && map.has(replay.subject) ? replay.subject : map.keys().next().value ?? null)
+      : selectedId && map.has(selectedId) ? selectedId : leader;
     if (leader !== lastLeader.current) {
       lastLeader.current = leader;
       onLeader(leader);
@@ -344,8 +360,12 @@ function Motion({
 // of car glides; trackside and broadcast cameras cut between cameras, as TV does. Orbit is the user's, with
 // OrbitControls following the car (OrbitControlsFollow)
 function CameraRig({
+  replay,
   build,
-  kind,
+  kind: requested,
+  selectedId,
+  demo,
+  onProgramme,
   pose,
   positionsRef,
   followedRef,
@@ -355,6 +375,10 @@ function CameraRig({
 }: {
   build: CircuitBuild;
   kind: CameraKind;
+  replay: InstantReplay;
+  selectedId: string | null;
+  demo: React.RefObject<DemoClock> | null;
+  onProgramme: (programme: Programme | null) => void;
   pose: (pct: number) => LinePose;
   positionsRef: React.RefObject<Map<string, CarPosition>>;
   followedRef: React.RefObject<string | null>;
@@ -362,6 +386,9 @@ function CameraRig({
   broadcastCameras: FixedCamera[];
   targetRef: React.RefObject<Vec3>;
 }) {
+  const programme = useRef<Programme | null>(null);
+  const previousSubject = useRef<string | undefined>(undefined);
+  const nextUpdate = useRef(0);
   const rigRef = useRef<{ eye: Vec3 | null; target: Vec3; fov: number; kind: CameraKind | null; since: number; fixedId: string | null; reset: number; seconds: number }>({
     eye: null,
     target: [0, 0, 0],
@@ -378,10 +405,29 @@ function CameraRig({
     const s = rigRef.current;
     const dt = Math.min(delta, 0.1);
     s.seconds += dt;
+    if (requested === 'director' && (s.seconds >= nextUpdate.current || s.reset !== resetToken)) {
+      const entries = Array.from(positionsRef.current, ([id, car]) => ({ ...car, id }));
+      if (demo) {
+        entries.sort((first, second) => (second.lap ?? 0) + second.pct - (first.lap ?? 0) - first.pct);
+        entries.forEach((entry, index) => { entry.position = index + 1; });
+      }
+      programme.current = directVision(entries, s.reset === resetToken ? programme.current : null, selectedId, demo?.current.seconds ?? s.seconds, build.line.length);
+      onProgramme(programme.current);
+      nextUpdate.current = s.seconds + 0.25;
+    } else if (requested !== 'director' && programme.current) {
+      programme.current = null;
+      nextUpdate.current = 0;
+      onProgramme(null);
+    }
+    const active = programme.current;
+    if (active && positionsRef.current.has(active.subject.id)) followedRef.current = active.subject.id;
+    const replaying = replay.snapshot() === 'playing';
+    const kind = replaying ? (replay.progress < 0.3 ? 'helicopter' : replay.progress < 0.68 ? 'chase' : 'cinematic') : active?.shot ?? requested;
     const id = followedRef.current;
     const at = id ? positionsRef.current.get(id) : undefined;
     const carPose = pose(at?.pct ?? 0);
-    const snap = s.eye === null || s.reset !== resetToken || kind === 'onboard';
+    const snap = replaying || s.eye === null || s.reset !== resetToken || kind === 'onboard' || (!!active && (s.kind !== kind || active.subject.id !== previousSubject.current));
+    previousSubject.current = active?.subject.id;
     s.reset = resetToken;
     if (s.kind !== kind) {
       s.kind = kind;
@@ -401,13 +447,14 @@ function CameraRig({
     else if (kind === 'blimp') shot = blimpShot(build.line, carPose);
     else if (kind === 'chase') shot = chaseShot(carPose);
     else if (kind === 'onboard') shot = onboardShot(carPose);
-    else if (kind === 'cinematic') shot = cinematicShot(carPose, s.seconds);
+    else if (kind === 'cinematic') shot = replaying ? replayCraneShot(carPose, replay.progress) : cinematicShot(carPose, s.seconds);
     else if (kind === 'pit' && build.pit) shot = pitShot(build.line, build.pit);
     else if (kind === 'battle') {
       let closest = 55 / build.line.length;
       let rival = null;
       if (at) for (const [otherId, other] of positionsRef.current) {
-        if (otherId === id) continue;
+        if (active && active.rivalId !== otherId) continue;
+        if (otherId === id || other.session !== at.session || other.unavailable) continue;
         const difference = Math.abs(at.pct - other.pct);
         const gap = Math.min(difference, 1 - difference);
         if (gap < closest) {

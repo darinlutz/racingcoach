@@ -236,9 +236,10 @@ export function terrainMesh(field: TerrainField, repeat: number, seed = 11): Mes
       const v = tint(x * 2.3, y * 2.3);
       // Mown near the track, longer and darker further out
       const mown = smoothstep(80, 10, field.roadDistance[i]);
-      colors[i * 3] = 0.92 + v * 0.08 + mown * 0.04;
-      colors[i * 3 + 1] = 0.95 + v * 0.05 + mown * 0.06;
-      colors[i * 3 + 2] = 0.9 + v * 0.06;
+      const stripe = mown * Math.sin((x * 0.82 + y * 0.57) * Math.PI / 17) * 0.085;
+      colors[i * 3] = 0.89 + v * 0.16 + mown * 0.08 + stripe;
+      colors[i * 3 + 1] = 0.88 + v * 0.12 + mown * 0.13 + stripe;
+      colors[i * 3 + 2] = 0.82 + v * 0.1 + stripe;
     }
   }
   const indices = new Uint32Array((cols - 1) * (rows - 1) * 6);
@@ -265,6 +266,10 @@ export function terrainMesh(field: TerrainField, repeat: number, seed = 11): Mes
       normals[i] = -dx / l;
       normals[i + 1] = -dy / l;
       normals[i + 2] = 1 / l;
+      const bank = smoothstep(0.12, 0.5, Math.hypot(dx, dy));
+      colors[i] *= 1 + bank * 0.44;
+      colors[i + 1] *= 1 - bank * 0.29;
+      colors[i + 2] *= 1 - bank * 0.18;
     }
   }
   return { positions, normals, uvs, indices, colors };

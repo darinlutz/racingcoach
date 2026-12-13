@@ -6,6 +6,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { toLocal } from '../src/lib/liveMap3d.ts';
+import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
+import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
+import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
+
+test('instant replay interpolates across the line, records independently and returns to current positions', () => {
+  const replay = new InstantReplay('demo');
+  const frame = pct => new Map([['car', { pct, speed: 45 }]]);
+  replay.start('car');
+  assert.equal(replay.snapshot(), 'buffering');
+  for (let index = 0; index <= 80; index++) replay.frame(index / 10, 0.1, frame(index ? 0.001 : 0.999), true);
+  replay.start('car');
+  const cars = frame(0.6);
+  replay.frame(8.1, 0.1, cars, true);
+  assert.ok(cars.get('car').pct < 1e-6);
+  assert.equal(replay.snapshot(), 'playing');
+  for (let index = 82; index <= 245; index++) replay.frame(index / 10, 0.1, frame(0.6), true);
+  assert.equal(replay.snapshot(), 'ready');
+  replay.start('car');
+  replay.frame(24.6, 0.1, cars, true);
+  assert.ok(Math.abs(cars.get('car').pct - 0.6) < 1e-6);
+  replay.stop();
+  replay.frame(28, 0.1, cars, true);
+  assert.equal(replay.snapshot(), 'buffering');
+});
 import { buildTrackLine, distanceAt, pctAtDistance, poseAt, poser, sideSign, sampleIndexAt } from '../src/lib/virtualCircuit/centerline.ts';
 import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '../src/lib/virtualCircuit/meshes.ts';
 import { buildTerrainField, horizonHeight, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
@@ -25,6 +49,33 @@ import { outlineGeometry } from '../src/lib/liveMap3d.ts';
 import { CANONICAL_TO_THREE, transformPoint } from '../src/lib/carModels/matrix.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/road-atlanta-outline.json', import.meta.url), 'utf8'));
+
+test('director holds cuts, follows changes of lead and prioritizes valid pins over commentary', () => {
+  const leader = { id: 'one', session: 'race', position: 1, pct: 0.5, speed: 45 };
+  const second = { ...leader, id: 'two', position: 2, pct: 0.49 };
+  const start = directVision([second, leader], null, null, 0, 4000);
+  const changed = [{ ...second, position: 1 }, { ...leader, position: 2 }];
+  const held = directVision(changed, start, null, 2, 4000);
+  assert.equal(held.subject.id, leader.id);
+  assert.equal(directVision(changed, held, null, 3, 4000).subject.id, second.id);
+  const cue = { ...second, commentary: true };
+  assert.equal(directVision([leader, cue], start, null, 1, 4000).subject.id, second.id);
+  assert.equal(directVision([leader, cue], start, leader.id, 1, 4000).subject.id, leader.id);
+  assert.equal(directVision([{ ...leader, unavailable: true }, cue], start, leader.id, 1, 4000).subject.id, second.id);
+  assert.equal(directVision([], start, null, 1, 4000), null);
+});
+
+test('director frames a battle across the line but excludes lapped and unrelated cars', () => {
+  const leader = { id: 'one', session: 'demo', position: 1, pct: 0.002, lap: 2, speed: 50 };
+  const rival = { ...leader, id: 'two', position: 2, pct: 0.998, lap: 1 };
+  const start = directVision([leader], null, null, 0, 4000);
+  const battle = directVision([leader, rival], start, null, 8, 4000);
+  assert.equal(battle.shot, 'battle');
+  assert.equal(directVision([leader], battle, null, 9, 4000).shot, 'chase');
+  for (const other of [{ ...rival, session: 'other' }, { ...rival, lap: 2 }]) {
+    assert.notEqual(directVision([leader, other], start, null, 8, 4000).shot, 'battle');
+  }
+});
 
 test('venue details follow placed dimensions and scale with graphics quality', () => {
   const { objects } = buildCircuit(ROAD_ATLANTA, fixture, 'high');
@@ -313,6 +364,10 @@ test('cameras: shots look at the car, glide frame-rate independently, broadcast 
   assert.ok(onboardShot(pose).eye[2] > pose.position[2]);
   assert.ok(pitShot(line, ROAD_ATLANTA.pitLane).eye.every(Number.isFinite));
   assert.notDeepEqual(cinematicShot(pose, 0).eye, cinematicShot(pose, 5).eye);
+  const opening = replayCraneShot(pose, 0.68);
+  const closing = replayCraneShot(pose, 1);
+  assert.deepEqual(opening.target, closing.target);
+  assert.ok(closing.eye[2] > opening.eye[2] && closing.fov > opening.fov);
   // Behind the car (against its direction of travel) and above it
   const back = (chase.eye[0] - pose.position[0]) * pose.tangent[0] + (chase.eye[1] - pose.position[1]) * pose.tangent[1];
   assert.ok(back < -5);
@@ -390,6 +445,10 @@ test('build: Road Atlanta at every quality, sound and within budget', () => {
   let previous = 0;
   for (const quality of GRAPHICS_QUALITIES) {
     const build = buildCircuit(ROAD_ATLANTA, fixture, quality);
+    const { colors, positions } = build.meshes.road;
+    assert.equal(colors.length, positions.length);
+    assert.ok(colors[9] < colors[0]);
+    assert.deepEqual(colors.slice(0, 27), colors.slice(-27));
     const horizon = horizonHeight(build.terrain);
     assert.ok(build.terrain.heights.every((height) => height > horizon));
     assert.ok(build.line.samples.every((sample) => sample.position[2] > horizon));

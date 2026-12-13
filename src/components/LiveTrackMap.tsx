@@ -16,6 +16,7 @@ import type { TrackOutline } from '@/lib/trackOutlines';
 // CIRCLE_DOT_SCALE times larger. Each car's dot is in its driver's color (src/lib/driverColors.ts), as on the leaderboard.
 
 export type MapCar = {
+  race?: import('@/lib/virtualCircuit/visionDirector').RaceContext;
   // Unique on the map, e.g. "driver:12" or "car:12345:7"
   id: string;
   label: string;

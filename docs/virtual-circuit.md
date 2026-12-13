@@ -1,5 +1,13 @@
 # 3D Virtual Circuit
 
+### Phase 5 — TV Director preview
+
+In Live Racing → 3D Virtual Circuit choose **TV Director**. Leave the driver unpinned for automatic coverage. The director samples existing positions four times a second. A pin takes priority over the listener’s focused driver during commentary playback; it does not infer names from speech. Otherwise the director rotates shots every eight seconds, responds to lead changes after a three-second minimum and frames close pairs within 55 m in the same session. Without lap counts, proximity alone cannot distinguish lapped traffic. Diagnostics hide the standings and driver graphics.
+
+Rubber shading, mowing stripes and vegetation are procedural, not surveyed. Medium and above layer rotated grass and exposed soil over the terrain and add team awnings. High and Ultra add spectators, pit tool cabinets, rooftop equipment and banks of original RacingCoach adverts. These details do not represent surveyed buildings or real sponsors.
+
+**Instant replay** stores up to eight seconds of displayed car positions in browser memory at roughly 10 Hz, not video, commentary or raw telemetry. Once buffered, select a driver or use the current subject. Playback runs at half speed through aerial, chase and rising front-quarter shots while the source continues. End replay to return early. The replay uses the current car models and roster; leaving the tab discards history. This does not change the separate TV feed, archive sessions or control OBS.
+
 The Live Racing page's **3D Virtual Circuit** tab: a circuit rendered on the viewer's own graphics card from Track Data,
 with the live field (or a labelled simulated demo) driving round it. No satellite imagery is used, downloaded or baked
 in. Phase 1 of the Virtual Motorsport Broadcast Engine; Phases 2-7 below are plans only.

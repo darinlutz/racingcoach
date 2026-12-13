@@ -7,6 +7,7 @@ export const virtualCircuitIt: VirtualCircuitText = {
   circuit: 'Circuito',
   camera: 'Telecamera',
   cameras: {
+    director: 'Regia TV',
     overview: 'Panoramica',
     orbit: 'Orbita',
     helicopter: 'Elicottero',
@@ -38,6 +39,8 @@ export const virtualCircuitIt: VirtualCircuitText = {
   play: 'Riproduci',
   pause: 'Pausa',
   speed: 'Velocità',
+  replay: 'Replay',
+  endReplay: 'Termina replay',
   diagnostics: 'Diagnostica',
   simulatedBanner: 'DEMO SIMULATA — non sono auto né telemetria reali',
   liveBanner: 'LIVE — auto posizionate solo in base alla posizione sul giro (nessuna posizione laterale)',

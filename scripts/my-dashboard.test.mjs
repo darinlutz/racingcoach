@@ -222,6 +222,8 @@ test('laps without a CarPath find the picture by official name or the screen nam
     ['Audi 90 Quattro GTO', 'audi-90-gto'],
     ['Mazda MX-5 Cup', 'global-mazda-mx-5-cup'],
     ['Lamborghini Huracan GT3 EVO', 'lamborghini-huracan-gt3-evo'],
+    ['Lamborghini Temerario GT3', 'lamborghini-temerario-gt3'],
+    ['Lamborghini Temerario', 'lamborghini-temerario-gt3'],
     // A Car Data name that is a picture's keeps it
     ['Porsche 911 GT3 R (992)', 'porsche-911-gt3-r-992'],
     ['Mclaren 570s GT4', 'mclaren-570s-gt4'],

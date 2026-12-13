@@ -822,3 +822,13 @@ export async function addAccCars(client: PoolClient): Promise<void> {
   );
   if (rowCount) await seedDefaultCars(client, ACC_DEFAULT_CARS);
 }
+
+export async function addTemerario(client: PoolClient): Promise<void> {
+  await client.query(`WITH added AS (
+    INSERT INTO racingcoach."SiteSettings" (key, value) VALUES ('cars_added_temerario_gt3', 'true')
+    ON CONFLICT (key) DO NOTHING RETURNING key
+  )
+  INSERT INTO racingcoach."Cars" (car_name, racing_discipline)
+  SELECT 'Lamborghini Temerario GT3', 'Sports Car' FROM added
+  ON CONFLICT DO NOTHING`);
+}

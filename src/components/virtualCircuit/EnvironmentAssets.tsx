@@ -37,28 +37,36 @@ function makeMaterials() {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  const banner = (() => {
+  const artwork = (name: string, background: string, accent: string) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 128;
+    canvas.width = 1024;
+    canvas.height = 192;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#0b0b0d';
-      ctx.fillRect(0, 0, 512, 128);
-      ctx.fillStyle = '#e11d2a';
-      ctx.fillRect(0, 108, 512, 20);
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, 1024, 192);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 178, 1024, 14);
+      ctx.transform(1, 0, -0.32, 1, 44, 0);
+      for (const start of [18, 55, 92, 945, 982, 1019]) ctx.fillRect(start, 0, 23, 178);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 64px sans-serif';
+      ctx.font = '900 108px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('RACINGCOACH.APP', 256, 56);
+      ctx.fillText(name, 505, 94, 790);
     }
     const t = new THREE.CanvasTexture(canvas);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
     return t;
-  })();
+  };
+  const banner = artwork('RACINGCOACH.APP', '#111722', '#ee253a');
+  const analysis = artwork('DEBRIEF COACH', '#083665', '#16bad8');
+  const television = artwork('RACINGCOACH TV', '#a50e21', '#ff6339');
   return {
+    analysis, television,
+    blueBoard: new THREE.MeshStandardMaterial({ map: analysis }),
+    redBoard: new THREE.MeshStandardMaterial({ map: television }),
     crowdTexture: crowd,
     bannerTexture: banner,
     concrete: new THREE.MeshStandardMaterial({ color: '#cfccc4', roughness: 0.85 }),
@@ -198,6 +206,7 @@ function Billboard({ size: [l, , h], m }: { size: [number, number, number]; m: M
     <group>
       <Box size={[0.2, 0.2, h]} at={[-l / 3, 0, h / 2]} mat={m.steel} shadow={false} />
       <Box size={[0.2, 0.2, h]} at={[l / 3, 0, h / 2]} mat={m.steel} shadow={false} />
+      <Box size={[l + 0.14, 0.16, h * 0.55 + 0.14]} at={[0, 0, h * 0.7]} mat={m.roof} />
       <mesh position={[0, 0.12, h * 0.7]} rotation={FACE_ROAD} material={m.banner} castShadow>
         <planeGeometry args={[l, h * 0.55]} />
       </mesh>
@@ -258,11 +267,11 @@ export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject
   useEffect(() => () => disposeMats(mats), [mats]);
   return (
     <group>
-      {objects.map((o) => {
+      {objects.map((o, index) => {
         const Asset = ASSETS[o.asset];
         return (
           <group key={o.id} position={o.position} rotation={[0, 0, o.yaw]}>
-            <Asset size={o.size} m={mats} />
+            <Asset size={o.size} m={o.asset === 'billboard' ? { ...mats, banner: [mats.banner, mats.redBoard, mats.blueBoard][index % 3] } : mats} />
             {quality !== 'low' && ['grandstand', 'pitBuilding', 'garageRow'].includes(o.asset) && (
               <VenueDetails object={o} quality={quality} />
             )}
@@ -277,8 +286,17 @@ export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject
 export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
   const parts = useMemo(() => {
     const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-    const pine = new THREE.ConeGeometry(1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    const profile = [[0, 0], [1, 0.03], [0.5, 0.39], [0.82, 0.31], [0.35, 0.65], [0.58, 0.57], [0, 1]];
+    const pine = new THREE.LatheGeometry(profile.map(([radius, height]) => new THREE.Vector2(radius, height)), 7).rotateX(Math.PI / 2);
     const broad = new THREE.IcosahedronGeometry(1, 1);
+    const crown = broad.getAttribute('position');
+    for (let index = 0; index < crown.count; index++) {
+      const point = new THREE.Vector3().fromBufferAttribute(crown, index);
+      const variation = Math.sin(point.x * 9 + point.z * 3) * Math.cos(point.y * 6);
+      point.multiplyScalar(0.92 + 0.16 * variation);
+      crown.setXYZ(index, point.x, point.y * 0.91, point.z);
+    }
+    broad.computeVertexNormals();
     const bark = new THREE.MeshStandardMaterial({ color: '#4a3526', roughness: 1 });
     const needles = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true });
     const leaves = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true });
@@ -294,16 +312,17 @@ export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
   const broads = trees.filter((t) => t.kind === 'broadleaf');
   return (
     <group>
-      <Instanced count={trees.length} geometry={parts.trunk} material={parts.bark} shadows={shadows} set={(i, m) => {
+      <Instanced source={trees} count={trees.length} geometry={parts.trunk} material={parts.bark} shadows={shadows} set={(i, m, color) => {
+        color.setScalar(1);
         const t = trees[i];
         m.compose(new THREE.Vector3(...t.position), new THREE.Quaternion(), new THREE.Vector3(t.radius * 1.4, t.radius * 1.4, t.height * 0.45));
       }} />
-      <Instanced count={pines.length} geometry={parts.pine} material={parts.needles} shadows={shadows} set={(i, m, c) => {
+      <Instanced source={trees} count={pines.length} geometry={parts.pine} material={parts.needles} shadows={shadows} set={(i, m, c) => {
         const t = pines[i];
         m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.25), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.78));
         c.setHSL(0.3 + t.tint * 0.04, 0.42, 0.17 + t.tint * 0.06);
       }} />
-      <Instanced count={broads.length} geometry={parts.broad} material={parts.leaves} shadows={shadows} set={(i, m, c) => {
+      <Instanced source={trees} count={broads.length} geometry={parts.broad} material={parts.leaves} shadows={shadows} set={(i, m, c) => {
         const t = broads[i];
         m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.62), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.42));
         c.setHSL(0.22 + t.tint * 0.08, 0.45, 0.2 + t.tint * 0.08);

@@ -22,7 +22,7 @@ import {
   type MembershipLevel,
   type Plan,
 } from './accountStatus';
-import { addAccCars, fixMazdaCars, mergeOwnerCars, recategorizeCars, seedDefaultCars } from './defaultCars';
+import { addAccCars, addTemerario, fixMazdaCars, mergeOwnerCars, recategorizeCars, seedDefaultCars } from './defaultCars';
 import { seedTrackAnalysis } from './defaultTrackAnalysis';
 import { seedDefaultTracks } from './defaultTracks';
 import { dropTrackLengthsTable } from './trackLengths';
@@ -833,6 +833,7 @@ export function ensureUserSchema(): Promise<void> {
       )`);
       // ACC's cars with pictures join Cars once (marked in SiteSettings, so deleting one later sticks)
       await addAccCars(client);
+      await addTemerario(client);
       // The Car Types NASCAR, Rallycross and Off-Road replaced Oval and Dirt Road: existing cars moved once
       await recategorizeCars(client);
       // The Global Mazda MX-5 Cup's name, and iRacing's 2010 MX-5s back once (defaultCars.ts)

@@ -53,6 +53,17 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await page.getByRole('button', { name: '3D preview' }).click();
     await expect(page.getByRole('heading', { name: '3D Virtual Circuit' })).toBeVisible();
     await expect(page.locator('option[value="cam4"]')).toHaveCount(1);
+    const camera = page.locator('select').filter({ has: page.locator('option[value="director"]') });
+    await camera.selectOption('director');
+    await expect(page.getByText('RACINGCOACH TV', { exact: true })).toBeVisible({ timeout: 30000 });
+    const replay = page.getByRole('button', { name: 'Instant replay' });
+    await expect(replay).toBeEnabled({ timeout: 30000 });
+    await replay.click();
+    await expect(page.getByText('Instant replay · 0.5×')).toBeVisible();
+    await page.getByRole('button', { name: 'End replay' }).click();
+    await expect(page.getByText('RACINGCOACH TV', { exact: true })).toBeVisible();
+    await camera.selectOption('overview');
+    await expect(page.getByText('RACINGCOACH TV', { exact: true })).toHaveCount(0);
   } finally {
     if (original) {
       await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [original.track_outline, key]);

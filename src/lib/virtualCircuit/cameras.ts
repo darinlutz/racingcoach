@@ -11,7 +11,7 @@ import type { Corner } from './autoLayout.ts';
 import { cameraBasis, resolveCameras, resolvedCamera, type CameraSet } from '../broadcastCameras/cameraRules.ts';
 import type { OutlineGeometry } from '../liveMap3d.ts';
 
-export const CAMERA_KINDS = ['overview', 'orbit', 'helicopter', 'blimp', 'trackside', 'chase', 'onboard', 'battle', 'pit', 'cinematic', 'broadcast', 'cam1', 'cam2', 'cam3', 'cam4'] as const;
+export const CAMERA_KINDS = ['overview', 'director', 'orbit', 'helicopter', 'blimp', 'trackside', 'chase', 'onboard', 'battle', 'pit', 'cinematic', 'broadcast', 'cam1', 'cam2', 'cam3', 'cam4'] as const;
 export type CameraKind = typeof CAMERA_KINDS[number];
 
 // What a director asks for: a kind, which car (null: the leader or the selected driver), and optionally a camera
@@ -95,6 +95,19 @@ export function cinematicShot(pose: LinePose, seconds: number): CameraShot {
   const angle = seconds * 0.17;
   const radius = 19 + 7 * Math.cos(angle);
   return { eye: add(pose.position, [radius * Math.cos(angle), radius * Math.sin(angle), 9 + 4 * Math.sin(angle)]), target: add(pose.position, [0, 0, 0.8]), fov: 36 };
+}
+
+export function replayCraneShot(pose: LinePose, progress: number): CameraShot {
+  const phase = Math.max(0, Math.min(1, (progress - 0.68) / 0.32));
+  const lift = phase * phase * (3 - 2 * phase);
+  const along = 7 + lift * 11;
+  const across = 4 + lift * 15;
+  const eye = add(add(pose.position, scale(forward3(pose), along)), scale(left3(pose), across));
+  return {
+    eye: add(eye, [0, 0, 2.1 + along * Math.tan(pose.pitch) + 13 * lift]),
+    target: add(pose.position, [0, 0, 0.85]),
+    fov: 31 + 9 * lift,
+  };
 }
 
 // The fixed camera nearest the car, zoomed so the car stays about the same size as it comes and goes, like a TV camera

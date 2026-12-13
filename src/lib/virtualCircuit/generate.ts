@@ -131,7 +131,16 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   const drape = (lift: number): HeightFn => (x, y) => terrain.heightAt(x, y) + lift;
 
   // The road and its painted lines
-  const road = buildStrip(line, { columns: (s) => [-edgeOf(s), 0, edgeOf(s)], repeatAlong: 8, repeatAcross: 8 });
+  const road = buildStrip(line, {
+    columns: sample => [-edgeOf(sample), -1.65, -1.05, -0.72, 0, 0.72, 1.05, 1.65, edgeOf(sample)],
+    repeatAlong: 8, repeatAcross: 8,
+    color: (sample, distance, column) => {
+      const wear = [0, 0.06, 0.8, 1, 0.38, 1, 0.8, 0.06, 0][column];
+      const load = Math.min(1, Math.abs(sample.curvature) * 80);
+      const shade = 1 - wear * (0.22 + load * 0.21 + 0.035 * Math.sin(sample.pct * 94 * Math.PI));
+      return [shade, shade, shade];
+    },
+  });
   const paint = (inset: number, width: number) => [
     buildStrip(line, { columns: (s) => [-edgeOf(s) + inset, -edgeOf(s) + inset + width], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),
     buildStrip(line, { columns: (s) => [edgeOf(s) - inset - width, edgeOf(s) - inset], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),

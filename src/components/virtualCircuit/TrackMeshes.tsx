@@ -36,7 +36,7 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
     add('terrain', meshes.terrain, materials.terrain);
     for (const [surface, mesh] of Object.entries(meshes.runoff) as [SurfaceKind, MeshData][]) add(`runoff-${surface}`, mesh, materials.surfaces[surface], false, 1);
     add('pitLane', meshes.pitLane, materials.surfaces.pitAsphalt, false, 2);
-    add('road', meshes.road, materials.surfaces.asphalt, false, 2);
+    add('road', meshes.road, materials.road, false, 2);
     add('curbs', meshes.curbs, materials.curb, false, 3);
     add('lines', meshes.lines, materials.paint, false, 4);
     add('startFinish', meshes.startFinish, materials.checker, false, 4);

@@ -270,6 +270,7 @@ export default function LiveRacing({
   // The driver whose inputs are shown (null: the user, else the first listed), and their recent inputs
   const [picked, setPicked] = useState<number | null>(null);
   const focusRef = useRef<number | null>(null);
+  const [commentaryDriver, setCommentaryDriver] = useState<number | null>(null);
   const [samples, setSamples] = useState<TimedSample[]>([]);
   // Page clock (ms) minus the collector's SessionTime (ms), for the focused driver's samples
   const offset = useRef<{ driver: number; ms: number } | null>(null);
@@ -505,12 +506,14 @@ export default function LiveRacing({
           }).catch(() => undefined);
           await delay(HOLD_LEAD_MS);
         }
+        setCommentaryDriver(focusRef.current);
         await playWav(line.audio, line.volume ?? 1, line.elevenLabs ? { continuing: () => !!commentary.current.peek()?.elevenLabs } : undefined);
         // a breath between speakers, when the broadcast asks for one
         if (line.pauseAfterMs && commentary.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
       }
     } finally {
       commentaryPlaying.current = false;
+      setCommentaryDriver(null);
     }
   }, []);
 
@@ -687,6 +690,9 @@ export default function LiveRacing({
         const cars: MapCar[] = group.map((d) => ({
           id: `driver:${d.userId}`,
           label: driverMapLabel(d.driver),
+          race: { session: d.field && d.field.subSessionId > 0 ? `s:${d.field.subSessionId}` : `u:${d.userId}`,
+            position: d.position, lap: d.lap, gear: d.gear, measuredSpeed: d.speed != null,
+            commentary: commentaryDriver === d.userId, unavailable: !!d.onPitRoad },
           title: d.driver,
           color: colors.get(d.userId) ?? COLORS[0],
           pct: d.onTrack && !d.offline && d.pct != null ? d.pct : null,
@@ -723,6 +729,8 @@ export default function LiveRacing({
             cars.push({
               id: `car:${session.key}:${car.idx}`,
               label: driverMapLabel(car.details.name),
+              race: { session: session.key, position: car.position, lap: car.lap, gear: car.gear,
+                measuredSpeed: false, unavailable: !!car.onPitRoad || !!car.offTrack },
               color: carColors?.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
               pct: car.pct ?? null,
               speed: 0,

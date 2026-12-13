@@ -12,6 +12,7 @@ import type { BarrierKind, SurfaceKind } from '@/lib/virtualCircuit/types';
 // Layers on the road are drawn over it with polygon offsets rather than lifted far above it, so nothing floats.
 
 export type MaterialSet = {
+  road: THREE.MeshStandardMaterial;
   surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial>;
   terrain: THREE.MeshStandardMaterial;
   paint: THREE.MeshStandardMaterial;
@@ -81,6 +82,23 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     dirt: surface('dirt', 6, PAINT_OFFSET),
   };
   const terrain = surface('grass', 7, { vertexColors: true });
+  if (textureSize >= 512) {
+    terrain.onBeforeCompile = shader => {
+      shader.uniforms.soilMap = { value: surfaces.dirt.map };
+      shader.fragmentShader = 'uniform sampler2D soilMap;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+        vec2 turf = vMapUv;
+        vec2 rotated = mat2(0.8, 0.6, -0.6, 0.8) * turf;
+        vec3 macroGrass = texture2D(map, rotated * 0.137).rgb;
+        vec3 grassColor = mix(texture2D(map, turf).rgb, texture2D(map, rotated * 3.73).rgb, 0.36);
+        float drought = sin(turf.x * 0.93 + sin(turf.y * 1.43)) * cos(turf.y * 0.67 + sin(turf.x * 0.37));
+        float exposed = smoothstep(0.49, 1.12, drought + (macroGrass.g - grassColor.g) * 2.5);
+        vec3 soilColor = texture2D(soilMap, rotated * 1.37).rgb;
+        diffuseColor.rgb *= mix(mix(grassColor, macroGrass, 0.21), soilColor, exposed * 0.52);
+      `);
+    };
+  }
+  const road = surfaces.asphalt.clone();
+  road.vertexColors = true;
 
   const paint = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6, ...PAINT_OFFSET });
   // Red and white blocks along the curb (v), one texel each
@@ -175,8 +193,9 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     tires: new THREE.MeshStandardMaterial({ map: tireTexture, roughness: 0.95, side: THREE.DoubleSide }),
     fence: new THREE.MeshStandardMaterial({ map: fenceTexture, alphaTest: 0.4, transparent: false, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }),
   };
-  const all = [...Object.values(surfaces), terrain, paint, curb, checker, ...Object.values(barriers)];
+  const all = [...Object.values(surfaces), road, terrain, paint, curb, checker, ...Object.values(barriers)];
   return {
+    road,
     surfaces,
     terrain,
     paint,

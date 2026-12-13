@@ -7,6 +7,7 @@ export const virtualCircuitFr: VirtualCircuitText = {
   circuit: 'Circuit',
   camera: 'Caméra',
   cameras: {
+    director: 'Régie TV',
     overview: 'Vue d’ensemble',
     orbit: 'Orbite',
     helicopter: 'Hélicoptère',
@@ -38,6 +39,8 @@ export const virtualCircuitFr: VirtualCircuitText = {
   play: 'Lecture',
   pause: 'Pause',
   speed: 'Vitesse',
+  replay: 'Ralenti',
+  endReplay: 'Quitter le ralenti',
   diagnostics: 'Diagnostic',
   simulatedBanner: 'DÉMO SIMULÉE — ni vraies voitures ni vraie télémétrie',
   liveBanner: 'EN DIRECT — voitures placées seulement par leur position dans le tour (sans position latérale)',

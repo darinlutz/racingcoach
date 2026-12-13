@@ -7,6 +7,7 @@ export const virtualCircuitEs: VirtualCircuitText = {
   circuit: 'Circuito',
   camera: 'Cámara',
   cameras: {
+    director: 'Realización de TV',
     overview: 'Vista general',
     orbit: 'Órbita',
     helicopter: 'Helicóptero',
@@ -38,6 +39,8 @@ export const virtualCircuitEs: VirtualCircuitText = {
   play: 'Reproducir',
   pause: 'Pausar',
   speed: 'Velocidad',
+  replay: 'Repetición',
+  endReplay: 'Finalizar repetición',
   diagnostics: 'Diagnóstico',
   simulatedBanner: 'DEMOSTRACIÓN SIMULADA — no son autos ni telemetría reales',
   liveBanner: 'EN VIVO — autos ubicados solo por su posición en la vuelta (sin posición lateral)',

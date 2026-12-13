@@ -5,6 +5,9 @@ import dynamic from 'next/dynamic';
 import { Activity, Maximize2, Minimize2, Pause, Play, RotateCcw } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
+import { formatSpeed } from '@/lib/units';
+import type { Programme } from '@/lib/virtualCircuit/visionDirector';
+import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { useBroadcastCameras } from '@/components/useBroadcastCameras';
 import { webglAvailable } from '@/components/car3d/threeModels';
 import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
@@ -172,7 +175,7 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   // What the scene reads every frame for live cars: the newest list, without re-rendering the scene
   const liveCarsRef = useRef<LiveCarInput[]>([]);
   useEffect(() => {
-    liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving }));
+    liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ ...c.race, id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving }));
   }, [liveHere]);
   const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
 
@@ -200,6 +203,12 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const [selected, setSelected] = useState<string>('');
   const selectedId = sceneCars.some((c) => c.id === selected) ? selected : null;
   const [leader, setLeader] = useState<string | null>(null);
+  const [programme, setProgramme] = useState<Programme | null>(null);
+  const sessions = mode === 'live' ? new Set(liveHere?.cars.map(car => car.race?.session).filter(Boolean)) : [];
+  const replaySource = `${config.id}:${mode}:${Array.from(sessions).sort().join(',')}`;
+  const replay = useMemo(() => new InstantReplay(replaySource), [replaySource]);
+  const replayState = useSyncExternalStore(replay.subscribe, replay.snapshot, replay.snapshot);
+  const replaying = replayState === 'playing';
 
   // Diagnostics: written by the scene, read by the panel twice a second
   const stats = useRef<SceneStats | null>(null);
@@ -320,7 +329,13 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
           <input type="checkbox" checked={settings.environment} onChange={(e) => set('environment', e.target.checked)} className="accent-primary" />
           {tv.environment}
         </label>
-        {mode === 'demo' && (
+        {showScene && mode !== 'waiting' && (
+          <button type="button" className={`${BUTTON} mb-0.5 disabled:opacity-50`} disabled={replayState === 'buffering'} aria-pressed={replaying}
+            onClick={() => replaying ? replay.stop() : replay.start(selectedId ?? programme?.subject.id ?? leader)}>
+            <RotateCcw size={15} aria-hidden /> {replaying ? tv.endReplay : tv.replay}
+          </button>
+        )}
+        {mode === 'demo' && !replaying && (
           <div className="flex items-center gap-1.5 pb-0.5">
             <button type="button" className={BUTTON} onClick={() => setPlaying((p) => !p)} aria-label={playing ? tv.pause : tv.play} title={playing ? tv.pause : tv.play}>
               {playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
@@ -382,6 +397,8 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
         ) : null}
         {showScene && (
           <MemoScene
+            replay={replay}
+            onProgramme={setProgramme}
             key={canvasKey}
             build={build}
             quality={settings.quality}
@@ -389,9 +406,9 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             motion={motion}
             liveCarsRef={liveCarsRef}
             clockRef={clockRef}
-            camera={settings.camera}
+            camera={replaying ? 'cinematic' : settings.camera}
             selectedId={selectedId}
-            resetToken={resetToken}
+            resetToken={resetToken * 2 + Number(replaying)}
             labels={settings.labels}
             environment={settings.environment}
             timeOfDay={settings.timeOfDay}
@@ -405,9 +422,10 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
         )}
         {showScene && (
           <div className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1.5">
+            {replaying && <span className="rounded bg-red-600 px-3 py-1 text-xs font-black uppercase italic tracking-widest text-white">{tv.replay} · 0.5×</span>}
             {mode === 'demo' ? (
               <span className="rounded bg-amber-500/95 px-2 py-1 text-xs font-bold tracking-wide text-black">{tv.simulatedBanner}</span>
-            ) : mode === 'live' ? (
+            ) : replaying ? null : mode === 'live' ? (
               <span className="rounded bg-red-600/95 px-2 py-1 text-xs font-bold tracking-wide text-white">{tv.liveBanner}</span>
             ) : (
               <span className="rounded bg-slate-800/90 px-2 py-1 text-xs text-white">{tv.diag.waiting}</span>
@@ -416,12 +434,45 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.provisionalNote}</span>
           </div>
         )}
+        {showScene && !replaying && settings.camera === 'director' && programme && !settings.diagnostics && (
+          <BroadcastGraphics programme={programme} cars={sceneCars} circuit={config.name} />
+        )}
         {showScene && settings.diagnostics && build && (
           <Diagnostics build={build} config={config} statsRef={stats} modelsRef={models} carCount={sceneCars.length} mode={mode} lengthFeet={ready?.lengthFeet ?? null} />
         )}
       </div>
     </div>
   );
+}
+
+function BroadcastGraphics({ programme, cars, circuit }: { programme: Programme; cars: SceneCar[]; circuit: string }) {
+  const { t, fmt } = useLanguage();
+  const units = useUnits();
+  const { subject, shot, order } = programme;
+  const field = new Map(cars.map(car => [car.id, car]));
+  const focus = field.get(subject.id);
+  if (!focus) return null;
+  const standings = order.filter(entry => entry.position && field.has(entry.id)).slice(0, 6);
+  return <div className="pointer-events-none absolute inset-0 text-white tabular-nums">
+    <div className="absolute right-[3%] top-[5%] hidden overflow-hidden rounded-md bg-slate-950/90 shadow-xl md:block">
+      <div className="border-b-2 border-red-500 px-3 py-1.5 text-xs font-black italic tracking-wider">RACINGCOACH <span className="text-red-400">TV</span></div>
+      {standings.map(entry => <div key={entry.id} className={`flex items-center gap-2 border-b border-white/10 px-3 py-1 text-xs font-bold ${entry.id === subject.id ? 'bg-white text-slate-950' : ''}`}>
+        <span className="w-5 text-right">{entry.position}</span><span className="h-4 w-1" style={{ backgroundColor: field.get(entry.id)?.color }} />{field.get(entry.id)?.label}
+      </div>)}
+    </div>
+    <div className="absolute bottom-[6%] left-[3%] max-w-[94%] overflow-hidden rounded-md bg-slate-950/90 shadow-xl">
+      <div className="flex items-center gap-3 bg-slate-800/95 pr-3 text-[10px] font-bold uppercase tracking-wider"><span className="bg-red-600 px-3 py-1">{t.virtualCircuit.cameras[shot]}</span><span className="truncate">{circuit}</span></div>
+      <div className="flex items-center gap-3 border-l-4 px-3 py-2" style={{ borderColor: focus.color }}>
+        {!!subject.position && <b className="text-xl italic">P{subject.position}</b>}
+        <div className="min-w-0"><strong className="block truncate text-lg leading-tight">{focus.label}</strong><span className="block truncate text-xs text-slate-300">{focus.carName}</span></div>
+        <div className="shrink-0 border-l border-white/20 pl-3 text-sm font-semibold">
+          {subject.measuredSpeed && <div>{formatSpeed(subject.speed, units, 0)}</div>}
+          {subject.lap != null && subject.lap > 0 && <div>{fmt(t.liveRacing.lap, { n: subject.lap })}</div>}
+        </div>
+      </div>
+      <div className="h-1 bg-white/20"><div className="h-full bg-red-500 transition-[width] duration-200" style={{ width: `${100 * subject.pct}%` }} /></div>
+    </div>
+  </div>;
 }
 
 // Read only when the build runs, for how long it took

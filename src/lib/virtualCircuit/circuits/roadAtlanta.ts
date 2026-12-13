@@ -47,6 +47,10 @@ export const ROAD_ATLANTA: VirtualCircuitConfig = {
     { id: 'board-2', asset: 'billboard', at: { pct: 0.4, side: 'outside', offset: 16 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'board-3', asset: 'billboard', at: { pct: 0.68, side: 'outside', offset: 16 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'board-4', asset: 'billboard', at: { pct: 0.75, side: 'inside', offset: 16 }, provenance: 'decorative', minQuality: 'medium' },
+    ...[0.064, 0.069, 0.074, 0.685, 0.69, 0.695, 0.815, 0.82, 0.825].map((pct, index) => ({
+      id: `advert-${index}`, asset: 'billboard' as const, scale: [1.14, 1, 0.85] as [number, number, number],
+      at: { pct, side: 'outside' as const, offset: 13 }, provenance: 'decorative' as const, minQuality: 'high' as const,
+    })),
     { id: 'paddock-tent-1', asset: 'tent', at: { pct: 0.03, side: 'inside', offset: 70 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'paddock-tent-2', asset: 'tent', at: { pct: 0.045, side: 'inside', offset: 70 }, provenance: 'decorative', minQuality: 'medium' },
     { id: 'paddock-tent-3', asset: 'tent', at: { pct: 0.975, side: 'inside', offset: 70 }, provenance: 'decorative', minQuality: 'high' },

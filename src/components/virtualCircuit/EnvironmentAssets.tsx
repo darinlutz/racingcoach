@@ -380,12 +380,12 @@ export function Trees({ trees, shadows }: { trees: Tree[]; shadows: boolean }) {
       <Instanced source={trees} count={pines.length} geometry={parts.pine} material={parts.needles} shadows={shadows} set={(i, m, c) => {
         const t = pines[i];
         m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.25), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.78));
-        c.setHSL(0.245 + t.tint * 0.06, 0.32, 0.19 + t.tint * 0.11, THREE.SRGBColorSpace);
+        c.setHSL(t.hue != null ? t.hue + (t.tint - 0.5) * 0.04 : 0.245 + t.tint * 0.06, t.saturation != null ? Math.min(0.5, 0.15 + t.saturation * 0.6) : 0.32, 0.19 + t.tint * 0.11, THREE.SRGBColorSpace);
       }} />
       <Instanced source={trees} count={broads.length} geometry={parts.pine} material={parts.leaves} shadows={shadows} set={(i, m, c) => {
         const t = broads[i];
         m.compose(new THREE.Vector3(t.position[0], t.position[1], t.position[2] + t.height * 0.19), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), t.yaw), new THREE.Vector3(t.radius, t.radius, t.height * 0.83));
-        c.setHSL(0.215 + t.tint * 0.07, 0.38, 0.25 + t.tint * 0.13, THREE.SRGBColorSpace);
+        c.setHSL(t.hue != null ? t.hue + (t.tint - 0.5) * 0.05 : 0.215 + t.tint * 0.07, t.saturation != null ? Math.min(0.55, 0.18 + t.saturation * 0.6) : 0.38, 0.25 + t.tint * 0.13, THREE.SRGBColorSpace);
       }} />
     </group>
   );

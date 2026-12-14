@@ -53,7 +53,8 @@ export const QUALITY: Record<GraphicsQuality, QualitySettings> = {
   ultra: { terrainCell: 4, terrainMargin: 800, treeShare: 1, maxTrees: 12000, textureSize: 1024, shadows: true, shadowMapSize: 4096, maxDpr: 2.5, antialias: true, anisotropy: 16, sampleSpacing: 1.5, objectsFrom: ['low', 'medium', 'high', 'ultra'] },
 };
 
-export type Tree = { position: Vec3; height: number; radius: number; kind: 'pine' | 'broadleaf'; tint: number; yaw: number };
+// hue and saturation (0..1): the canopy's own colour in the baked photograph (landscape.ts), so the trees match it
+export type Tree = { position: Vec3; height: number; radius: number; kind: 'pine' | 'broadleaf'; tint: number; yaw: number; hue?: number; saturation?: number };
 
 // An object as placed: its middle at ground level, turned to face the road (yaw, radians CCW from east), its size
 // along the road, away from it and up
@@ -513,6 +514,7 @@ function scatterTrees(
   const trees: Tree[] = [];
   const select = mulberry32(v.seed + 2);
   let candidates = 0;
+  const canopy = terrain.landscape?.kindsKnown ? { evergreen: hueOf(terrain.landscape.canopy.evergreen), deciduous: hueOf(terrain.landscape.canopy.deciduous) } : null;
   const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
   const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
   const objectBoxes = objects.map((o) => ({ o, r: Math.hypot(o.size[0], o.size[1]) / 2 + 6 }));
@@ -532,7 +534,9 @@ function scatterTrees(
         if (pit && withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer) continue;
       }
       if (objectBoxes.some(({ o, r }) => Math.hypot(o.position[0] - px, o.position[1] - py) < r)) continue;
-      const pine = rng() < 0.62;
+      // Where the photograph tells evergreens from hardwoods (leaf-off imagery), it decides; else a seeded mix
+      const random = rng();
+      const pine = canopy ? terrain.landscape!.evergreen(px, py) : random < 0.62;
       const height = pine ? 14 + rng() * 12 : 9 + rng() * 9;
       candidates++;
       const slot = candidates <= q.maxTrees ? candidates - 1 : Math.floor(select() * candidates);
@@ -544,10 +548,24 @@ function scatterTrees(
         kind: pine ? 'pine' : 'broadleaf',
         tint: rng(),
         yaw: rng() * Math.PI * 2,
+        ...(canopy ? canopy[pine ? 'evergreen' : 'deciduous'] : {}),
       };
     }
   }
   return trees;
+}
+
+// An sRGB colour's hue and saturation (HSL, 0..1)
+function hueOf([r, g, b]: [number, number, number]): { hue: number; saturation: number } {
+  const [red, green, blue] = [r / 255, g / 255, b / 255];
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const chroma = max - min;
+  if (chroma === 0) return { hue: 0.25, saturation: 0 };
+  const lightness = (max + min) / 2;
+  const saturation = chroma / (1 - Math.abs(2 * lightness - 1));
+  const sector = max === red ? ((green - blue) / chroma + 6) % 6 : max === green ? (blue - red) / chroma + 2 : (red - green) / chroma + 4;
+  return { hue: sector / 6, saturation };
 }
 
 // 0..1 patches a few hundred meters across

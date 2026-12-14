@@ -4035,6 +4035,9 @@ export const de: Dictionary = {
     satellite: 'Satellitenkarte',
     satelliteOn: 'An',
     satelliteOff: 'Aus',
+    virtualCircuit: '3D-Rennstrecke',
+    virtualCircuitNote: 'Wird im Kartenbereich bei Strecken mit 3D-Rennstrecke gezeigt (sonst die Streckenkarte). Die Regie wechselt die Kameras mit dem Kommentar, in die Boxengasse, wenn der Fahrer an die Box fährt.',
+    virtualCircuitBadge: '3D-Strecke · Autos auf der Mittellinie',
     mapApproximate: 'Ungefähre Karte',
     noMap: 'Noch keine Karte dieser Strecke',
     screenEdges: 'Bildschirmränder',
@@ -4180,6 +4183,8 @@ export const de: Dictionary = {
         'Da kommt {driver}, rein in die Boxengasse.',
         '{driver} fährt in Richtung Boxengasse.',
         'Boxenstopp für {driver} in dieser Runde.',
+        'Boxengasse für {driver}, der von {pos} hereinkommt.',
+        '{driver} bringt das Auto in Runde {lap} an die Box.',
       ],
       pitExit: [
         '{driver} ist zurück auf der Strecke.',
@@ -4187,6 +4192,8 @@ export const de: Dictionary = {
         '{driver} kommt aus der Boxengasse zurück.',
         'Und {driver} ist wieder unterwegs.',
         '{driver} verlässt die Boxengasse und macht sich wieder an die Arbeit.',
+        '{driver} ist nach {seconds} in der Boxengasse wieder draußen.',
+        '{driver} kommt nach dem Stopp auf {pos} zurück.',
       ],
       pitIn: [
         '{who} kommt von {pos} an die Box.',
@@ -4270,6 +4277,20 @@ export const de: Dictionary = {
         'Schon {laps} Runden geht das so, und keiner gibt nach.',
         'Seit {laps} Runden fahren sie Stoßstange an Stoßstange.',
         'Das geht jetzt schon {laps} Runden so.',
+      ],
+      pitEntryRunning: [
+        'Er lag auf {pos}, als er hereinkam.',
+        '{driver} gibt die Position vorerst ab: {pos}, als der Stopp begann.',
+        'Vor dem Stopp auf {pos}, die Frage ist also, wo er wieder herauskommt.',
+        'Noch {left} Runden, sobald er wieder draußen ist.',
+        'Das war {pos} auf der Strecke, als er hereinkam, {left} Runden vor dem Ende.',
+      ],
+      pitExitRejoin: [
+        'Jetzt ist es {pos}, nach {before} vor dem Stopp.',
+        'Zurück auf {pos}, mit {ahead} als nächstem Auto vor ihm.',
+        'Das nächste Ziel für {driver} ist {ahead}.',
+        'Am Ende steht {pos} auf der Strecke für {driver}.',
+        'Das bringt {driver} beim Wiedereinfädeln auf {pos}.',
       ],
       pitTime: [
         'Insgesamt {seconds} in der Boxengasse.',

@@ -29,7 +29,7 @@ export async function PUT(request: Request) {
     }
 
     await updatePassword(user.id, newPassword);
-    await createSession(user.id);
+    await createSession(user.id, false, false);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Change password error:', error);

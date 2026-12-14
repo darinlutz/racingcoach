@@ -93,6 +93,39 @@ export function pitShot(line: TrackLine, pit: PitRoadDef): CameraShot {
   return { eye: add(add(target, scale(forward3(pose), -45)), [0, 0, 16]), target, fov: 48 };
 }
 
+// The pit lane's TV cameras: three on the pit wall (between the track and pit road), at the lane's entry, middle and
+// exit, 3.5 m up. A car on pit road is watched by the next camera it is coming towards (the exit camera once it has
+// passed them all, looking back), stopped by the nearest; zoomed to keep the car about 14 m across the picture, so it
+// cuts from camera to camera as the car goes down the lane, as TV does
+export type PitCamera = { id: string; eye: Vec3; pct: number };
+export function pitLaneCameras(line: TrackLine, pit: PitRoadDef): PitCamera[] {
+  const span = (pit.lane.to - pit.lane.from + 1) % 1;
+  const sign = sideSign(line, pit.side);
+  return [0.12, 0.5, 0.88].map((share, index) => {
+    const pct = (pit.lane.from + span * share) % 1;
+    const pose = poseAt(line, pct);
+    const out = pose.width / 2 + pit.offset * 0.5;
+    const eye: Vec3 = [pose.position[0] + pose.left[0] * sign * out, pose.position[1] + pose.left[1] * sign * out, pose.position[2] + 3.5];
+    return { id: `pit:${index + 1}`, eye, pct };
+  });
+}
+
+export function pitLaneShot(cameras: PitCamera[], car: { pct: number; position: Vec3; stopped: boolean }): CameraShot | null {
+  if (!cameras.length) return null;
+  const ahead = (pct: number) => (pct - car.pct + 1.5) % 1 - 0.5;
+  let camera = cameras[cameras.length - 1];
+  if (car.stopped) {
+    camera = cameras.reduce((best, c) => (Math.abs(ahead(c.pct)) < Math.abs(ahead(best.pct)) ? c : best));
+  } else {
+    const coming = cameras.filter(c => ahead(c.pct) > 0.0005).sort((a, b) => ahead(a.pct) - ahead(b.pct));
+    if (coming.length) camera = coming[0];
+  }
+  const target: Vec3 = [car.position[0], car.position[1], car.position[2] + 0.8];
+  const distance = Math.hypot(camera.eye[0] - target[0], camera.eye[1] - target[1], camera.eye[2] - target[2]);
+  const fov = Math.min(50, Math.max(8, (2 * Math.atan(7 / Math.max(1, distance)) * 180) / Math.PI));
+  return { eye: camera.eye, target, fov, label: camera.id };
+}
+
 export function cinematicShot(pose: LinePose, seconds: number): CameraShot {
   const angle = seconds * 0.17;
   const radius = 19 + 7 * Math.cos(angle);

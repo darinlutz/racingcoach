@@ -13,6 +13,7 @@
 // so Node's tests run it directly (npm run test:broadcast).
 
 import type { BroadcastSettings, BroadcastMode, CoverageFocus, CommentaryFrequency } from './broadcastSettings';
+import { cameraCue, type CameraCue } from './broadcastCues.ts';
 import type { BroadcastEvent, SessionPhase, Storyline } from './broadcastTracker';
 import type { NumberedRaceEvent, RaceEvent } from './liveRacing';
 
@@ -170,6 +171,8 @@ export function commentaryRoute(c: Classified): CommentaryRoute {
       return e.newBest ? 'either' : 'fixed';
     case 'pitEntry':
     case 'pitExit':
+      // the followed driver's stop in a race (P1) is written by the AI while the budget lasts, else said in fixed wording
+      return c.priority <= 1 ? 'either' : 'fixed';
     case 'offTrack':
     case 'pitStop':
       return 'fixed';
@@ -325,7 +328,18 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
           : make({ key: `userLap:${e.lap ?? n.seq}`, priority: 4, category: 'personalBest', kind: 'routine', baseIntensity: 1, userInvolved: true, cars: mine });
       case 'pitEntry':
       case 'pitExit':
-        return make({ key: `userPit:${e.type}`, priority: 2, category: 'userStrategy', kind: 'strategy', baseIntensity: 1, userInvolved: true, cars: mine, ttlMs: 25_000 });
+        // the followed driver in the pits is the story of a race: P1, so it isn't crowded out and replaces what's queued
+        return make({
+          key: `userPit:${e.type}`,
+          priority: ctx.isRace ? 1 : 2,
+          category: 'userStrategy',
+          kind: 'strategy',
+          baseIntensity: ctx.isRace ? 2 : 1,
+          userInvolved: true,
+          cars: mine,
+          position: e.position ?? null,
+          ttlMs: 30_000,
+        });
       case 'offTrack':
         return make({ key: 'userOff', priority: 2, category: 'userIncident', kind: 'incident', baseIntensity: 2, userInvolved: true, cars: mine });
       case 'incident':
@@ -515,6 +529,58 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
         continuous: true,
         ttlMs: b.change ? 60_000 : 45_000,
       });
+  }
+}
+
+// The camera cue of a commentary: what its selected moment is about, so the 3D Virtual Circuit's director can cut to it
+// as the announcers speak (src/lib/broadcastCues.ts). Cars are named by the session's car index, `user` for the
+// followed driver's own car. Null for a moment with no picture of its own (a summary, a statistic, the weather).
+export function cueFor(c: Pick<Classified, 'event' | 'key' | 'cars' | 'userInvolved'>, userIdx: number | null = null): CameraCue | null {
+  const e = c.event;
+  const idxOf = (i: number | null | undefined) => (typeof i === 'number' && i >= 0 && i < 256 ? i : null);
+  const mine = userIdx !== null ? userIdx : null;
+  const ofUser = (i: number | null) => i !== null && i === mine;
+  switch (e.type) {
+    case 'pitEntry':
+    case 'pitExit':
+      return cameraCue('pit', { user: true, carIdx: mine });
+    case 'pitStop':
+      return cameraCue('pit', { user: ofUser(idxOf(e.idx)), carIdx: idxOf(e.idx) });
+    case 'overtake': {
+      const user = !!e.user;
+      return cameraCue('overtake', { user, carIdx: user && e.user === 'lost' ? idxOf(e.passedIdx) : idxOf(e.idx), rivalIdx: user && e.user === 'lost' ? idxOf(e.idx) : idxOf(e.passedIdx) });
+    }
+    case 'positionGained':
+      return cameraCue('overtake', { user: true, carIdx: mine });
+    case 'positionLost':
+      return cameraCue('overtake', { user: true, carIdx: mine });
+    case 'battle': {
+      if (e.phase !== 'start' && e.phase !== 'veryClose') return null;
+      const [a, b] = [idxOf(e.aheadIdx), idxOf(e.behindIdx)];
+      const user = !!e.user;
+      return cameraCue('battle', { user, carIdx: user && ofUser(b) ? b : a, rivalIdx: user && ofUser(b) ? a : b });
+    }
+    case 'nearbyIncident':
+      return cameraCue('incident', { user: false, carIdx: idxOf(e.idx), rivalIdx: mine });
+    case 'fieldIncident':
+      return cameraCue('incident', { user: false, carIdx: idxOf(e.idx) });
+    case 'offTrack':
+    case 'incident':
+      return cameraCue('incident', { user: true, carIdx: mine });
+    case 'raceStart':
+      return cameraCue('start');
+    case 'flag':
+      return c.key === 'start' ? cameraCue('start') : c.key === 'checkered' ? cameraCue('finish') : null;
+    case 'raceWon':
+      return cameraCue('finish', { user: e.userWon, carIdx: idxOf(e.winnerIdx) });
+    case 'driverFinished':
+      return cameraCue('finish', { user: true, carIdx: mine });
+    case 'leaderChange':
+      return cameraCue('leader');
+    case 'sessionFastestLap':
+      return cameraCue('fastestLap', { user: e.isDriver, carIdx: e.isDriver ? mine : null });
+    default:
+      return null;
   }
 }
 

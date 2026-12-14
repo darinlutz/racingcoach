@@ -4,6 +4,7 @@ import {
   commitAiCall,
   commitDecision,
   commitTireMention,
+  cueFor,
   direct,
   newDirectorState,
   pickStatTopic,
@@ -16,6 +17,7 @@ import {
 } from './broadcastDirector';
 import { recordDecision, recordDroppedLine, recordFailure, recordNote, recordRoute, recordSpoken, recordStale } from './broadcastMetrics';
 import { newPhraseMemory, phraseLines, type PhraseMemory, type PhrasedLine } from './broadcastPhrases';
+import type { CameraCue } from './broadcastCues';
 import { lineVolume, type BroadcastSettings } from './broadcastSettings';
 import type { BroadcastTracker, CarStats } from './broadcastTracker';
 import { deliveryText, estimatedSeconds, type LineFacts } from './broadcastValidation';
@@ -96,6 +98,8 @@ type Segment = {
   expiresAt: number;
   priority: number;
   replaceQueued: boolean;
+  // What the moment is about, for the camera (cueFor in src/lib/broadcastDirector.ts); every line of it carries it
+  cue: CameraCue | null;
   lines: AnnouncerLine[];
   pronunciations: Pronunciation[];
   // The audio of each line by voices (audioKey), null where the speech failed
@@ -169,6 +173,9 @@ export type SpokenLine = {
   elevenLabs: boolean;
   // Silence after it before the next line of the same commentary, ms (the engine's pause between speakers)
   pauseAfterMs?: number;
+  // The camera cue of the moment it's about (src/lib/broadcastCues.ts): the same for every line of a commentary, null
+  // for a moment with no picture of its own (a summary, a statistic, the weather)
+  cue?: CameraCue | null;
 };
 
 export type CommentaryResult =
@@ -314,6 +321,7 @@ export async function commentate(input: {
         volume: lineVolume(settings.broadcast, line.speaker),
         elevenLabs: speaksElevenLabs(voice, ANNOUNCER_ROLES[line.speaker], user.preferredLanguage, spanishAccent),
         pauseAfterMs: channel.intel && i < segment.lines.length - 1 ? intelSettings.director.speakerPauseMs : undefined,
+        cue: segment.cue,
       });
     }
   });
@@ -596,6 +604,7 @@ async function produce(args: {
       expiresAt: decision.expiresAt,
       priority: decision.selected.priority,
       replaceQueued: decision.replaceQueued,
+      cue: cueFor(decision.selected, ctx.userIdx),
       lines: written,
       pronunciations,
       audio: new Map(),

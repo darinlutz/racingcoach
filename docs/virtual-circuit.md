@@ -14,16 +14,70 @@ Wheel rotation uses the signed distance between rendered positions on the line, 
 
 The R2 lite GLBs are merged by paint. Only when all four anchors are verified and a circular surface fits each rim does the renderer add rotating wheel faces. It never rotates or cuts the merged body, steers a flat overlay, or moves unidentified lights. Other models retain their original wheels. Close wheel detail is culled beyond 95 m. Geometry and textures for the wheel kit are generated locally and shared for the scene lifetime.
 
-### Phase 6A — Road Atlanta landscape and motion
+### Baked landscapes (Road Atlanta, Lime Rock Park)
 
-Road Atlanta uses local, pre-baked assets from `public/assets/circuits/road-atlanta/v1`. The browser makes no Esri or USGS requests for this scene. Low/Medium use the 1890-pixel aerial and High/Ultra the 3780-pixel aerial. The 2048-pixel regional texture extends the view past the detailed terrain. The overview uses the photographed canopy; lower cameras add instanced, procedurally drawn trees in likely wooded areas. These locations are estimated from color, not a tree survey. Landmark shapes, signs, distances, track width and runoff remain provisional.
+Each circuit with a landscape has an entry in `landscapes` (`src/lib/virtualCircuit/landscape.ts`): its folder, the
+north-up EPSG:4326 box, the ground grid's size, the regional span, the credit, the retrieval date and whether the photo
+was graded. The browser loads only those local files (no Esri or USGS request): `aerial-1890.webp` (Low/Medium),
+`aerial-3780.webp` (High/Ultra), `region.webp` (2048 px beyond the venue) and `ground.bin`.
 
-Exported December 13, 2026 (retrieval date, not imagery capture date). Source images: Esri World Imagery, credits **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site owner's confirmed imagery license. Retain credit in the viewer; do not treat the imagery as open data. Ground: USGS 3DEP Elevation ImageServer, public USGS elevation data. The 540 × 580 raster samples at 0.00005° (roughly 5 m); that is the export spacing, not an accuracy claim. The road still uses iRacing Track Data. The engine subtracts the median difference at road samples from DEM heights and blends into the protected road corridor. Missing ground data or absent track elevations fall back to procedural terrain.
+| Circuit | Folder | Box (W, S, E, N) | Grid | Retrieved | Graded |
+| --- | --- | --- | --- | --- | --- |
+| Road Atlanta (Full) | `road-atlanta/v2` | -83.828, 34.129, -83.801, 34.158 | 540 × 580 | 2026-12-14 | no (leaf-on photo) |
+| Lime Rock Park (GP) | `lime-rock/v1` | -73.398, 41.918, -73.368, 41.937 | 600 × 380 | 2026-12-14 | summer |
 
-Rebuild with `node scripts/bake-circuit-landscape.mjs road-atlanta-full venue.jpg ground.tif region.jpg` using matching north-up EPSG:4326 exports:
+Sources: Esri World Imagery (credit **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site
+owner's confirmed imagery license; keep the credit in the viewer, never treat it as open data) and USGS 3DEP Elevation
+ImageServer (public). The grid's spacing is the export's, not an accuracy claim. The road keeps iRacing Track Data's line
+and heights: the engine subtracts the median ground-to-road difference and blends the ground into the road corridor.
 
-- `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export`: JPEG, bbox `-83.828,34.129,-83.801,34.158`, size `3780,4060`; region bbox `-83.8845,34.0735,-83.7445,34.2135`, size `2048,2048`.
-- `https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage`: venue bbox, `540,580`, TIFF F32, bilinear, `adjustAspectRatio=false`. Use `bboxSR=4326`, `imageSR=4326`, `f=image` for all exports. The binary is row-major north to south, little-endian unsigned 16-bit, decimeters in the low 15 bits, estimated woodland in the high bit.
+**`ground.bin` (RCL2)**: a 16-byte header (`'RCL2'`, int16 floor in metres, uint16 flags (1 = graded), the deciduous
+and evergreen canopy RGB, 2 spare bytes), then one little-endian uint16 per cell, north to south: bits 0-13 decimetres
+above the floor, bit 14 evergreen, bit 15 wooded. `decodeLandscape` refuses a wrong magic or length (the scene then
+uses procedural terrain).
+
+**Woods**: each cell's colour and texture over about 3 m (local mean and spread): green and dark is evergreen, textured,
+dark and brownish is bare (leaf-off) woods, smooth and tan is field; majority per cell, then a 3 × 3 vote. Estimated
+from colour, not a tree survey. Trees are placed only in wooded cells; where the photo shows both kinds (`kindsKnown`:
+evergreens 2-90% of the woods) each tree's kind and hue follow the photo, else a random mix.
+
+**Summer grade** (`--season summer`, Lime Rock's winter photo): a luminance-preserving recolour of bare woods and
+dormant fields to summer greens. Decorative; recorded in the header's flag and the entry's `graded`, and the circuit's
+sources say so.
+
+Rebuild (downloads in strips of 1024 rows, as Esri times out on large exports; files already downloaded are reused):
+
+```
+node scripts/bake-circuit-landscape.mjs <circuit id> --download [--sources <folder>] [--season summer]
+```
+
+The entry's `graded` must match `--season`. To add a circuit: add its `landscapes` entry (the photo is 3780 px wide, so
+`3780 · rows / cols` must be whole), bake, check the outline over the aerial, and add it to `npm run test:virtual-circuit`'s
+landscape test (DEM within 7 m of the road, terrain under the road, trees only in woods).
+
+### Broadcast: director, cues, pit lane and the TV
+
+The **TV Director** camera (`directVision` in `visionDirector.ts`) decides each shot in three tiers:
+
+1. The pinned or commentary car on pit road: the **pit lane** cameras. `pitLaneCameras` stands three cameras on the
+   pit wall along the lane (`pit:1`-`pit:3`, at 12%, 50% and 88% of it, 3.5 m up); `pitLaneShot` takes the next one
+   ahead of the car (the nearest when it's stopped) and zooms to keep it framed.
+2. The announcers' **camera cue** while it holds: each commentary line carries `cue` (`CameraCue` in
+   `src/lib/broadcastCues.ts`: kind, the followed driver or a car index and a rival, hold time; `cueFor` in
+   `broadcastDirector.ts`). The page publishes it as the line starts playing (`LiveRacing`'s `onCameraCue`, the live cars
+   store's `setCue`; on the TV `useTvCommentary`'s `getCue`) and `createCueResolver` (`sceneCue.ts`) finds its cars
+   among the scene's, a car index only in the followed driver's session. Pit is the pit shot, battle or overtake the
+   battle shot when the rival is within 120 m, incident the helicopter, start the blimp, fastest lap trackside,
+   anything else the chase.
+3. Otherwise its rotation.
+
+**TV Broadcast Mode** shows the circuit in the map's panel (`TvVirtualCircuit.tsx`, through `useCircuitBuild` with
+`TV_CIRCUIT_ENDPOINTS`: `/api/tv/virtual-circuit`, `/api/tv/outline`, `/api/tv/cameras`, which take the TV's session;
+car models too, `/api/car-models` and its file route, published versions only). Director camera, Low quality, the sim's
+weather, no toolbar. At a track without a circuit or an exact outline, without WebGL or after the graphics card resets,
+it shows the track map. The Circle view still shows the circle. Settings → 3D Virtual Circuit turns it off
+(`localStorage` `tv.virtualCircuit`, in the cookie inventory). `TvMapCar` carries `onPitRoad` and the director's `race`
+context (session, number, position, lap, gear, car index, commentary).
 
 Live positions retain velocity through corrections with a critically damped filter over wrapped lap distance. Prediction remains capped at two seconds. Demo timing integrates actual segment distances and acceleration. Moving cameras damp their offsets relative to the car. Rendering reduces pixel ratio after sustained low frame rates and recovers within the quality preset's cap.
 
@@ -96,6 +150,31 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
   which track they're at, with a button to see the demo.
 - **Demo**: twelve simulated cars on a physically plausible speed profile, deterministic in time, under
   an amber **SIMULATED DEMO** banner. Play/pause and 0.25-4× speed.
+
+## Weather
+
+The toolbar's **Weather** follows the sim (**Sim weather**, the default) or shows a preview (Dry, Damp, Wet, Heavy
+rain). Sim weather is the live update's `weather` from a live driver at that track (`LiveTrackCars.weather`, published
+by `LiveRacing` with the cars), turned into what the scene draws by `src/lib/virtualCircuit/weather.ts` (pure, tested):
+
+- **Wetness** from iRacing's `TrackWetness` (1 dry to 7 extremely wet; unknown, as for ACC and AC, from the rain alone):
+  every surface darkens and turns glossier; asphalt most.
+- **Puddles** from lightly wet (4) up, more and larger as it gets wetter and as it rains harder. iRacing gives no water
+  depth or where water lies, so they are **drawn, not measured**: fixed noise over the ground (the same places every
+  time), off the rubbered racing line first (the road's darker vertex color). Mirror smooth and flat, they reflect the
+  grey sky, and while it rains drops ring in them close to the camera.
+- **Drying line**: with little or no rain on a wet track, the racing line dries first.
+- **Rain**: `Precipitation` as falling streaks round the camera, leaning with the wind (`WindDir`, `WindVel`); one draw
+  call moved entirely in the vertex shader (`Rain.tsx`), its count by graphics quality and the rain.
+- **Cloud**: `Skies`, and any rain: the sun dims, the fog closes in and greys, the sky hazes, and the cars' reflection
+  environment gets a grey sky (redone only when the rounded weather changes, `weatherKey`).
+
+All of it is a few dozen shader instructions on the existing materials (`makeWet` in `materials.ts`, shared uniforms
+eased over a couple of seconds by `WeatherClock`): no extra pass, texture or download, and nothing is recompiled when the
+weather changes. A note on the view says the puddles and drops are drawn, and a preview says it isn't the sim's.
+
+When someone is live at another circuit that has a layout (Lime Rock while Road Atlanta is picked), the tab switches to
+it once per live track.
 
 ## Provenance and licensing
 

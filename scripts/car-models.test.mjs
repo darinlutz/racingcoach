@@ -261,7 +261,8 @@ describe('source guards', () => {
   test('the file route checks the sign-in, serves only approved active models to non-Admins, and never redirects to storage', () => {
     const src = read('src/app/api/car-models/[id]/file/route.ts');
     assert.match(src, /if \(!user \|\|/);
-    assert.match(src, /!file\.servable && !isAdmin\(user\.role\)/);
+    // Only a signed-in Admin sees unapproved versions; a paired TV never does
+    assert.match(src, /!file\.servable && !\(signedIn && isAdmin\(signedIn\.role\)\)/);
     assert.doesNotMatch(src, /presign|Location:/);
   });
 

@@ -17,7 +17,7 @@ const VirtualCircuitTab = dynamic(() => import('./VirtualCircuitTab'), { ssr: fa
 type Tab = 'live' | 'virtual';
 const TAB_KEY = 'liveRacing.tab';
 
-export default function LiveRacingTabs(props: Omit<ComponentProps<typeof LiveRacing>, 'onLiveTracks'>) {
+export default function LiveRacingTabs(props: Omit<ComponentProps<typeof LiveRacing>, 'onLiveTracks' | 'onCameraCue'>) {
   const { t } = useLanguage();
   const [store] = useState(createLiveCarsStore);
   const [tab, setTab] = useState<Tab>('live');
@@ -64,7 +64,7 @@ export default function LiveRacingTabs(props: Omit<ComponentProps<typeof LiveRac
         ))}
       </div>
       <div role="tabpanel" id="live-racing-panel-live" aria-labelledby="live-racing-tab-live" hidden={tab !== 'live'}>
-        <LiveRacing {...props} onLiveTracks={store.publish} />
+        <LiveRacing {...props} onLiveTracks={store.publish} onCameraCue={store.setCue} />
       </div>
       {tab === 'virtual' && (
         <div role="tabpanel" id="live-racing-panel-virtual" aria-labelledby="live-racing-tab-virtual">

@@ -79,6 +79,9 @@ export type TvMapCar = {
   carName?: string | null;
   carKey?: string | null;
   dim?: boolean;
+  // For the 3D Virtual Circuit (TvVirtualCircuit): on pit road, and the race context its director reads
+  onPitRoad?: boolean;
+  race?: import('@/lib/virtualCircuit/visionDirector').RaceContext;
 };
 
 export type TvEvent = { seq: number; at: number; event: RaceEvent };
@@ -267,6 +270,18 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
     highlight: d.isMe,
     focused: d.userId === focused.userId,
     dim: !!d.onPitRoad,
+    onPitRoad: !!d.onPitRoad,
+    race: {
+      session: d.field && d.field.subSessionId > 0 ? `s:${d.field.subSessionId}` : `u:${d.userId}`,
+      number: d.field?.cars.find((car) => car.idx === d.field?.myCarIdx)?.details?.number ?? null,
+      position: d.position ?? null,
+      lap: d.lap ?? null,
+      gear: d.gear ?? null,
+      measuredSpeed: d.speed != null,
+      idx: d.field?.myCarIdx ?? null,
+      commentary: d.userId === focused.userId,
+      unavailable: !!d.onPitRoad,
+    },
   }));
   if (field && !focused.offline) {
     const ours = new Set(
@@ -291,6 +306,17 @@ function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: Li
         highlight: false,
         fieldCar: true,
         dim: !!car.onPitRoad || !!car.offTrack,
+        onPitRoad: !!car.onPitRoad,
+        race: {
+          session: field.subSessionId > 0 ? `s:${field.subSessionId}` : `u:${focused.userId}`,
+          number: car.details.number ?? null,
+          position: car.position ?? null,
+          lap: car.lap ?? null,
+          gear: car.gear ?? null,
+          measuredSpeed: false,
+          idx: car.idx,
+          unavailable: !!car.onPitRoad || !!car.offTrack,
+        },
       });
     }
   }

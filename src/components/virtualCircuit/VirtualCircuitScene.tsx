@@ -8,7 +8,7 @@ import { CANONICAL_TO_THREE } from '@/lib/carModels/matrix';
 import { poser, type LinePose, type Vec3 } from '@/lib/virtualCircuit/centerline';
 import { horizonHeight } from '@/lib/virtualCircuit/terrain';
 import { cameraArea } from '@/lib/liveMap3d';
-import { directVision, type Programme } from '@/lib/virtualCircuit/visionDirector';
+import { directVision, type DirectorCue, type Programme } from '@/lib/virtualCircuit/visionDirector';
 import type { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { demoPositions, stepLivePositions, type DemoCar, type DemoPitStops, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
 import { pitPlacer } from '@/lib/virtualCircuit/pitRoad';
@@ -19,6 +19,8 @@ import {
   cinematicShot,
   fixedShot,
   onboardShot,
+  pitLaneCameras,
+  pitLaneShot,
   pitShot,
   chaseShot,
   follow,
@@ -33,9 +35,11 @@ import {
 } from '@/lib/virtualCircuit/cameras';
 import { QUALITY, type CircuitBuild } from '@/lib/virtualCircuit/generate';
 import { sunAt } from '@/lib/virtualCircuit/lighting';
+import { overcastLight, weatherKey, type SceneWeather } from '@/lib/virtualCircuit/weather';
 import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
 import { EnvironmentObjects, Trees } from './EnvironmentAssets';
-import { createMaterials } from './materials';
+import { createMaterials, type WetUniforms } from './materials';
+import { Rain } from './Rain';
 import { TrackMeshes } from './TrackMeshes';
 import { VirtualCars, type CarPosition, type ModelStatus, type SceneCar } from './VirtualCars';
 
@@ -81,12 +85,18 @@ export type VirtualCircuitSceneProps = {
   environment: boolean;
   timeOfDay: number;
   haze: boolean;
+  // The sim's weather (or the toolbar's preset): wet road, puddles, rain and cloud (weather.ts)
+  weather: SceneWeather;
   broadcastCameras: FixedCamera[];
   onStats: (stats: SceneStats) => void;
   onModelStatus: (id: string, status: ModelStatus) => void;
   onLeader: (id: string | null) => void;
   onContextLost: () => void;
+  // The announcers' latest camera cue, its cars resolved to the scene's ids, and until when it holds (performance.now)
+  cueSource?: () => SceneCue | null;
 };
+
+export type SceneCue = DirectorCue & { until: number };
 
 const ROOT = new THREE.Matrix4().fromArray(CANONICAL_TO_THREE);
 
@@ -148,10 +158,12 @@ function SceneContent({
   environment,
   timeOfDay,
   haze,
+  weather,
   broadcastCameras,
   onStats,
   onModelStatus,
   onLeader,
+  cueSource,
 }: VirtualCircuitSceneProps) {
   const q = QUALITY[quality];
   const gl = useThree((s) => s.gl);
@@ -160,11 +172,18 @@ function SceneContent({
   const pose = useMemo(() => poser(build.racingLine), [build]);
   const pitPlace = useMemo(() => (build.pit ? { place: pitPlacer(build.line, build.pit), centre: poser(build.line), heightAt: build.terrain.heightAt } : null), [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
+  const worldRef = useRef(new Map<string, Vec3>());
+  const pitCameras = useMemo(() => (build.pit ? pitLaneCameras(build.line, build.pit) : []), [build]);
   const followedRef = useRef<string | null>(null);
+  const overcast = useMemo(() => overcastLight(weather), [weather]);
   const sun = useMemo(() => {
     const daylight = sunAt(timeOfDay);
-    return haze ? { ...daylight, intensity: daylight.intensity * 0.55 } : daylight;
-  }, [timeOfDay, haze]);
+    const dimmed = { ...daylight, intensity: daylight.intensity * overcast.sun, ambient: daylight.ambient * overcast.ambient };
+    return haze ? { ...dimmed, intensity: dimmed.intensity * 0.55 } : dimmed;
+  }, [timeOfDay, haze, overcast]);
+  // Under cloud the fog and the reflected sky go grey
+  const fogColor = sun.elevation > 0 ? new THREE.Color('#b9c8d4').lerp(new THREE.Color('#8e979f'), weather.cloud).getStyle() : '#1b2330';
+  const reflectedSky = sun.elevation > 0 ? new THREE.Color('#5d6a76').lerp(new THREE.Color('#9aa3ab'), weather.cloud).multiplyScalar(0.35 + 0.65 * Math.min(1, sun.ambient * 1.4)) : new THREE.Color('#0d1118');
   const targetRef = useRef<Vec3>([0, 0, 0]);
 
   return (
@@ -183,12 +202,20 @@ function SceneContent({
         resetToken={resetToken}
         broadcastCameras={broadcastCameras}
         targetRef={targetRef}
+        worldRef={worldRef}
+        pitCameras={pitCameras}
+        cueSource={cueSource}
       />
-      <Lighting sun={sun} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
-      <SkyDome sun={sun} haze={haze} />
-      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', haze ? 120 : 450, haze ? 3200 : 7500]} />
-      {/* Reflections for the cars' paint: a few soft lights rendered once, no image files (and no Drei presets) */}
-      <Environment resolution={64} frames={1}>
+      <Lighting sun={sun} cloud={weather.cloud} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
+      <SkyDome sun={sun} haze={haze} turbidity={overcast.turbidity} cloud={weather.cloud} />
+      <fog attach="fog" args={[fogColor, haze ? 120 : overcast.fogNear, haze ? 3200 : overcast.fogFar]} />
+      <WeatherClock wet={materials.wet} weather={weather} />
+      <Rain weather={weather} maxDrops={RAIN_DROPS[quality]} dusk={timeOfDay < 7 || timeOfDay > 18} />
+      {/* Reflections for the cars' paint and the wet road: a few soft lights rendered once, no image files (and no
+          Drei presets), over the sky's color when it's wet or cloudy so puddles mirror a grey sky, not black. Redone
+          only when the weather really changes (weatherKey) */}
+      <Environment key={weatherKey(weather)} resolution={64} frames={1}>
+        {(weather.cloud > 0.3 || weather.wetness > 0) && <color attach="background" args={[reflectedSky]} />}
         <Lightformer form="rect" intensity={1.2} position={[0, 8, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} />
         <Lightformer form="rect" intensity={0.6} position={[10, 2, 0]} rotation={[0, -Math.PI / 2, 0]} scale={[10, 4, 1]} />
         <Lightformer form="rect" intensity={0.6} position={[-10, 2, 0]} rotation={[0, Math.PI / 2, 0]} scale={[10, 4, 1]} />
@@ -211,6 +238,7 @@ function SceneContent({
           shadows={q.shadows}
           selectedId={selectedId}
           onModelStatus={onModelStatus}
+          worldRef={worldRef}
         />
       </group>
       {camera === 'orbit' && <OrbitControlsFollow pose={pose} positionsRef={positionsRef} followedRef={followedRef} resetToken={resetToken} />}
@@ -219,8 +247,27 @@ function SceneContent({
   );
 }
 
+// Raindrops drawn round the camera at each graphics quality, at the heaviest rain
+const RAIN_DROPS: Record<GraphicsQuality, number> = { low: 1500, medium: 4000, high: 7000, ultra: 10000 };
+
+// The wet materials' uniforms, eased towards the weather over a couple of seconds (a preset changes at once, the
+// sim's weather slowly), and the clock the puddles' rain rings run on
+function WeatherClock({ wet, weather }: { wet: WetUniforms; weather: SceneWeather }) {
+  useFrame((_, delta) => stepWet(wet, weather, Math.min(delta, 0.1)));
+  return null;
+}
+
+function stepWet(wet: WetUniforms, weather: SceneWeather, dt: number) {
+  const ease = 1 - Math.exp(-dt * 1.5);
+  wet.uWet.value += (weather.wetness - wet.uWet.value) * ease;
+  wet.uPuddles.value += (weather.puddles - wet.uPuddles.value) * ease;
+  wet.uDryLine.value += (weather.dryLine - wet.uDryLine.value) * ease;
+  wet.uRain.value += (weather.rain - wet.uRain.value) * ease;
+  wet.uTime.value = (wet.uTime.value + dt) % 600;
+}
+
 // The sky, never fogged (the fog is for the land: a fogged sky dome is a white wall)
-function SkyDome({ sun, haze }: { sun: ReturnType<typeof sunAt>; haze: boolean }) {
+function SkyDome({ sun, haze, turbidity, cloud }: { sun: ReturnType<typeof sunAt>; haze: boolean; turbidity: number; cloud: number }) {
   const ref = useRef<ComponentRef<typeof Sky>>(null);
   useEffect(() => {
     const m = (ref.current as unknown as THREE.Mesh | null)?.material as THREE.ShaderMaterial | undefined;
@@ -231,9 +278,9 @@ function SkyDome({ sun, haze }: { sun: ReturnType<typeof sunAt>; haze: boolean }
       ref={ref}
       distance={9500}
       sunPosition={toThree([sun.direction[0] * 1000, sun.direction[1] * 1000, sun.direction[2] * 1000])}
-      turbidity={haze ? 16 : 4}
-      rayleigh={sun.elevation > 0 ? 0.8 : 0.3}
-      mieCoefficient={0.003}
+      turbidity={haze ? Math.max(16, turbidity) : turbidity}
+      rayleigh={(sun.elevation > 0 ? 0.8 : 0.3) * (1 - 0.7 * cloud)}
+      mieCoefficient={0.003 + 0.02 * cloud}
       mieDirectionalG={0.8}
     />
   );
@@ -388,7 +435,13 @@ function CameraRig({
   resetToken,
   broadcastCameras,
   targetRef,
+  worldRef,
+  pitCameras,
+  cueSource,
 }: {
+  worldRef: React.RefObject<Map<string, Vec3>>;
+  pitCameras: ReturnType<typeof pitLaneCameras>;
+  cueSource?: () => SceneCue | null;
   build: CircuitBuild;
   kind: CameraKind;
   replay: InstantReplay;
@@ -428,7 +481,9 @@ function CameraRig({
         entries.sort((first, second) => (second.lap ?? 0) + second.pct - (first.lap ?? 0) - first.pct);
         entries.forEach((entry, index) => { entry.position = index + 1; });
       }
-      programme.current = directVision(entries, s.reset === resetToken ? programme.current : null, selectedId, demo?.current.seconds ?? s.seconds, build.line.length);
+      const asked = cueSource?.() ?? null;
+      const held = asked && performance.now() < asked.until ? asked : null;
+      programme.current = directVision(entries, s.reset === resetToken ? programme.current : null, selectedId, demo?.current.seconds ?? s.seconds, build.line.length, held);
       onProgramme(programme.current);
       nextUpdate.current = s.seconds + 0.25;
     } else if (requested !== 'director' && programme.current) {
@@ -476,7 +531,16 @@ function CameraRig({
     else if (kind === 'chase') shot = chaseShot(carPose);
     else if (kind === 'onboard') shot = onboardShot(carPose);
     else if (kind === 'cinematic') shot = replaying ? replayCraneShot(carPose, replay.progress) : cinematicShot(carPose, s.seconds);
-    else if (kind === 'pit' && build.pit) shot = pitShot(build.line, build.pit);
+    else if (kind === 'pit' && build.pit) {
+      // The pit wall's cameras on the car while it's on pit road, else the view down the lane
+      const world = id ? worldRef.current.get(id) : undefined;
+      shot = at?.onPitRoad && world ? pitLaneShot(pitCameras, { pct: at.pct, position: world, stopped: !!at.stopped }) : null;
+      if (shot && shot.label !== s.fixedId) {
+        cut = s.fixedId !== null;
+        s.fixedId = shot.label ?? null;
+      }
+      shot ??= pitShot(build.line, build.pit);
+    }
     else if (kind === 'battle') {
       let closest = 55 / build.line.length;
       let rival = null;
@@ -586,7 +650,7 @@ function OrbitControlsFollow({
 
 // The sun and sky light. The sun's shadows cover about 300 m round what the camera looks at, moved with it, so
 // they stay sharp wherever the camera goes
-function Lighting({ sun, shadows, shadowMapSize, targetRef }: { sun: ReturnType<typeof sunAt>; shadows: boolean; shadowMapSize: number; targetRef: React.RefObject<Vec3> }) {
+function Lighting({ sun, cloud, shadows, shadowMapSize, targetRef }: { sun: ReturnType<typeof sunAt>; cloud: number; shadows: boolean; shadowMapSize: number; targetRef: React.RefObject<Vec3> }) {
   const light = useRef<THREE.DirectionalLight>(null);
   const aim = useMemo(() => new THREE.Object3D(), []);
   const scene = useThree((s) => s.scene);
@@ -611,10 +675,11 @@ function Lighting({ sun, shadows, shadowMapSize, targetRef }: { sun: ReturnType<
     l.position.set(ax + dx * 600, ay + Math.max(0.05, dy) * 600, az + dz * 600);
     aim.updateMatrixWorld();
   });
-  const sunColor = sun.elevation < 12 ? '#ffc58a' : '#fff4e2';
+  const sunColor = sun.elevation < 12 && cloud < 0.6 ? '#ffc58a' : cloud > 0.6 ? '#e6eaee' : '#fff4e2';
+  const skyLight = cloud > 0.5 ? '#d5dbe1' : '#cfe3ff';
   return (
     <>
-      <hemisphereLight args={['#cfe3ff', '#4a5a3a', sun.ambient]} />
+      <hemisphereLight args={[skyLight, '#4a5a3a', sun.ambient]} />
       <directionalLight
         ref={light}
         color={sunColor}

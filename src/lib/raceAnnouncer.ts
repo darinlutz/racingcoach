@@ -146,10 +146,20 @@ export function describeEvent(event: RaceEvent, driver: string, name: NameFor, c
         `${driver} completed ${event.lap ? `lap ${event.lap}` : 'a lap'} in ${formatSeconds(event.lapTime)}` +
         (event.newBest ? ', a new personal best lap' : event.bestLapTime ? ` (best so far ${formatSeconds(event.bestLapTime)})` : '')
       );
-    case 'pitEntry':
-      return `${driver} came into pit road`;
-    case 'pitExit':
-      return `${driver} left pit road and rejoined`;
+    case 'pitEntry': {
+      const left = event.lapsRemaining != null ? `, ${event.lapsRemaining} lap${event.lapsRemaining === 1 ? '' : 's'} left in the race` : event.minutesRemaining != null ? `, about ${event.minutesRemaining} minute${event.minutesRemaining === 1 ? '' : 's'} left in the race` : '';
+      return `${driver} came into pit road` + (event.lap ? ` on lap ${event.lap}` : '') + (event.position ? `, running P${event.position}` : '') + left;
+    }
+    case 'pitExit': {
+      const gap = (g: number | null | undefined) => (g != null ? ` (${tenth(g)} s)` : '');
+      const around = [event.ahead ? `${inCar(event.ahead)} just ahead${gap(event.gapAhead)}` : '', event.behind ? `${inCar(event.behind)} just behind${gap(event.gapBehind)}` : ''].filter(Boolean);
+      return (
+        `${driver} left pit road and rejoined` +
+        (event.seconds != null ? ` after about ${tenth(event.seconds)} s on pit road` : '') +
+        (event.position ? (event.positionBefore && event.positionBefore !== event.position ? `, P${event.positionBefore} before the stop, P${event.position} now` : event.positionBefore ? `, still P${event.position}` : `, P${event.position} now`) : '') +
+        (around.length > 0 ? `; ${around.join(' and ')}` : '')
+      );
+    }
     case 'offTrack':
       return `${driver} went off the track`;
     case 'incident':
@@ -276,9 +286,16 @@ export type LinePlan = { speaker: Speaker; intensity: number; maxSeconds: number
 export function linePlans(decision: Decision): LinePlan[] {
   const lead = (job: string): LinePlan => ({ speaker: 'lead', intensity: decision.intensity, maxSeconds: decision.maxSeconds.lead, job });
   const color = (job: string): LinePlan => ({ speaker: 'color', intensity: decision.colorIntensity, maxSeconds: decision.maxSeconds.color, job });
-  const analysis = 'Add analysis the Lead did not say: why it is happening or what it means, from the statistics given; or qualify the Lead politely when the data supports it.';
+  const analysis =
+    'Add one measured fact the Lead did not say (a gap, a place, laps left, a pace or pit figure from the request) and what it means for the race; or qualify the Lead politely when the data supports it.';
+  // the followed driver in the pits is called first and clearly, with the stop's own numbers
+  const pit = decision.selected.event.type === 'pitEntry' || decision.selected.event.type === 'pitExit';
+  const pitJob =
+    decision.selected.event.type === 'pitEntry'
+      ? 'Make it unmistakable that the followed driver has just come into the pits: name them and use the lap, the place they were running and the laps or time left, whichever the event gives.'
+      : 'Make it unmistakable that the followed driver has just rejoined from the pits: name them and use the time on pit road, the place before and after the stop and the cars around them, whichever the event gives.';
   const plans: Record<Format, LinePlan[]> = {
-    lead: [lead('Commentate this moment as play-by-play, in your own words: the action, the drivers in it and its consequence for the race.')],
+    lead: [lead(pit ? pitJob : 'Commentate this moment as play-by-play, in your own words: the action, the drivers in it and its consequence for the race.')],
     color: [
       color(
         decision.selected.kind === 'stats' || decision.selected.kind === 'summary'
@@ -286,7 +303,7 @@ export function linePlans(decision: Decision): LinePlan[] {
           : 'React to it with analysis: what it means for the race, from the facts given.'
       ),
     ],
-    leadColor: [lead('Commentate this moment as play-by-play, briefly, naming the drivers in it.'), color(analysis)],
+    leadColor: [lead(pit ? pitJob : 'Commentate this moment as play-by-play, briefly, naming the drivers in it.'), color(analysis)],
     leadColorLead: [
       lead('Set the scene: where the race stands.'),
       color(analysis),
@@ -347,7 +364,12 @@ export const announcerPrompt = (intensityGuidance?: string) =>
   'jokes; vary the verbs (passes, gets by, makes it stick, dives through), how drivers and cars are referred to, and ' +
   'the sentence length, the way real commentators keep a long race fresh. ' +
   'The broadcast covers the whole field but follows one driver more closely (listenersDriver); talk about them when ' +
-  'the facts are about them, not otherwise. ' +
+  'the facts are about them, not otherwise, and when you do, say their situation in a concrete way: the place they ' +
+  'hold, the gap to the car ahead or behind and the laps left, whichever the request gives. When the event is the ' +
+  'followed driver coming into the pits or rejoining, say so plainly in the first line, with the stop\'s own figures. ' +
+  'Every line carries at least one concrete fact from the request: no generic filler ("what a race", "this is ' +
+  'getting interesting", "and we are underway") without a fact attached, and the Color Announcer adds a measured ' +
+  'fact the Lead has not said. ' +
   'You get a JSON request: the session, the event the producer chose, anything else that just happened, ' +
   'statistics, storylines, recent commentary and the lines to write (lines: who says each, its job, its intensity ' +
   'and its maximum length). Write exactly those lines, in that order, each for its intensity. Each line\'s job is your ' +

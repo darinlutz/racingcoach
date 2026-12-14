@@ -132,12 +132,18 @@ export function phraseLines(
     case 'sessionFastestLap':
       lead = { key: 'fastestLap', values: { who: e.isDriver ? driver : name(e.driver), lapTime: lapTime(e.lapTime, decimal) } };
       break;
-    case 'pitEntry':
-      lead = { key: 'pitEntry', values: { driver } };
+    case 'pitEntry': {
+      lead = { key: 'pitEntry', values: { driver, pos: pos(e.position), lap: e.lap ?? null } };
+      if (e.position) color = { key: 'pitEntryRunning', values: { driver, pos: pos(e.position), left: e.lapsRemaining ?? null } };
       break;
-    case 'pitExit':
-      lead = { key: 'pitExit', values: { driver } };
+    }
+    case 'pitExit': {
+      const now = pos(e.position);
+      const before = e.positionBefore && e.positionBefore !== e.position ? pos(e.positionBefore) : null;
+      lead = { key: 'pitExit', values: { driver, seconds: e.seconds != null ? seconds(e.seconds, decimal) : null, pos: now } };
+      if (now) color = { key: 'pitExitRejoin', values: { driver, pos: now, before, ahead: e.ahead ? name(e.ahead) : null } };
       break;
+    }
     case 'pitStop':
       lead =
         e.phase === 'in'

@@ -14,6 +14,7 @@ import {
   commitAiCall,
   commitDecision,
   commitTireMention,
+  cueFor,
   direct,
   intensityFor,
   newDirectorState,
@@ -330,7 +331,6 @@ describe('director: priorities and coverage', () => {
     const events = [
       n({ type: 'battle', phase: 'start', aheadIdx: 3, ahead: 'A A', behindIdx: 4, behind: 'B B', position: 3, carClass: null, gap: 0.7, previousGap: null, closingPerLap: null, laps: 0, user: false }, 1),
       n({ type: 'lapComplete', lap: 5, lapTime: 100, bestLapTime: 99, newBest: false }, 2),
-      n({ type: 'pitExit' }, 3),
     ];
     const { decision } = direct({ events, now: T0 + 500, settings: settings(), speakers: ['lead', 'color'], ctx, state });
     assert.equal(decision.selected.event.type, 'battle');
@@ -442,7 +442,7 @@ describe('director: pacing, modes and repetition', () => {
     const state = newDirectorState('s');
     state.busyUntil = T0 + 8000;
     state.busyPriority = 2;
-    const routine = direct({ events: [n({ type: 'pitExit' }, 1, T0)], now: T0, settings: settings(), speakers: ['lead', 'color'], ctx, state });
+    const routine = direct({ events: [n({ type: 'offTrack' }, 1, T0)], now: T0, settings: settings(), speakers: ['lead', 'color'], ctx, state });
     assert.equal(routine.decision, null);
     assert.equal(routine.diagnostics[0].reason, 'busy');
     const big = direct({ events: [n({ type: 'positionLost', from: 9, to: 10, passedBy: 'Y' }, 2, T0)], now: T0, settings: settings(), speakers: ['lead', 'color'], ctx, state });
@@ -594,7 +594,8 @@ describe('fixed wording and the AI budget', () => {
   test('routine moments are fixed wording, the big ones the AI', () => {
     assert.equal(commentaryRoute(classed(battle('closing'))), 'fixed');
     assert.equal(commentaryRoute(classed(battle('start', true))), 'either');
-    assert.equal(commentaryRoute(classed({ type: 'pitExit' })), 'fixed');
+    assert.equal(commentaryRoute(classed({ type: 'pitExit' })), 'either', 'the followed driver\'s stop in a race');
+    assert.equal(commentaryRoute(classify(n({ type: 'pitExit' }), { ...ctx, isRace: false })), 'fixed', 'but not in practice');
     assert.equal(commentaryRoute(classed({ type: 'lapComplete', lap: 3, lapTime: 101, bestLapTime: 100, newBest: false })), 'fixed');
     assert.equal(commentaryRoute(classed({ type: 'positionGained', from: 8, to: 7, passed: 'X' })), 'either');
     assert.equal(commentaryRoute(classed({ type: 'raceStart', starters: 20, userGrid: 5 })), 'ai');
@@ -616,7 +617,7 @@ describe('fixed wording and the AI budget', () => {
 
   test('every language has every wording, with the same placeholders as English', () => {
     const holes = (t) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
-    const known = new Set(['ahead', 'behind', 'pos', 'gap', 'closing', 'laps', 'who', 'whom', 'car', 'driver', 'lapTime', 'delta', 'seconds', 'total']);
+    const known = new Set(['ahead', 'behind', 'pos', 'gap', 'closing', 'laps', 'who', 'whom', 'car', 'driver', 'lapTime', 'delta', 'seconds', 'total', 'lap', 'left', 'before']);
     for (const [lang, dict] of Object.entries({ pt, es, de, fr, it })) {
       for (const part of ['lead', 'color']) {
         for (const [key, variants] of Object.entries(en.broadcastPhrases[part])) {
@@ -745,5 +746,105 @@ describe('announcers never read their directions aloud', () => {
   test('ordinary commentary passes', () => {
     assert.ok(!echoesInstruction('Lutz dives past Moreau for ninth, and that matters for the points.', job));
     assert.ok(!echoesInstruction('What a move from Lutz into ninth place!', job));
+  });
+});
+
+describe('the followed driver in the pits', () => {
+  const race = { isRace: true, phase: 'middle', raceProgress: 0.5, userIdx: 3, userPosition: 7, storylines: [] };
+  const entry = { type: 'pitEntry', lap: 12, position: 7, lapsRemaining: 18, minutesRemaining: null };
+  const exit = { type: 'pitExit', seconds: 24.3, positionBefore: 7, position: 9, ahead: 'Anna Ahead', behind: 'Ben Behind', gapAhead: 3.2, gapBehind: 1.4 };
+  const facts = { driver: 'Dana Driver', name: (d) => d, carOf: () => 'Porsche', multiClass: false, decimal: '.' };
+
+  test('a stop in a race is P1, replaces what is queued and is written by the AI while the budget lasts', () => {
+    for (const event of [entry, exit]) {
+      const c = classify(n(event), race);
+      assert.equal(c.priority, 1);
+      assert.equal(c.userInvolved, true);
+      assert.equal(commentaryRoute(c), 'either');
+      const state = newDirectorState('s');
+      const { decision } = direct({ events: [n(event)], now: T0, settings: settings(), speakers: ['lead', 'color'], ctx: race, state });
+      assert.equal(decision.replaceQueued, true);
+      assert.equal(planCommentary(decision, state, 'full', T0), 'ai');
+      for (let i = 0; i < AI_BUDGET.calls.full; i++) commitAiCall(state, T0 - i * 1000);
+      assert.equal(planCommentary(decision, state, 'full', T0), 'fixed', 'past the budget it is said in fixed wording');
+    }
+    assert.equal(classify(n(entry), { ...race, isRace: false }).priority, 2, 'practice stops are routine');
+  });
+
+  test('it interrupts a routine line that is still playing, and quiet mode lets it through', () => {
+    const state = newDirectorState('s');
+    state.busyUntil = T0 + 8000;
+    state.busyPriority = 3;
+    assert.ok(direct({ events: [n(entry)], now: T0, settings: settings(), speakers: ['lead'], ctx: race, state }).decision);
+    assert.ok(direct({ events: [n(exit)], now: T0, settings: settings({ mode: 'quiet' }), speakers: ['lead'], ctx: race, state: newDirectorState('s') }).decision);
+  });
+
+  test('the fixed wording gives the stop\'s facts, in every language, and skips what it has no value for', () => {
+    for (const [lang, dict] of Object.entries({ en, pt, es, de, fr, it })) {
+      const memory = newPhraseMemory();
+      const inLines = phraseLines(classify(n(entry), race), 'leadColor', facts, dict.broadcastPhrases, memory, () => 0.99);
+      assert.ok(inLines.length === 2 && inLines[1].speaker === 'color', `${lang} entry`);
+      assert.match(inLines.map((l) => l.text).join(' '), /Dana Driver|P7|12|18/, lang);
+      const outLines = phraseLines(classify(n(exit), race), 'leadColor', facts, dict.broadcastPhrases, newPhraseMemory(), () => 0.99);
+      assert.ok(outLines.length === 2, `${lang} exit`);
+      assert.doesNotMatch(outLines.map((l) => l.text).join(' '), /\{|undefined|null/, lang);
+    }
+    // nothing known: still a line, never a color line with a hole
+    const bare = phraseLines(classify(n({ type: 'pitExit' }), race), 'leadColor', facts, en.broadcastPhrases, newPhraseMemory(), () => 0);
+    assert.equal(bare.length, 1);
+    assert.doesNotMatch(bare[0].text, /\{|undefined|null/);
+    const seconds = pickAll(en.broadcastPhrases.lead.pitExit, { driver: 'Dana Driver', seconds: '24.3 s', pos: 'P9' });
+    assert.ok(seconds.some((t) => t.includes('24.3 s')) && seconds.some((t) => t.includes('P9')));
+  });
+
+  test('a fact the stop gives passes the factual check, one it does not give fails', () => {
+    const allowed = { allowedNames: ['Dana Driver', 'Anna Ahead'], fieldNames: ['Dana Driver', 'Anna Ahead', 'Ben Behind'], allowedNumbers: [7, 9, 12, 18, 24, 24.3], allowedDecimals: ['24.3'] };
+    assert.ok(checkLine('Dana Driver is out after 24.3 seconds, ninth now, seventh before.', allowed).ok);
+    assert.ok(!checkLine('Dana Driver rejoins in eleventh, 11 places down.', allowed).ok);
+  });
+});
+
+function pickAll(variants, values) {
+  const holes = (v) => [...v.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  return variants.filter((v) => holes(v).every((h) => values[h] != null)).map((v) => v.replace(/\{(\w+)\}/g, (_, k) => values[k]));
+}
+
+describe('camera cues', () => {
+  const ctx = { isRace: true, phase: 'middle', raceProgress: 0.5, userIdx: 3, userPosition: 7, storylines: [] };
+  const cue = (event) => cueFor(classify(n(event), ctx), 3);
+  const overtake = (extra) => ({ type: 'overtake', idx: 5, driver: 'A', passedIdx: 6, passed: 'B', position: 8, carClass: null, multiClass: false, user: null, finalLap: false, ...extra });
+  const battle = (phase, user, extra = {}) => ({ type: 'battle', phase, aheadIdx: 1, ahead: 'A', behindIdx: 2, behind: 'B', position: 6, carClass: null, gap: 0.4, previousGap: null, closingPerLap: null, laps: 1, user, ...extra });
+
+  test('the driver\'s own stop is the pit camera on their car, a field stop on that car', () => {
+    assert.deepEqual(cue({ type: 'pitEntry' }), { kind: 'pit', user: true, carIdx: 3, rivalIdx: null, holdMs: 12_000 });
+    assert.equal(cue({ type: 'pitExit' }).kind, 'pit');
+    const field = cue({ type: 'pitStop', phase: 'in', idx: 9, driver: 'X', position: 2, positionBefore: null, seconds: null });
+    assert.equal(field.kind, 'pit');
+    assert.equal(field.user, false);
+    assert.equal(field.carIdx, 9);
+  });
+
+  test('passes, battles, incidents and the race\'s big moments', () => {
+    assert.deepEqual([cue(overtake({})).kind, cue(overtake({})).carIdx, cue(overtake({})).rivalIdx], ['overtake', 5, 6]);
+    const mine = cue(overtake({ idx: 3, passedIdx: 6, user: 'gained' }));
+    assert.deepEqual([mine.user, mine.carIdx, mine.rivalIdx], [true, 3, 6]);
+    const lost = cue(overtake({ idx: 6, passedIdx: 3, user: 'lost' }));
+    assert.deepEqual([lost.user, lost.carIdx, lost.rivalIdx], [true, 3, 6]);
+    assert.equal(cue({ type: 'positionGained', from: 8, to: 7, passed: null }).kind, 'overtake');
+    assert.equal(cue(battle('start', false)).kind, 'battle');
+    assert.equal(cue(battle('closing', false)), null, 'a gap update has no picture of its own');
+    const mineBattle = cue(battle('veryClose', true, { aheadIdx: 1, behindIdx: 3 }));
+    assert.deepEqual([mineBattle.user, mineBattle.carIdx, mineBattle.rivalIdx], [true, 3, 1]);
+    assert.equal(cue({ type: 'nearbyIncident', idx: 8, driver: 'Z', kind: 'slowed', ahead: true, pct: 0.3 }).carIdx, 8);
+    assert.equal(cue({ type: 'fieldIncident', idx: 8, driver: 'Z', others: [], kind: 'offTrack', position: 4, leader: false }).kind, 'incident');
+    assert.equal(cue({ type: 'offTrack' }).kind, 'incident');
+    assert.equal(cue({ type: 'raceStart', starters: 20, userGrid: 5 }).kind, 'start');
+    assert.equal(cue({ type: 'raceWon', winner: 'W', winnerIdx: 4, margin: 1, userWon: false }).kind, 'finish');
+    assert.equal(cue({ type: 'driverFinished', position: 3, gained: 1 }).kind, 'finish');
+    assert.equal(cue({ type: 'leaderChange', leader: 'W', previous: null }).kind, 'leader');
+    assert.equal(cue({ type: 'sessionFastestLap', driver: 'W', lapTime: 90, isDriver: false }).kind, 'fastestLap');
+    assert.equal(cue({ type: 'flag', flag: 'checkered', notes: [] }).kind, 'finish');
+    for (const quiet of [{ type: 'statsUpdate' }, { type: 'raceSummary' }, { type: 'weatherUpdate', wet: false, opening: false, change: null }, { type: 'lapComplete', lap: 2, lapTime: 100, bestLapTime: 99, newBest: false }])
+      assert.equal(cue(quiet), null, quiet.type);
   });
 });

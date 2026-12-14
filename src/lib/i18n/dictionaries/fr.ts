@@ -3955,6 +3955,9 @@ export const fr: Dictionary = {
     satellite: 'Carte satellite',
     satelliteOn: 'Activée',
     satelliteOff: 'Désactivée',
+    virtualCircuit: 'Circuit virtuel 3D',
+    virtualCircuitNote: 'Affiché dans le panneau de la carte sur les circuits en 3D (la carte du circuit ailleurs). Sa réalisation change de caméra avec les commentaires, vers la voie des stands quand le pilote s’arrête.',
+    virtualCircuitBadge: 'Circuit 3D · voitures sur la ligne médiane',
     mapApproximate: 'Carte approximative',
     noMap: 'Pas encore de carte de ce circuit',
     screenEdges: 'Bords de l’écran',
@@ -4100,6 +4103,8 @@ export const fr: Dictionary = {
         'Voici {driver} qui rentre dans la voie des stands.',
         '{driver} se dirige vers la voie des stands.',
         'Passage par les stands pour {driver} cette fois.',
+        'Voie des stands pour {driver}, qui rentre depuis {pos}.',
+        '{driver} ramène la voiture aux stands au tour {lap}.',
       ],
       pitExit: [
         '{driver} est de retour en piste.',
@@ -4107,6 +4112,8 @@ export const fr: Dictionary = {
         '{driver} reprend la piste depuis la voie des stands.',
         'Et {driver} est reparti.',
         '{driver} quitte la voie des stands et se remet au travail.',
+        '{driver} ressort après {seconds} dans la voie des stands.',
+        '{driver} repart en {pos} après l’arrêt.',
       ],
       pitIn: [
         '{who} rentre aux stands depuis la {pos}.',
@@ -4190,6 +4197,20 @@ export const fr: Dictionary = {
         'Déjà {laps} tours de ce duel, et aucun ne lâche rien.',
         'Ils roulent pare-chocs contre pare-chocs depuis {laps} tours.',
         'Ça dure depuis {laps} tours.',
+      ],
+      pitEntryRunning: [
+        'Il roulait en {pos} quand il est rentré.',
+        '{driver} cède la position pour l’instant : {pos} quand l’arrêt a commencé.',
+        'En {pos} avant l’arrêt, la question est donc de savoir où il va repartir.',
+        'Il restera {left} tours une fois qu’il sera ressorti.',
+        'C’était {pos} sur la piste à son entrée, à {left} tours de l’arrivée.',
+      ],
+      pitExitRejoin: [
+        'Cela fait {pos} maintenant, après {before} avant l’arrêt.',
+        'De retour en {pos}, avec {ahead} comme prochaine voiture devant.',
+        'La prochaine cible de {driver} est {ahead}.',
+        'Au final : {pos} sur la piste pour {driver}.',
+        'Cela place {driver} en {pos} à sa sortie.',
       ],
       pitTime: [
         '{seconds} au total dans la voie des stands.',

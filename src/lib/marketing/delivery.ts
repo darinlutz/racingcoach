@@ -37,7 +37,7 @@ export async function deliverMeasurements(send = fetch) {
   const rows = await query<Delivery>(`WITH due AS (
     SELECT event.event_key,visitor.client_id,visitor.session_id,consent.categories->>'marketing'='true' AS advertising
     FROM racingcoach."MarketingEvents" event JOIN racingcoach."MarketingVisitors" visitor
-      ON visitor.browser_id=event.browser_id AND visitor.user_id=event.user_id
+      ON visitor.browser_id=event.browser_id AND visitor.user_id IS NOT DISTINCT FROM event.user_id
     JOIN racingcoach."CookieConsents" consent ON consent.id=visitor.consent_id
     WHERE event.ga_state='queued' AND NOT event.historical AND event.retry_at<=now() AND visitor.client_id IS NOT NULL
       AND event.occurred_at > now()-interval '71 hours' AND ${activeConsent}

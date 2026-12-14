@@ -55,7 +55,7 @@ import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
 import { planRacingLine } from '../src/lib/virtualCircuit/racingLine.ts';
 import { demoField, demoPitStops, demoPositions, PIT_LIMIT, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
 import { laneWithinRoad, pitCarOffset, pitEdges, rulesPitRoad, suggestedPitRoad, withPitRoad, withinRange } from '../src/lib/virtualCircuit/pitRoad.ts';
-import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitLaneCameras, pitLaneShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
 import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
 import { sunAt } from '../src/lib/virtualCircuit/lighting.ts';
@@ -63,6 +63,7 @@ import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } fro
 import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/virtualCircuit/registry.ts';
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
+import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
 import { studioConfig, checkStudioBuild } from '../src/lib/virtualCircuit/studio.ts';
 import { outlineGeometry } from '../src/lib/liveMap3d.ts';
@@ -83,6 +84,65 @@ test('director holds cuts, follows changes of lead and prioritizes valid pins ov
   assert.equal(directVision([leader, cue], start, leader.id, 1, 4000).subject.id, leader.id);
   assert.equal(directVision([{ ...leader, unavailable: true }, cue], start, leader.id, 1, 4000).subject.id, second.id);
   assert.equal(directVision([], start, null, 1, 4000), null);
+});
+
+test('director: the followed driver on pit road gets the pit lane cameras until they leave it', () => {
+  const leader = { id: 'one', session: 'race', position: 1, pct: 0.5, speed: 45 };
+  const followed = { id: 'two', session: 'race', position: 4, pct: 0.97, speed: 20, commentary: true, onPitRoad: true, unavailable: true };
+  const pit = directVision([leader, followed], null, null, 0, 4000);
+  assert.equal(pit.shot, 'pit');
+  assert.equal(pit.subject.id, 'two');
+  assert.equal(pit.reason, 'pit');
+  // Held, with its start time kept, while they stay on pit road; even an announcer's cue about another car waits
+  const later = directVision([leader, { ...followed, pct: 0.99 }], pit, null, 20, 4000, { id: 1, kind: 'overtake', carId: 'one', rivalId: null });
+  assert.equal(later.shot, 'pit');
+  assert.equal(later.since, 0);
+  // A pinned car on pit road gets them too; a car nobody follows on pit road doesn't
+  assert.equal(directVision([leader, { ...followed, commentary: false }], null, 'two', 0, 4000).shot, 'pit');
+  assert.notEqual(directVision([leader, { ...followed, commentary: false }], null, null, 0, 4000).shot, 'pit');
+  // Back on track: the rotation again
+  const out = directVision([leader, { ...followed, onPitRoad: false, unavailable: false, pct: 0.05 }], later, null, 21, 4000);
+  assert.equal(out.reason, 'rotation');
+  assert.notEqual(out.shot, 'pit');
+});
+
+test('director: an announcer cue cuts to its car and shot while it holds', () => {
+  const leader = { id: 'one', session: 'race', position: 1, pct: 0.5, speed: 45 };
+  const rival = { id: 'two', session: 'race', position: 2, pct: 0.495, speed: 45 };
+  const far = { id: 'three', session: 'race', position: 3, pct: 0.1, speed: 45, commentary: true };
+  const rotation = directVision([leader, rival, far], null, null, 0, 4000);
+  assert.equal(rotation.subject.id, 'three');
+  const pass = directVision([leader, rival, far], rotation, null, 1, 4000, { id: 7, kind: 'overtake', carId: 'two', rivalId: 'one' });
+  assert.equal(pass.subject.id, 'two');
+  assert.equal(pass.shot, 'battle');
+  assert.equal(pass.rivalId, 'one');
+  assert.equal(pass.cueId, 7);
+  assert.equal(directVision([leader, rival, far], pass, null, 3, 4000, { id: 7, kind: 'overtake', carId: 'two', rivalId: 'one' }).since, 1);
+  assert.equal(directVision([leader, rival, far], null, null, 0, 4000, { id: 8, kind: 'incident', carId: 'one', rivalId: null }).shot, 'helicopter');
+  assert.equal(directVision([leader, rival, far], null, null, 0, 4000, { id: 9, kind: 'start', carId: null, rivalId: null }).shot, 'blimp');
+  // An unknown car: the cue is ignored
+  assert.equal(directVision([leader, rival, far], rotation, null, 1, 4000, { id: 10, kind: 'leader', carId: 'gone', rivalId: null }).reason, 'rotation');
+  // When the cue ends the rotation starts again rather than holding the cued shot
+  assert.equal(directVision([leader, rival, far], pass, null, 12, 4000, null).reason, 'rotation');
+});
+
+test('pit lane cameras: on the pit wall, the next one the car comes to, zoomed on it', () => {
+  const line = roadAtlanta();
+  const pit = ROAD_ATLANTA.pitRoad;
+  const cameras = pitLaneCameras(line, pit);
+  assert.equal(cameras.length, 3);
+  for (const camera of cameras) {
+    assert.ok(camera.eye.every(Number.isFinite));
+    assert.ok(withinRange(camera.pct, pit.lane));
+  }
+  const at = (pct, stopped = false) => pitLaneShot(cameras, { pct, position: poseAt(line, pct).position, stopped });
+  assert.equal(at(pit.lane.from).label, 'pit:1');
+  assert.equal(at((cameras[0].pct + 0.002) % 1).label, 'pit:2');
+  assert.equal(at((cameras[2].pct + 0.002) % 1).label, 'pit:3');
+  assert.equal(at((cameras[1].pct + 0.001) % 1, true).label, 'pit:2');
+  const shot = at(cameras[1].pct - 0.004);
+  assert.ok(shot.fov >= 8 && shot.fov <= 50);
+  assert.equal(pitLaneShot([], { pct: 0, position: [0, 0, 0], stopped: false }), null);
 });
 
 test('director frames a battle across the line but excludes lapped and unrelated cars', () => {
@@ -333,28 +393,48 @@ test('terrain: never above the road, under it by a little, and heightAt matches 
   assert.ok(field.heights.every(Number.isFinite));
 });
 
-test('Road Atlanta regional DEM stays aligned and below the road at every quality', () => {
-  const data = readFileSync(new URL('../public/assets/circuits/road-atlanta/v1/ground.bin', import.meta.url));
-  const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.length);
-  const landscape = decodeLandscape(ROAD_ATLANTA.id, buffer);
-  assert.ok(landscape);
-  assert.equal(decodeLandscape('unknown', buffer), null);
-  assert.equal(decodeLandscape(ROAD_ATLANTA.id, buffer.slice(2)), null);
-  for (const quality of GRAPHICS_QUALITIES) {
-    const build = buildCircuit(ROAD_ATLANTA, { ...fixture, landscape }, quality);
-    const { terrain, line, trees } = build;
-    assert.ok(terrain.landscape);
-    assert.ok(terrain.heights.every(Number.isFinite));
-    assert.ok(trees.length > 0 && trees.every(tree => terrain.landscape.wooded(...tree.position)));
-    assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
-    assert.ok(trees.some(tree => tree.position[1] < line.bounds.minY));
-    for (const sample of line.samples) {
-      const [east, north, road] = sample.position;
-      assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < 7);
-      assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
+const limeRockFixture = JSON.parse(readFileSync(new URL('./fixtures/lime-rock-gp-outline.json', import.meta.url), 'utf8'));
+const bakedLandscape = (path, id) => {
+  const data = readFileSync(new URL(`../public/assets/circuits/${path}/ground.bin`, import.meta.url));
+  return { id, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.length) };
+};
+
+for (const [config, outline, path, graded, kindsKnown] of [
+  [ROAD_ATLANTA, fixture, 'road-atlanta/v2', false, false],
+  [LIME_ROCK_GP, limeRockFixture, 'lime-rock/v1', true, true],
+]) {
+  test(`${config.name}: baked DEM stays aligned and below the road at every quality`, () => {
+    const { buffer } = bakedLandscape(path, config.id);
+    const landscape = decodeLandscape(config.id, buffer);
+    assert.ok(landscape);
+    assert.equal(landscape.graded, graded);
+    // Evergreens are told from hardwoods only in leaf-off imagery
+    assert.equal(landscape.kindsKnown, kindsKnown);
+    assert.equal(decodeLandscape('unknown', buffer), null);
+    assert.equal(decodeLandscape(config.id, buffer.slice(2)), null);
+    const wrongMagic = buffer.slice(0);
+    new Uint8Array(wrongMagic)[0] = 0;
+    assert.equal(decodeLandscape(config.id, wrongMagic), null);
+    for (const quality of GRAPHICS_QUALITIES) {
+      const build = buildCircuit(config, { ...outline, landscape }, quality);
+      const { terrain, line, trees } = build;
+      assert.ok(terrain.landscape);
+      assert.ok(terrain.heights.every(Number.isFinite));
+      assert.ok(trees.length > 0 && trees.every(tree => terrain.landscape.wooded(...tree.position)));
+      assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
+      assert.ok(trees.some(tree => tree.position[1] < line.bounds.minY));
+      if (kindsKnown) {
+        assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
+        assert.ok(trees.every(tree => tree.hue > 0.1 && tree.hue < 0.4));
+      }
+      for (const sample of line.samples) {
+        const [east, north, road] = sample.position;
+        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < 7, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)}`);
+        assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
+      }
     }
-  }
-});
+  });
+}
 
 test('auto layout: Road Atlanta has twelve corners, each on a consistent side', () => {
   const line = roadAtlanta();
@@ -742,4 +822,74 @@ test('build: Road Atlanta at every quality, sound and within budget', () => {
   // No altitudes: built flat, and said so
   const flat = buildCircuit(ROAD_ATLANTA, { points: fixture.points, alts: null }, 'low');
   assert.equal(flat.provenance.elevation, 'none');
+});
+
+test('weather: dry stays dry, iRacing wetness drives puddles, rain and a drying line', async () => {
+  const { sceneWeather, weatherFor, DRY, overcastLight } = await import('../src/lib/virtualCircuit/weather.ts');
+  assert.deepEqual(sceneWeather(null), DRY);
+  assert.deepEqual(weatherFor('live', null), DRY);
+  const dry = sceneWeather({ wetness: 1, precipitation: 0, skies: 0 });
+  assert.equal(dry.wetness, 0);
+  assert.equal(dry.puddles, 0);
+  assert.equal(dry.rain, 0);
+  // Lightly wet, no rain: wet but no standing water, racing line drying
+  const drying = sceneWeather({ wetness: 3, precipitation: 0, skies: 2 });
+  assert.ok(drying.wetness > 0.2 && drying.wetness < 0.5);
+  assert.equal(drying.puddles, 0);
+  assert.ok(drying.dryLine > 0.5);
+  assert.equal(drying.rain, 0);
+  // Puddles grow with wetness, and rain is drawn
+  const moderate = sceneWeather({ wetness: 5, precipitation: 0.4, skies: 3 });
+  const soaked = sceneWeather({ wetness: 7, precipitation: 0.9, skies: 3 });
+  assert.ok(moderate.puddles > 0 && soaked.puddles > moderate.puddles && soaked.puddles <= 1);
+  assert.ok(moderate.rain > 0 && soaked.rain > moderate.rain);
+  assert.equal(soaked.wetness, 1);
+  assert.ok(soaked.cloud >= 0.85);
+  // Unknown wetness (ACC, AC): the rain alone makes the track wet
+  const accRain = sceneWeather({ wetness: 0, precipitation: 0.5 });
+  assert.ok(accRain.wetness > 0 && accRain.puddles > 0);
+  // The wind leans the rain the way it blows: from the north (0) towards the south
+  const northerly = sceneWeather({ wetness: 5, precipitation: 0.5, windDir: 0, windSpeed: 9 });
+  near(northerly.windToward[1], -1, 1e-9);
+  assert.ok(northerly.slant > 0 && northerly.slant <= 0.6);
+  // Presets go through the same rules, labelled as previews
+  assert.equal(weatherFor('storm', { wetness: 1, precipitation: 0 }).source, 'preset');
+  assert.ok(weatherFor('storm', null).puddles > weatherFor('wet', null).puddles);
+  assert.equal(weatherFor('dry', null).wetness, 0);
+  // Cloud dims the sun and pulls the fog in
+  assert.ok(overcastLight(soaked).sun < overcastLight(dry).sun);
+  assert.ok(overcastLight(soaked).fogFar < overcastLight(dry).fogFar);
+});
+
+test('camera cues: the announcers\' cue resolves to the followed driver and cars in their own session only', async () => {
+  const { createCueResolver } = await import('../src/components/virtualCircuit/sceneCue.ts');
+  const resolve = createCueResolver();
+  const car = (id, session, idx) => ({ id, session, idx, pct: 0.5, speed: 40, rate: null, sampledAt: 0, moving: true });
+  const cars = [car('driver:7', 's:1', 3), car('car:s:1:5', 's:1', 5), car('car:s:2:5', 's:2', 5)];
+  assert.equal(resolve(null, cars), null);
+  const pit = { driverId: 7, at: Date.now(), cue: { kind: 'pit', user: true, carIdx: 3, rivalIdx: null, holdMs: 12000 } };
+  const scene = resolve(pit, cars);
+  assert.equal(scene.kind, 'pit');
+  assert.equal(scene.carId, 'driver:7');
+  assert.ok(scene.until > performance.now());
+  // The same cue keeps its id; a car index is found in the followed driver's session, never another race's
+  const battle = { driverId: 7, at: Date.now(), cue: { kind: 'battle', user: false, carIdx: 5, rivalIdx: 3, holdMs: 10000 } };
+  const next = resolve(battle, cars);
+  assert.equal(next.carId, 'car:s:1:5');
+  assert.equal(next.rivalId, 'driver:7');
+  assert.notEqual(next.id, scene.id);
+  assert.equal(resolve(battle, [...cars]).id, next.id);
+  // A cue whose hold is over is nothing
+  assert.equal(resolve({ ...battle, at: Date.now() - 20000 }, cars), null);
+});
+
+test('director: a new-leader cue with no car shows the leader of the followed driver\'s session', () => {
+  const entries = [
+    { id: 'driver:1', session: 's:1', position: 3, distance: 100, commentary: true },
+    { id: 'car:s:1:4', session: 's:1', position: 1, distance: 900 },
+    { id: 'car:s:2:4', session: 's:2', position: 1, distance: 500 },
+  ];
+  const programme = directVision(entries, null, null, 10, 3000, { id: 1, kind: 'leader', carId: null, rivalId: null });
+  assert.equal(programme.reason, 'cue');
+  assert.equal(programme.subject.id, 'car:s:1:4');
 });

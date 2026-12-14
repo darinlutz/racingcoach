@@ -13,7 +13,8 @@ import LiveLeaderboard, { type LeaderboardDriver, runningOrder } from '@/compone
 import LiveSessionBanner from '@/components/LiveSessionBanner';
 import LiveSessionStatus from '@/components/LiveSessionStatus';
 import LiveTrackMap, { type MapCar } from '@/components/LiveTrackMap';
-import type { LiveTrackCars } from '@/components/virtualCircuit/liveCarsStore';
+import type { LiveCameraCue, LiveTrackCars } from '@/components/virtualCircuit/liveCarsStore';
+import { parseCameraCue, type CameraCue } from '@/lib/broadcastCues';
 import dynamic from 'next/dynamic';
 import LiveOBSPlayer, { type PlayerMetrics } from '@/components/LiveOBSPlayer';
 import PtzCameraButtons from '@/components/PtzCameraButtons';
@@ -254,6 +255,7 @@ export default function LiveRacing({
   engine,
   ptzCamera = false,
   onLiveTracks,
+  onCameraCue,
 }: {
   announcers: boolean;
   announcersMembersOnly?: boolean;
@@ -262,6 +264,8 @@ export default function LiveRacing({
   ptzCamera?: boolean;
   // Each track's cars as drawn on its map, after every update, for the 3D Virtual Circuit tab (liveCarsStore.ts)
   onLiveTracks?: (tracks: LiveTrackCars[]) => void;
+  // Each commentary line's camera cue as it starts playing (null when a line has none), for the 3D Virtual Circuit
+  onCameraCue?: (cue: LiveCameraCue | null) => void;
 }) {
   const { t, fmt } = useLanguage();
   const units = useUnits();
@@ -291,6 +295,10 @@ export default function LiveRacing({
   const radioPausedUntil = useRef(0);
   const commentary = useRef(new CommentaryQueue());
   const commentaryPlaying = useRef(false);
+  const cueRef = useRef(onCameraCue);
+  useEffect(() => {
+    cueRef.current = onCameraCue;
+  }, [onCameraCue]);
   // The user's own live state as last polled, for whether their In-Car AI Coach is speaking
   const meRef = useRef<Received | null>(null);
   // Driver Radio: played while on, the focused driver's newest radio message already played (or there when the page
@@ -507,6 +515,8 @@ export default function LiveRacing({
           await delay(HOLD_LEAD_MS);
         }
         setCommentaryDriver(focusRef.current);
+        const cue = parseCameraCue(line.cue);
+        cueRef.current?.(cue && focusRef.current != null ? { driverId: focusRef.current, cue, at: Date.now() } : null);
         await playWav(line.audio, line.volume ?? 1, line.elevenLabs ? { continuing: () => !!commentary.current.peek()?.elevenLabs } : undefined);
         // a breath between speakers, when the broadcast asks for one
         if (line.pauseAfterMs && commentary.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
@@ -514,6 +524,7 @@ export default function LiveRacing({
     } finally {
       commentaryPlaying.current = false;
       setCommentaryDriver(null);
+      cueRef.current?.(null);
     }
   }, []);
 
@@ -558,7 +569,7 @@ export default function LiveRacing({
         const now = Date.now();
         // Preferences changed since the page loaded take effect without reloading it
         if (data.engineBed) engineBed.configure(data.engineBed);
-        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number };
+        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number; cue?: CameraCue | null };
         commentary.current.push(
           ((data.lines ?? []) as Line[]).map((l) => ({ ...l, expiresAt: l.ttlMs != null ? now + l.ttlMs : undefined })),
           now,
@@ -692,7 +703,7 @@ export default function LiveRacing({
           label: driverMapLabel(d.driver),
           race: { session: d.field && d.field.subSessionId > 0 ? `s:${d.field.subSessionId}` : `u:${d.userId}`,
             brake: d.brake, steering: d.steering, number: d.field?.cars.find(car => car.idx === d.field?.myCarIdx)?.details?.number,
-            position: d.position, lap: d.lap, gear: d.gear, measuredSpeed: d.speed != null,
+            position: d.position, lap: d.lap, gear: d.gear, measuredSpeed: d.speed != null, idx: d.field?.myCarIdx ?? null,
             commentary: commentaryDriver === d.userId, unavailable: !!d.onPitRoad },
           title: d.driver,
           color: colors.get(d.userId) ?? COLORS[0],
@@ -709,7 +720,12 @@ export default function LiveRacing({
           carKey: d.field?.cars.find((c) => c.idx === d.field?.myCarIdx)?.details?.carPath ?? null,
         }));
         // Published with the field's cars too: the array is filled in below before the effect runs
-        published.push({ trackKey: group.find((d) => d.trackKey)?.trackKey ?? null, trackName: track?.name ?? group[0].track, cars });
+        published.push({
+          trackKey: group.find((d) => d.trackKey)?.trackKey ?? null,
+          trackName: track?.name ?? group[0].track,
+          cars,
+          weather: (group.find((d) => !d.offline && d.weather) ?? group.find((d) => d.weather))?.weather ?? null,
+        });
         // This track's OBS stream: a live one of a driver here, else any of theirs
         const streamHere =
           liveStreams.find((s) => s.status === 'LIVE' && group.some((d) => d.userId === s.ownerId)) ?? liveStreams.find((s) => group.some((d) => d.userId === s.ownerId)) ?? null;
@@ -732,7 +748,7 @@ export default function LiveRacing({
               id: `car:${session.key}:${car.idx}`,
               label: driverMapLabel(car.details.name),
               race: { session: session.key, position: car.position, lap: car.lap, gear: car.gear,
-                number: car.details.number,
+                number: car.details.number, idx: car.idx,
                 measuredSpeed: false, unavailable: !!car.onPitRoad || !!car.offTrack },
               color: carColors?.get(car.idx) ?? car.details.classColor ?? '#cbd5e1',
               pct: car.pct ?? null,

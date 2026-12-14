@@ -13,7 +13,7 @@ import { useBroadcastCameras } from '@/components/useBroadcastCameras';
 import { webglAvailable } from '@/components/car3d/threeModels';
 import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
 import { broadcastFixedCameras, CAMERA_KINDS, type CameraKind } from '@/lib/virtualCircuit/cameras';
-import { demoField, speedProfile, type LiveCarInput } from '@/lib/virtualCircuit/carMotion';
+import { demoField, demoPitStops, speedProfile, type LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { buildCircuit, GRAPHICS_QUALITIES, type CircuitBuild } from '@/lib/virtualCircuit/generate';
 import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
 import type { GraphicsQuality, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
@@ -183,7 +183,7 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   // What the scene reads every frame for live cars: the newest list, without re-rendering the scene
   const liveCarsRef = useRef<LiveCarInput[]>([]);
   useEffect(() => {
-    liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ ...c.race, id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving }));
+    liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ ...c.race, id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving, onPitRoad: !!c.onPitRoad }));
   }, [liveHere]);
   const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
 
@@ -198,7 +198,9 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
     clockRef.current.playing = playing;
   }, [playing]);
 
-  const motion = useMemo<MotionSource | null>(() => (mode === 'demo' ? (profile ? { kind: 'demo', profile, field } : null) : { kind: 'live' }), [mode, profile, field]);
+  // Some of the simulated field stops in the pit lane now and then, so pit road can be seen without a live session
+  const pits = useMemo(() => (build?.pit && profile ? demoPitStops(build.line, build.pit, profile) : null), [build, profile]);
+  const motion = useMemo<MotionSource | null>(() => (mode === 'demo' ? (profile ? { kind: 'demo', profile, field, pits } : null) : { kind: 'live' }), [mode, profile, field, pits]);
 
   const sceneCars = useMemo<SceneCar[]>(() => {
     if (mode === 'demo') return field.map((c) => ({ id: c.id, label: `#${c.number} ${c.name}`, color: c.color, carKey: c.carKey, carName: c.carName }));

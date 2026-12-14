@@ -4,6 +4,7 @@
 
 import type { CircuitBuild } from './generate.ts';
 import { ASSET_SIZES } from './generate.ts';
+import { laneWithinRoad } from './pitRoad.ts';
 import { VIRTUAL_CIRCUIT_FORMAT, type LapRange, type VirtualCircuitConfig } from './types.ts';
 
 export type ConfigProblem = { code: string; at: string };
@@ -43,10 +44,12 @@ export function validateConfig(config: VirtualCircuitConfig): ConfigProblem[] {
     if (!rangeOk(b)) add('range', `barriers[${i}]`);
     if (!(b.offset >= 0 && b.offset <= 300)) add('barrierOffset', `barriers[${i}]`);
   });
-  if (config.pitLane) {
-    const p = config.pitLane;
-    if (!rangeOk(p)) add('range', 'pitLane');
-    if (!(p.width >= 4 && p.width <= 30) || !(p.offset >= 2 && p.offset <= 100) || !(p.blend > 0)) add('pitLane', 'pitLane');
+  if (config.pitRoad) {
+    const p = config.pitRoad;
+    if (!rangeOk(p)) add('range', 'pitRoad');
+    if (!(p.width >= 4 && p.width <= 30) || !(p.offset >= 2 && p.offset <= 100) || !(p.blend > 0)) add('pitRoad', 'pitRoad');
+    if (!p.lane || !rangeOk(p.lane)) add('range', 'pitRoad.lane');
+    else if (!laneWithinRoad(p)) add('pitLaneOutsidePitRoad', 'pitRoad.lane');
   }
   if (!(config.terrain.margin >= 50 && config.terrain.margin <= 3000)) add('terrain', 'terrain.margin');
   if (config.terrain.mode === 'heightmap' && !config.terrain.heightmapUrl) add('heightmap', 'terrain.heightmapUrl');

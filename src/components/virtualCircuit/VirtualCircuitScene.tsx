@@ -10,7 +10,8 @@ import { horizonHeight } from '@/lib/virtualCircuit/terrain';
 import { cameraArea } from '@/lib/liveMap3d';
 import { directVision, type Programme } from '@/lib/virtualCircuit/visionDirector';
 import type { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
-import { demoPositions, stepLivePositions, type DemoCar, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
+import { demoPositions, stepLivePositions, type DemoCar, type DemoPitStops, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
+import { pitPlacer } from '@/lib/virtualCircuit/pitRoad';
 import {
   blimpShot,
   battleShot,
@@ -49,7 +50,7 @@ import { VirtualCars, type CarPosition, type ModelStatus, type SceneCar } from '
 export type DemoClock = { seconds: number; playing: boolean; speed: number };
 // Live: the cars the page last published (liveCarsRef). Demo: the simulated field round the speed profile, at the
 // playback clock (clockRef), which the scene advances
-export type MotionSource = { kind: 'live' } | { kind: 'demo'; profile: SpeedProfile; field: DemoCar[] };
+export type MotionSource = { kind: 'live' } | { kind: 'demo'; profile: SpeedProfile; field: DemoCar[]; pits?: DemoPitStops | null };
 
 export type SceneStats = {
   fps: number;
@@ -157,6 +158,7 @@ function SceneContent({
   const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
   useEffect(() => () => materials.dispose(), [materials]);
   const pose = useMemo(() => poser(build.line), [build]);
+  const pitPlace = useMemo(() => (build.pit ? { place: pitPlacer(build.line, build.pit), heightAt: build.terrain.heightAt } : null), [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
   const followedRef = useRef<string | null>(null);
   const sun = useMemo(() => {
@@ -202,6 +204,7 @@ function SceneContent({
           cars={cars}
           positionsRef={positionsRef}
           poser={pose}
+          pit={pitPlace}
           labels={labels}
           shadows={q.shadows}
           selectedId={selectedId}
@@ -331,14 +334,14 @@ function Motion({
       if (clock.playing) clock.seconds += dt * clock.speed;
       const seconds = clock.seconds;
       if (replay.snapshot() === 'buffering') {
-        replay.primeDemo(seconds, time => new Map(demoPositions(motion.profile, motion.field, time).map(car => [
-          car.id, { pct: car.pct, speed: car.speed, session: 'demo', lap: car.lap, measuredSpeed: true },
+        replay.primeDemo(seconds, time => new Map(demoPositions(motion.profile, motion.field, time, motion.pits).map(car => [
+          car.id, { pct: car.pct, speed: car.speed, session: 'demo', lap: car.lap, measuredSpeed: true, onPitRoad: car.onPitRoad, stopped: car.speed < 0.5 },
         ])));
       }
       map.clear();
       let best = -Infinity;
-      for (const p of demoPositions(motion.profile, motion.field, seconds)) {
-        map.set(p.id, { pct: p.pct, speed: p.speed, session: 'demo', lap: p.lap, measuredSpeed: true });
+      for (const p of demoPositions(motion.profile, motion.field, seconds, motion.pits)) {
+        map.set(p.id, { pct: p.pct, speed: p.speed, session: 'demo', lap: p.lap, measuredSpeed: true, onPitRoad: p.onPitRoad, stopped: p.speed < 0.5 });
         if (p.lap + p.pct > best) {
           best = p.lap + p.pct;
           leader = p.id;
@@ -350,7 +353,8 @@ function Motion({
       map.clear();
       for (const car of cars) {
         const pct = livePcts.current.get(car.id);
-        if (pct != null) map.set(car.id, { ...car, pct });
+        // Stopped: under about 2 mph round the lap (iRacing sends no speed for the field's cars, only their pace)
+        if (pct != null) map.set(car.id, { ...car, pct, stopped: Math.abs(velocities.current.get(car.id) ?? 0) * build.line.length < 0.9 });
       }
       leader = (cars.find(car => car.position === 1 && map.has(car.id)) ?? cars.find(car => map.has(car.id)))?.id ?? null;
     }

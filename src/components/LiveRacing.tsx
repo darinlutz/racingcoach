@@ -703,6 +703,7 @@ export default function LiveRacing({
           moving: d.onTrack && !d.offline,
           highlight: d.isMe,
           dim: !!d.onPitRoad,
+          onPitRoad: !!d.onPitRoad,
           carName: d.car || null,
           carKey: d.field?.cars.find((c) => c.idx === d.field?.myCarIdx)?.details?.carPath ?? null,
         }));
@@ -740,6 +741,7 @@ export default function LiveRacing({
               highlight: false,
               fieldCar: true,
               dim: !!car.onPitRoad || !!car.offTrack,
+              onPitRoad: !!car.onPitRoad,
               carName: car.details.car ?? null,
               carKey: car.details.carPath ?? null,
               title: [`#${car.details.number ?? '?'} ${car.details.name}`, car.details.car, car.position ? fmt(t.liveRacing.position, { n: car.position }) : null]

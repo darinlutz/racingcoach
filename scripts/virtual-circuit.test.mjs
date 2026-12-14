@@ -49,7 +49,8 @@ import { buildTrackLine, distanceAt, pctAtDistance, poseAt, poser, sideSign, sam
 import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '../src/lib/virtualCircuit/meshes.ts';
 import { buildTerrainField, horizonHeight, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
 import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
-import { demoField, demoPositions, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
+import { demoField, demoPitStops, demoPositions, PIT_LIMIT, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
+import { laneWithinRoad, pitCarOffset, pitEdges, rulesPitRoad, suggestedPitRoad, withPitRoad, withinRange } from '../src/lib/virtualCircuit/pitRoad.ts';
 import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
 import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
@@ -392,6 +393,99 @@ test('demo: a believable GT3 lap of Road Atlanta, cars a pure function of time',
   near(demoPositions(profile, one, 10).find(() => true).pct, demoPositions(profile, one, 10 + profile.lapTime)[0].pct, 1e-6);
 });
 
+test('pit road: the pit lane lies within it, painted and coned, with cars on the right half', () => {
+  const pit = ROAD_ATLANTA.pitRoad;
+  assert.ok(laneWithinRoad(pit));
+  assert.ok(!laneWithinRoad({ ...pit, lane: { from: 0.93, to: 0.045 } }), 'lane starting before pit road');
+  assert.ok(!laneWithinRoad({ ...pit, lane: { from: 0.955, to: 0.07 } }), 'lane ending after pit road');
+  assert.ok(validateConfig({ ...ROAD_ATLANTA, pitRoad: { ...pit, lane: { from: 0.93, to: 0.045 } } }).some((p) => p.code === 'pitLaneOutsidePitRoad'));
+  assert.equal(studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA, pitRoad: { ...pit, lane: { from: 0.93, to: 0.045 } } }), null);
+
+  const build = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
+  assert.ok(build.meshes.pitRoad && build.meshes.pitMarkings?.colors, 'pit road and its painted markings');
+  assert.deepEqual(build.pitCones.map((c) => c.kind), ['laneStart', 'laneEnd']);
+  near(build.pitCones[0].pct, pit.lane.from, 1e-9);
+  near(build.pitCones[1].pct, pit.lane.to, 1e-9);
+  const line = build.line;
+  const sign = sideSign(line, pit.side);
+  // Each cone just beyond pit road's far edge
+  for (const cone of build.pitCones) {
+    const pose = poseAt(line, cone.pct);
+    const across = (cone.position[0] - pose.position[0]) * pose.left[0] + (cone.position[1] - pose.position[1]) * pose.left[1];
+    near(across * sign, pitEdges(line, pit, cone.pct, pose.width)[1] + 0.6, 0.05);
+  }
+  // Mid pit lane: moving on the track-side half, stopped on the far half; off pit road, nowhere
+  const mid = 0;
+  const [near0, far0] = pitEdges(line, pit, mid, poseAt(line, mid).width);
+  const moving = pitCarOffset(line, pit, mid, false) * sign;
+  const stopped = pitCarOffset(line, pit, mid, true) * sign;
+  assert.ok(moving > near0 && moving < (near0 + far0) / 2, `moving ${moving}`);
+  assert.ok(stopped > (near0 + far0) / 2 && stopped < far0, `stopped ${stopped}`);
+  assert.equal(pitCarOffset(line, pit, 0.5, false), null);
+  // Stopped outside the pit lane (still on pit road): the track-side half
+  near(pitCarOffset(line, pit, 0.948, true), pitCarOffset(line, pit, 0.948, false), 1e-9);
+  // Leaving and rejoining the track: from the racing line, not a jump
+  assert.ok(Math.abs(pitCarOffset(line, pit, pit.from, false)) < 1e-6);
+  assert.ok(Math.abs(pitCarOffset(line, pit, pit.to, false)) < 1e-6);
+
+  // An older layout's single pitLane becomes pit road with a lane inside it
+  const legacy = { ...ROAD_ATLANTA, pitLane: { from: 0.94, to: 0.06, side: 'inside', offset: 9, width: 12, blend: 140, provenance: 'provisional' } };
+  delete legacy.pitRoad;
+  const converted = withPitRoad(legacy);
+  assert.equal(converted.pitLane, undefined);
+  assert.ok(laneWithinRoad(converted.pitRoad));
+  assert.equal(validateConfig(converted).length, 0);
+});
+
+test('pit road proposals: rules round the start/finish straight, AI suggestions checked', () => {
+  const build = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
+  const rules = rulesPitRoad(build.line, build.corners, 0);
+  assert.ok(withinRange(0, rules) && laneWithinRoad(rules));
+  for (const corner of build.corners) assert.ok(!withinRange(corner.from, rules) && !withinRange(corner.to, rules), 'no corner inside pit road');
+  const good = { side: 'right', roadEntry: 95, laneStart: 96, laneEnd: 4, roadExit: 5 };
+  const suggested = suggestedPitRoad(build.line, good, 0);
+  assert.deepEqual([suggested.from, suggested.lane.from, suggested.lane.to, suggested.to, suggested.side], [0.95, 0.96, 0.04, 0.05, 'right']);
+  assert.equal(suggestedPitRoad(build.line, { ...good, laneStart: 94 }, 0), null, 'lane before pit road');
+  assert.equal(suggestedPitRoad(build.line, { ...good, roadEntry: 40, laneStart: 41, laneEnd: 44, roadExit: 45 }, 0), null, 'not at the line');
+  assert.equal(suggestedPitRoad(build.line, { ...good, roadExit: 'x' }, 0), null);
+  const noPit = { ...ROAD_ATLANTA, pitRoad: undefined };
+  const fromAi = proposeLayout(noPit, build, JSON.stringify({ featureCorners: [1], angle: 'low', asset: 'none', pit: good }), true);
+  assert.equal(fromAi.plan.pitSource, 'local');
+  assert.equal(fromAi.config.pitRoad.lane.from, 0.96);
+  const fallback = proposeLayout(noPit, build, JSON.stringify({ featureCorners: [1], angle: 'low', asset: 'none', pit: { side: 'up' } }), true);
+  assert.equal(fallback.plan.pitSource, 'rules');
+  assert.equal(checkStudioBuild(studioConfig(ROAD_ATLANTA, fallback.config), fixture), null);
+  assert.equal(proposeLayout(ROAD_ATLANTA, build, null).config.pitRoad, ROAD_ATLANTA.pitRoad, 'kept unless asked');
+});
+
+test('demo pit stops: through pit road at the limit, stopped in the pit lane, other laps unchanged', () => {
+  const build = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
+  const profile = speedProfile(build.line);
+  const pits = demoPitStops(build.line, ROAD_ATLANTA.pitRoad, profile);
+  const car = { ...demoField(1)[0], pace: 1, start: 0, pitEvery: 3, pitPhase: 0 };
+  const plain = { ...car, pitEvery: undefined };
+  let onPit = 0;
+  let stoppedInLane = 0;
+  let previous = null;
+  const cycle = 2 * pits.lap.lapTime + pits.pitLap.lapTime;
+  for (let t = 0; t < cycle * 2; t += 0.25) {
+    const [p] = demoPositions(profile, [car], t, pits);
+    if (p.onPitRoad) {
+      onPit++;
+      assert.ok(withinRange(p.pct, ROAD_ATLANTA.pitRoad));
+      if (withinRange(p.pct, ROAD_ATLANTA.pitRoad.lane)) assert.ok(p.speed <= PIT_LIMIT + 1e-3, `speed ${p.speed}`);
+      if (p.speed < 0.5) stoppedInLane++;
+    }
+    if (previous) assert.ok(p.lap + p.pct >= previous - 1e-9, 'never goes backwards');
+    previous = p.lap + p.pct;
+  }
+  assert.ok(onPit > 0 && stoppedInLane >= 80, `${onPit} on pit road, ${stoppedInLane} stopped`);
+  // Before its first pit lap it's where a car that never pits is
+  const [early] = demoPositions(profile, [car], 30, pits);
+  const [same] = demoPositions(profile, [plain], 30, pits);
+  near(early.pct, same.pct, 0.003);
+});
+
 test('builder limits model choices, preserves manual cameras and never publishes', () => {
   const build = buildCircuit(ROAD_ATLANTA, fixture, 'medium');
   const manual = { id: 'manual', kind: 'trackside', at: { pct: 0, side: 'left', offset: 10 }, height: 6, provenance: 'provisional' };
@@ -418,7 +512,7 @@ test('cameras: shots look at the car, glide frame-rate independently, broadcast 
   const rival = poseAt(line, 0.301);
   near(battleShot(pose, rival).target[0], (pose.position[0] + rival.position[0]) / 2, 1e-6);
   assert.ok(onboardShot(pose).eye[2] > pose.position[2]);
-  assert.ok(pitShot(line, ROAD_ATLANTA.pitLane).eye.every(Number.isFinite));
+  assert.ok(pitShot(line, ROAD_ATLANTA.pitRoad).eye.every(Number.isFinite));
   assert.notDeepEqual(cinematicShot(pose, 0).eye, cinematicShot(pose, 5).eye);
   const opening = replayCraneShot(pose, 0.68);
   const closing = replayCraneShot(pose, 1);

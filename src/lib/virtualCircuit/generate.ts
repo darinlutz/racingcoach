@@ -10,6 +10,7 @@ import { autoTracksideCameras, type FixedCamera } from './cameras.ts';
 import { buildTrackLine, poseAt, sideSign, type TrackLine, type TrackSample, type Vec3 } from './centerline.ts';
 import { buildStrip, buildWall, mergeMeshes, resolveSide, roadHeight, triangleCount, type HeightFn, type MeshData } from './meshes.ts';
 import { mulberry32 } from './proceduralTextures.ts';
+import { pitEdges, rangeSpan } from './pitRoad.ts';
 import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
 import { projectLandscape, type Landscape } from './landscape.ts';
 import type {
@@ -19,6 +20,8 @@ import type {
   EnvironmentAssetId,
   EnvironmentObject,
   GraphicsQuality,
+  LapRange,
+  PitRoadDef,
   Provenance,
   RunoffDef,
   SurfaceKind,
@@ -65,6 +68,11 @@ export type PlacedObject = {
   provenance: Provenance;
 };
 
+// The cones at the pit lane's ends: yellow where it starts, green where it ends
+export type PitCone = { kind: 'laneStart' | 'laneEnd'; pct: number; position: Vec3; heading: number };
+export const PIT_YELLOW: Vec3 = [1, 0.8, 0.05];
+export const PIT_GREEN: Vec3 = [0.1, 0.75, 0.25];
+
 export type Skipped = { id: string; reason: 'overlapsTrack' | 'outsideTerrain' | 'quality' | 'hidden' };
 
 export type CircuitBuild = {
@@ -76,7 +84,9 @@ export type CircuitBuild = {
     startFinish: MeshData;
     curbs: MeshData | null;
     runoff: Partial<Record<SurfaceKind, MeshData>>;
-    pitLane: MeshData | null;
+    pitRoad: MeshData | null;
+    // The pit lane's dotted line and the lines across its ends, painted (vertex colors)
+    pitMarkings: MeshData | null;
     barriers: Partial<Record<BarrierKind, MeshData>>;
     terrain: MeshData;
   };
@@ -85,7 +95,8 @@ export type CircuitBuild = {
   objects: PlacedObject[];
   skipped: Skipped[];
   cameras: FixedCamera[];
-  pit?: VirtualCircuitConfig['pitLane'];
+  pit?: PitRoadDef;
+  pitCones: PitCone[];
   curbs: CurbDef[];
   runoff: RunoffDef[];
   barriers: BarrierDef[];
@@ -207,26 +218,45 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     (runoffBySurface[r.surface] ??= []).push(mesh);
   });
 
-  // The pit lane: alongside the track over its range, easing in from and out to the track's edge at each end
-  let pitLane: MeshData | null = null;
+  // Pit road: alongside the track over its range, easing out from and back to the track's edge at each end; the pit
+  // lane inside it with a yellow dotted line down its middle, and a painted line across it with a cone beside it at
+  // each end (yellow where the pit lane starts, green where it ends)
+  let pitRoadMesh: MeshData | null = null;
+  let pitMarkings: MeshData | null = null;
+  const pitCones: PitCone[] = [];
   const pitWalls: MeshData[] = [];
-  if (config.pitLane) {
-    const pit = config.pitLane;
+  const pit = config.pitRoad;
+  if (pit) {
     const sign = sideSign(line, pit.side);
-    const span = wrap(pit.to - pit.from) * line.length;
-    const fade = (s: TrackSample) => {
-      const into = wrap(s.pct - pit.from) * line.length;
-      return Math.min(1, into / pit.blend, (span - into) / pit.blend);
+    const edges = (s: TrackSample) => pitEdges(line, pit, s.pct, s.width);
+    const pitHeight: HeightFn = (x, y, s) => Math.max(terrain.heightAt(x, y) + 0.03, s.position[2] - 0.02);
+    const across = (s: TrackSample, from: number, to: number) => {
+      const [near] = edges(s);
+      return sign > 0 ? [near + from, near + to] : [-near - to, -near - from];
     };
-    const inner = (s: TrackSample) => edgeOf(s) + pit.offset * Math.max(0, fade(s));
-    pitLane = buildStrip(line, {
-      range: pit,
-      columns: (s) => (sign > 0 ? [inner(s), inner(s) + pit.width] : [-inner(s) - pit.width, -inner(s)]),
-      height: (x, y, s) => Math.max(terrain.heightAt(x, y) + 0.03, s.position[2] - 0.02),
-      repeatAlong: 8,
-      repeatAcross: 8,
-    });
-    // The pit wall between it and the track, where the lane is fully apart
+    pitRoadMesh = buildStrip(line, { range: pit, columns: (s) => across(s, 0, pit.width), height: pitHeight, repeatAlong: 8, repeatAcross: 8 });
+    const painted: MeshData[] = [];
+    const paintOn = (range: LapRange, from: number, to: number, color: Vec3) =>
+      painted.push(buildStrip(line, { range, columns: (s) => across(s, from, to), height: lift(pitHeight, 0.012), repeatAlong: 1, repeatAcross: 1, color: () => color }));
+    // The dotted line: 3 m dashes, 3 m apart
+    const laneMeters = rangeSpan(pit.lane) * line.length;
+    for (let at = 1.5; at + 3 <= laneMeters - 1.5; at += 6) {
+      paintOn({ from: wrap(pit.lane.from + at / line.length), to: wrap(pit.lane.from + (at + 3) / line.length) }, pit.width / 2 - 0.08, pit.width / 2 + 0.08, PIT_YELLOW);
+    }
+    // The lines across the pit lane where it starts and ends, 0.5 m wide
+    const across05 = 0.5 / line.length;
+    paintOn({ from: wrap(pit.lane.from - across05 / 2), to: wrap(pit.lane.from + across05 / 2) }, 0, pit.width, PIT_YELLOW);
+    paintOn({ from: wrap(pit.lane.to - across05 / 2), to: wrap(pit.lane.to + across05 / 2) }, 0, pit.width, PIT_GREEN);
+    pitMarkings = mergeMeshes(painted);
+    // A cone just beyond the far edge at each end
+    for (const [kind, pct] of [['laneStart', pit.lane.from], ['laneEnd', pit.lane.to]] as const) {
+      const pose = poseAt(line, pct);
+      const offset = sign * (pitEdges(line, pit, pct, pose.width)[1] + 0.6);
+      const x = pose.position[0] + pose.left[0] * offset;
+      const y = pose.position[1] + pose.left[1] * offset;
+      pitCones.push({ kind, pct, position: [x, y, Math.max(terrain.heightAt(x, y) + 0.03, pose.position[2] - 0.02)], heading: pose.heading });
+    }
+    // The wall between pit road and the track, where pit road is fully apart
     const wallFrom = wrap(pit.from + pit.blend / line.length);
     const wallTo = wrap(pit.to - pit.blend / line.length);
     if (wrap(wallTo - wallFrom) < wrap(pit.to - pit.from)) {
@@ -277,7 +307,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     objects.push(placed);
   }
 
-  const trees = scatterTrees(line, terrain, index, config, q, objects, config.pitLane ? pitLaneZone(line, config) : null);
+  const trees = scatterTrees(line, terrain, index, config, q, objects, config.pitRoad ? pitRoadZone(line, config.pitRoad) : null);
 
   const cameras = [
     ...config.cameras.map((c) => {
@@ -298,11 +328,12 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     startFinish,
     curbs: curbMeshes.length ? mergeMeshes(curbMeshes) : null,
     runoff: Object.fromEntries(Object.entries(runoffBySurface).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<SurfaceKind, MeshData>>,
-    pitLane,
+    pitRoad: pitRoadMesh,
+    pitMarkings,
     barriers: Object.fromEntries(Object.entries(barrierMeshes).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<BarrierKind, MeshData>>,
     terrain: terrainData,
   };
-  const all = [road, lines, startFinish, meshes.curbs, pitLane, terrainData, ...Object.values(meshes.runoff), ...Object.values(meshes.barriers)].filter(
+  const all = [road, lines, startFinish, meshes.curbs, pitRoadMesh, pitMarkings, terrainData, ...Object.values(meshes.runoff), ...Object.values(meshes.barriers)].filter(
     (m): m is MeshData => !!m
   );
   const explicitCurbs = config.curbs !== 'auto';
@@ -315,7 +346,8 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     objects,
     skipped,
     cameras,
-    pit: config.pitLane,
+    pit: config.pitRoad,
+    pitCones,
     curbs,
     runoff,
     barriers,
@@ -422,9 +454,8 @@ function overlapsTrack(index: ReturnType<typeof trackIndex>, line: TrackLine, o:
   });
 }
 
-// Where the pit lane runs, so trees keep off it
-function pitLaneZone(line: TrackLine, config: VirtualCircuitConfig) {
-  const pit = config.pitLane!;
+// Where pit road runs, so trees keep off it
+function pitRoadZone(line: TrackLine, pit: PitRoadDef) {
   return { from: pit.from, to: pit.to, sign: sideSign(line, pit.side), outer: pit.offset + pit.width + 25 };
 }
 

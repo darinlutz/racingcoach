@@ -83,13 +83,20 @@ export type EnvironmentObject = {
   provenance: Provenance;
 };
 
-export type PitLaneDef = LapRange & {
+// Pit road and the pit lane inside it (docs/virtual-circuit.md). Pit road is everything off the racing surface from
+// where it leaves the track (from) to where it rejoins it (to): its ends blend out from and back into the track's edge.
+// The pit lane is the stretch of pit road between the speed limit lines, from the yellow cone (lane.from) to the green
+// cone (lane.to), with a yellow dotted line down its middle; it always lies within pit road. Both are shares of the
+// lap, round the start/finish line when to < from. Cars on pit road drive on the half nearest the race track; a car
+// stopped in the pit lane sits on the far half, by the garages.
+export type PitRoadDef = LapRange & {
   side: Side;
-  // Meters from the track's edge to the pit lane's near edge, at its middle
+  // Meters from the track's edge to pit road's near edge, where it's fully apart from the track
   offset: number;
   width: number;
   // Meters over which it blends in and out of the track at each end
   blend: number;
+  lane: LapRange;
   provenance: Provenance;
 };
 
@@ -156,7 +163,7 @@ export type VirtualCircuitConfig = {
   extraCurbs?: CurbDef[];
   extraRunoff?: RunoffDef[];
   extraBarriers?: BarrierDef[];
-  pitLane?: PitLaneDef;
+  pitRoad?: PitRoadDef;
   terrain: TerrainDef;
   vegetation: VegetationDef;
   objects: EnvironmentObject[];

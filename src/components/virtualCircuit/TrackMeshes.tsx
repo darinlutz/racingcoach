@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import type { CircuitBuild } from '@/lib/virtualCircuit/generate';
+import type { CircuitBuild, PitCone } from '@/lib/virtualCircuit/generate';
 import type { MeshData } from '@/lib/virtualCircuit/meshes';
 import type { BarrierKind, SurfaceKind } from '@/lib/virtualCircuit/types';
 import type { MaterialSet } from './materials';
 
 // The circuit's generated meshes (generate.ts) as three.js geometry: one geometry per layer (road, lines, checker,
-// curbs, each runoff surface, pit lane, each barrier kind, terrain), so the whole track is a dozen draw calls. Made
+// curbs, each runoff surface, pit road and the pit lane's paint, each barrier kind, terrain) and the pit lane's cones, so the whole track is a dozen draw calls. Made
 // once per build and disposed of when the build changes or the tab goes.
 
 export function toGeometry(mesh: MeshData): THREE.BufferGeometry {
@@ -49,6 +49,12 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
       photo.dispose();
     };
   }, [landscape, resolution, materials]);
+  // The pit lane's yellow and green paint, colored per vertex
+  const pitPaint = useMemo(
+    () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+    []
+  );
+  useEffect(() => () => pitPaint.dispose(), [pitPaint]);
   const layers = useMemo(() => {
     const out: Layer[] = [];
     const add = (key: string, mesh: MeshData | null | undefined, material: THREE.Material, cast = false, renderOrder = 0) => {
@@ -73,14 +79,15 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
     }
     out[0].geometry.setAttribute('landUV', new THREE.BufferAttribute(coordinates, 4));
     for (const [surface, mesh] of Object.entries(meshes.runoff) as [SurfaceKind, MeshData][]) add(`runoff-${surface}`, mesh, materials.surfaces[surface], false, 1);
-    add('pitLane', meshes.pitLane, materials.surfaces.pitAsphalt, false, 2);
+    add('pitRoad', meshes.pitRoad, materials.surfaces.pitAsphalt, false, 2);
+    add('pitMarkings', meshes.pitMarkings, pitPaint, false, 4);
     add('road', meshes.road, materials.road, false, 2);
     add('curbs', meshes.curbs, materials.curb, false, 3);
     add('lines', meshes.lines, materials.paint, false, 4);
     add('startFinish', meshes.startFinish, materials.checker, false, 4);
     for (const [kind, mesh] of Object.entries(meshes.barriers) as [BarrierKind, MeshData][]) add(`barrier-${kind}`, mesh, materials.barriers[kind], kind !== 'fence');
     return out;
-  }, [build, materials, landscape]);
+  }, [build, materials, landscape, pitPaint]);
   useEffect(
     () => () => {
       for (const layer of layers) layer.geometry.dispose();
@@ -100,6 +107,30 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
           name={layer.key}
         />
       ))}
+      {build.pitCones.map((cone) => (
+        <PitConeMarker key={cone.kind} cone={cone} shadows={shadows} />
+      ))}
+    </group>
+  );
+}
+
+// A traffic cone at each end of the pit lane: yellow where it starts, green where it ends, a white band round it
+function PitConeMarker({ cone, shadows }: { cone: PitCone; shadows: boolean }) {
+  const color = cone.kind === 'laneStart' ? '#facc15' : '#16a34a';
+  return (
+    <group position={cone.position} rotation={[0, 0, cone.heading]} name={`pit-cone-${cone.kind}`}>
+      <mesh position={[0, 0, 0.02]} castShadow={shadows} receiveShadow={shadows}>
+        <boxGeometry args={[0.55, 0.55, 0.04]} />
+        <meshStandardMaterial color={color} roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0, 0.5]} rotation={[Math.PI / 2, 0, 0]} castShadow={shadows}>
+        <coneGeometry args={[0.24, 0.92, 20]} />
+        <meshStandardMaterial color={color} roughness={0.45} emissive={color} emissiveIntensity={0.25} />
+      </mesh>
+      <mesh position={[0, 0, 0.56]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.112, 0.142, 0.14, 20, 1, true]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+      </mesh>
     </group>
   );
 }

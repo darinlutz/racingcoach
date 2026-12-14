@@ -78,7 +78,8 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   };
   const surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial> = {
     asphalt: surface('asphalt', 1, ROAD_OFFSET),
-    pitAsphalt: surface('pitAsphalt', 2, ROAD_OFFSET),
+    // Just behind the track where pit road runs under it at its entry and exit
+    pitAsphalt: surface('pitAsphalt', 2, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     grass: surface('grass', 3, PAINT_OFFSET),
     gravel: surface('gravel', 4, PAINT_OFFSET),
     concrete: surface('concrete', 5, PAINT_OFFSET),

@@ -75,7 +75,9 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
   `generate.ts` (quality presets, `buildCircuit`), `registry.ts` (circuits by track key).
 - **Circuits are data**: Road Atlanta is `circuits/roadAtlanta.ts`, a `VirtualCircuitConfig` (track keys, width,
   pit lane, extra barriers, objects by lap position and side, vegetation, lighting, sources). A new circuit is another
-  config in `registry.ts`; no new component.
+  config in `registry.ts`; no new component. Watkins Glen International (Boot, `circuits/watkinsGlenBoot.ts`) and Lime
+  Rock Park (Grand Prix, `circuits/limeRockGp.ts`) are registered the same way for Track Studio, with Track Data's
+  measured outlines and provisional pit road (by `rulesPitRoad`), buildings and scenery to be refined there.
 - **Reused systems**: Track Data outlines (`/api/live/outline`, `liveMap3d`'s frame), the live field as Live Racing
   already polls it (`LiveRacing`'s new optional `onLiveTracks` prop publishes each track's cars; nothing is polled
   twice), 3D Car Models (`useCarModel`, `acquireModel(liteModelUrl())`, `normalizationMatrix`, `GenericCar3D`), the
@@ -176,7 +178,10 @@ A layout's `pitRoad` (`types.ts`' `PitRoadDef`, helpers in `pitRoad.ts`) is ever
 it leaves the track (`from`) to where it rejoins it (`to`), blending out from and back to the track's edge over `blend`
 meters. The pit lane (`lane`) lies within it: from a yellow line and yellow cone (`lane.from`) to a green line and green
 cone (`lane.to`), with a yellow dotted line down its middle. All four are shares of the lap and wrap through the
-start/finish line. Validation refuses a lane that isn't inside pit road (`pitLaneOutsidePitRoad`). Layouts saved
+start/finish line. Validation refuses a lane that isn't inside pit road (`pitLaneOutsidePitRoad`). At `from` and `to` pit road's surface
+starts under the track, from inside its edge, and widens and moves out as it eases away (`pitEdges`), a few centimeters
+below the track's surface where they overlap, so the two join with no gap and the track is drawn over pit road; runoff
+sinks out of sight where it would cover pit road. Layouts saved
 before this had a single `pitLane`; `withPitRoad` turns it into pit road on read, with its lane inset by up to 1% of a
 lap at each end.
 

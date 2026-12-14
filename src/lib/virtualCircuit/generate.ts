@@ -211,22 +211,31 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   // Runoff, by surface: draped on the land just above it
   const runoff = [...(config.runoff === 'auto' ? autoRunoff(line, corners) : config.runoff), ...(config.extraRunoff ?? [])];
   const runoffBySurface: Partial<Record<SurfaceKind, MeshData[]>> = {};
+  // Runoff never covers pit road: where it would, it sinks out of sight under pit road's surface
+  const pitAt = config.pitRoad;
+  const underPit = (s: TrackSample, offset: number) => {
+    if (!pitAt || !withinRange(s.pct, pitAt.from, pitAt.to) || Math.sign(offset) !== sideSign(line, pitAt.side)) return false;
+    const [near, far] = pitEdges(line, pitAt, s.pct, s.width);
+    return Math.abs(offset) > near - 0.5 && Math.abs(offset) < far + 0.5;
+  };
   runoff.forEach((r, i) => {
     const sign = resolveSide(line, r.side, r);
     const inner = r.inner ?? 0;
     const mesh = buildStrip(line, {
       range: r,
       columns: (s) => (sign > 0 ? [edgeOf(s) + inner, edgeOf(s) + r.outer] : [-edgeOf(s) - r.outer, -edgeOf(s) - inner]),
-      height: drape(0.02 + (i % 4) * 0.004),
+      height: (x, y, s, offset) => terrain.heightAt(x, y) + 0.02 + (i % 4) * 0.004 - (underPit(s, offset) ? 0.5 : 0),
       repeatAlong: r.surface === 'gravel' ? 6 : 8,
       repeatAcross: r.surface === 'gravel' ? 6 : 8,
     });
     (runoffBySurface[r.surface] ??= []).push(mesh);
   });
 
-  // Pit road: alongside the track over its range, easing out from and back to the track's edge at each end; the pit
-  // lane inside it with a yellow dotted line down its middle, and a painted line across it with a cone beside it at
-  // each end (yellow where the pit lane starts, green where it ends)
+  // Pit road: alongside the track over its range, easing out from and back to the track's edge at each end. At its
+  // entry and exit points it starts under the track (pitEdges), a little below the track's surface, so the two join
+  // and the track is drawn over pit road where they overlap. The pit lane inside it with a yellow dotted line down its
+  // middle, and a painted line across it with a cone beside it at each end (yellow where the pit lane starts, green
+  // where it ends)
   let pitRoadMesh: MeshData | null = null;
   let pitMarkings: MeshData | null = null;
   const pitCones: PitCone[] = [];
@@ -235,12 +244,30 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   if (pit) {
     const sign = sideSign(line, pit.side);
     const edges = (s: TrackSample) => pitEdges(line, pit, s.pct, s.width);
-    const pitHeight: HeightFn = (x, y, s) => Math.max(terrain.heightAt(x, y) + 0.03, s.position[2] - 0.02);
-    const across = (s: TrackSample, from: number, to: number) => {
-      const [near] = edges(s);
-      return sign > 0 ? [near + from, near + to] : [-near - to, -near - from];
+    const pitHeight: HeightFn = (x, y, s, offset) => {
+      const trackEdge = roadHeight(x, y, s, sign * edgeOf(s));
+      const beside = Math.max(terrain.heightAt(x, y) + 0.03, Math.min(s.position[2], trackEdge) - 0.02);
+      // Under the track: below its surface, so the track is always on top
+      return Math.abs(offset) < edgeOf(s) - 0.01 ? Math.min(beside, roadHeight(x, y, s, offset) - 0.06) : beside;
     };
-    pitRoadMesh = buildStrip(line, { range: pit, columns: (s) => across(s, 0, pit.width), height: pitHeight, repeatAlong: 8, repeatAcross: 8 });
+    // A share (0 to pit.width) of the way across pit road's surface, as offsets from the centre line
+    const across = (s: TrackSample, from: number, to: number) => {
+      const [near, far] = edges(s);
+      const at = (k: number) => near + ((far - near) * k) / pit.width;
+      return sign > 0 ? [at(from), at(to)] : [-at(to), -at(from)];
+    };
+    // Its surface, with a column at the track's edge so it meets the track along that edge
+    pitRoadMesh = buildStrip(line, {
+      range: pit,
+      columns: (s) => {
+        const [near, far] = edges(s);
+        const edge = Math.min(far, Math.max(near, edgeOf(s)));
+        return sign > 0 ? [near, edge, far] : [-far, -edge, -near];
+      },
+      height: pitHeight,
+      repeatAlong: 8,
+      repeatAcross: 8,
+    });
     const painted: MeshData[] = [];
     const paintOn = (range: LapRange, from: number, to: number, color: Vec3) =>
       painted.push(buildStrip(line, { range, columns: (s) => across(s, from, to), height: lift(pitHeight, 0.012), repeatAlong: 1, repeatAcross: 1, color: () => color }));

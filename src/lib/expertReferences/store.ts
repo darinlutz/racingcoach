@@ -712,17 +712,19 @@ export type ReferenceView = ReturnType<typeof referenceView>;
 const PUBLIC_LAP = `r.is_public AND NOT r.is_archived AND r.redistribution = 'authorized'
   AND r.csv_key IS NOT NULL AND r.validation_status <> 'invalid'`;
 
-export type PublishedLap = { id: string; simulator: string; car: string; track: string; lapTimeMs: number | null };
+// setupFixed: the reference's setup type is Fixed (else shown as Open, VRS's own setups)
+export type PublishedLap = { id: string; simulator: string; car: string; track: string; lapTimeMs: number | null; setupFixed: boolean };
 
 export async function listPublishedLaps() {
   await ensureExpertReferenceSchema();
-  return query<PublishedLap>(`SELECT r.id, r.simulator, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs"
+  return query<PublishedLap>(`SELECT r.id, r.simulator, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs",
+    COALESCE(r.setup_type = 'fixed', false) AS "setupFixed"
     FROM racingcoach."ExpertReferenceLaps" r WHERE ${PUBLIC_LAP} ORDER BY r.lap_time_ms, r.id`);
 }
 
 export async function setPublishedLapAsTarget(userId: number, id: string) {
   await ensureExpertReferenceSchema();
-  const [row] = await query<Omit<PublishedLap, 'simulator'> & { csv_key: string; storage_bucket: string; fields: ReferenceConditions | null }>(
+  const [row] = await query<Omit<PublishedLap, 'simulator' | 'setupFixed'> & { csv_key: string; storage_bucket: string; fields: ReferenceConditions | null }>(
     `SELECT r.id, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs", r.csv_key, r.storage_bucket, c.fields
      FROM racingcoach."ExpertReferenceLaps" r LEFT JOIN racingcoach."ExpertReferenceConditions" c ON c.reference_id = r.id
      WHERE r.id = $1 AND ${PUBLIC_LAP}`, [id]

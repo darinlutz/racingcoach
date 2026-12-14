@@ -231,7 +231,7 @@ describe('expert references in the database', { skip }, () => {
     assert.equal((await errorOf(store.updateReference(owner, id, { isPublic: true })))?.code, 'invalidInput');
     const ref = await store.updateReference(owner, id, { isPublic: true, redistribution: 'authorized' });
     assert.equal(ref.isPublic, true);
-    assert.deepEqual(await published(), { id, car: ref.carName, track: ref.trackName, simulator: ref.simulator, lapTimeMs: ref.lapTimeMs });
+    assert.deepEqual(await published(), { id, car: ref.carName, track: ref.trackName, simulator: ref.simulator, lapTimeMs: ref.lapTimeMs, setupFixed: false });
     assert.equal((await errorOf(store.getReference(other, id)))?.code, 'notFound');
     assert.match((await store.setPublishedLapAsTarget(driver.id, id)).fileName, /^RacingCoach - Expert - Test GT3/);
     for (const patch of [{ isPublic: false }, { redistribution: 'unknown' }, { isArchived: true }]) {

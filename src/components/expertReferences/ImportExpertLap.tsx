@@ -64,12 +64,13 @@ const EMPTY_FORM: Form = {
   trackId: null,
   carId: null,
   simulator: 'iracing',
-  expertDriverName: '',
+  // Defaults for every import (the owner's choice, 2026-12-14); each is still editable before Import
+  expertDriverName: 'Expert 1',
   lapTime: '',
   sourceUrl: '',
-  visibility: 'private',
-  permissionNotes: '',
-  redistribution: 'notAuthorized',
+  visibility: 'admins',
+  permissionNotes: 'Officially Approved',
+  redistribution: 'authorized',
   notes: '',
 };
 

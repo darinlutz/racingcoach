@@ -8,7 +8,7 @@ import { acquireModel, releaseModel } from '@/components/car3d/threeModels';
 import { useCarModel } from '@/lib/carModels/carModelClient';
 import { normalizationMatrix } from '@/lib/carModels/matrix';
 import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules';
-import { distanceAt, sampleAt, type LinePose, type TrackLine } from '@/lib/virtualCircuit/centerline';
+import { distanceAt, sampleAt, type LinePose, type TrackLine, type Vec3 } from '@/lib/virtualCircuit/centerline';
 import { wheelTravel } from '@/lib/virtualCircuit/wheelMotion';
 import { createWheelKit, RacePanels, RaceWheels, type Kit, type RunningGear, type WheelProps } from './RaceWheels';
 import { fitWheelFaces } from '@/lib/virtualCircuit/wheelFaces';
@@ -43,7 +43,10 @@ export function VirtualCars({
   shadows,
   selectedId,
   onModelStatus,
+  worldRef,
 }: {
+  // Each drawn car's position this frame (the circuit's frame), for the cameras: pit road moves cars off the line
+  worldRef?: React.RefObject<Map<string, Vec3>>;
   line: TrackLine;
   dusk: boolean;
   cars: SceneCar[];
@@ -88,6 +91,7 @@ export function VirtualCars({
           shadows={shadows}
           selected={car.id === selectedId}
           onModelStatus={onModelStatus}
+          worldRef={worldRef}
         />
       ))}
     </group>
@@ -108,7 +112,9 @@ function VirtualCar({
   shadows,
   selected,
   onModelStatus,
+  worldRef,
 }: {
+  worldRef?: React.RefObject<Map<string, Vec3>>;
   pit: PitPlace | null;
   kit: Kit;
   line: TrackLine;
@@ -177,6 +183,7 @@ function VirtualCar({
       euler.set((off ? 0 : centre.bank) * w + pose.bank * (1 - w), -pose.pitch, pose.heading + turn * w, 'ZYX');
     }
     g.rotation.copy(euler);
+    worldRef?.current.set(car.id, [g.position.x, g.position.y, g.position.z]);
     const state = gear.current;
     const distance = distanceAt(line, at.pct);
     const session = at.session ?? '';

@@ -281,8 +281,22 @@ const MESSAGE_EXPIRE_MS = 60_000;
 // Something that happened in the driver's session, for the Race Announcers. Lap times in seconds.
 export type RaceEvent =
   | { type: 'lapComplete'; lap: number | null; lapTime: number; bestLapTime: number | null; newBest: boolean }
-  | { type: 'pitEntry' }
-  | { type: 'pitExit' }
+  // The driver came into pit road: the lap, the place they were running (races), and how much of the session is left
+  // (laps, else minutes); each null when the simulator doesn't say
+  | { type: 'pitEntry'; lap?: number | null; position?: number | null; lapsRemaining?: number | null; minutesRemaining?: number | null }
+  // The driver left pit road: how long they were on it (seconds, measured from the entry by this server), the place
+  // before the stop and the place now (races), and the cars just ahead and behind now with the gap to each (seconds,
+  // from the field's gaps to the leader, in a race)
+  | {
+      type: 'pitExit';
+      seconds?: number | null
+      positionBefore?: number | null
+      position?: number | null
+      ahead?: string | null
+      behind?: string | null
+      gapAhead?: number | null
+      gapBehind?: number | null
+    }
   | { type: 'offTrack' }
   | { type: 'incident'; added: number; total: number }
   | { type: 'positionGained'; from: number; to: number; passed: string | null }
@@ -346,6 +360,10 @@ type LiveEntry = {
   broadcastSession: string;
   eventSeq: number;
   lastOffTrackAt: number;
+  // When the driver came into pit road (ms since the epoch) and the place they were running, while they're on it
+  // (the pit exit's duration and place before the stop)
+  pitEnteredAt: number | null;
+  pitPositionBefore: number | null;
   // Until when (ms since the epoch) the driver's own Race Announcers are speaking on their Live Racing page, so their
   // collector holds the In-Car AI Coach's speech till then
   announcingUntil: number;
@@ -443,8 +461,21 @@ export function recordLiveUpdate(
   let eventSeq = previous?.eventSeq ?? 0;
   let lastOffTrackAt = previous?.lastOffTrackAt ?? 0;
   const found = previous ? detectRaceEvents(previous.update, previous.field, rest, liveField) : [];
+  let pitEnteredAt = previous?.pitEnteredAt ?? null;
+  let pitPositionBefore = previous?.pitPositionBefore ?? null;
   const events = (previous?.events ?? []).filter((e) => now - e.at <= EVENTS_KEPT_MS);
-  for (const event of found) {
+  for (let event of found) {
+    if (event.type === 'pitEntry') {
+      pitEnteredAt = now;
+      pitPositionBefore = event.position ?? null;
+    } else if (event.type === 'pitExit') {
+      // measured from the entry this server saw; none when the driver was already on pit road at the start
+      if (pitEnteredAt !== null) {
+        event = { ...event, seconds: Math.round((now - pitEnteredAt) / 100) / 10, positionBefore: pitPositionBefore };
+      }
+      pitEnteredAt = null;
+      pitPositionBefore = null;
+    }
     if (event.type === 'offTrack') {
       if (now - lastOffTrackAt < OFF_TRACK_INTERVAL_MS) continue;
       lastOffTrackAt = now;
@@ -486,6 +517,8 @@ export function recordLiveUpdate(
     broadcast,
     broadcastSession,
     lastOffTrackAt,
+    pitEnteredAt,
+    pitPositionBefore,
     announcingUntil: previous?.announcingUntil ?? 0,
     radio: (previous?.radio ?? []).filter((r) => now - r.at <= RADIO_KEPT_MS),
     radioSeq: previous?.radioSeq ?? 0,
@@ -626,6 +659,31 @@ export function trackPlace(areas: Pick<FocusArea, 'name' | 'startPoint' | 'endPo
   return previous === next ? `near ${next.name}` : `between ${previous.name} and ${next.name}`;
 }
 
+// A pit exit's facts that the field gives (the duration and the place before the stop are added by the update that
+// saw the entry): in a race, the place now and the cars just ahead and behind with their gaps
+function pitExitFacts(now: UpdateState, field: LiveField | null): RaceEvent {
+  if (!isRace(now) || !now.position) return { type: 'pitExit', seconds: null, positionBefore: null, position: null, ahead: null, behind: null, gapAhead: null, gapBehind: null };
+  const mine = field?.myCarIdx != null ? field.cars.find((c) => c.idx === field.myCarIdx) : undefined;
+  const near = (position: number) => {
+    const car = carAt(field, position);
+    if (!car || car.idx === mine?.idx) return { name: null, gap: null };
+    const gap = mine?.f2Time != null && car.f2Time != null ? Math.abs(mine.f2Time - car.f2Time) : null;
+    return { name: car.details?.name ?? null, gap: gap !== null && gap > 0 ? Math.round(gap * 10) / 10 : null };
+  };
+  const ahead = near(now.position - 1);
+  const behind = near(now.position + 1);
+  return {
+    type: 'pitExit',
+    seconds: null,
+    positionBefore: null,
+    position: now.position,
+    ahead: ahead.name,
+    behind: behind.name,
+    gapAhead: ahead.name ? ahead.gap : null,
+    gapBehind: behind.name ? behind.gap : null,
+  };
+}
+
 // What happened between two updates from the same driver; nothing across a change of track or session
 export function detectRaceEvents(
   before: UpdateState,
@@ -662,8 +720,17 @@ export function detectRaceEvents(
         newBest: hadBest && best === lapTime,
       });
     }
-    if (!before.onPitRoad && now.onPitRoad) events.push({ type: 'pitEntry' });
-    if (before.onPitRoad && !now.onPitRoad) events.push({ type: 'pitExit' });
+    if (!before.onPitRoad && now.onPitRoad) {
+      const race = isRace(now);
+      events.push({
+        type: 'pitEntry',
+        lap: now.lap != null && now.lap > 0 ? now.lap : null,
+        position: race && now.position ? now.position : null,
+        lapsRemaining: race && now.sessionLapsRemain != null ? now.sessionLapsRemain : null,
+        minutesRemaining: race && now.sessionLapsRemain == null && now.sessionTimeRemain != null ? Math.round(now.sessionTimeRemain / 60) : null,
+      });
+    }
+    if (before.onPitRoad && !now.onPitRoad) events.push(pitExitFacts(now, field));
   }
 
   if (before.incidents != null && now.incidents != null && now.incidents > before.incidents) {

@@ -8,17 +8,16 @@ import { useUnits } from '@/components/UnitsProvider';
 import { formatSpeed } from '@/lib/units';
 import type { Programme } from '@/lib/virtualCircuit/visionDirector';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
-import { decodeLandscape, landscapes, type Landscape } from '@/lib/virtualCircuit/landscape';
-import { useBroadcastCameras } from '@/components/useBroadcastCameras';
 import { webglAvailable } from '@/components/car3d/threeModels';
-import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
-import { broadcastFixedCameras, CAMERA_KINDS, type CameraKind } from '@/lib/virtualCircuit/cameras';
+import { CAMERA_KINDS, type CameraKind } from '@/lib/virtualCircuit/cameras';
 import { demoField, demoPitStops, speedProfile, type LiveCarInput } from '@/lib/virtualCircuit/carMotion';
-import { buildCircuit, GRAPHICS_QUALITIES, type CircuitBuild } from '@/lib/virtualCircuit/generate';
+import { GRAPHICS_QUALITIES, type CircuitBuild } from '@/lib/virtualCircuit/generate';
 import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
 import type { GraphicsQuality, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
-import type { TrackOutline } from '@/lib/trackOutlines';
+import { WEATHER_PRESETS, weatherFor, type WeatherPreset } from '@/lib/virtualCircuit/weather';
 import type { LiveCarsStore, LiveTrackCars } from './liveCarsStore';
+import { createCueResolver } from './sceneCue';
+import { LIVE_CIRCUIT_ENDPOINTS, useCircuitBuild } from './useCircuitBuild';
 import type { DemoClock, MotionSource, SceneStats, VirtualCircuitSceneProps } from './VirtualCircuitScene';
 import type { ModelStatus, SceneCar } from './VirtualCars';
 
@@ -42,6 +41,7 @@ type Settings = {
   labels: boolean;
   environment: boolean;
   timeOfDay: number;
+  weather: WeatherPreset;
   source: Source;
   diagnostics: boolean;
   speed: number;
@@ -53,6 +53,7 @@ const DEFAULTS: Settings = {
   labels: true,
   environment: true,
   timeOfDay: 15,
+  weather: 'live',
   source: 'auto',
   diagnostics: false,
   speed: 1,
@@ -73,6 +74,7 @@ function readSettings(): Settings {
       labels: typeof saved.labels === 'boolean' ? saved.labels : DEFAULTS.labels,
       environment: typeof saved.environment === 'boolean' ? saved.environment : DEFAULTS.environment,
       timeOfDay: typeof saved.timeOfDay === 'number' && saved.timeOfDay >= 5 && saved.timeOfDay <= 21 ? saved.timeOfDay : DEFAULTS.timeOfDay,
+      weather: WEATHER_PRESETS.includes(saved.weather as WeatherPreset) ? (saved.weather as WeatherPreset) : DEFAULTS.weather,
       source: saved.source === 'live' || saved.source === 'demo' || saved.source === 'auto' ? saved.source : DEFAULTS.source,
       diagnostics: typeof saved.diagnostics === 'boolean' ? saved.diagnostics : DEFAULTS.diagnostics,
       speed: SPEEDS.includes(saved.speed as number) ? (saved.speed as number) : DEFAULTS.speed,
@@ -81,12 +83,6 @@ function readSettings(): Settings {
     return DEFAULTS;
   }
 }
-
-type OutlineState =
-  | { status: 'loading'; circuit: string }
-  | { status: 'error'; circuit: string }
-  | { status: 'none'; circuit: string }
-  | { status: 'ready'; circuit: string; points: LatLon[]; alts: number[] | null; lengthFeet: number | null; landscape: Landscape | null };
 
 const noTracks: LiveTrackCars[] = [];
 
@@ -115,60 +111,24 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const set = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((s) => ({ ...s, [key]: value })), []);
 
   const base = circuitById(settings.circuit) ?? VIRTUAL_CIRCUITS[0];
-  const [published, setPublished] = useState<VirtualCircuitConfig | null>(null);
-  useEffect(() => {
-    if (inStudio) return;
-    const controller = new AbortController();
-    fetch(`/api/live/virtual-circuit?id=${encodeURIComponent(base.id)}`, { signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(value => { if (!controller.signal.aborted) setPublished(value); })
-      .catch(() => { if (!controller.signal.aborted) setPublished(null); });
-    return () => controller.abort();
-  }, [base.id, inStudio]);
-  const config = preview ?? (published?.id === base.id ? published : base);
-  const trackKey = config.trackKeys[0];
-
-  // Track Data's outline for the circuit, through the Live Racing maps' own route
-  const [outline, setOutline] = useState<OutlineState>({ status: 'loading', circuit: config.id });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOutline({ status: 'loading', circuit: config.id });
-    const source = landscapes.get(config.id);
-    const controller = new AbortController();
-    const ground = source ? fetch(`${source.base}/ground.bin`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
-      .then(response => response.ok ? response.arrayBuffer() : null)
-      .then(data => data && decodeLandscape(config.id, data)).catch(() => null) : null;
-    const outlineRequest = fetch(`/api/live/outline?key=${encodeURIComponent(trackKey)}`, { signal: controller.signal })
-      .then((response): Promise<{ track: { outline: TrackOutline | null; approximate?: boolean; lengthFeet: number | null } | null }> => response.ok ? response.json() : Promise.reject(new Error(`outline ${response.status}`)));
-    Promise.all([outlineRequest, ground])
-      .then(([data, landscape]) => {
-        if (!live) return;
-        const o = data.track?.outline;
-        if (!o || o.kind !== 'latlon' || data.track?.approximate) return setOutline({ status: 'none', circuit: config.id });
-        setOutline({ status: 'ready', circuit: config.id, points: o.points as LatLon[], alts: o.alts?.length === o.points.length ? o.alts : null, lengthFeet: data.track?.lengthFeet ?? null, landscape });
-      })
-      .catch(() => live && setOutline({ status: 'error', circuit: config.id }));
-    return () => {
-      live = false;
-      controller.abort();
-    };
-  }, [config.id, trackKey, attempt]);
-
-  const ready = outline.status === 'ready' && outline.circuit === config.id ? outline : null;
-  const build = useMemo<CircuitBuild | null>(
-    () => (ready ? buildCircuit(config, ready, settings.quality, now) : null),
-    [ready, config, settings.quality]
-  );
-  const geometry = useMemo(() => (ready ? outlineGeometry(ready.points, ready.alts) : null), [ready]);
-  const cameraSet = useBroadcastCameras(ready ? trackKey : null);
-  const broadcastCameras = useMemo(() => (geometry ? broadcastFixedCameras(geometry, cameraSet) : []), [geometry, cameraSet]);
+  const circuit = useCircuitBuild({ base, preview, quality: settings.quality, endpoints: LIVE_CIRCUIT_ENDPOINTS })!;
+  const { config, outline, ready, build, broadcastCameras } = circuit;
 
   // Live: the page's tracks. This circuit's when someone is on it, else another track's live session
   const tracks = useSyncExternalStore(store.subscribe, store.get, () => noTracks);
   const liveHere = tracks.find((tr) => tr.trackKey && circuitForTrackKey(tr.trackKey)?.id === config.id && tr.cars.some((c) => c.pct != null)) ?? null;
   const liveElsewhere = liveHere ? null : (tracks.find((tr) => tr.cars.some((c) => c.pct != null)) ?? null);
+  // A live session at another circuit that has a layout (e.g. Lime Rock while Road Atlanta is picked) switches to it,
+  // once per live track, so the picker can still be changed afterwards
+  const followedLive = useRef<string | null>(null);
+  const liveCircuit = circuitForTrackKey(liveElsewhere?.trackKey);
+  const elsewhereCircuit = !inStudio && settings.source !== 'demo' ? circuitForTrackKey(liveElsewhere?.trackKey)?.id ?? null : null;
+  useEffect(() => {
+    // Only once the saved settings are read, or reading them would put the saved circuit back
+    if (!loadedSettings || !elsewhereCircuit || followedLive.current === elsewhereCircuit) return;
+    followedLive.current = elsewhereCircuit;
+    set('circuit', elsewhereCircuit);
+  }, [elsewhereCircuit, set, loadedSettings]);
   const mode: 'live' | 'demo' | 'elsewhere' | 'waiting' =
     settings.source === 'demo'
       ? 'demo'
@@ -185,6 +145,16 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   useEffect(() => {
     liveCarsRef.current = (liveHere?.cars ?? []).map((c) => ({ ...c.race, id: c.id, pct: c.pct, speed: c.speed, rate: c.rate, sampledAt: c.sampledAt, moving: c.moving, onPitRoad: !!c.onPitRoad }));
   }, [liveHere]);
+  // The announcers' camera cue for the director, its cars resolved to this scene's ids: read by the scene every frame,
+  // worked out again only when the cue or the cars change
+  const [resolveCue] = useState(createCueResolver);
+  const cueSource = useCallback(() => resolveCue(store.getCue(), liveCarsRef.current), [resolveCue, store]);
+  // The sim's weather at this circuit while it's live (Sim weather), else the preset picked; kept the same object
+  // while the readings don't change, as the page publishes every second
+  const simWeather = mode === 'live' ? liveHere?.weather ?? null : null;
+  const simWeatherKey = simWeather ? JSON.stringify([simWeather.precipitation, simWeather.wetness, simWeather.skies, simWeather.windSpeed, simWeather.windDir, simWeather.declaredWet]) : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const weather = useMemo(() => weatherFor(settings.weather, simWeather), [settings.weather, simWeatherKey]);
   const liveIds = (liveHere?.cars ?? []).map((c) => `${c.id}|${c.race?.number ?? ''}|${c.label}|${c.color}|${c.carKey ?? ''}|${c.carName ?? ''}|${c.dim ? 1 : 0}`).join(';');
 
   const field = useMemo(() => demoField(12), []);
@@ -331,6 +301,15 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             aria-label={tv.timeOfDay}
           />
         </Field>
+        <Field label={tv.weather}>
+          <select className={SELECT} value={settings.weather} onChange={(e) => set('weather', e.target.value as WeatherPreset)}>
+            {WEATHER_PRESETS.map((w) => (
+              <option key={w} value={w}>
+                {tv.weathers[w]}
+              </option>
+            ))}
+          </select>
+        </Field>
         <label className="flex items-center gap-1.5 pb-1.5">
           <input type="checkbox" checked={settings.labels} onChange={(e) => set('labels', e.target.checked)} className="accent-primary" />
           {tv.labels}
@@ -383,9 +362,16 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
         {webgl === false ? (
           <Message text={tv.noWebgl} />
         ) : outline.status === 'error' ? (
-          <Message text={tv.loadFailed} action={tv.retry} onAction={() => setAttempt((n) => n + 1)} />
+          <Message text={tv.loadFailed} action={tv.retry} onAction={circuit.retry} />
         ) : outline.status === 'none' ? (
           <Message text={tv.noOutline} />
+        ) : mode === 'elsewhere' && liveElsewhere && liveCircuit ? (
+          // The live circuit has a layout of its own, but another was picked
+          <Message
+            text={fmt(tv.liveAtOtherCircuit, { track: liveElsewhere.trackName })}
+            action={fmt(tv.showLiveCircuit, { track: liveCircuit.name })}
+            onAction={() => set('circuit', liveCircuit.id)}
+          />
         ) : mode === 'elsewhere' && liveElsewhere ? (
           <Message
             text={fmt(tv.liveElsewhere, { track: liveElsewhere.trackName })}
@@ -423,11 +409,13 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             environment={settings.environment}
             timeOfDay={settings.timeOfDay}
             haze={haze}
+            weather={weather}
             broadcastCameras={broadcastCameras}
             onStats={onStats}
             onModelStatus={onModelStatus}
             onLeader={setLeader}
             onContextLost={onContextLost}
+            cueSource={mode === 'live' ? cueSource : undefined}
           />
         )}
         {showScene && (
@@ -442,6 +430,11 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             )}
             {mode === 'demo' && settings.source === 'auto' && <span className="rounded bg-black/60 px-2 py-1 text-xs text-white">{fmt(tv.noLiveHere, { circuit: config.name })}</span>}
             <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.provisionalNote}</span>
+            {weather.wetness > 0 && (
+              <span className="rounded bg-sky-900/80 px-2 py-0.5 text-[11px] text-white/90">
+                {weather.source === 'sim' ? tv.weatherSimNote : tv.weatherPresetNote}
+              </span>
+            )}
           </div>
         )}
         {showScene && build.terrain.landscape && <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{build.terrain.landscape.source.credit}</span>}
@@ -486,8 +479,6 @@ function BroadcastGraphics({ programme, cars, circuit }: { programme: Programme;
   </div>;
 }
 
-// Read only when the build runs, for how long it took
-const now = () => performance.now();
 const formatHour = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -594,3 +585,4 @@ function Diagnostics({
     </div>
   );
 }
+

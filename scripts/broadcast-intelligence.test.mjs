@@ -472,3 +472,19 @@ describe('the Admin text in every language', () => {
     for (const s of SCENARIOS) assert.ok(en.broadcastIntel.lab.scenarios[s], s);
   });
 });
+
+// Both engines make their commentary in announcerCommentary.ts's produce(), so the camera cue of the moment
+// (cueFor, src/lib/broadcastCues.ts) is set once on the segment and every spoken line carries it, whichever engine
+// wrote the lines, and the shared channel's delivery keeps it with them
+describe('camera cues on the commentary lines', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/lib/announcerCommentary.ts', import.meta.url), 'utf8');
+  test('the segment is given the selected moment\'s cue and each delivered line carries it', () => {
+    assert.match(source, /cue: cueFor\(decision\.selected, ctx\.userIdx\)/);
+    assert.match(source, /cue: segment\.cue/);
+    assert.match(source, /cue\?: CameraCue \| null/);
+  });
+  test('the announcer routes document the cue', () => {
+    for (const route of ['live', 'tv']) assert.match(readFileSync(new URL(`../src/app/api/${route}/announcer/route.ts`, import.meta.url), 'utf8'), /cue/);
+  });
+});

@@ -1,3 +1,15 @@
+// The 3D Virtual Circuit's TV director (docs/virtual-circuit.md, "Broadcast cameras"): which car the cameras are on
+// and which shot, decided from the cars' positions four times a second. Pure; tested by scripts/virtual-circuit.test.mjs.
+//
+// In order:
+// 1. The followed driver (pinned, else the one the announcers follow) on pit road: the pit lane cameras, for as long as
+//    they're on it. Nothing else interrupts a pit stop.
+// 2. An announcer's cue (src/lib/broadcastCues.ts), while it holds: the car and shot of the moment being described, so
+//    the picture cuts as the announcers speak.
+// 3. Otherwise a rotation of shots on the followed car or the leader, eight seconds each, with close pairs framed
+//    together and a lead change shown from behind.
+
+import type { CameraCueKind } from '../broadcastCues.ts';
 import type { CameraKind } from './cameras.ts';
 
 export type RaceContext = {
@@ -11,10 +23,27 @@ export type RaceContext = {
   commentary?: boolean;
   unavailable?: boolean;
   measuredSpeed?: boolean;
+  // iRacing's CarIdx in the session, for the announcers' camera cues
+  idx?: number | null;
 };
 
-export type Entry = RaceContext & { id: string; pct: number; speed: number };
-export type Programme = { subject: Entry; shot: CameraKind; order: Entry[]; since: number; sequence: number; leaderId?: string; rivalId?: string };
+export type Entry = RaceContext & { id: string; pct: number; speed: number; onPitRoad?: boolean; stopped?: boolean };
+
+// An announcer's cue as the director gets it: the cars already resolved to the scene's ids; only passed while it holds
+export type DirectorCue = { id: number; kind: CameraCueKind; carId: string | null; rivalId: string | null };
+
+export type ProgrammeReason = 'pit' | 'cue' | 'rotation';
+export type Programme = {
+  subject: Entry;
+  shot: CameraKind;
+  order: Entry[];
+  since: number;
+  sequence: number;
+  leaderId?: string;
+  rivalId?: string;
+  reason?: ProgrammeReason;
+  cueId?: number;
+};
 
 function separation(first: Entry, second: Entry, length: number) {
   if (first.lap != null && second.lap != null) return Math.abs(first.lap - second.lap + first.pct - second.pct) * length;
@@ -23,24 +52,83 @@ function separation(first: Entry, second: Entry, length: number) {
 }
 const rotation = ['helicopter', 'trackside', 'chase', 'broadcast', 'cinematic'] as const;
 
-export function directVision(entries: Entry[], previous: Programme | null, pinned: string | null, seconds: number, length: number): Programme | null {
+// The shot that tells each kind of moment best
+export function cueShot(kind: CameraCueKind, subject: Entry, rival: Entry | null, length: number): CameraKind {
+  switch (kind) {
+    case 'pit':
+      return subject.onPitRoad ? 'pit' : 'chase';
+    case 'battle':
+    case 'overtake':
+      return rival && separation(subject, rival, length) < 120 ? 'battle' : 'chase';
+    case 'incident':
+      return 'helicopter';
+    case 'start':
+      return 'blimp';
+    case 'fastestLap':
+      return 'trackside';
+    default:
+      return 'chase';
+  }
+}
+
+export function directVision(entries: Entry[], previous: Programme | null, pinned: string | null, seconds: number, length: number, cue: DirectorCue | null = null): Programme | null {
+  const ordered = (session: string | undefined) => entries.filter(entry => entry.session === session).sort((first, second) => (first.position || Infinity) - (second.position || Infinity));
+  const leaderOf = (order: Entry[]) => order.find(entry => !entry.unavailable) ?? order[0];
+  const held = (shot: CameraKind, subject: Entry, reason: ProgrammeReason) => previous?.reason === reason && previous.shot === shot && previous.subject.id === subject.id;
+
+  // 1. The followed driver on pit road, even though pit road takes them out of the rotation
+  const followed = entries.find(entry => entry.id === pinned) ?? entries.find(entry => entry.commentary);
+  if (followed?.onPitRoad) {
+    const order = ordered(followed.session);
+    const leader = leaderOf(order);
+    return {
+      subject: followed, shot: 'pit', order, reason: 'pit',
+      since: held('pit', followed, 'pit') ? previous!.since : seconds,
+      sequence: previous?.sequence ?? 0,
+      leaderId: leader?.position === 1 ? leader.id : undefined,
+      cueId: previous?.cueId,
+    };
+  }
+
+  // 2. The moment the announcers are describing
+  // A cue naming no car: the start is the followed driver's (else anyone's), a new leader the leader of their session
+  const fallback = (kind: DirectorCue['kind']) =>
+    kind === 'start' ? followed ?? entries[0] : kind === 'leader' ? leaderOf(ordered((followed ?? entries[0])?.session)) ?? null : null;
+  // (a car that's named but not here, e.g. it left, means the cue is ignored)
+  const cued = !cue ? null : cue.carId ? entries.find(entry => entry.id === cue.carId) ?? null : fallback(cue.kind);
+  if (cue && cued && (!cued.unavailable || cued.onPitRoad)) {
+    const order = ordered(cued.session);
+    const leader = leaderOf(order);
+    const rival = entries.find(entry => entry.id === cue.rivalId) ?? null;
+    const shot = cueShot(cue.kind, cued, rival, length);
+    return {
+      subject: cued, shot, order, reason: 'cue', cueId: cue.id,
+      since: previous?.cueId === cue.id && held(shot, cued, 'cue') ? previous!.since : seconds,
+      sequence: previous?.sequence ?? 0,
+      leaderId: leader?.position === 1 ? leader.id : undefined,
+      rivalId: shot === 'battle' && rival ? rival.id : undefined,
+    };
+  }
+
+  // 3. The rotation
   const available = entries.filter(entry => !entry.unavailable);
   if (!available.length) return null;
   const specific = available.find(entry => entry.id === pinned);
-  const cue = available.find(entry => entry.commentary);
+  const commentary = available.find(entry => entry.commentary);
   const last = available.find(entry => entry.id === previous?.subject.id);
-  const session = (specific ?? cue ?? last ?? available[0]).session;
-  const order = entries.filter(entry => entry.session === session).sort((first, second) => (first.position || Infinity) - (second.position || Infinity));
-  const leader = order.find(entry => !entry.unavailable) ?? order[0];
-  const elapsed = previous ? seconds - previous.since : Infinity;
-  const forced = specific ?? cue;
+  const session = (specific ?? commentary ?? last ?? available[0]).session;
+  const order = ordered(session);
+  const leader = leaderOf(order);
+  const fromRotation = previous && previous.reason !== 'pit' && previous.reason !== 'cue' ? previous : null;
+  const elapsed = fromRotation ? seconds - fromRotation.since : Infinity;
+  const forced = specific ?? commentary;
   const leaderId = leader.position === 1 ? leader.id : undefined;
   const changedLead = previous?.leaderId && leaderId && leaderId !== previous.leaderId;
-  if (previous && last && last.session === session && elapsed >= 0 && elapsed < 8 && (!forced || forced === last) &&
+  if (fromRotation && last && last.session === session && elapsed >= 0 && elapsed < 8 && (!forced || forced === last) &&
       (elapsed < 3 || !changedLead || forced)) {
-    const rival = order.find(entry => entry.id === previous.rivalId && !entry.unavailable);
-    const lostBattle = previous.shot === 'battle' && (!rival || separation(last, rival, length) >= 55);
-    return { ...previous, subject: last, order, shot: lostBattle ? 'chase' : previous.shot };
+    const rival = order.find(entry => entry.id === fromRotation.rivalId && !entry.unavailable);
+    const lostBattle = fromRotation.shot === 'battle' && (!rival || separation(last, rival, length) >= 55);
+    return { ...fromRotation, subject: last, order, shot: lostBattle ? 'chase' : fromRotation.shot, cueId: previous?.cueId };
   }
   const sequence = (previous?.sequence ?? -1) + 1;
   let subject = forced ?? leader;
@@ -63,5 +151,5 @@ export function directVision(entries: Entry[], previous: Programme | null, pinne
       }
     }
   }
-  return { subject, shot, order, since: seconds, sequence, leaderId, rivalId };
+  return { subject, shot, order, since: seconds, sequence, leaderId, rivalId, reason: 'rotation', cueId: previous?.cueId };
 }

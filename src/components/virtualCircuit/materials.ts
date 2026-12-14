@@ -22,8 +22,94 @@ export type MaterialSet = {
   curb: THREE.MeshStandardMaterial;
   checker: THREE.MeshStandardMaterial;
   barriers: Record<BarrierKind, THREE.MeshStandardMaterial>;
+  // The weather's uniforms, shared by every wet-capable material (weather.ts): set each frame, never recompiled
+  wet: WetUniforms;
   dispose: () => void;
 };
+
+export type WetUniforms = {
+  uWet: { value: number };
+  uPuddles: { value: number };
+  uDryLine: { value: number };
+  uRain: { value: number };
+  uTime: { value: number };
+};
+
+// Wet surfaces (docs/virtual-circuit.md, Weather), added to the standard material's own shader. Every kind darkens
+// and turns glossier with uWet. Asphalt ('road') also gets standing water: puddles where fixed noise over the ground
+// passes a threshold that falls as uPuddles rises, off the rubbered racing line first (the road's vertex color is darker
+// on the line), a drier racing line with uDryLine, and rain rings on the puddles while it rains. Puddles are mirror
+// smooth and flat, so they show the sky's reflections. A few dozen instructions a pixel: no extra pass or texture
+const WET_VERTEX = 'varying vec3 vWetWorld;\n';
+const WET_FRAGMENT_PARS = `
+uniform float uWet; uniform float uPuddles; uniform float uDryLine; uniform float uRain; uniform float uTime;
+varying vec3 vWetWorld;
+float wetHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wetNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wetHash(i), wetHash(i + vec2(1.0, 0.0)), u.x), mix(wetHash(i + vec2(0.0, 1.0)), wetHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+`;
+const WET_FRAGMENT = `
+#include <normal_fragment_maps>
+if (uWet > 0.001) {
+  vec2 ground = vWetWorld.xz;
+  #ifdef WET_ROAD
+    float offLine = 1.0;
+    #ifdef USE_COLOR
+      offLine = smoothstep(0.78, 0.97, vColor.r);
+    #endif
+    float wet = uWet * (1.0 - uDryLine * (1.0 - offLine));
+    float n = wetNoise(ground * 0.045) * 0.6 + wetNoise(ground * 0.19 + 17.0) * 0.3 + wetNoise(ground * 0.9 + 3.0) * 0.1;
+    float threshold = 1.0 - uPuddles * 0.48 + (1.0 - offLine) * 0.12;
+    float puddle = uPuddles > 0.001 ? smoothstep(threshold, threshold + 0.03, n) * clamp(wet * 1.5, 0.0, 1.0) : 0.0;
+    diffuseColor.rgb *= mix(1.0, 0.52, wet) * mix(1.0, 0.62, puddle);
+    roughnessFactor = mix(roughnessFactor, 0.3, wet * 0.85);
+    roughnessFactor = mix(roughnessFactor, 0.03, puddle);
+    vec3 calm = nonPerturbedNormal;
+    vec3 ripple = vec3(0.0);
+    if (uRain > 0.001 && puddle > 0.01) {
+      // A drop in some cells of a 30 cm grid, more of them the harder it rains, each ring spreading and fading
+      vec2 cell = ground * 3.3;
+      vec2 id = floor(cell);
+      float falls = step(wetHash(id + 11.3), 0.25 + 0.6 * uRain);
+      vec2 drop = fract(cell) - 0.5 - (vec2(wetHash(id + 3.1), wetHash(id + 7.7)) - 0.5) * 0.4;
+      float age = fract(uTime * (0.8 + 0.7 * uRain) + wetHash(id));
+      float r = length(drop);
+      float ring = sin((r - age * 0.4) * 80.0) * smoothstep(0.06, 0.0, abs(r - age * 0.4)) * (1.0 - age) * (1.0 - age);
+      vec2 away = drop / max(r, 0.001);
+      // Faded with distance, where they'd only shimmer
+      float near = 1.0 - smoothstep(12.0, 40.0, length(vViewPosition));
+      ripple = (viewMatrix * vec4(away.x, 0.0, away.y, 0.0)).xyz * ring * 0.22 * uRain * falls * near;
+    }
+    normal = normalize(mix(normal, calm, max(wet * 0.45, puddle)) + ripple * puddle);
+  #else
+    diffuseColor.rgb *= mix(1.0, WET_DARKEN, uWet);
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * WET_GLOSS, uWet);
+  #endif
+}
+`;
+
+type WetKind = 'road' | 'ground' | 'paint';
+
+function makeWet(material: THREE.MeshStandardMaterial, kind: WetKind, wet: WetUniforms) {
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey.bind(material);
+  material.defines = {
+    ...material.defines,
+    ...(kind === 'road' ? { WET_ROAD: '' } : { WET_DARKEN: kind === 'ground' ? '0.72' : '0.9', WET_GLOSS: kind === 'ground' ? '0.8' : '0.5' }),
+  };
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, wet);
+    shader.vertexShader = WET_VERTEX + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWetWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = WET_FRAGMENT_PARS + shader.fragmentShader.replace('#include <normal_fragment_maps>', WET_FRAGMENT);
+  };
+  material.customProgramCacheKey = () => `${previousKey()}|wet-${kind}`;
+  material.needsUpdate = true;
+}
 
 function dataTexture(bytes: Uint8ClampedArray, size: number, srgb: boolean, anisotropy: number): THREE.DataTexture {
   const texture = new THREE.DataTexture(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), size, size, THREE.RGBAFormat);
@@ -234,6 +320,13 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     tires: new THREE.MeshStandardMaterial({ map: tireTexture, roughness: 0.95, side: THREE.DoubleSide }),
     fence: new THREE.MeshStandardMaterial({ map: fenceTexture, alphaTest: 0.4, transparent: false, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }),
   };
+  const wet: WetUniforms = { uWet: { value: 0 }, uPuddles: { value: 0 }, uDryLine: { value: 0 }, uRain: { value: 0 }, uTime: { value: 0 } };
+  makeWet(road, 'road', wet);
+  makeWet(surfaces.asphalt, 'road', wet);
+  makeWet(surfaces.pitAsphalt, 'road', wet);
+  for (const kind of ['grass', 'gravel', 'concrete', 'dirt'] as const) makeWet(surfaces[kind], 'ground', wet);
+  makeWet(terrain, 'ground', wet);
+  for (const m of [paint, curb, checker]) makeWet(m, 'paint', wet);
   const all = [...Object.values(surfaces), road, terrain, paint, curb, checker, ...Object.values(barriers)];
   return {
     road,
@@ -246,6 +339,7 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
     curb,
     checker,
     barriers,
+    wet,
     dispose() {
       for (const m of all) m.dispose();
       for (const t of textures) t.dispose();

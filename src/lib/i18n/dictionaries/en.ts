@@ -4047,6 +4047,9 @@ export const en = {
     satellite: 'Satellite map',
     satelliteOn: 'On',
     satelliteOff: 'Off',
+    virtualCircuit: '3D Virtual Circuit',
+    virtualCircuitNote: "Shown in the map's panel at tracks with a 3D circuit (the track map elsewhere). Its director cuts the cameras with the commentary, to the pit lane when the driver pits.",
+    virtualCircuitBadge: '3D circuit · cars on the centre line',
     mapApproximate: 'Approximate map',
     noMap: 'No map of this track yet',
     screenEdges: 'Screen edges',
@@ -4195,6 +4198,8 @@ export const en = {
         'In comes {driver}, onto pit road.',
         '{driver} heads for pit lane.',
         'Pit road for {driver} this time around.',
+        'Pit road for {driver}, who comes in from {pos}.',
+        '{driver} brings it into the pits on lap {lap}.',
       ],
       pitExit: [
         '{driver} is back out on track.',
@@ -4202,6 +4207,8 @@ export const en = {
         '{driver} rejoins from pit road.',
         'And {driver} is on the way again.',
         '{driver} exits pit lane and gets back to work.',
+        '{driver} is out after {seconds} on pit road.',
+        '{driver} rejoins in {pos} after the stop.',
       ],
       pitIn: [
         '{who} comes into the pits from {pos}.',
@@ -4285,6 +4292,20 @@ export const en = {
         '{laps} laps of this already, and neither is giving an inch.',
         'They have been nose to tail for {laps} laps.',
         'This has been going on for {laps} laps.',
+      ],
+      pitEntryRunning: [
+        'They were running {pos} as they came in.',
+        '{driver} gives up the track position for now: {pos} when the stop began.',
+        'Running {pos} before the stop, so the question is where they rejoin.',
+        '{left} laps still to go once they are back out.',
+        'That was {pos} on the road as they came in, {left} laps from the end.',
+      ],
+      pitExitRejoin: [
+        'That is {pos} now, after running {before} before the stop.',
+        'Back out in {pos}, with {ahead} the next car up the road.',
+        'The next target for {driver} is {ahead}.',
+        'Where it ends up: {pos} on the road for {driver}.',
+        'That puts {driver} in {pos} as they rejoin.',
       ],
       pitTime: [
         '{seconds} on pit road all told.',

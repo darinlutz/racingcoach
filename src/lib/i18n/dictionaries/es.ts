@@ -3992,6 +3992,9 @@ export const es: Dictionary = {
     satellite: 'Mapa satelital',
     satelliteOn: 'Activado',
     satelliteOff: 'Desactivado',
+    virtualCircuit: 'Circuito Virtual 3D',
+    virtualCircuitNote: 'Se muestra en el panel del mapa en los circuitos con circuito 3D (el mapa del circuito en los demás). Su director cambia las cámaras con la narración, al pit lane cuando el piloto entra a boxes.',
+    virtualCircuitBadge: 'Circuito 3D · coches en la línea central',
     mapApproximate: 'Mapa aproximado',
     noMap: 'Todavía no hay mapa de esta pista',
     screenEdges: 'Bordes de la pantalla',
@@ -4137,6 +4140,8 @@ export const es: Dictionary = {
         'Ahí entra {driver}, al pit lane.',
         '{driver} se dirige al pit lane.',
         'Boxes para {driver} en esta vuelta.',
+        'Boxes para {driver}, que entra desde {pos}.',
+        '{driver} mete el coche en boxes en la vuelta {lap}.',
       ],
       pitExit: [
         '{driver} vuelve a la pista.',
@@ -4144,6 +4149,8 @@ export const es: Dictionary = {
         '{driver} se reincorpora desde el pit lane.',
         'Y {driver} ya está de vuelta.',
         '{driver} deja el pit lane y vuelve al trabajo.',
+        '{driver} sale después de {seconds} en el pit lane.',
+        '{driver} se reincorpora en {pos} tras la parada.',
       ],
       pitIn: [
         '{who} entra a boxes desde la {pos}.',
@@ -4227,6 +4234,20 @@ export const es: Dictionary = {
         'Ya van {laps} vueltas así, y ninguno cede un centímetro.',
         'Van pegados desde hace {laps} vueltas.',
         'Esto ya lleva {laps} vueltas.',
+      ],
+      pitEntryRunning: [
+        'Rodaba en {pos} cuando entró.',
+        '{driver} cede la posición por ahora: era {pos} cuando empezó la parada.',
+        'Rodaba en {pos} antes de la parada, así que la cuestión es dónde se reincorpora.',
+        'Quedan {left} vueltas una vez que vuelva a la pista.',
+        'Era {pos} en pista al entrar, a {left} vueltas del final.',
+      ],
+      pitExitRejoin: [
+        'Ahora es {pos}, después de rodar en {before} antes de la parada.',
+        'Vuelve en {pos}, con {ahead} como el siguiente coche por delante.',
+        'El próximo objetivo de {driver} es {ahead}.',
+        'Donde termina: {pos} en pista para {driver}.',
+        'Eso deja a {driver} en {pos} al reincorporarse.',
       ],
       pitTime: [
         '{seconds} en el pit lane en total.',

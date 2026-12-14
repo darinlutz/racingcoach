@@ -7,8 +7,9 @@ import { ensureUserSchema, getUserById, type User } from './users';
 // TV Broadcast Mode's sign-in (src/app/tv/). A TV never sees a password or the account's own session: it asks for a
 // pairing code (startPairing), shows it, and the user types it on the TV Link page (src/app/tv/link/) of a browser
 // they're signed in to (approvePairing). The TV's next check (claimPairing) then gets a TV session of its own, in the
-// HttpOnly tv_session cookie. Only the /api/tv routes accept it (getTvSession; getCurrentUser never reads it), so a
-// TV can watch the user's Live Racing drivers and ask for Race Announcer commentary, and nothing else. It expires
+// HttpOnly tv_session cookie. Only the /api/tv routes and the car models' (published versions, for the 3D Virtual
+// Circuit) accept it (getTvSession; getCurrentUser never reads it), so a TV can watch the user's Live Racing drivers
+// and ask for Race Announcer commentary, and nothing else. It expires
 // after TV_SESSION_DAYS and the user can revoke it on the TV Link page; the TV can unpair itself too.
 //
 // Only hashes are stored: of the pairing code, of the TV's pairing secret (the tv_pairing cookie, so only the TV that

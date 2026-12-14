@@ -21,8 +21,8 @@ const bodySchema = z.object({
 // Announcer Instructions and Race Broadcast preferences, and each line spoken by the Lead or Color Announcer (only
 // those turned on, lead and color) in the voices picked on the Account page (commentate in
 // src/lib/announcerCommentary.ts, shared with TV Broadcast Mode). Answers
-// { seq, lines: [{ speaker, text, audio, intensity, priority, ttlMs, durationMs, volume, elevenLabs }], replaceQueued, engineBed },
-// audio a base64 WAV; seq is the newest event's number, to send as after next time. No AI call when the Director picks
+// { seq, lines: [{ speaker, text, audio, intensity, priority, ttlMs, durationMs, volume, elevenLabs, cue }], replaceQueued, engineBed },
+// audio a base64 WAV; cue the camera cue of the moment the line is about, or null (CameraCue in src/lib/broadcastCues.ts: { kind, user, carIdx, rivalIdx, holdMs }), the same on every line of a commentary; seq is the newest event's number, to send as after next time. No AI call when the Director picks
 // nothing. 404 when the driver isn't live or can't be watched; 403 { code: 'membershipRequired' } for anyone but Silver
 // and Gold members and Admins (canUseVoiceAi).
 export async function POST(request: Request) {

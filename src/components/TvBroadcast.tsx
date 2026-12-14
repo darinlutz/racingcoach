@@ -2,6 +2,7 @@
 
 import { Maximize, Minimize, Mic, Minus, Play, Plus, Settings, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import BroadcastVideoSwitcher from '@/components/BroadcastVideoSwitcher';
 import DriverCarStatus from '@/components/DriverCarStatus';
 import { useLanguage } from '@/components/LanguageProvider';
@@ -54,8 +55,11 @@ const KEYS = {
   muted: 'tv.muted',
   satellite: 'tv.satellite',
   circle: 'tv.circleMap',
+  virtualCircuit: 'tv.virtualCircuit',
   videoSound: 'tv.videoSound',
 } as const;
+// The 3D Virtual Circuit in the map's panel (on by default): loaded only when shown
+const TvVirtualCircuit = dynamic(() => import('@/components/virtualCircuit/TvVirtualCircuit'), { ssr: false });
 const DEFAULT_VOLUME = 80;
 const VOLUME_STEP = 10;
 
@@ -169,6 +173,7 @@ export default function TvBroadcast({
   const [satellite, setSatellite] = useState(true);
   // The Circle view in place of the track map (off by default)
   const [circleMap, setCircleMap] = useState(false);
+  const [virtualCircuit, setVirtualCircuit] = useState(true);
   const [videoSound, setVideoSound] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [fullScreenSupported, setFullScreenSupported] = useState(false);
@@ -189,6 +194,7 @@ export default function TvBroadcast({
     setMuted(readStored(KEYS.muted) === '1');
     setSatellite(readStored(KEYS.satellite) !== '0');
     setCircleMap(readStored(KEYS.circle) === '1');
+    setVirtualCircuit(readStored(KEYS.virtualCircuit) !== '0');
     setVideoSound(readStored(KEYS.videoSound) !== '0');
     const doc = document as FullscreenDocument;
     setFullScreenSupported(!!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled));
@@ -205,7 +211,7 @@ export default function TvBroadcast({
   // The engine bed follows the TV's own volume and mute, like the voices
   useEngineBed(engine, muted ? 0 : volume / 100);
 
-  const { speaking, problem, paused } = useTvCommentary(
+  const { speaking, problem, paused, getCue } = useTvCommentary(
     liveState?.focus ?? null,
     { started, enabled: announcers && commentaryOn, lead, color, volume, muted, delayMs: timeline.appliedDelayMs },
     audioRef,
@@ -544,14 +550,24 @@ export default function TvBroadcast({
                     duck={!!speaking}
                     onRecordedChange={setRecorded}
                   >
-                    <TvMap
-                      trackKey={focus.trackKey}
-                      approximateFrom={focus.approximateOutlineFrom}
-                      cars={focus.mapCars}
-                      receivedAt={state.receivedAt}
-                      satellite={satellite}
-                      circle={circleMap}
-                    />
+                    {(() => {
+                      const map = (
+                        <TvMap
+                          trackKey={focus.trackKey}
+                          approximateFrom={focus.approximateOutlineFrom}
+                          cars={focus.mapCars}
+                          receivedAt={state.receivedAt}
+                          satellite={satellite}
+                          circle={circleMap}
+                        />
+                      );
+                      // The Circle view is a choice of its own; otherwise the 3D circuit where there is one
+                      return virtualCircuit && !circleMap ? (
+                        <TvVirtualCircuit trackKey={focus.trackKey} cars={focus.mapCars} receivedAt={state.receivedAt} weather={focus.weather} getCue={getCue} fallback={map} />
+                      ) : (
+                        map
+                      );
+                    })()}
                   </BroadcastVideoSwitcher>
                 )}
                 {focus?.wet && <WeatherRadar weather={focus.weather} wetTires={focus.tire?.kind === 'wet' || focus.tire?.kind === 'intermediate'} visible={radar} size="tv" />}
@@ -667,6 +683,22 @@ export default function TvBroadcast({
                 </button>
               ))}
             </div>
+            <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.tv.virtualCircuit}</p>
+            <div className="mt-3 flex gap-3">
+              {[true, false].map((on) => (
+                <button
+                  key={String(on)}
+                  type="button"
+                  data-tv-focus
+                  onClick={() => toggle(KEYS.virtualCircuit, on, setVirtualCircuit)}
+                  aria-pressed={virtualCircuit === on}
+                  className={`${controlClass} ${virtualCircuit === on ? 'bg-[#e10600]' : 'bg-[#1b222d]'}`}
+                >
+                  {on ? t.tv.on : t.tv.off}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[20px] text-[#8b95a3]">{t.tv.virtualCircuitNote}</p>
             <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.tv.screenEdges}</p>
             <div className="mt-3 flex gap-3">
               {t.tv.screenEdgeValues.map((label, i) => (

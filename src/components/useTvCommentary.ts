@@ -7,6 +7,8 @@ import type { Announcer } from '@/lib/raceAnnouncer';
 import { commentaryNotBefore } from '@/lib/liveVideo/broadcastTimeline';
 import { CommentaryQueue } from '@/lib/tvAudio';
 import type { TvFocus } from '@/lib/tvBroadcast';
+import { parseCameraCue, type CameraCue } from '@/lib/broadcastCues';
+import type { LiveCameraCue } from '@/components/virtualCircuit/liveCarsStore';
 import { LATE_LINE_MS, type DirectorSnapshot } from '@/lib/videoDirector';
 
 // TV Broadcast Mode's Race Announcers: when the followed driver's race events move on (eventSeq), the TV asks
@@ -87,7 +89,13 @@ export function useTvCommentary(
   audioRef: RefObject<HTMLAudioElement | null>,
   director: DirectorSnapshot | null,
   clockOffset: number
-): { speaking: { speaker: Announcer; text: string } | null; problem: string; paused: boolean } {
+): {
+  speaking: { speaker: Announcer; text: string } | null;
+  problem: string;
+  paused: boolean;
+  // The camera cue of the line playing (src/lib/broadcastCues.ts), for the 3D Virtual Circuit's director
+  getCue: () => LiveCameraCue | null;
+} {
   const { t } = useLanguage();
   const [speaking, setSpeaking] = useState<{ speaker: Announcer; text: string } | null>(null);
   const [problem, setProblem] = useState('');
@@ -98,6 +106,8 @@ export function useTvCommentary(
   const queue = useRef(new CommentaryQueue());
   // Bumped to stop whatever is playing (a new driver or session, the TV hidden, commentary turned off)
   const generation = useRef(0);
+  const cue = useRef<LiveCameraCue | null>(null);
+  const getCue = useCallback(() => cue.current, []);
   const pausedUntil = useRef(0);
   const disabled = useRef(false);
   const focusRef = useRef(focus);
@@ -163,6 +173,9 @@ export function useTvCommentary(
             if (run !== generation.current) break;
           }
           setSpeaking({ speaker: line.speaker, text: line.text });
+          const lineCue = parseCameraCue(line.cue);
+          const driverId = focusRef.current?.driverId;
+          cue.current = lineCue && driverId != null ? { driverId, cue: lineCue, at: Date.now() } : null;
           audio.volume = (Math.min(Math.max(settingsRef.current.volume, 0), 100) / 100) * (line.volume ?? 1);
           const unlink = line.elevenLabs ? linkSpeech(engineBed, audio, () => !!queue.current.peek()?.elevenLabs) : null;
           await playToEnd(audio);
@@ -348,7 +361,7 @@ export function useTvCommentary(
         const now = Date.now();
         // Preferences changed since this broadcast started take effect without reloading the TV
         if (data.engineBed) engineBed.configure(data.engineBed);
-        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number };
+        type Line = { speaker: Announcer; text: string; audio: string; priority?: number; ttlMs?: number; volume?: number; elevenLabs?: boolean; pauseAfterMs?: number; cue?: CameraCue | null };
         queue.current.push(
           ((data.lines ?? []) as Line[]).map((l) => ({ ...l, expiresAt: l.ttlMs != null ? now + l.ttlMs : undefined, notBefore: notBefore ?? undefined })),
           now,
@@ -364,5 +377,5 @@ export function useTvCommentary(
     })();
   }, [focus, on, visible, settings.lead, settings.color, settings.delayMs, stop, playQueue, t]);
 
-  return { speaking, problem, paused: settings.started && !visible };
+  return { speaking, problem, paused: settings.started && !visible, getCue };
 }

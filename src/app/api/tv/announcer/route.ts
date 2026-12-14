@@ -22,8 +22,9 @@ const heard = new Map<number, { driverId: number; seq: number }>();
 
 // TV Broadcast Mode's Race Announcers: the same commentary as the Live Racing page's (commentate in
 // src/lib/announcerCommentary.ts), for the TV's paired account, as MP3s for the TV's browser. Answers
-// { seq, lines: [{ speaker, text, audio, intensity, priority, ttlMs, durationMs, volume, elevenLabs }], replaceQueued, engineBed },
-// audio a base64 MP3. The AI call counts against the account's AI limit like the Live Racing page's, and the account
+// { seq, lines: [{ speaker, text, audio, intensity, priority, ttlMs, durationMs, volume, elevenLabs, cue }], replaceQueued, engineBed },
+// audio a base64 MP3; cue the camera cue of the moment (CameraCue in src/lib/broadcastCues.ts: { kind, user, carIdx,
+// rivalIdx, holdMs }) or null, the same on every line of a commentary. The AI call counts against the account's AI limit like the Live Racing page's, and the account
 // must be a Silver or Gold member or an Admin (canUseVoiceAi), else 403 { code: 'membershipRequired' }.
 export async function POST(request: Request) {
   const session = await getTvSession();

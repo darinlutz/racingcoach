@@ -3955,6 +3955,9 @@ export const it: Dictionary = {
     satellite: 'Mappa satellitare',
     satelliteOn: 'Attiva',
     satelliteOff: 'Disattivata',
+    virtualCircuit: 'Circuito virtuale 3D',
+    virtualCircuitNote: 'Mostrato nel riquadro della mappa sui circuiti con circuito 3D (altrove la mappa del circuito). La regia cambia le telecamere con la telecronaca, sulla corsia box quando il pilota si ferma.',
+    virtualCircuitBadge: 'Circuito 3D · auto sulla linea centrale',
     mapApproximate: 'Mappa approssimativa',
     noMap: 'Ancora nessuna mappa di questo circuito',
     screenEdges: 'Bordi dello schermo',
@@ -4100,6 +4103,8 @@ export const it: Dictionary = {
         'Ecco {driver} che entra in corsia box.',
         '{driver} punta verso la corsia box.',
         'Corsia box per {driver} questa volta.',
+        'Corsia box per {driver}, che entra da {pos}.',
+        '{driver} porta la macchina ai box al giro {lap}.',
       ],
       pitExit: [
         '{driver} è di nuovo in pista.',
@@ -4107,6 +4112,8 @@ export const it: Dictionary = {
         '{driver} rientra in pista dalla corsia box.',
         'E {driver} è di nuovo in marcia.',
         '{driver} lascia la corsia box e torna al lavoro.',
+        '{driver} esce dopo {seconds} in corsia box.',
+        '{driver} rientra in {pos} dopo la sosta.',
       ],
       pitIn: [
         '{who} rientra ai box dalla {pos}.',
@@ -4190,6 +4197,20 @@ export const it: Dictionary = {
         'Già {laps} giri di questo duello, e nessuno dei due cede un centimetro.',
         'Sono incollati l’uno all’altro da {laps} giri.',
         'Va avanti così da {laps} giri.',
+      ],
+      pitEntryRunning: [
+        'Stava girando in {pos} quando è entrato.',
+        '{driver} cede la posizione per ora: era {pos} quando è iniziata la sosta.',
+        'In {pos} prima della sosta, quindi la domanda è dove rientrerà.',
+        'Mancheranno {left} giri una volta tornato in pista.',
+        'Era {pos} in pista all’ingresso, a {left} giri dal termine.',
+      ],
+      pitExitRejoin: [
+        'Ora è {pos}, dopo aver girato in {before} prima della sosta.',
+        'Di nuovo fuori in {pos}, con {ahead} come prossima auto davanti.',
+        'Il prossimo obiettivo di {driver} è {ahead}.',
+        'Dove finisce: {pos} in pista per {driver}.',
+        'Questo mette {driver} in {pos} al rientro.',
       ],
       pitTime: [
         '{seconds} in corsia box in tutto.',

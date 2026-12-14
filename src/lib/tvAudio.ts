@@ -3,7 +3,9 @@
 // never overlap. A line that waited too long, or past the moment it was about (expiresAt, from the Commentary
 // Director), is dropped, as the race has moved on; a more important commentary (replaceQueued) drops the less
 // important lines still waiting, never the one playing; and the same words aren't played twice in a row (a repeated
-// answer after a reconnect). No imports, so Node runs it directly (npm run test:tv).
+// answer after a reconnect). Only a type import, so Node runs it directly (npm run test:tv).
+
+import type { CameraCue } from './broadcastCues.ts';
 
 export type QueuedLine = {
   speaker: 'lead' | 'color';
@@ -23,6 +25,8 @@ export type QueuedLine = {
   notBefore?: number;
   // Silence after it before the next line, ms (the Broadcast Intelligence Engine's pause between speakers)
   pauseAfterMs?: number;
+  // What it's about, for the 3D Virtual Circuit's cameras (src/lib/broadcastCues.ts): cut to as the line starts
+  cue?: CameraCue | null;
 };
 
 // A line waiting longer than this isn't played

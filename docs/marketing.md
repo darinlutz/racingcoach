@@ -16,7 +16,23 @@ Keep the existing web service's auth, session, email and payment configuration. 
 | Optional server | `MARKETING_VARIABLE_COST_PERCENT`, `BACKGROUND_JOBS` | Additional variable expenses as 0–100 percent of lifetime net revenue, default 0. Leave jobs enabled on the live web service; `off` disables site-wide jobs. |
 | Existing consent | `CONSENT_MODE`, `CONSENT_REVIEW_DAYS`, `CONSENT_COUNTRY_HEADER` | Keep global default; override review period only by policy. Only trust a country header overwritten by the edge. Measurement always requires explicit consent. |
 
-Only the four public variables belong in client builds. Keep the rest in Render's environment, never in URLs shared with support, browser code or committed files.
+Only the four public variables belong in client builds. The service builds with Docker, so the `Dockerfile` declares each of them as an `ARG` in the build stage: Render passes environment variables to a Docker build only as build arguments the Dockerfile declares. A new `NEXT_PUBLIC_*` variable needs its own `ARG` there, or it is silently empty in the browser.
+
+## Events
+
+| Event | Source | When |
+| --- | --- | --- |
+| `page_view` | Browser (isolated frame) | Each client-side navigation, with a canonical allowlisted path |
+| `sign_up` | Server, `createSession(..., created)` | Once per account (`signup:<id>`), password or Google signup; also the Ads signup conversion |
+| `login` | Server, `createSession` | Each sign-in of an existing account (password or Google); never after a password change, never `sign_up`, never an Ads conversion |
+| `view_pricing` | Server, `/api/marketing/visit` | Each consented `/pricing` visit, signed in or not (anonymous rows are tied to the account by browser if they sign up later) |
+| `collector_connected`, `first_lap_uploaded`, `first_ai_debrief` | Server | Once per account |
+| `begin_checkout` | Server, Checkout Session created (live mode) | Each session, with tier, value and currency |
+| `purchase` | Stripe `invoice.paid` | First paid invoice of the account: `transaction_id` (invoice ID), `value`, `currency`, `subscription_tier`, `items`; also the Ads purchase conversion |
+| `subscription_renewed` | Stripe `invoice.paid` | Every later paid invoice, including an upgrade's first invoice |
+| `subscription_cancelled`, `refund` | Stripe | Subscription ended; successful refund |
+
+Server events go to GA4 by the Measurement Protocol with the browser's own `client_id` and `session_id` (captured from the tag with consent), only while that browser's analytics consent is current, within 71 hours. Without a consented browser they stay in the first-party ledger only. Keep the rest in Render's environment, never in URLs shared with support, browser code or committed files.
 
 ## Google setup
 

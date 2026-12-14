@@ -32,7 +32,7 @@ async function bind(client: PoolClient, browser: string, userId: number) {
       AND (excluded.last_touch->>'referrer' <> '' OR excluded.last_touch ?| array['utm_source','utm_campaign','utm_medium','utm_content','utm_term','gclid','gbraid','wbraid'])`, [browser, userId]);
 }
 
-export async function bindMarketingSession(stored: StoredConsent, userId: number, created: boolean) {
+export async function bindMarketingSession(stored: StoredConsent, userId: number, created: boolean, login = false) {
   await transaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [stored.browserId]);
     if (!await verify(client, stored)) return;
@@ -47,6 +47,8 @@ export async function bindMarketingSession(stored: StoredConsent, userId: number
     }
     await bind(client, stored.browserId, userId);
     if (created) await insertEvent(client, { userId, name: 'sign_up', key: `signup:${userId}`, transactionId: crypto.randomUUID() }, stored.browserId);
+    // Each sign-in of an existing account is its own login; never a sign_up, and never sent to Google Ads
+    else if (login) await insertEvent(client, { userId, name: 'login', key: `login:${userId}:${crypto.randomUUID()}` }, stored.browserId);
   });
 }
 
@@ -124,7 +126,15 @@ export async function recordVisit(stored: StoredConsent, userId: number | null, 
         last_touch=CASE WHEN $8 OR (existing.user_id IS NOT NULL AND existing.user_id IS DISTINCT FROM $3) THEN $4 ELSE existing.last_touch END,
         user_id=$3,country=coalesce($5,existing.country)`,
     [browser,stored.recordId,userId,JSON.stringify(touch),country,clientId,session,!!inserted.rowCount && isAcquisition(touch)]);
-    if (!userId) return [];
+    if (!userId) {
+      // A visitor not signed in (most ad traffic): the pricing view is the browser's, tied to the account by bind()
+      // if they sign up or log in later, and sent to GA4 once the visit has its client ID
+      if (touch.landing === '/pricing' && inserted.rowCount) {
+        await client.query(`INSERT INTO racingcoach."MarketingEvents" (event_key,name,browser_id,ga_state)
+          VALUES ($1,'view_pricing',$2,'queued') ON CONFLICT DO NOTHING`, [`pricing:${visitKey}`, browser]);
+      }
+      return [];
+    }
     await bind(client, browser, userId);
     if (touch.landing === '/pricing' && inserted.rowCount) {
       await insertEvent(client, { userId, name: 'view_pricing', key: `pricing:${visitKey}` }, browser);

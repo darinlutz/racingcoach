@@ -1,6 +1,9 @@
 import type { CameraKind } from './cameras.ts';
 
 export type RaceContext = {
+  brake?: number | null;
+  steering?: number | null;
+  number?: string | null;
   session?: string;
   position?: number | null;
   lap?: number | null;

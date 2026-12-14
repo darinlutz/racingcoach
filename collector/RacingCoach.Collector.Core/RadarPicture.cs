@@ -14,6 +14,7 @@ public sealed record RadarCar(int CarIdx, double MetersAhead, RadarSide Side)
 {
     // Separate slots for two cars on the same side. Lateral placement is inferred, not measured.
     public int Lane { get; init; } = 1;
+    public double LapFraction { get; init; }
     public double LastSpotterSeconds { get; init; }
 }
 
@@ -107,7 +108,8 @@ public static class RadarPicture
             else
                 placed.Add(new RadarCar(car.Idx, car.Ahead, RadarSide.InLine));
         }
-        return new RadarView(placed.OrderByDescending(c => c.MetersAhead).ToList(), left, right);
+        return new RadarView(placed.OrderByDescending(c => c.MetersAhead)
+            .Select(car => car with { LapFraction = lapPcts[car.CarIdx] }).ToList(), left, right);
     }
 
     private static T? At<T>(IReadOnlyList<T>? values, int i) where T : struct => values is not null && i >= 0 && i < values.Count ? values[i] : null;

@@ -157,8 +157,8 @@ function SceneContent({
   const gl = useThree((s) => s.gl);
   const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
   useEffect(() => () => materials.dispose(), [materials]);
-  const pose = useMemo(() => poser(build.line), [build]);
-  const pitPlace = useMemo(() => (build.pit ? { place: pitPlacer(build.line, build.pit), heightAt: build.terrain.heightAt } : null), [build]);
+  const pose = useMemo(() => poser(build.racingLine), [build]);
+  const pitPlace = useMemo(() => (build.pit ? { place: pitPlacer(build.line, build.pit), centre: poser(build.line), heightAt: build.terrain.heightAt } : null), [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
   const followedRef = useRef<string | null>(null);
   const sun = useMemo(() => {
@@ -201,6 +201,8 @@ function SceneContent({
           <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
         </group>}
         <VirtualCars
+          line={build.racingLine}
+          dusk={timeOfDay < 7 || timeOfDay > 18}
           cars={cars}
           positionsRef={positionsRef}
           poser={pose}
@@ -335,13 +337,13 @@ function Motion({
       const seconds = clock.seconds;
       if (replay.snapshot() === 'buffering') {
         replay.primeDemo(seconds, time => new Map(demoPositions(motion.profile, motion.field, time, motion.pits).map(car => [
-          car.id, { pct: car.pct, speed: car.speed, session: 'demo', lap: car.lap, measuredSpeed: true, onPitRoad: car.onPitRoad, stopped: car.speed < 0.5 },
+          car.id, { pct: car.pct, speed: car.speed, brake: car.brake, session: 'demo', lap: car.lap, measuredSpeed: true, onPitRoad: car.onPitRoad, stopped: car.speed < 0.5 },
         ])));
       }
       map.clear();
       let best = -Infinity;
       for (const p of demoPositions(motion.profile, motion.field, seconds, motion.pits)) {
-        map.set(p.id, { pct: p.pct, speed: p.speed, session: 'demo', lap: p.lap, measuredSpeed: true, onPitRoad: p.onPitRoad, stopped: p.speed < 0.5 });
+        map.set(p.id, { pct: p.pct, speed: p.speed, brake: p.brake, session: 'demo', lap: p.lap, measuredSpeed: true, onPitRoad: p.onPitRoad, stopped: p.speed < 0.5 });
         if (p.lap + p.pct > best) {
           best = p.lap + p.pct;
           leader = p.id;
@@ -567,7 +569,7 @@ function OrbitControlsFollow({
     const [x, y, z] = toThree([p.position[0], p.position[1], p.position[2] + 0.8]);
     if (placedRef.current !== resetToken) {
       placedRef.current = resetToken;
-      const back = toThree([p.position[0] - p.tangent[0] * 14 + p.left[0] * 6, p.position[1] - p.tangent[1] * 14 + p.left[1] * 6, p.position[2] + 5]);
+      const back = toThree([p.position[0] - p.tangent[0] * 3.5 + p.left[0] * 6, p.position[1] - p.tangent[1] * 3.5 + p.left[1] * 6, p.position[2] + 1.45 - 3.5 * Math.tan(p.pitch)]);
       camera.position.set(...back);
       camera.near = 0.1;
       camera.fov = 45;

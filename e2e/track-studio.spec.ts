@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 const outline = JSON.parse(readFileSync('scripts/fixtures/road-atlanta-outline.json', 'utf8'));
 
 test('only admins edit layouts and only validated snapshots reach Live Racing', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 900, height: 620 });
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
   await db.connect();
   const email = `studio-${randomUUID()}@example.test`;
@@ -69,6 +71,10 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await expect(page.getByText('Instant replay · 0.5×')).toBeVisible();
     await page.getByRole('button', { name: 'End replay' }).click();
     await expect(page.getByText('RACINGCOACH TV', { exact: true })).toBeVisible();
+    await camera.selectOption('chase');
+    await expect(camera).toHaveValue('chase');
+    await camera.selectOption('orbit');
+    await expect(camera).toHaveValue('orbit');
     await camera.selectOption('overview');
     await expect(page.getByText('RACINGCOACH TV', { exact: true })).toHaveCount(0);
     expect(shaderErrors).toEqual([]);

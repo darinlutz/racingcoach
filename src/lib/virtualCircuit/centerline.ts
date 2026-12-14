@@ -141,8 +141,32 @@ export function buildTrackLine(points: LatLon[], alts: number[] | null | undefin
     const dx = alongDerivative(xs, pct);
     const dy = alongDerivative(ys, pct);
     const d = Math.hypot(dx, dy) || 1;
-    return { pct, x, y, z: along(heights, pct), tx: dx / d, ty: dy / d };
+    return { pct, x, y, z: along(heights, pct), tx: dx / d, ty: dy / d,
+      width: Math.max(4, profileAt(widths, pct)), bank: (profileAt(banks, pct) * Math.PI) / 180 };
   });
+  return measureLine({ origin: geometry.origin, baseAltitude, hasAltitudes: !!geometry.heights, points: control, heights }, raw);
+}
+
+export function offsetLine(line: TrackLine, offsets: number[]): TrackLine {
+  const points = line.samples.map((sample, index): Vec2 => [
+    sample.position[0] + offsets[index] * sample.left[0], sample.position[1] + offsets[index] * sample.left[1],
+  ]);
+  const heights = line.samples.map((sample, index) => sample.position[2] + Math.tan(sample.bank) * offsets[index]);
+  const count = points.length;
+  const raw = line.samples.map(({ pct, width, bank }, index) => {
+    const before = points[(index + count - 1) % count];
+    const after = points[(index + 1) % count];
+    const east = after[0] - before[0];
+    const north = after[1] - before[1];
+    const distance = Math.hypot(east, north) || 1;
+    return { pct, width, bank, x: points[index][0], y: points[index][1], z: heights[index], tx: east / distance, ty: north / distance };
+  });
+  return measureLine({ origin: line.origin, baseAltitude: line.baseAltitude, hasAltitudes: line.hasAltitudes, points, heights }, raw);
+}
+
+function measureLine(source: Pick<TrackLine, 'origin' | 'baseAltitude' | 'hasAltitudes' | 'points' | 'heights'>,
+  raw: { pct: number; x: number; y: number; z: number; tx: number; ty: number; width: number; bank: number }[]): TrackLine {
+  const count = raw.length;
   // Distances along the curve
   const s = new Array<number>(count).fill(0);
   for (let k = 1; k < count; k++) s[k] = s[k - 1] + Math.hypot(raw[k].x - raw[k - 1].x, raw[k].y - raw[k - 1].y);
@@ -175,8 +199,8 @@ export function buildTrackLine(points: LatLon[], alts: number[] | null | undefin
     left: [-r.ty, r.tx],
     curvature: curvature[k],
     grade: grade[k],
-    width: Math.max(4, profileAt(widths, r.pct)),
-    bank: (profileAt(banks, r.pct) * Math.PI) / 180,
+    width: r.width,
+    bank: r.bank,
   }));
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
   for (const sample of samples) {
@@ -189,14 +213,10 @@ export function buildTrackLine(points: LatLon[], alts: number[] | null | undefin
     bounds.maxZ = Math.max(bounds.maxZ, z);
   }
   return {
-    origin: geometry.origin,
-    baseAltitude,
-    hasAltitudes: !!geometry.heights,
+    ...source,
     length,
     clockwise: area < 0,
     samples,
-    points: control,
-    heights,
     bounds,
   };
 }
@@ -224,7 +244,7 @@ function poseFrom(line: TrackLine, xs: number[], ys: number[], pct: number): Lin
   const d = Math.hypot(dx, dy) || 1;
   const tangent: Vec2 = [dx / d, dy / d];
   // Heights per meter: the derivative per unit pct over the meters per unit pct
-  const rise = alongDerivative(line.heights, pct) / (line.length || 1);
+  const rise = alongDerivative(line.heights, pct) / d;
   const sample = sampleAt(line, pct);
   return {
     position: [along(xs, pct), along(ys, pct), along(line.heights, pct)],

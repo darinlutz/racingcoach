@@ -66,8 +66,9 @@ export function blimpShot(line: TrackLine, pose: LinePose): CameraShot {
 // Behind and above the car, looking ahead of it
 export function chaseShot(pose: LinePose): CameraShot {
   const f = forward3(pose);
-  const eye = add(add(pose.position, scale(f, -10)), [0, 0, 3.1 - Math.sin(pose.pitch) * 10]);
-  return { eye, target: add(add(pose.position, scale(f, 14)), [0, 0, 0.9]), fov: 58 };
+  const slope = Math.tan(pose.pitch);
+  const eye = add(add(pose.position, scale(f, -7.8)), [0, 0, 2.45 - slope * 7.8]);
+  return { eye, target: add(add(pose.position, scale(f, 9)), [0, 0, 0.65 + slope * 9]), fov: 54 };
 }
 
 export function onboardShot(pose: LinePose): CameraShot {

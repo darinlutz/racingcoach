@@ -15,6 +15,21 @@ const toGeometry = (mesh: Mesh) => {
   g.setAttribute('position', new THREE.BufferAttribute(mesh.attributes.positions.value, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(mesh.attributes.normals.value, 3));
   g.setAttribute('color', new THREE.BufferAttribute(mesh.attributes.colors.value, 3));
+  const positions = g.getAttribute('position');
+  const normals = g.getAttribute('normal');
+  const indices = [];
+  const origin = new THREE.Vector3();
+  const edge = new THREE.Vector3();
+  const other = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  for (let start = 0; start < positions.count; start += 3) {
+    origin.fromBufferAttribute(positions, start);
+    edge.fromBufferAttribute(positions, start + 1).sub(origin);
+    other.fromBufferAttribute(positions, start + 2).sub(origin);
+    const reversed = edge.cross(other).dot(normal.fromBufferAttribute(normals, start)) < 0;
+    indices.push(start, start + (reversed ? 2 : 1), start + (reversed ? 1 : 2));
+  }
+  g.setIndex(indices);
   return g;
 };
 
@@ -38,7 +53,10 @@ export const GENERIC_WHEELS: WheelAnchors = (() => {
   return { LF: at(lf), RF: at(rf), LR: at(lr), RR: at(rr) };
 })();
 
-export default function GenericCar3D({ bodyColor = '#9aa3ad' }: { bodyColor?: string }) {
+export default function GenericCar3D({ bodyColor = '#9aa3ad', race }: {
+  bodyColor?: string;
+  race?: { wheels: React.ReactNode; brake: React.RefObject<THREE.MeshBasicMaterial | null>; dusk: boolean; paint: THREE.MeshStandardMaterial['onBeforeCompile'] };
+}) {
   const parts = useMemo(
     () => ({
       body: toGeometry(CAR_BODY_MESH),
@@ -52,18 +70,18 @@ export default function GenericCar3D({ bodyColor = '#9aa3ad' }: { bodyColor?: st
   return (
     <group>
       <mesh geometry={parts.body} castShadow>
-        <meshStandardMaterial vertexColors color={bodyColor} metalness={0.3} roughness={0.35} />
+        <meshStandardMaterial vertexColors color={bodyColor} metalness={0.3} roughness={race ? 0.24 : 0.35} {...(race && { onBeforeCompile: race.paint })} />
       </mesh>
       <mesh geometry={parts.details}>
         <meshStandardMaterial vertexColors roughness={0.6} />
       </mesh>
       <mesh geometry={parts.headlights}>
-        <meshBasicMaterial vertexColors color="#fff7de" />
+        <meshBasicMaterial vertexColors color={race ? race.dusk ? '#f1faff' : '#adb8c5' : '#fff7de'} toneMapped={!race?.dusk} />
       </mesh>
       <mesh geometry={parts.brakeLights}>
-        <meshBasicMaterial vertexColors color="#691010" />
+        <meshBasicMaterial ref={race?.brake} vertexColors color="#691010" toneMapped={!race} />
       </mesh>
-      {WHEELS.map((w, i) => (
+      {race?.wheels ?? WHEELS.map((w, i) => (
         <mesh key={i} geometry={parts.wheel} position={[w.x, w.y, WHEEL_RADIUS]} castShadow>
           <meshStandardMaterial vertexColors roughness={0.7} />
         </mesh>

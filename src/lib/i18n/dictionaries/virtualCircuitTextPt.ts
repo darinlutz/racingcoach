@@ -43,7 +43,7 @@ export const virtualCircuitPt: VirtualCircuitText = {
   endReplay: 'Encerrar replay',
   diagnostics: 'Diagnóstico',
   simulatedBanner: 'DEMONSTRAÇÃO SIMULADA — não são carros nem telemetria reais',
-  liveBanner: 'AO VIVO — carros posicionados só pela posição na volta (sem posição lateral)',
+  liveBanner: 'AO VIVO — progresso medido na volta · traçado ideal estimado',
   noLiveHere: 'Ninguém que você pode assistir está em {circuit} agora. Mostrando a demonstração simulada.',
   liveElsewhere: 'A sessão ao vivo é em {track}, que ainda não tem um circuito virtual 3D.',
   liveElsewhereHint: 'Escolha Demonstração para ver {circuit}, ou acompanhe a sessão em Cronometragem e mapas ao vivo.',

@@ -5,6 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { CylinderGeometry, Group, Matrix4, Mesh } from 'three';
+import { fitWheelFaces } from '../src/lib/virtualCircuit/wheelFaces.ts';
+import { spokeBlur, steerAngle, wheelRoll, wheelTravel } from '../src/lib/virtualCircuit/wheelMotion.ts';
 import { toLocal } from '../src/lib/liveMap3d.ts';
 import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
@@ -49,6 +52,7 @@ import { buildTrackLine, distanceAt, pctAtDistance, poseAt, poser, sideSign, sam
 import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '../src/lib/virtualCircuit/meshes.ts';
 import { buildTerrainField, horizonHeight, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
 import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
+import { planRacingLine } from '../src/lib/virtualCircuit/racingLine.ts';
 import { demoField, demoPitStops, demoPositions, PIT_LIMIT, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
 import { laneWithinRoad, pitCarOffset, pitEdges, rulesPitRoad, suggestedPitRoad, withPitRoad, withinRange } from '../src/lib/virtualCircuit/pitRoad.ts';
 import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
@@ -115,6 +119,45 @@ test('venue details follow placed dimensions and scale with graphics quality', (
   }
 });
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message ?? ''} ${a} vs ${b} (±${tolerance})`);
+
+test('wheels roll by signed distance across the seam and freeze for pauses and jumps', () => {
+  near(wheelTravel(3999.8, 0.3, 4000, 1 / 60), 0.5, 1e-9);
+  near(wheelTravel(0.3, 3999.8, 4000, 1 / 60), -0.5, 1e-9);
+  assert.equal(wheelTravel(40, 40, 4000, 0.05), 0);
+  assert.equal(wheelTravel(80, 1700, 4000, 0.05), 0);
+  near(wheelRoll(2 * Math.PI * 0.34, 0.34, 0.83, 0, 0), 2 * Math.PI, 1e-10);
+  assert.equal(spokeBlur(0), 0);
+  assert.equal(spokeBlur(-2), 1);
+});
+
+test('inside front wheel steers further but covers less ground', () => {
+  const inner = steerAngle(0.05, 2.7, 0.83);
+  const outer = steerAngle(0.05, 2.7, -0.83);
+  assert.ok(inner > outer && outer > 0);
+  near(steerAngle(-0.05, 2.7, -0.83), -inner, 1e-9);
+  assert.ok(wheelRoll(1, 0.34, 0.83, 0.05, inner) < wheelRoll(1, 0.34, -0.83, 0.05, outer));
+});
+
+test('wheel faces require verified anchors and circular support in normalized geometry', () => {
+  const scene = new Group();
+  const anchors = {};
+  for (const corner of ['LF', 'RF', 'LR', 'RR']) {
+    const axle = corner.endsWith('F') ? 1.35 : -1.35;
+    const lateral = corner.startsWith('L') ? 0.83 : -0.83;
+    anchors[corner] = { x: axle, y: lateral, z: 0.34, verified: true };
+    const mesh = new Mesh(new CylinderGeometry(0.25, 0.25, 0.31, 48));
+    mesh.position.set(axle - 1, lateral, 0.34);
+    mesh.updateMatrix();
+    scene.add(mesh);
+  }
+  const matrix = new Matrix4().makeTranslation(1, 0, 0);
+  const faces = fitWheelFaces(scene, matrix, anchors);
+  assert.equal(faces.length, 4);
+  near(faces[0].face, 0.158, 1e-6);
+  assert.deepEqual(fitWheelFaces(scene, new Matrix4(), anchors), []);
+  anchors.LF.verified = false;
+  assert.deepEqual(fitWheelFaces(scene, matrix, anchors), []);
+});
 
 test('Studio rejects unsafe edits and preserves the registered layout and sources', () => {
   const draft = (patch) => studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA, ...patch });
@@ -321,6 +364,39 @@ test('auto layout: Road Atlanta has twelve corners, each on a consistent side', 
     assert.ok(c.minRadius < 160 && c.lengthMeters >= 18);
     assert.ok(c.sign === 1 || c.sign === -1);
   }
+});
+
+test('racing line approaches wide, clips both left and right apexes, and unwinds outside', () => {
+  const line = roadAtlanta();
+  const { offsets, path } = planRacingLine(line);
+  const corners = findCorners(line);
+  for (const turn of corners) {
+    const apex = turn.from + turn.lengthMeters / (2 * line.length);
+    const relative = meters => turn.sign * offsets[sampleIndexAt(line, apex + meters / line.length)];
+    assert.ok(relative(0) > 2, `inside apex ${apex}`);
+    assert.ok(relative(-75) < -1, `outside entry ${apex}`);
+    assert.ok(relative(75) < -1, `outside exit ${apex}`);
+  }
+  const first = poser(path)(0);
+  const last = poser(path)(1 - 1e-7);
+  assert.ok(Math.hypot(...first.position.map((value, index) => value - last.position[index])) < 0.001);
+  near(first.tangent[0], last.tangent[0], 1e-4);
+  assert.ok(speedProfile(path).lapTime > 60 && speedProfile(path).lapTime < 110);
+});
+
+test('racing line adapts to changing width, banking and wide-radius layouts without manual hints', () => {
+  const { points } = circle({ r: 600 });
+  const oval = points.map(([lat, lon]) => [points[0][0] + (lat - points[0][0]) * 0.65, lon]);
+  const road = buildTrackLine(oval, null, { width: [{ pct: 0, width: 5 }, { pct: 0.2, width: 14 }], banking: [{ pct: 0, degrees: 8 }] });
+  const { path, offsets } = planRacingLine(road);
+  assert.ok(Math.max(...offsets) > 2 && Math.min(...offsets) < -2);
+  road.samples.forEach((sample, index) => {
+    assert.ok(Math.abs(offsets[index]) <= sample.width / 2 - 1.8 + 1e-6);
+    near(path.samples[index].position[2], sample.position[2] + offsets[index] * Math.tan(sample.bank), 1e-8);
+    near(path.samples[index].pct, sample.pct, 1e-10);
+  });
+  const round = buildTrackLine(points, null, { width: 10 });
+  assert.equal(planRacingLine(round).path, round);
 });
 
 test('live corrections preserve forward motion and agree across frame rates through the lap seam', () => {
@@ -596,6 +672,15 @@ test('build: Road Atlanta at every quality, sound and within budget', () => {
   for (const quality of GRAPHICS_QUALITIES) {
     const build = buildCircuit(ROAD_ATLANTA, fixture, quality);
     const { colors, positions } = build.meshes.road;
+    const path = build.racingLine;
+    assert.notEqual(path, build.line);
+    path.samples.forEach((sample, index) => {
+      const road = build.line.samples[index];
+      const lateral = (sample.position[0] - road.position[0]) * road.left[0] + (sample.position[1] - road.position[1]) * road.left[1];
+      assert.ok(Math.abs(lateral) < road.width / 2 - 1.7);
+      assert.ok(Math.abs(sample.curvature) < 0.06);
+      for (let axis = 0; axis < 3; axis++) near(positions[index * 27 + 12 + axis], sample.position[axis], 0.001);
+    });
     assert.equal(colors.length, positions.length);
     assert.ok(colors[9] < colors[0]);
     assert.deepEqual(colors.slice(0, 27), colors.slice(-27));

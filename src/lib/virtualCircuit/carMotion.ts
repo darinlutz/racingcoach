@@ -3,8 +3,7 @@
 // Live: the Live Racing page's cars (LapDistPct, speed or pace round the lap, when sampled), moved on between the
 // page's once-a-second updates at their last pace and eased to where each update puts them: the same rules as the 2D
 // and deck.gl maps (useLiveCarPositions), but stepped from a render loop into a Map, so the scene never re-renders
-// React per frame. Live telemetry has only each car's place round the lap: every car is drawn on the track line
-// (no lateral position, steering or attitude is invented), pointing along it and pitched with the road.
+// React per frame.
 //
 // Demo: no live session. A speed for every meter of the lap from the line's curvature (a cornering grip, braking and
 // acceleration of a GT3-like car), and simulated cars round it, each a function of time alone, so seeking is free.
@@ -115,7 +114,7 @@ export type DemoCar = {
   pitEvery?: number;
   pitPhase?: number;
 };
-export type DemoPosition = { id: string; pct: number; speed: number; lap: number; onPitRoad?: boolean };
+export type DemoPosition = { id: string; pct: number; speed: number; lap: number; brake: number; onPitRoad?: boolean };
 
 // A simulated pit stop: a lap through pit road at the pit lane's speed limit, stopping in the middle of the pit lane.
 // Its laps (and the ordinary laps of a car that pits) are timed from `origin`, a place well away from pit road, so the
@@ -168,7 +167,7 @@ function along(profile: { times: Float64Array; speeds: Float32Array; lapTime: nu
   }
   let t0 = profile.times[lo];
   if (stop && lo === stop.index) {
-    if (into - t0 <= stop.seconds) return { index: lo, speed: 0 };
+    if (into - t0 <= stop.seconds) return { index: lo, speed: 0, brake: 1 };
     t0 += stop.seconds;
   }
   const t1 = lo + 1 < n ? profile.times[lo + 1] : profile.lapTime;
@@ -176,7 +175,9 @@ function along(profile: { times: Float64Array; speeds: Float32Array; lapTime: nu
   const s0 = profile.speeds[lo];
   const s1 = profile.speeds[(lo + 1) % n];
   const distanceFraction = s0 + s1 > 0 ? f * (2 * s0 + (s1 - s0) * f) / (s0 + s1) : f;
-  return { index: lo + distanceFraction, speed: s0 + (s1 - s0) * f };
+  // Braking as the deceleration over about 1.2 g
+  const brake = t1 > t0 ? Math.min(1, Math.max(0, (s0 - s1) / (t1 - t0) / 12)) : 0;
+  return { index: lo + distanceFraction, speed: s0 + (s1 - s0) * f, brake };
 }
 
 // Where every demo car is `seconds` into the demo: car j is `start` seconds of lap behind the leader at the start and
@@ -188,7 +189,7 @@ export function demoPositions(profile: SpeedProfile, cars: DemoCar[], seconds: n
     if (pits && car.pitEvery && car.pitEvery > 1) return pittingPosition(car, elapsed, pits, n);
     const lap = Math.floor(elapsed / profile.lapTime);
     const at = along(profile, elapsed - lap * profile.lapTime);
-    return { id: car.id, pct: at.index / n, speed: at.speed * car.pace, lap };
+    return { id: car.id, pct: at.index / n, speed: at.speed * car.pace, lap, brake: at.brake };
   });
 }
 
@@ -210,7 +211,7 @@ function pittingPosition(car: DemoCar, elapsed: number, pits: DemoPitStops, n: n
   const absolute = cycles * every + ordinary + pits.origin + at.index / n - 1 - phase;
   const lap = Math.floor(absolute);
   const pct = wrapPct(absolute - lap);
-  return { id: car.id, pct, speed: at.speed * car.pace, lap, onPitRoad: pitLap && withinRange(pct, pits.pit) };
+  return { id: car.id, pct, speed: at.speed * car.pace, lap, brake: at.brake, onPitRoad: pitLap && withinRange(pct, pits.pit) };
 }
 
 // The demo field: GT3 cars by iRacing car folder, so an approved 3D model is shown where there is one (the generic

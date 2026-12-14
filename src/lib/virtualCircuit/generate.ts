@@ -13,6 +13,7 @@ import { mulberry32 } from './proceduralTextures.ts';
 import { pitEdges, rangeSpan } from './pitRoad.ts';
 import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
 import { projectLandscape, type Landscape } from './landscape.ts';
+import { planRacingLine } from './racingLine.ts';
 import type {
   BarrierDef,
   BarrierKind,
@@ -77,6 +78,7 @@ export type Skipped = { id: string; reason: 'overlapsTrack' | 'outsideTerrain' |
 
 export type CircuitBuild = {
   line: TrackLine;
+  racingLine: TrackLine;
   corners: Corner[];
   meshes: {
     road: MeshData;
@@ -138,6 +140,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   });
   if (!line) return null;
   const corners = findCorners(line);
+  const { path: racingLine, offsets } = planRacingLine(line, corners);
   const index = trackIndex(line);
   const landscape = outline.landscape?.id === config.id && outline.alts?.length === outline.points.length ? projectLandscape(line, outline.landscape) : null;
   const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index, 7, landscape);
@@ -145,7 +148,10 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
 
   // The road and its painted lines
   const road = buildStrip(line, {
-    columns: sample => [-edgeOf(sample), -1.65, -1.05, -0.72, 0, 0.72, 1.05, 1.65, edgeOf(sample)],
+    columns: sample => {
+      const center = offsets[Math.round(sample.pct * offsets.length)];
+      return [-edgeOf(sample), center - 1.65, center - 1.05, center - 0.72, center, center + 0.72, center + 1.05, center + 1.65, edgeOf(sample)];
+    },
     repeatAlong: 8, repeatAcross: 8,
     color: (sample, distance, column) => {
       const wear = [0, 0.06, 0.8, 1, 0.38, 1, 0.8, 0.06, 0][column];
@@ -339,6 +345,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   const explicitCurbs = config.curbs !== 'auto';
   return {
     line,
+    racingLine,
     corners,
     meshes,
     terrain,

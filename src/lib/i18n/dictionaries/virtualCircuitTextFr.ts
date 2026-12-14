@@ -43,7 +43,7 @@ export const virtualCircuitFr: VirtualCircuitText = {
   endReplay: 'Quitter le ralenti',
   diagnostics: 'Diagnostic',
   simulatedBanner: 'DÉMO SIMULÉE — ni vraies voitures ni vraie télémétrie',
-  liveBanner: 'EN DIRECT — voitures placées seulement par leur position dans le tour (sans position latérale)',
+  liveBanner: 'EN DIRECT — progression mesurée sur le tour · trajectoire estimée',
   noLiveHere: 'Personne que vous pouvez suivre n’est sur {circuit} en ce moment. La démo simulée est affichée.',
   liveElsewhere: 'La session en direct se déroule à {track}, qui n’a pas encore de circuit virtuel 3D.',
   liveElsewhereHint: 'Choisissez Démo pour parcourir {circuit}, ou suivez la session dans Chronométrage et cartes en direct.',

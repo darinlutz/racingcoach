@@ -1,7 +1,8 @@
 // Pit road and pit lane on the 3D Virtual Circuit (docs/virtual-circuit.md, types.ts' PitRoadDef). Pure, no React or
 // three.js; tested by scripts/virtual-circuit.test.mjs.
 //
-// - Geometry: where pit road's edges are at a lap position, eased out from the track's edge over `blend` at each end.
+// - Geometry: where pit road's edges are at a lap position, starting under the track at its entry and exit points and
+//   easing out from the track's edge over `blend` at each end, so the two surfaces join.
 // - Cars: where a car on pit road sits across it. Live telemetry says only whether a car is on pit road (iRacing's
 //   OnPitRoad / CarIdxOnPitRoad) and its lap position, so the side is a rule, not a measurement: moving, the half
 //   nearest the race track; stopped in the pit lane, the far half (by the garages).
@@ -33,8 +34,22 @@ export function pitFade(line: TrackLine, pit: PitRoadDef, pct: number): number {
   return Math.max(0, Math.min(1, into / pit.blend, (total - into) / pit.blend));
 }
 
-// Pit road's near (track side) and far edges at a lap position, in meters from the track's centre line on its side
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+// Where pit road's surface is at a lap position: [near, far] in meters from the track's centre line on its side.
+// Where it leaves and rejoins the track (pit road's entry and exit points) it starts under the track itself, from
+// inside the track's edge, and widens and moves out as it eases away, so the two surfaces meet with no gap and the
+// track, drawn over it, hides where they overlap. Fully apart, it's `offset` beyond the track's edge, `width` wide
 export function pitEdges(line: TrackLine, pit: PitRoadDef, pct: number, trackWidth: number): [number, number] {
+  const edge = trackWidth / 2;
+  const e = smooth(pitFade(line, pit, pct));
+  const overlap = Math.min(pit.width / 2, edge * 0.6);
+  const near = edge + pit.offset * e - overlap * (1 - e);
+  return [near, Math.max(near + 0.5, edge + (pit.offset + pit.width) * e)];
+}
+
+// The lane cars drive in: pit road's full width, eased out from the track's edge
+function laneEdges(line: TrackLine, pit: PitRoadDef, pct: number, trackWidth: number): [number, number] {
   const near = trackWidth / 2 + pit.offset * pitFade(line, pit, pct);
   return [near, near + pit.width];
 }
@@ -46,11 +61,11 @@ export function pitCarOffset(line: TrackLine, pit: PitRoadDef, pct: number, stop
   if (!withinRange(pct, pit)) return null;
   const width = poseAt(line, pct).width;
   const fade = pitFade(line, pit, pct);
-  const [near] = pitEdges(line, pit, pct, width);
+  const [near] = laneEdges(line, pit, pct, width);
   const farHalf = stopped && withinRange(pct, pit.lane);
   const across = near + pit.width * (farHalf ? 0.75 : 0.25);
   const t = Math.min(1, fade / 0.35);
-  return sideSign(line, pit.side) * across * t * t * (3 - 2 * t);
+  return sideSign(line, pit.side) * across * smooth(t);
 }
 
 // For the cars each frame: a car's offset across pit road and the turn of its path there (radians, + left)

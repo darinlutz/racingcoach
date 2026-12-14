@@ -60,7 +60,7 @@ import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
 import { sunAt } from '../src/lib/virtualCircuit/lighting.ts';
 import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } from '../src/lib/virtualCircuit/proceduralTextures.ts';
-import { circuitById, circuitForTrackKey } from '../src/lib/virtualCircuit/registry.ts';
+import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/virtualCircuit/registry.ts';
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
@@ -504,6 +504,30 @@ test('pit road: the pit lane lies within it, painted and coned, with cars on the
   assert.ok(Math.abs(pitCarOffset(line, pit, pit.from, false)) < 1e-6);
   assert.ok(Math.abs(pitCarOffset(line, pit, pit.to, false)) < 1e-6);
 
+  // Joined to the track at its entry and exit points: its surface starts under the track, inside its edge, and is
+  // below the track's surface there, so the track is drawn over it
+  for (const pct of [pit.from, pit.to]) {
+    const width = poseAt(line, pct).width;
+    const [entryNear, entryFar] = pitEdges(line, pit, pct, width);
+    assert.ok(entryNear < width / 2 - 0.5, `pit road starts under the track at ${pct}: ${entryNear}`);
+    assert.ok(entryFar >= width / 2, `and reaches the track's edge: ${entryFar}`);
+  }
+  const positions = build.meshes.pitRoad.positions;
+  let underTrack = 0;
+  for (let k = 0; k < positions.length; k += 3) {
+    const nearest = line.samples.reduce((best, s) => {
+      const d = Math.hypot(s.position[0] - positions[k], s.position[1] - positions[k + 1]);
+      return d < best.d ? { d, s } : best;
+    }, { d: Infinity, s: null });
+    if (nearest.d < nearest.s.width / 2 - 0.2) {
+      underTrack++;
+      const { s } = nearest;
+      const offset = (positions[k] - s.position[0]) * s.left[0] + (positions[k + 1] - s.position[1]) * s.left[1];
+      assert.ok(positions[k + 2] < s.position[2] + Math.tan(s.bank) * offset - 0.03, 'below the track');
+    }
+  }
+  assert.ok(underTrack > 0, 'pit road overlaps the track where it joins it');
+
   // An older layout's single pitLane becomes pit road with a lane inside it
   const legacy = { ...ROAD_ATLANTA, pitLane: { from: 0.94, to: 0.06, side: 'inside', offset: 9, width: 12, blend: 140, provenance: 'provisional' } };
   delete legacy.pitRoad;
@@ -650,6 +674,11 @@ test('configuration: Road Atlanta is valid, and bad configurations are refused w
   assert.deepEqual(validateConfig(ROAD_ATLANTA), []);
   assert.equal(circuitById('road-atlanta-full'), ROAD_ATLANTA);
   assert.equal(circuitForTrackKey('roadatlanta full'), ROAD_ATLANTA);
+  // Every registered layout is valid, with its own id and track keys (Watkins Glen Boot, Lime Rock Grand Prix)
+  for (const circuit of VIRTUAL_CIRCUITS) assert.deepEqual(validateConfig(circuit), [], circuit.id);
+  assert.equal(new Set(VIRTUAL_CIRCUITS.map((c) => c.id)).size, VIRTUAL_CIRCUITS.length);
+  assert.equal(circuitForTrackKey('watkinsglen 2021 fullcourse')?.id, 'watkins-glen-boot');
+  assert.equal(circuitForTrackKey('limerock 2019 gp')?.id, 'lime-rock-gp');
   // Only the exact layout: the short course is another circuit
   assert.equal(circuitForTrackKey('roadatlanta short'), null);
   assert.equal(circuitForTrackKey(null), null);

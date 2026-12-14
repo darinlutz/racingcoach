@@ -19,10 +19,17 @@ import { racePaint } from './racePaint';
 // viewer) painted in its driver's color, or the generic GT3-class car, labelled as such in the diagnostics. Where each
 // car is comes from `positions`, a Map the scene's motion step fills every frame (live or simulated), read here in
 // useFrame: nothing re-renders React per frame. A car sits on the track line at its lap position, pointing along it
-// and pitched with the road.
+// and pitched with the road; live telemetry has no lateral position, steering or roll, so none is drawn. The one
+// exception is pit road: a car iRacing says is on it is drawn on pit road, on the half nearest the track while moving
+// and on the far half when stopped in the pit lane (pitRoad.ts), eased across rather than jumping.
 
 export type SceneCar = { id: string; number?: string | null; label: string; color: string; carKey: string | null; carName: string | null; dim?: boolean };
-export type CarPosition = import('@/lib/virtualCircuit/visionDirector').RaceContext & { pct: number; speed: number };
+// onPitRoad: iRacing says the car is on pit road (drawn on it, not the track); stopped: not moving (in the pit lane,
+// drawn on its far half, by the garages)
+export type CarPosition = import('@/lib/virtualCircuit/visionDirector').RaceContext & { pct: number; speed: number; onPitRoad?: boolean; stopped?: boolean };
+// Where a car on pit road sits across it (pitRoad.ts' pitPlacer), and the land's height for one off the road
+// Offsets are from the track's centre line (`centre`), not the racing line the cars otherwise follow
+export type PitPlace = { place: (pct: number, stopped: boolean) => { offset: number; yaw: number } | null; centre: (pct: number) => LinePose; heightAt: (x: number, y: number) => number };
 export type ModelStatus = 'loading' | 'model' | 'generic';
 type LabelSpace = React.RefObject<{ horizontal: number; vertical: number; width: number; height: number }[]>;
 
@@ -31,6 +38,7 @@ export function VirtualCars({
   cars,
   positionsRef,
   poser,
+  pit,
   labels,
   shadows,
   selectedId,
@@ -41,6 +49,7 @@ export function VirtualCars({
   cars: SceneCar[];
   positionsRef: React.RefObject<Map<string, CarPosition>>;
   poser: (pct: number) => LinePose;
+  pit: PitPlace | null;
   labels: boolean;
   shadows: boolean;
   selectedId: string | null;
@@ -74,6 +83,7 @@ export function VirtualCars({
           car={car}
           positionsRef={positionsRef}
           poser={poser}
+          pit={pit}
           label={labels}
           shadows={shadows}
           selected={car.id === selectedId}
@@ -93,11 +103,13 @@ function VirtualCar({
   car,
   positionsRef,
   poser,
+  pit,
   label,
   shadows,
   selected,
   onModelStatus,
 }: {
+  pit: PitPlace | null;
   kit: Kit;
   line: TrackLine;
   dusk: boolean;
@@ -122,21 +134,48 @@ function VirtualCar({
   const status: ModelStatus = model.status === 'loading' ? 'loading' : ready ? 'model' : 'generic';
   useEffect(() => onModelStatus(car.id, status), [car.id, status, onModelStatus]);
 
+  // On pit road: how far across from the racing line (0) to pit road (1), meters left of the track's centre line and
+  // the turn off its heading, all eased so the car glides across
+  const lateral = useRef({ weight: 0, offset: 0, yaw: 0 });
   useFrame(({ camera }, delta) => {
     const g = group.current;
     if (!g) return;
     const at = positionsRef.current?.get(car.id);
     if (!at) {
       g.visible = false;
+      lateral.current = { weight: 0, offset: 0, yaw: 0 };
       last.current.distance = NaN;
       gear.current.travel = 0;
       return;
     }
     const pose = poser(at.pct);
+    const target = at.onPitRoad && pit ? pit.place(at.pct, !!at.stopped) : null;
+    const ease = 1 - Math.exp(-4 * Math.min(delta, 0.1));
+    const side = lateral.current;
+    side.weight += ((target ? 1 : 0) - side.weight) * ease;
+    side.offset += ((target?.offset ?? 0) - side.offset) * ease;
+    side.yaw += ((target?.yaw ?? 0) - side.yaw) * ease;
     g.visible = true;
-    g.position.set(pose.position[0], pose.position[1], pose.position[2]);
-    // +x forward, +y left, z up (the canonical car frame): turned to the heading, nose up the slope
-    euler.set(pose.bank, -pose.pitch, pose.heading, 'ZYX');
+    if (!pit || side.weight < 0.001) {
+      g.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      // +x forward, +y left, z up (the canonical car frame): turned to the heading, nose up the slope
+      euler.set(pose.bank, -pose.pitch, pose.heading, 'ZYX');
+    } else {
+      const centre = pit.centre(at.pct);
+      const w = side.weight;
+      const px = centre.position[0] + centre.left[0] * side.offset;
+      const py = centre.position[1] + centre.left[1] * side.offset;
+      // Off the road's edge (on pit road): on pit road's own surface, level across
+      const off = Math.abs(side.offset) > centre.width / 2;
+      const pz = off ? Math.max(pit.heightAt(px, py) + 0.03, centre.position[2] - 0.02) : centre.position[2] + Math.tan(centre.bank) * side.offset;
+      g.position.set(
+        pose.position[0] + (px - pose.position[0]) * w,
+        pose.position[1] + (py - pose.position[1]) * w,
+        pose.position[2] + (pz - pose.position[2]) * w,
+      );
+      const turn = Math.atan2(Math.sin(centre.heading + side.yaw - pose.heading), Math.cos(centre.heading + side.yaw - pose.heading));
+      euler.set((off ? 0 : centre.bank) * w + pose.bank * (1 - w), -pose.pitch, pose.heading + turn * w, 'ZYX');
+    }
     g.rotation.copy(euler);
     const state = gear.current;
     const distance = distanceAt(line, at.pct);

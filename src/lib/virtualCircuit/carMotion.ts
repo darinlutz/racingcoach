@@ -10,6 +10,8 @@
 // Everything from it is labelled simulated.
 
 import type { TrackLine } from './centerline.ts';
+import { rangeSpan, withinRange, wrapPct } from './pitRoad.ts';
+import type { PitRoadDef } from './types.ts';
 
 export type LiveCarInput = import('./visionDirector.ts').RaceContext & {
   id: string;
@@ -18,6 +20,8 @@ export type LiveCarInput = import('./visionDirector.ts').RaceContext & {
   rate?: number | null; // laps per second
   sampledAt: number; // ms, the same clock as `now`
   moving: boolean;
+  // iRacing's OnPitRoad (CarIdxOnPitRoad for the field): drawn on pit road rather than the track
+  onPitRoad?: boolean;
 };
 
 const MAX_PREDICT_S = 2;
@@ -74,7 +78,7 @@ export const DEMO_CAR = { topSpeed: 74, lateralG: 2.0, brakingG: 1.8, accelerati
 
 // A car's speed round the line: limited by grip in corners, then braking into them (backwards pass) and accelerating
 // out of them (forwards pass), twice round so the start/finish line joins up
-export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
+export function speedProfile(line: TrackLine, car = DEMO_CAR, limit?: (index: number) => number): SpeedProfile {
   const n = line.samples.length;
   const distances = line.samples.map((sample, index) => (line.samples[index + 1]?.s ?? line.length) - sample.s);
   const speeds = new Float32Array(n);
@@ -82,7 +86,7 @@ export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
     // Curvature over a little more than the line's own, so one noisy sample doesn't stop the car
     let c = 0;
     for (let j = -2; j <= 2; j++) c = Math.max(c, Math.abs(line.samples[(k + j + n) % n].curvature));
-    speeds[k] = Math.min(car.topSpeed, c > 1e-6 ? Math.sqrt((car.lateralG * G) / c) : car.topSpeed);
+    speeds[k] = Math.min(car.topSpeed, c > 1e-6 ? Math.sqrt((car.lateralG * G) / c) : car.topSpeed, limit?.(k) ?? Infinity);
   }
   for (let pass = 0; pass < 2; pass++) {
     for (let k = 2 * n - 1; k >= 0; k--) {
@@ -104,34 +108,110 @@ export function speedProfile(line: TrackLine, car = DEMO_CAR): SpeedProfile {
   return { speeds, times, lapTime };
 }
 
-export type DemoCar = { id: string; number: number; name: string; color: string; carKey: string | null; carName: string; pace: number; start: number };
-export type DemoPosition = { id: string; pct: number; speed: number; lap: number; brake: number };
+export type DemoCar = {
+  id: string; number: number; name: string; color: string; carKey: string | null; carName: string; pace: number; start: number;
+  // Into the pits every this many laps (the pit lap counted), first after `pitPhase` laps; never when unset
+  pitEvery?: number;
+  pitPhase?: number;
+};
+export type DemoPosition = { id: string; pct: number; speed: number; lap: number; brake: number; onPitRoad?: boolean };
+
+// A simulated pit stop: a lap through pit road at the pit lane's speed limit, stopping in the middle of the pit lane.
+// Its laps (and the ordinary laps of a car that pits) are timed from `origin`, a place well away from pit road, so the
+// two kinds of lap join where both go at the same speed
+export type DemoPitStops = { pit: PitRoadDef; origin: number; originTime: number; lap: Timeline; pitLap: Timeline };
+type Timeline = { speeds: Float32Array; times: Float64Array; lapTime: number; stopIndex: number; stopSeconds: number };
+
+export const PIT_LIMIT = 22.2; // m/s, 80 km/h
+const PIT_ROAD_LIMIT = 30; // m/s, entering and leaving
+const STOP_SECONDS = 22;
+
+export function demoPitStops(line: TrackLine, pit: PitRoadDef, profile: SpeedProfile, car = DEMO_CAR): DemoPitStops {
+  const n = line.samples.length;
+  const origin = Math.floor(wrapPct(pit.from + rangeSpan(pit) / 2 + 0.5) * n) % n;
+  const laneMiddle = wrapPct(pit.lane.from + rangeSpan(pit.lane) / 2);
+  const stop = Math.floor(laneMiddle * n) % n;
+  const limited = speedProfile(line, car, (k) => {
+    const pct = k / n;
+    if (k === stop) return 0;
+    return withinRange(pct, pit.lane) ? PIT_LIMIT : withinRange(pct, pit) ? PIT_ROAD_LIMIT : Infinity;
+  });
+  const meters = line.length / n;
+  return {
+    pit, origin: origin / n, originTime: profile.times[origin],
+    lap: timeline(profile.speeds, origin, -1, 0, meters),
+    pitLap: timeline(limited.speeds, origin, (stop - origin + n) % n, STOP_SECONDS, meters),
+  };
+}
+
+// A lap's speeds and times from `origin` round to it again (samples evenly spaced, `meters` apart), with the stop
+function timeline(speeds: Float32Array, origin: number, stopIndex: number, stopSeconds: number, meters: number): Timeline {
+  const n = speeds.length;
+  const rotated = new Float32Array(n);
+  for (let k = 0; k < n; k++) rotated[k] = speeds[(origin + k) % n];
+  const times = new Float64Array(n);
+  const step = (a: number, b: number) => (2 * meters) / Math.max(0.5, a + b);
+  for (let k = 1; k < n; k++) times[k] = times[k - 1] + step(rotated[k - 1], rotated[k]) + (k - 1 === stopIndex ? stopSeconds : 0);
+  return { speeds: rotated, times, lapTime: times[n - 1] + step(rotated[n - 1], rotated[0]), stopIndex, stopSeconds };
+}
+
+// Where along a lap (samples, fraction of a sample) a car is `into` seconds after starting it, and its speed
+function along(profile: { times: Float64Array; speeds: Float32Array; lapTime: number }, into: number, stop?: { index: number; seconds: number }) {
+  const n = profile.times.length;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (profile.times[mid] <= into) lo = mid;
+    else hi = mid - 1;
+  }
+  let t0 = profile.times[lo];
+  if (stop && lo === stop.index) {
+    if (into - t0 <= stop.seconds) return { index: lo, speed: 0, brake: 1 };
+    t0 += stop.seconds;
+  }
+  const t1 = lo + 1 < n ? profile.times[lo + 1] : profile.lapTime;
+  const f = t1 > t0 ? Math.min(1, (into - t0) / (t1 - t0)) : 0;
+  const s0 = profile.speeds[lo];
+  const s1 = profile.speeds[(lo + 1) % n];
+  const distanceFraction = s0 + s1 > 0 ? f * (2 * s0 + (s1 - s0) * f) / (s0 + s1) : f;
+  // Braking as the deceleration over about 1.2 g
+  const brake = t1 > t0 ? Math.min(1, Math.max(0, (s0 - s1) / (t1 - t0) / 12)) : 0;
+  return { index: lo + distanceFraction, speed: s0 + (s1 - s0) * f, brake };
+}
 
 // Where every demo car is `seconds` into the demo: car j is `start` seconds of lap behind the leader at the start and
-// laps at `pace` (1 the profile's lap time, 0.99 1% slower)
-export function demoPositions(profile: SpeedProfile, cars: DemoCar[], seconds: number): DemoPosition[] {
+// laps at `pace` (1 the profile's lap time, 0.99 1% slower); a car with `pitEvery` stops in the pit lane every so many laps
+export function demoPositions(profile: SpeedProfile, cars: DemoCar[], seconds: number, pits?: DemoPitStops | null): DemoPosition[] {
   const n = profile.times.length;
   return cars.map((car) => {
     const elapsed = Math.max(0, seconds * car.pace - car.start + profile.lapTime);
+    if (pits && car.pitEvery && car.pitEvery > 1) return pittingPosition(car, elapsed, pits, n);
     const lap = Math.floor(elapsed / profile.lapTime);
-    const into = elapsed - lap * profile.lapTime;
-    // The sample whose time is just before `into`
-    let lo = 0;
-    let hi = n - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (profile.times[mid] <= into) lo = mid;
-      else hi = mid - 1;
-    }
-    const t0 = profile.times[lo];
-    const t1 = lo + 1 < n ? profile.times[lo + 1] : profile.lapTime;
-    const f = t1 > t0 ? Math.min(1, (into - t0) / (t1 - t0)) : 0;
-    const s0 = profile.speeds[lo];
-    const s1 = profile.speeds[(lo + 1) % n];
-    const distanceFraction = f * (2 * s0 + (s1 - s0) * f) / (s0 + s1);
-    const brake = Math.min(1, Math.max(0, (s0 - s1) / (t1 - t0) / 12));
-    return { id: car.id, pct: (lo + distanceFraction) / n, speed: (s0 + (s1 - s0) * f) * car.pace, lap, brake };
+    const at = along(profile, elapsed - lap * profile.lapTime);
+    return { id: car.id, pct: at.index / n, speed: at.speed * car.pace, lap, brake: at.brake };
   });
+}
+
+function pittingPosition(car: DemoCar, elapsed: number, pits: DemoPitStops, n: number): DemoPosition {
+  const every = car.pitEvery!;
+  const phase = (car.pitPhase ?? 0) % every;
+  const cycle = (every - 1) * pits.lap.lapTime + pits.pitLap.lapTime;
+  // Seconds since the car last passed the origin (a lap is added so it's never negative, taken off below), its laps
+  // counted from there; the pit lap is the last of each cycle, `phase` laps later for this car
+  const fromOrigin = elapsed + pits.lap.lapTime - pits.originTime + phase * pits.lap.lapTime;
+  const cycles = Math.floor(fromOrigin / cycle);
+  let into = fromOrigin - cycles * cycle;
+  const ordinary = Math.min(every - 1, Math.floor(into / pits.lap.lapTime));
+  into -= ordinary * pits.lap.lapTime;
+  const pitLap = ordinary === every - 1;
+  const timing = pitLap ? pits.pitLap : pits.lap;
+  const at = along(timing, into, pitLap ? { index: timing.stopIndex, seconds: timing.stopSeconds } : undefined);
+  // Laps counted from the start/finish line, like every other car
+  const absolute = cycles * every + ordinary + pits.origin + at.index / n - 1 - phase;
+  const lap = Math.floor(absolute);
+  const pct = wrapPct(absolute - lap);
+  return { id: car.id, pct, speed: at.speed * car.pace, lap, brake: at.brake, onPitRoad: pitLap && withinRange(pct, pits.pit) };
 }
 
 // The demo field: GT3 cars by iRacing car folder, so an approved 3D model is shown where there is one (the generic
@@ -167,5 +247,7 @@ export function demoField(count = 12, seed = 3): DemoCar[] {
     // Within about half a percent of each other, so the field stays together and passes now and then
     pace: 0.995 + rand() * 0.006,
     start: j * (1.4 + rand() * 0.9),
+    // A third of the field stops in the pits every 4 laps, at different times
+    ...(j % 3 === 1 ? { pitEvery: 4, pitPhase: j % 4 } : {}),
   }));
 }

@@ -1,4 +1,5 @@
 import { query, transaction } from '@/lib/db';
+import { withPitRoad } from './pitRoad';
 import type { VirtualCircuitConfig } from './types';
 
 let ready: Promise<unknown> | undefined;
@@ -17,7 +18,8 @@ export async function readVersion(circuit: string, published = false, revision?:
   const [row] = await query<{ config: VirtualCircuitConfig }>(`SELECT config FROM racingcoach."VirtualCircuitVersions"
     WHERE circuit = $1 AND (NOT $2 OR status = 'published') AND ($3::integer IS NULL OR revision = $3)
     ORDER BY revision DESC LIMIT 1`, [circuit, published, revision ?? null]);
-  return row?.config ?? null;
+  // Layouts saved before pit road and pit lane were told apart have a single pitLane
+  return row?.config ? withPitRoad(row.config) : null;
 }
 
 export async function studioHistory(circuit: string) {

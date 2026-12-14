@@ -28,7 +28,8 @@ export const ROAD_ATLANTA: VirtualCircuitConfig = {
     { from: 0.955, to: 0.05, side: 'outside', kind: 'concrete', offset: 7, height: 1.1, provenance: 'provisional' },
     { from: 0.955, to: 0.05, side: 'outside', kind: 'fence', offset: 7.4, height: 4.5, provenance: 'provisional' },
   ],
-  pitLane: { from: 0.94, to: 0.06, side: 'inside', offset: 9, width: 12, blend: 140, provenance: 'provisional' },
+  // Pit road from where it leaves the track to where it rejoins it; the pit lane (speed limit) inside it
+  pitRoad: { from: 0.94, to: 0.06, side: 'inside', offset: 9, width: 12, blend: 140, lane: { from: 0.955, to: 0.045 }, provenance: 'provisional' },
   terrain: { margin: 600, mode: 'decorated', undulation: 5, provenance: 'decorative' },
   // North Georgia: mixed pine and hardwood woods round much of the circuit
   vegetation: { density: 120, clearance: 30, cover: 0.55, seed: 1996, provenance: 'decorative' },
@@ -71,7 +72,7 @@ export const ROAD_ATLANTA: VirtualCircuitConfig = {
     },
     { what: 'Track width', source: 'FIA minimum (12 m); iRacing gives no track edges', provenance: 'provisional' },
     { what: 'Curbs, runoff and barriers', source: 'Proposed from the line’s corners (autoLayout.ts)', provenance: 'provisional' },
-    { what: 'Pit lane, buildings, grandstands, bridge', source: 'Approximate placement from public knowledge of the venue', provenance: 'provisional' },
+    { what: 'Pit road, pit lane, buildings, grandstands, bridge', source: 'Approximate placement from public knowledge of the venue', provenance: 'provisional' },
     { what: 'Land away from the road', source: 'Carried out from the road’s altitudes, with decorative undulation', provenance: 'decorative' },
     { what: 'Trees', source: 'Seeded scatter', provenance: 'decorative' },
     { what: 'Surface textures', source: 'Generated in the browser from seeded noise (proceduralTextures.ts); original, no licence', provenance: 'decorative' },

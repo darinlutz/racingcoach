@@ -4,8 +4,9 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
 import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/virtualCircuit/generate';
-import { poseAt } from '@/lib/virtualCircuit/centerline';
-import type { EnvironmentAssetId, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
+import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
+import { laneWithinRoad, pitEdges, rulesPitRoad, withinRange } from '@/lib/virtualCircuit/pitRoad';
+import type { EnvironmentAssetId, PitRoadDef, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { createLiveCarsStore } from './liveCarsStore';
 import Link from 'next/link';
 
@@ -13,7 +14,8 @@ const Preview = dynamic(() => import('./VirtualCircuitTab'), { ssr: false });
 const api = '/api/admin/track-studio';
 type Proposal = {
   config: VirtualCircuitConfig; corners: number; elevation: boolean; curbs: number; runoff: number; barriers: number;
-  plan: { featureCorners: number[]; angle: string; asset: string };
+  plan: { featureCorners: number[]; angle: string; asset: string; pitSource: 'local' | 'rules' | null };
+  pitRoad: PitRoadDef | null;
 };
 type Snapshot = { config: VirtualCircuitConfig; expected: number; history: { revision: number; status: string; created_at: string }[] };
 const button = 'rounded-md border border-border bg-secondary px-3 py-2 font-semibold hover:text-primary disabled:opacity-40';
@@ -66,10 +68,11 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pct, setPct] = useState(0);
   const [asset, setAsset] = useState<EnvironmentAssetId>('grandstand');
-  const [tool, setTool] = useState<'Venue' | 'Road' | 'Sections' | 'Landscape'>('Venue');
+  const [tool, setTool] = useState<'Venue' | 'Road' | 'Pit road' | 'Sections' | 'Landscape'>('Venue');
+  const [redrawPit, setRedrawPit] = useState(!base.pitRoad);
   const dirty = saved && config !== saved.config;
   const object = config.objects[selected];
-  const pit = config.pitLane;
+  const pit = config.pitRoad;
   const build = useMemo(() => outline ? buildCircuit(config, outline, 'medium') : null, [config, outline]);
   const bounds = build?.line.bounds;
   const cursor = build && poseAt(build.line, pct);
@@ -127,7 +130,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
     setProposal(null);
     setMessage(mode === 'local' ? 'Requesting a local AI proposal…' : 'Generating a geometry-only proposal…');
     try {
-      const response = await fetch(`${api}/propose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: base.id, config, mode }) });
+      const response = await fetch(`${api}/propose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: base.id, config, mode, pit: redrawPit }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? 'Proposal failed');
       setProposal(result);
@@ -159,11 +162,13 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
       <div className="flex flex-wrap gap-2">
         <button className={button} disabled={busy || !build} onClick={() => propose('local')}>Generate with local AI</button>
         <button className={button} disabled={busy || !build} onClick={() => propose('rules')}>Use geometry rules</button>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={redrawPit || !pit} disabled={!pit} onChange={event => setRedrawPit(event.target.checked)} /> Draw pit road and pit lane</label>
       </div>
       {proposal && <div className="space-y-2 border-t border-border pt-3">
         <strong>{proposal.config.builderSource === 'local' ? 'Local AI' : 'Geometry rules'} · provisional layout</strong>
         <p>{proposal.corners} detected corners · {proposal.elevation ? 'Recorded elevation' : 'No recorded elevation'} · {proposal.curbs} curbs · {proposal.runoff} runoff sections · {proposal.barriers} barriers</p>
         <p>{proposal.config.cameras.length} trackside cameras total. Featured corners: {proposal.plan.featureCorners.join(', ')}. Angle: {proposal.plan.angle}. Scenery: {proposal.plan.asset}.</p>
+        {proposal.plan.pitSource && proposal.pitRoad && <p>Pit road ({proposal.plan.pitSource === 'local' ? 'drawn by the local AI' : 'geometry rules'}, {proposal.pitRoad.side}): {pctText(proposal.pitRoad.from)} to {pctText(proposal.pitRoad.to)} · pit lane {pctText(proposal.pitRoad.lane.from)} (yellow cone) to {pctText(proposal.pitRoad.lane.to)} (green cone)</p>}
         <div className="flex gap-2"><button className={button} onClick={() => { update(proposal.config); select(0); setTool('Landscape'); }}>Apply to draft</button>
           <button className={button} onClick={() => { setProposal(null); setMessage('Proposal discarded'); }}>Discard</button></div>
       </div>}
@@ -203,13 +208,14 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
               <circle cx={placed.position[0]} cy={-placed.position[1]} r="12" />
             </g>;
           })}
+          {build.pit && <PitPlan build={build} pit={build.pit} />}
           <circle cx={cursor.position[0]} cy={-cursor.position[1]} r="14" fill="#f59e0b" stroke="currentColor" strokeWidth="3" />
         </svg>}
         <div className="flex items-end gap-4">{lap(pct, setPct, 'Cursor · lap %')}<span>{cursor && `${cursor.position[2].toFixed(1)} m elevation · ${cursor.width.toFixed(1)} m wide`}</span></div>
         {build?.skipped.filter(item => item.reason === 'overlapsTrack' || item.reason === 'outsideTerrain').map(item => <p key={item.id}>{item.id}: {item.reason}</p>)}
       </div>
       <div className={`${panel} max-h-[52rem] overflow-auto`}>
-        <Choice label="Editing" value={tool} options={['Venue','Road','Sections','Landscape'] as const} change={setTool} />
+        <Choice label="Editing" value={tool} options={['Venue','Road','Pit road','Sections','Landscape'] as const} change={setTool} />
         {tool === 'Venue' && <>
           <Choice label="Asset library" value={asset} options={Object.keys(ASSET_SIZES) as EnvironmentAssetId[]} change={setAsset} />
           <button className={button} onClick={() => {
@@ -231,6 +237,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
           </div>}
         </>}
         {tool === 'Road' && <RoadEditor config={config} update={update} pct={pct} />}
+        {tool === 'Pit road' && <PitEditor config={config} update={update} pct={pct} build={build} />}
         {tool === 'Sections' && <>
           <p>Additional sections supplement automatic layout. End before start wraps through the finish line.</p>
           <div className="flex flex-wrap gap-2">
@@ -252,11 +259,6 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
                     <NumberField label="Height (m)" step={0.01} value={item.height ?? 0.05} min={0} max={0.25} change={height => change({ height })} /></>}
             </div>;
           }))}
-          {pit && <div className="grid grid-cols-2 gap-2"><strong className="col-span-2">Pit lane</strong>
-            {lap(pit.from, from => update({ pitLane: { ...pit, from } }), 'Entry %')}{lap(pit.to, to => update({ pitLane: { ...pit, to } }), 'Exit %')}
-            <NumberField label="Width (m)" value={pit.width} min={4} max={30} change={width => update({ pitLane: { ...pit, width } })} />
-            <NumberField label="Offset (m)" value={pit.offset} min={2} max={100} change={offset => update({ pitLane: { ...pit, offset } })} />
-          </div>}
         </>}
         {tool === 'Landscape' && <>
           <NumberField label="Terrain undulation (m)" value={config.terrain.undulation} min={0} max={25} change={undulation => update({ terrain: { ...config.terrain, undulation } })} />
@@ -278,6 +280,64 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
       </div>
     </fieldset>}
   </div>;
+}
+
+const pctText = (value: number) => `${(value * 100).toFixed(2)}%`;
+const lapField = (label: string, value: number, change: (value: number) => void) =>
+  <NumberField label={label} value={Number((value * 100).toFixed(3))} min={0} max={100} step={0.1} change={next => change(next / 100)} />;
+
+// Pit road (where it leaves and rejoins the track) and the pit lane inside it (from the yellow cone to the green one)
+function PitEditor({ config, update, pct, build }: {
+  config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void; pct: number; build: ReturnType<typeof buildCircuit>;
+}) {
+  const pit = config.pitRoad;
+  if (!pit) return <>
+    <p>This layout has no pit road yet. Add one round the start/finish straight from the line&apos;s corners, or use the AI Track Builder above.</p>
+    <button className={button} disabled={!build} onClick={() => build && update({ pitRoad: rulesPitRoad(build.line, build.corners, config.startFinish.pct) })}>Add pit road</button>
+  </>;
+  const change = (patch: Partial<PitRoadDef>) => update({ pitRoad: { ...pit, ...patch } });
+  const lane = (patch: Partial<PitRoadDef['lane']>) => change({ lane: { ...pit.lane, ...patch } });
+  const atCursor = (label: string, set: () => void) => <button className="self-end text-left underline" onClick={set}>{label} = cursor</button>;
+  const ok = laneWithinRoad(pit);
+  return <>
+    <p>Pit road runs from where it leaves the track to where it rejoins it. The pit lane lies within it, from the yellow cone and line to the green cone and line, with a yellow dotted line down its middle. Moving cars use the half nearest the track; cars stopped in the pit lane sit on the far half. Ranges wrap through the start/finish line when the end is before the start.</p>
+    <div className="grid grid-cols-2 gap-2">
+      <strong className="col-span-2">Pit road</strong>
+      {lapField('Entry · leaves track %', pit.from, from => change({ from }))}{atCursor('Entry', () => change({ from: pct }))}
+      {lapField('Exit · rejoins track %', pit.to, to => change({ to }))}{atCursor('Exit', () => change({ to: pct }))}
+      <strong className="col-span-2 border-t border-border pt-2">Pit lane</strong>
+      {lapField('Start · yellow cone %', pit.lane.from, from => lane({ from }))}{atCursor('Start', () => lane({ from: pct }))}
+      {lapField('End · green cone %', pit.lane.to, to => lane({ to }))}{atCursor('End', () => lane({ to: pct }))}
+      <strong className="col-span-2 border-t border-border pt-2">Shape</strong>
+      <Choice label="Side of the track" value={pit.side} options={sides} change={side => change({ side })} />
+      <NumberField label="Width (m)" value={pit.width} min={4} max={30} change={width => change({ width })} />
+      <NumberField label="Gap from track (m)" value={pit.offset} min={2} max={100} change={offset => change({ offset })} />
+      <NumberField label="Blend at each end (m)" step={1} value={pit.blend} min={10} max={500} change={blend => change({ blend })} />
+    </div>
+    {!ok && <p className="text-red-400">The pit lane must start after pit road&apos;s entry and end before its exit.</p>}
+    {!withinRange(config.startFinish.pct, pit) && <p className="text-amber-500">Pit road doesn&apos;t include the start/finish line.</p>}
+  </>;
+}
+
+// Pit road on the plan view: its surface, the pit lane's dotted middle and the two cones
+function PitPlan({ build, pit }: { build: NonNullable<ReturnType<typeof buildCircuit>>; pit: PitRoadDef }) {
+  const { line } = build;
+  const resolved = sideSign(line, pit.side);
+  const at = (sample: (typeof line.samples)[number], offset: number) =>
+    `${sample.position[0] + sample.left[0] * resolved * offset},${-sample.position[1] - sample.left[1] * resolved * offset}`;
+  const road = line.samples.filter(sample => withinRange(sample.pct, pit));
+  const laneSamples = road.filter(sample => withinRange(sample.pct, pit.lane));
+  const order = (list: typeof road) => [...list].sort((a, b) => ((a.pct - pit.from + 1) % 1) - ((b.pct - pit.from + 1) % 1));
+  const sorted = order(road);
+  const edges = sorted.map(sample => pitEdges(line, pit, sample.pct, sample.width));
+  const outline = [...sorted.map((sample, k) => at(sample, edges[k][0])), ...sorted.map((sample, k) => at(sample, edges[k][1])).reverse()].join(' ');
+  const middle = order(laneSamples).map(sample => at(sample, pitEdges(line, pit, sample.pct, sample.width)[0] + pit.width / 2)).join(' ');
+  return <g pointerEvents="none">
+    <polygon points={outline} fill="#64748b" fillOpacity="0.85" />
+    <polyline points={middle} fill="none" stroke="#facc15" strokeWidth="3" strokeDasharray="12 12" />
+    {build.pitCones.map(cone => <circle key={cone.kind} cx={cone.position[0]} cy={-cone.position[1]} r="9" fill={cone.kind === 'laneStart' ? '#facc15' : '#16a34a'} stroke="#0f172a" strokeWidth="2">
+      <title>{cone.kind === 'laneStart' ? 'Pit lane start' : 'Pit lane end'}</title></circle>)}
+  </g>;
 }
 
 function RoadEditor({ config, update, pct }: { config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void; pct: number }) {

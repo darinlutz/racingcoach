@@ -102,7 +102,7 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
 | Road line and altitudes | Track Data outline of iRacing `roadatlanta full` (500 points from laps with track positions) | Measured |
 | Road width (12 m) | FIA minimum; iRacing gives no edges | Provisional |
 | Curbs, runoff, barriers, marshal posts | Proposed from the line's curvature | Provisional |
-| Pit lane, pit building, grandstands, bridge, gantry | Placed approximately from public knowledge of the venue | Provisional |
+| Pit road, pit lane, pit building, grandstands, bridge, gantry | Placed approximately from public knowledge of the venue | Provisional |
 | Terrain beyond the road | USGS 3DEP blended near road, procedural fallback | Approximate |
 | Trees, billboards, tents | Procedural | Decorative |
 | Sun position | Time of day, not date or location | Decorative |
@@ -169,3 +169,25 @@ downloaded for this increment. Record layer, source, date, licensing and applica
 circumference, pct↔distance, elevation interpolation, car pose, mesh folds/normals/width, terrain under the road,
 corner detection, live stepping, demo determinism, cameras, daylight, textures, config validation and invalid data,
 and a build at every quality.
+
+## Pit road and pit lane
+
+A layout's `pitRoad` (`types.ts`' `PitRoadDef`, helpers in `pitRoad.ts`) is everything off the racing surface from where
+it leaves the track (`from`) to where it rejoins it (`to`), blending out from and back to the track's edge over `blend`
+meters. The pit lane (`lane`) lies within it: from a yellow line and yellow cone (`lane.from`) to a green line and green
+cone (`lane.to`), with a yellow dotted line down its middle. All four are shares of the lap and wrap through the
+start/finish line. Validation refuses a lane that isn't inside pit road (`pitLaneOutsidePitRoad`). Layouts saved
+before this had a single `pitLane`; `withPitRoad` turns it into pit road on read, with its lane inset by up to 1% of a
+lap at each end.
+
+Cars: live telemetry gives only `onPitRoad` (iRacing's OnPitRoad, CarIdxOnPitRoad for the field) and the lap position,
+so placement across pit road is a rule, never a measurement: a moving car drives the half nearest the race track; a car
+stopped in the pit lane (under about 2 mph) sits on the far half, by the garages. Cars ease across from the racing line
+where pit road leaves and rejoins the track. The simulated demo sends a third of its field through the pits every four
+laps (80 km/h in the pit lane, a 22 s stop in its middle).
+
+Track Studio's Pit road editor sets all four points (typed, or from the lap cursor), the side, width, gap from the
+track and blend, and draws them on the plan view. The AI Track Builder draws pit road when asked (Draw pit road and pit
+lane) or when the layout has none: the local model suggests the side and four lap percentages, which are checked
+(round the start/finish line, 3% to 24% of the lap, the lane inside pit road); otherwise geometry rules place it on the
+inside of the start/finish straight, between the corners either side.

@@ -6,7 +6,7 @@
 
 import type { LinePose, TrackLine, Vec3 } from './centerline.ts';
 import { poseAt, sideSign } from './centerline.ts';
-import type { PitLaneDef } from './types.ts';
+import type { PitRoadDef } from './types.ts';
 import type { Corner } from './autoLayout.ts';
 import { cameraBasis, resolveCameras, resolvedCamera, type CameraSet } from '../broadcastCameras/cameraRules.ts';
 import type { OutlineGeometry } from '../liveMap3d.ts';
@@ -84,8 +84,9 @@ export function battleShot(pose: LinePose, rival: LinePose | null): CameraShot {
   return { eye, target, fov: 52 };
 }
 
-export function pitShot(line: TrackLine, pit: PitLaneDef): CameraShot {
-  const mid = (pit.from + ((pit.to - pit.from + 1) % 1) / 2) % 1;
+// Down the pit lane, from behind its middle
+export function pitShot(line: TrackLine, pit: PitRoadDef): CameraShot {
+  const mid = (pit.lane.from + ((pit.lane.to - pit.lane.from + 1) % 1) / 2) % 1;
   const pose = poseAt(line, mid);
   const lateral = scale(left3(pose), sideSign(line, pit.side));
   const target = add(pose.position, scale(lateral, pose.width / 2 + pit.offset + pit.width / 2));

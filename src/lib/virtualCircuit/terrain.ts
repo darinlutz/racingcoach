@@ -185,7 +185,7 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
       const beyond = Math.max(0, near.distance - edge);
       roadDistance[i] = beyond;
       let lowest = sample.position[2] + Math.tan(sample.bank) * Math.max(-edge, Math.min(edge, near.offset));
-      if (beyond < SHOULDER + cell) {
+      if (beyond < SHOULDER + cell * (landscape ? 2 : 1)) {
         const n = line.samples.length;
         for (let k = -reach; k <= reach; k++) {
           const nearby = line.samples[(near.index + k + n) % n];
@@ -194,7 +194,9 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
         }
       }
       const roadLevel = lowest - UNDER_ROAD;
-      const t = smoothstep(SHOULDER, landscape ? Math.max(28, cell * 3) : SHOULDER + BLEND, beyond);
+      // On a baked landscape the land can climb steeply (a stadium bowl, a banked oval's berm): with coarse cells one
+      // triangle would reach from road level over the edge, so the climb starts a cell further out
+      const t = landscape ? smoothstep(SHOULDER + cell, Math.max(28, cell * 3) + cell, beyond) : smoothstep(SHOULDER, SHOULDER + BLEND, beyond);
       let h = roadLevel + (outward(x, y) - roadLevel) * t;
       if (decorate) h += decorate(x, y) * terrain.undulation * smoothstep(SHOULDER + 30, SHOULDER + 320, beyond);
       heights[i] = h;
@@ -275,4 +277,17 @@ export function terrainMesh(field: TerrainField, repeat: number, seed = 11): Mes
     }
   }
   return { positions, normals, uvs, indices, colors };
+}
+
+// The last guarantee that no road vertex is under the land: where one is (coarse cells between sections of a course
+// at different heights, or a steep bank beside the road), the four grid points round it are lowered to just under it
+export function sinkUnderRoad(field: TerrainField, positions: ArrayLike<number>) {
+  const { minX, minY, cell, cols, rows, heights } = field;
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i], y = positions[i + 1], z = positions[i + 2] - UNDER_ROAD;
+    if (field.heightAt(x, y) <= z) continue;
+    const c = Math.min(Math.max(Math.floor((x - minX) / cell), 0), cols - 2);
+    const r = Math.min(Math.max(Math.floor((y - minY) / cell), 0), rows - 2);
+    for (const k of [r * cols + c, r * cols + c + 1, (r + 1) * cols + c, (r + 1) * cols + c + 1]) heights[k] = Math.min(heights[k], z);
+  }
 }

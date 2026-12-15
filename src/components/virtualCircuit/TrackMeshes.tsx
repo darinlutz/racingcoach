@@ -79,9 +79,10 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
     }
     out[0].geometry.setAttribute('landUV', new THREE.BufferAttribute(coordinates, 4));
     for (const [surface, mesh] of Object.entries(meshes.runoff) as [SurfaceKind, MeshData][]) add(`runoff-${surface}`, mesh, materials.surfaces[surface], false, 1);
-    add('pitRoad', meshes.pitRoad, materials.surfaces.pitAsphalt, false, 2);
+    const dirt = build.surface === 'dirt';
+    add('pitRoad', meshes.pitRoad, dirt ? materials.surfaces.dirt : materials.surfaces.pitAsphalt, false, 2);
     add('pitMarkings', meshes.pitMarkings, pitPaint, false, 4);
-    add('road', meshes.road, materials.road, false, 2);
+    add('road', meshes.road, dirt ? materials.dirtRoad : materials.road, false, 2);
     add('curbs', meshes.curbs, materials.curb, false, 3);
     add('lines', meshes.lines, materials.paint, false, 4);
     add('startFinish', meshes.startFinish, materials.checker, false, 4);

@@ -34,7 +34,7 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await expect(page.getByRole('button', { name: 'Validate & save' })).toBeEnabled();
     const circuit = page.locator('select').filter({ has: page.locator('option[value="road-atlanta-full"]') }).first();
     await page.getByRole('radio', { name: 'Oval' }).check();
-    await expect(page.getByText('No circuits match these filters.')).toBeVisible();
+    await expect(page.locator('option[value="road-atlanta-full"]')).toHaveCount(0);
     await page.getByRole('radio', { name: 'Road Course' }).check();
     await page.getByRole('checkbox', { name: 'Published', exact: true }).uncheck();
     await expect(circuit).toHaveValue(id);

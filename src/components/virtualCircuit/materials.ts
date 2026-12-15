@@ -13,6 +13,8 @@ import type { BarrierKind, SurfaceKind } from '@/lib/virtualCircuit/types';
 
 export type MaterialSet = {
   road: THREE.MeshStandardMaterial;
+  // A dirt oval's or rallycross course's racing surface
+  dirtRoad: THREE.MeshStandardMaterial;
   surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial>;
   terrain: THREE.MeshStandardMaterial;
   aerial: { value: THREE.Texture | null };
@@ -219,6 +221,10 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   road.vertexColors = true;
   road.normalScale.set(0.19, 0.19);
   road.roughness = 0.93;
+  const dirtRoad = surfaces.dirt.clone();
+  Object.assign(dirtRoad, ROAD_OFFSET);
+  dirtRoad.vertexColors = true;
+  dirtRoad.normalScale.set(0.45, 0.45);
 
   const paint = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6, ...PAINT_OFFSET });
   // Red and white blocks along the curb (v), one texel each
@@ -322,14 +328,16 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   };
   const wet: WetUniforms = { uWet: { value: 0 }, uPuddles: { value: 0 }, uDryLine: { value: 0 }, uRain: { value: 0 }, uTime: { value: 0 } };
   makeWet(road, 'road', wet);
+  makeWet(dirtRoad, 'ground', wet);
   makeWet(surfaces.asphalt, 'road', wet);
   makeWet(surfaces.pitAsphalt, 'road', wet);
   for (const kind of ['grass', 'gravel', 'concrete', 'dirt'] as const) makeWet(surfaces[kind], 'ground', wet);
   makeWet(terrain, 'ground', wet);
   for (const m of [paint, curb, checker]) makeWet(m, 'paint', wet);
-  const all = [...Object.values(surfaces), road, terrain, paint, curb, checker, ...Object.values(barriers)];
+  const all = [...Object.values(surfaces), road, dirtRoad, terrain, paint, curb, checker, ...Object.values(barriers)];
   return {
     road,
+    dirtRoad,
     surfaces,
     terrain,
     aerial,

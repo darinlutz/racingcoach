@@ -12,7 +12,7 @@ import { toLocal } from '../src/lib/liveMap3d.ts';
 import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
 import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
-import { decodeLandscape } from '../src/lib/virtualCircuit/landscape.ts';
+import { decodeLandscape, landscapes } from '../src/lib/virtualCircuit/landscape.ts';
 
 test('replay can start on the first simulated frame and after two seconds of low-rate live frames', () => {
   const sample = seconds => new Map([['driver', { pct: 0.5 + seconds / 100, speed: 40 }]]);
@@ -65,6 +65,7 @@ import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validat
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
 import { ROAD_COURSES } from '../src/lib/virtualCircuit/circuits/roadCourses.ts';
+import { DIRT_TRACKS } from '../src/lib/virtualCircuit/circuits/dirtTracks.ts';
 import { MONZA_GP } from '../src/lib/virtualCircuit/circuits/monzaGp.ts';
 import { WATKINS_GLEN_BOOT } from '../src/lib/virtualCircuit/circuits/watkinsGlenBoot.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
@@ -417,6 +418,13 @@ for (const [config, outline, path, graded, kindsKnown] of [
     const summer = config.id === 'road-america-full';
     return [config, outline, `${config.id}/v1`, summer, summer];
   }),
+  ...DIRT_TRACKS.map(config => {
+    const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
+    assert.equal(circuitForTrackKey(outline.trackKey), config);
+    assert.equal(outline.alts.length, outline.points.length);
+    const graded = landscapes.get(config.id).graded === 'summer';
+    return [config, outline, landscapes.get(config.id).base.replace('/assets/circuits/', ''), graded, null];
+  }),
 ]) {
   test(`${config.name}: Track Studio accepts the registered layout`, () => {
     const draft = studioConfig(config, config);
@@ -430,7 +438,8 @@ for (const [config, outline, path, graded, kindsKnown] of [
     assert.ok(landscape);
     assert.equal(landscape.graded, graded);
     // Evergreens are told from hardwoods only in leaf-off imagery
-    assert.equal(landscape.kindsKnown, kindsKnown);
+    // Dirt tracks: whether both kinds of tree were seen depends on the photograph (null: not asserted)
+    if (kindsKnown !== null) assert.equal(landscape.kindsKnown, kindsKnown);
     assert.equal(decodeLandscape('unknown', buffer), null);
     assert.equal(decodeLandscape(config.id, buffer.slice(2)), null);
     const wrongMagic = buffer.slice(0);
@@ -441,9 +450,13 @@ for (const [config, outline, path, graded, kindsKnown] of [
       const { terrain, line, trees } = build;
       assert.ok(terrain.landscape);
       assert.ok(terrain.heights.every(Number.isFinite));
-      assert.ok(trees.length > 0 && trees.every(tree => terrain.landscape.wooded(...tree.position)));
-      // St Petersburg runs along an airport and a marina, with little woodland on either end.
-      if (config.id === 'st-petersburg-gp') {
+      assert.ok(trees.every(tree => terrain.landscape.wooded(...tree.position)));
+      // St Petersburg runs along an airport and a marina, with little woodland on either end; dirt tracks are often
+      // fairgrounds and stadiums with few trees, so only the trees' placement is checked there.
+      if (DIRT_TRACKS.includes(config)) {
+        if (landscape.kindsKnown) assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
+      } else if (config.id === 'st-petersburg-gp') {
+        assert.ok(trees.length > 0);
         assert.ok(trees.length < 250);
       } else {
         assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
@@ -462,8 +475,10 @@ for (const [config, outline, path, graded, kindsKnown] of [
         // GLO-30 measures the canopy too. At Spa, trees border the road at Kemmel and Blanchimont.
         const wooded = config.id === 'spa-gp-pits' &&
           ((sample.pct >= 0.215 && sample.pct <= 0.235) || (sample.pct >= 0.89 && sample.pct <= 0.95));
-        const tolerance = cutting ? 12 : wooded ? 14 : 7;
-        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)}`);
+        // At Barcelona the rallycross joker runs beside the main grandstand, which GLO-30 measures as ground.
+        const stands = config.id === 'barcelona-rallycross' && sample.pct >= 0.01 && sample.pct <= 0.1;
+        const tolerance = cutting ? 12 : wooded || stands ? 14 : 7;
+        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)} at ${sample.pct.toFixed(3)}`);
       }
     }
   });

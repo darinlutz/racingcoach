@@ -100,7 +100,13 @@ function Box({ size, at, mat, shadow = true }: { size: [number, number, number];
   );
 }
 
-function Grandstand({ size: [l, d, h], m }: { size: [number, number, number]; m: Mats }) {
+type StandProps = { size: [number, number, number]; m: Mats };
+
+function Bleachers(props: StandProps) {
+  return <Grandstand {...props} open />;
+}
+
+function Grandstand({ size: [l, d, h], m, open }: StandProps & { open?: boolean }) {
   const steps = 8;
   const stepD = (d * 0.75) / steps;
   const rise = (h * 0.7) / steps;
@@ -110,12 +116,16 @@ function Grandstand({ size: [l, d, h], m }: { size: [number, number, number]; m:
       {Array.from({ length: steps }, (_, k) => (
         <Box key={k} size={[l, stepD, rise * (k + 1)]} at={[0, d / 2 - stepD * (k + 0.5) - 1, (rise * (k + 1)) / 2]} mat={k % 2 ? m.seats : m.concrete} />
       ))}
-      <Box size={[l, 0.4, h]} at={[0, -d / 2 + 0.2, h / 2]} mat={m.darkConcrete} />
-      {/* The roof, on columns at the back */}
-      <Box size={[l + 2, d * 0.9, 0.4]} at={[0, 0, h + 0.2]} mat={m.roof} />
-      {Array.from({ length: columns + 1 }, (_, k) => (
-        <Box key={`c${k}`} size={[0.5, 0.5, h]} at={[-l / 2 + (l * k) / columns, -d / 2 + 0.6, h / 2]} mat={m.steel} />
-      ))}
+      {open ? (
+        <Box size={[l, 0.4, h * 0.7 + 1]} at={[0, -d * 0.25 - 1, h * 0.35 + 0.5]} mat={m.steel} />
+      ) : <>
+        <Box size={[l, 0.4, h]} at={[0, -d / 2 + 0.2, h / 2]} mat={m.darkConcrete} />
+        {/* The roof, on columns at the back */}
+        <Box size={[l + 2, d * 0.9, 0.4]} at={[0, 0, h + 0.2]} mat={m.roof} />
+        {Array.from({ length: columns + 1 }, (_, k) => (
+          <Box key={`c${k}`} size={[0.5, 0.5, h]} at={[-l / 2 + (l * k) / columns, -d / 2 + 0.6, h / 2]} mat={m.steel} />
+        ))}
+      </>}
     </group>
   );
 }
@@ -263,6 +273,7 @@ function Tent({ size: [l, d, h], m }: { size: [number, number, number]; m: Mats 
 
 const ASSETS = {
   grandstand: Grandstand,
+  bleachers: Bleachers,
   pitBuilding: PitBuilding,
   garageRow: GarageRow,
   controlTower: ControlTower,
@@ -298,8 +309,11 @@ export function EnvironmentObjects({ objects, quality }: { objects: PlacedObject
         const Asset = ASSETS[o.asset];
         return (
           <group key={o.id} position={o.position} rotation={[0, 0, o.yaw]}>
+            {!!o.foundationDepth && o.foundationDepth > 0.05 && (
+              <Box size={[o.size[0], o.size[1], o.foundationDepth]} at={[0, 0, -o.foundationDepth / 2]} mat={mats.darkConcrete} />
+            )}
             <Asset size={o.size} label={o.label} m={o.asset === 'billboard' ? { ...mats, banner: [mats.banner, mats.redBoard, mats.blueBoard][index % 3] } : mats} />
-            {quality !== 'low' && ['grandstand', 'pitBuilding', 'garageRow', 'controlTower', 'bridge'].includes(o.asset) && (
+            {quality !== 'low' && ['grandstand', 'bleachers', 'pitBuilding', 'garageRow', 'controlTower', 'bridge'].includes(o.asset) && (
               <VenueDetails object={o} quality={quality} />
             )}
           </group>

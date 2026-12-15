@@ -4,7 +4,7 @@
 
 import type { CircuitBuild } from './generate.ts';
 import { ASSET_SIZES } from './generate.ts';
-import { laneWithinRoad } from './pitRoad.ts';
+import { laneWithinRoad, withinRange } from './pitRoad.ts';
 import { VIRTUAL_CIRCUIT_FORMAT, type LapRange, type VirtualCircuitConfig } from './types.ts';
 
 export type ConfigProblem = { code: string; at: string };
@@ -44,8 +44,10 @@ export function validateConfig(config: VirtualCircuitConfig): ConfigProblem[] {
     if (!rangeOk(b)) add('range', `barriers[${i}]`);
     if (!(b.offset >= 0 && b.offset <= 300)) add('barrierOffset', `barriers[${i}]`);
   });
-  if (config.pitRoad) {
-    const p = config.pitRoad;
+  if (config.secondaryPitRoad && (!config.pitRoad || withinRange(config.pitRoad.from, config.secondaryPitRoad) ||
+      withinRange(config.secondaryPitRoad.from, config.pitRoad))) add('pitRoad', 'secondaryPitRoad');
+  for (const p of [config.pitRoad, config.secondaryPitRoad]) {
+    if (!p) continue;
     if (!rangeOk(p)) add('range', 'pitRoad');
     if (!(p.width >= 4 && p.width <= 30) || !(p.offset >= 2 && p.offset <= 100) || !(p.blend > 0)) add('pitRoad', 'pitRoad');
     if (!p.lane || !rangeOk(p.lane)) add('range', 'pitRoad.lane');

@@ -261,6 +261,7 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
               <circle cx={placed.position[0]} cy={-placed.position[1]} r="12" />
             </g>;
           })}
+          {build.secondaryPit && <PitPlan build={build} pit={build.secondaryPit} />}
           {build.pit && <PitPlan build={build} pit={build.pit} />}
           <circle cx={cursor.position[0]} cy={-cursor.position[1]} r="14" fill="#f59e0b" stroke="currentColor" strokeWidth="3" />
         </svg>}
@@ -290,6 +291,10 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
           </div>}
         </>}
         {tool === 'Road' && <RoadEditor config={config} update={update} pct={pct} />}
+        {tool === 'Pit road' && config.secondaryPitRoad && <details className={panel}>
+          <summary>Backstretch pit road</summary>
+          <PitEditor secondary config={config} update={update} pct={pct} build={build} />
+        </details>}
         {tool === 'Pit road' && <PitEditor config={config} update={update} pct={pct} build={build} />}
         {tool === 'Sections' && <>
           <p>Additional sections supplement automatic layout. End before start wraps through the finish line.</p>
@@ -340,15 +345,17 @@ const lapField = (label: string, value: number, change: (value: number) => void)
   <NumberField label={label} value={Number((value * 100).toFixed(3))} min={0} max={100} step={0.1} change={next => change(next / 100)} />;
 
 // Pit road (where it leaves and rejoins the track) and the pit lane inside it (from the yellow cone to the green one)
-function PitEditor({ config, update, pct, build }: {
+function PitEditor({ config, update, pct, build, secondary }: {
+  secondary?: boolean;
   config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void; pct: number; build: ReturnType<typeof buildCircuit>;
 }) {
-  const pit = config.pitRoad;
+  const key = secondary ? 'secondaryPitRoad' : 'pitRoad';
+  const pit = config[key];
   if (!pit) return <>
     <p>This layout has no pit road yet. Add one round the start/finish straight from the line&apos;s corners, or use the AI Track Builder above.</p>
     <button className={button} disabled={!build} onClick={() => build && update({ pitRoad: rulesPitRoad(build.line, build.corners, config.startFinish.pct) })}>Add pit road</button>
   </>;
-  const change = (patch: Partial<PitRoadDef>) => update({ pitRoad: { ...pit, ...patch } });
+  const change = (patch: Partial<PitRoadDef>) => update({ [key]: { ...pit, ...patch } });
   const lane = (patch: Partial<PitRoadDef['lane']>) => change({ lane: { ...pit.lane, ...patch } });
   const atCursor = (label: string, set: () => void) => <button className="self-end text-left underline" onClick={set}>{label} = cursor</button>;
   const ok = laneWithinRoad(pit);
@@ -368,7 +375,7 @@ function PitEditor({ config, update, pct, build }: {
       <NumberField label="Blend at each end (m)" step={1} value={pit.blend} min={10} max={500} change={blend => change({ blend })} />
     </div>
     {!ok && <p className="text-red-400">The pit lane must start after pit road&apos;s entry and end before its exit.</p>}
-    {!withinRange(config.startFinish.pct, pit) && <p className="text-amber-500">Pit road doesn&apos;t include the start/finish line.</p>}
+    {!secondary && !withinRange(config.startFinish.pct, pit) && <p className="text-amber-500">Pit road doesn&apos;t include the start/finish line.</p>}
   </>;
 }
 
@@ -412,7 +419,7 @@ function RoadEditor({ config, update, pct }: { config: VirtualCircuitConfig; upd
       return <div key={index} className="grid grid-cols-2 gap-2 border-t border-border pt-2">
         <NumberField label="Lap %" min={0} max={100} value={Number((item.pct * 100).toFixed(3))} change={value => change({ pct: value / 100 })} />
         {'width' in item ? <NumberField label="Width (m)" min={4} max={40} value={item.width} change={width => change({ width })} /> :
-          'degrees' in item ? <NumberField label="Banking (°)" min={-15} max={15} value={item.degrees} change={degrees => change({ degrees })} /> :
+          'degrees' in item ? <NumberField label="Banking (°)" min={-35} max={35} value={item.degrees} change={degrees => change({ degrees })} /> :
             (['east','north','up'] as const).map(axis => <NumberField key={axis} label={`${axis} (m)`} min={-5} max={5} value={item[axis]} change={value => change({ [axis]: value })} />)}
         {(key !== 'width' || widths.length > 1) && <button onClick={() => update({ [key]: entries.filter(entry => entry !== item) })}>Remove</button>}
       </div>;

@@ -20,15 +20,16 @@ const object = z.object({
   elevationOffset: z.number().min(-10).max(30).optional(), visible: z.boolean().optional(),
   minQuality: z.enum(GRAPHICS_QUALITIES).optional(), label: z.string().max(100).optional(), provenance,
 });
+const pitRoad = z.object({ ...range, offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500), lane: z.object({ from: pct, to: pct }) }).optional();
 const editable = z.object({
   builderSource: z.enum(['local', 'rules']).optional(),
   width: z.union([width, z.array(z.object({ pct, width })).min(1).max(64)]),
-  banking: z.array(z.object({ pct, degrees: z.number().min(-15).max(15) })).max(64).optional(),
+  banking: z.array(z.object({ pct, degrees: z.number().min(-35).max(35) })).max(64).optional(),
   adjustments: z.array(z.object({ pct, east: shift, north: shift, up: shift })).max(48).optional(),
   objects: z.array(object).max(150), edgeLines: z.boolean(),
   terrain: z.object({ undulation: z.number().min(0).max(25) }),
   vegetation: z.object({ density: z.number().min(0).max(500), cover: pct, clearance: z.number().min(10).max(200) }),
-  pitRoad: z.object({ ...range, offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500), lane: z.object({ from: pct, to: pct }) }).optional(),
+  pitRoad, secondaryPitRoad: pitRoad,
   extraCurbs: z.array(z.object({ ...range, width: z.number().min(0.1).max(4), height: z.number().min(0).max(0.25) })).max(48).optional(),
   extraRunoff: z.array(z.object({ ...range, outer: z.number().min(1).max(100), surface: z.enum(['asphalt','grass','gravel','concrete','dirt']) })).max(48).optional(),
   extraBarriers: z.array(z.object({ ...range, offset: z.number().min(0).max(200), kind: z.enum(['armco','concrete','tires','fence']), height: z.number().min(0.2).max(8).optional() })).max(64).optional(),
@@ -39,7 +40,7 @@ export function studioConfig(base: VirtualCircuitConfig, input: unknown): Virtua
   const parsed = editable.safeParse(input);
   if (!parsed.success) return null;
   const data = parsed.data;
-  for (const section of [...(data.extraCurbs ?? []), ...(data.extraRunoff ?? []), ...(data.extraBarriers ?? []), ...(data.pitRoad ? [data.pitRoad, data.pitRoad.lane] : [])]) {
+  for (const section of [...(data.extraCurbs ?? []), ...(data.extraRunoff ?? []), ...(data.extraBarriers ?? []), ...[data.pitRoad, data.secondaryPitRoad].flatMap(p => p ? [p, p.lane] : [])]) {
     const span = (section.to - section.from + 1) % 1;
     if (span < 0.001 || span > 0.5) return null;
   }

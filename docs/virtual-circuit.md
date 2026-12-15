@@ -81,6 +81,22 @@ grandstand, which GLO-30 measures as ground. On a landscape the terrain's blend 
 further out, and `sinkUnderRoad` lowers any grid node still above a road vertex, so narrow ovals stay above ground at
 every quality.
 
+**Paved ovals** (`circuits/ovalTracks.ts`, data in `circuits/ovalTrackSpecs.ts`, built by `dirtTrack` with the same spec
+shape and `surface: 'asphalt'`): every Track Data layout in the Oval category with a recorded outline and altitudes, 84
+in all. Thirty venues have their own folder (`ovalLandscapes.ts`, USGS 3DEP, a 0.12° regional photograph, about 530 m
+past the layouts); the rest use a landscape that already covers them (the Atlanta, Bristol, Charlotte, Daytona, Iowa,
+Kern, Lakeland, Lanier, Indianapolis, Milwaukee, Monza, Mexico City, New Hampshire, Tsukuba, Motegi and the
+venue-reference speedways'). Concord, Myrtle Beach and Irwindale use Esri Wayback release 10 (2014-02-20), from before
+they closed. Banking is the published figure at each turn and straight where there is one, eased between points, and
+estimated (and said so in the layout's notes) at small tracks without one; Monza's oval is capped at 35° (it is steeper).
+Tracks with pit stalls on both straights (Bristol, Martinsville, North Wilkesboro, Richmond) have a second pit road,
+`secondaryPitRoad`, edited in Track Studio's Pit road tool under Backstretch pit road; it must not overlap the main one.
+Stands next to steep banking sit further from the wall than the real ones where closer placement needed concrete
+foundations deeper than 6 m (Talladega, Texas, Kansas, Kentucky, Rockingham): move them in Track Studio when reviewing.
+The fictional iRacing Superspeedway has no real place to photograph, and Knockhill's tri-oval, Texas's legends oval and
+the Centripetal Circuit have no recorded outline yet. Monza's oval and Rockingham are allowed 10 m between the DEM and
+the driven line (raised embankments, steep banking).
+
 Sources: Esri World Imagery (credit **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site
 owner's confirmed imagery license; keep the credit in the viewer, never treat it as open data) and USGS 3DEP Elevation
 ImageServer (public) for US circuits. Monza uses Regione Lombardia’s 5 m terrain model (`DTM5_RL_img`).

@@ -69,6 +69,7 @@ import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
 import { ROAD_COURSE_SPECS } from '../src/lib/virtualCircuit/circuits/roadCourseSpecs.ts';
 import { ROAD_COURSES } from '../src/lib/virtualCircuit/circuits/roadCourses.ts';
 import { DIRT_TRACKS } from '../src/lib/virtualCircuit/circuits/dirtTracks.ts';
+import { OVAL_TRACKS } from '../src/lib/virtualCircuit/circuits/ovalTracks.ts';
 import { MONZA_GP } from '../src/lib/virtualCircuit/circuits/monzaGp.ts';
 import { WATKINS_GLEN_BOOT } from '../src/lib/virtualCircuit/circuits/watkinsGlenBoot.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
@@ -436,6 +437,9 @@ const surfacePeakMeters = new Map(Object.entries({
   'chicago-2023': 8, 'cota-gp': 11, 'lemans-full': 16, montreal: 10, mosport: 11,
   'nurburgring-nordschleife': 16, 'nurburgring-nordschleifetourist': 16, 'okayama-full': 8,
   'spa-2024-bike': 14, 'suzuka-grandprix': 11, 'twinring-fullrc': 9, 'zolder-gp': 11,
+  // Ovals: Monza's banked curves stand on raised embankments above the bare-earth model, and Rockingham's 25° banking
+  // puts the outer edge well above the driven line
+  'oval-monza-oval': 10, 'oval-monza-ovalleft': 10, 'oval-rockingham-oval': 10, 'oval-rockingham-2025-oval': 10,
 }));
 const expansion = new Set(ROAD_COURSE_SPECS.map(spec => spec.id));
 
@@ -452,7 +456,7 @@ for (const [config, outline, path, graded, kindsKnown] of [
     const source = landscapes.get(config.id);
     return [config, outline, source.base.replace('/assets/circuits/', ''), source.graded === 'summer', expansion.has(config.id) ? null : source.graded === 'summer'];
   }),
-  ...DIRT_TRACKS.map(config => {
+  ...[...DIRT_TRACKS, ...OVAL_TRACKS].map(config => {
     const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
     assert.equal(circuitForTrackKey(outline.trackKey), config);
     assert.equal(outline.alts.length, outline.points.length);
@@ -491,7 +495,7 @@ for (const [config, outline, path, graded, kindsKnown] of [
       assert.ok(trees.every(tree => terrain.landscape.wooded(...tree.position)));
       // St Petersburg runs along an airport and a marina, with little woodland on either end; dirt tracks are often
       // fairgrounds and stadiums with few trees, so only the trees' placement is checked there.
-      if (DIRT_TRACKS.includes(config) || expansion.has(config.id)) {
+      if (DIRT_TRACKS.includes(config) || OVAL_TRACKS.includes(config) || expansion.has(config.id)) {
         if (landscape.kindsKnown) assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
       } else if (config.id === 'st-petersburg-gp') {
         assert.ok(trees.length > 0);

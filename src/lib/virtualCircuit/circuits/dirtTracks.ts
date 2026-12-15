@@ -3,12 +3,17 @@
 // from the aerials in dirtTrackSpecs.ts (approximate positions and sizes, provisional until reviewed in Track Studio).
 import { DIRT_TRACK_SPECS, type DirtTrackSpec } from './dirtTrackSpecs.ts';
 import { elevationName, landscapes } from '../landscape.ts';
-import { VIRTUAL_CIRCUIT_FORMAT, type BarrierDef, type VirtualCircuitConfig } from '../types.ts';
+import { VIRTUAL_CIRCUIT_FORMAT, type BarrierDef, type PitRoadDef, type VirtualCircuitConfig } from '../types.ts';
 
 const wholeLap = (def: Omit<BarrierDef, 'from' | 'to'>): BarrierDef[] => [
   { ...def, from: 0, to: 0.5 },
   { ...def, from: 0.5, to: 0.9999 },
 ];
+
+const pitRoad = (pit: NonNullable<DirtTrackSpec['pit']>): PitRoadDef => ({
+  from: pit.from, to: pit.to, side: pit.side, offset: pit.offset, width: pit.width,
+  blend: pit.blend, lane: { from: pit.lane[0], to: pit.lane[1] }, provenance: 'provisional',
+});
 
 export function dirtTrack(spec: DirtTrackSpec): VirtualCircuitConfig {
   const landscape = landscapes.get(spec.id);
@@ -31,12 +36,8 @@ export function dirtTrack(spec: DirtTrackSpec): VirtualCircuitConfig {
     barriers: oval ? barriers : 'auto',
     ...(!oval && barriers.length ? { extraBarriers: barriers } : {}),
     autoMarshalPosts: !oval,
-    ...(spec.pit ? {
-      pitRoad: {
-        from: spec.pit.from, to: spec.pit.to, side: spec.pit.side, offset: spec.pit.offset, width: spec.pit.width,
-        blend: spec.pit.blend, lane: { from: spec.pit.lane[0], to: spec.pit.lane[1] }, provenance: 'provisional',
-      },
-    } : {}),
+    ...(spec.pit ? { pitRoad: pitRoad(spec.pit) } : {}),
+    ...(spec.secondaryPit ? { secondaryPitRoad: pitRoad(spec.secondaryPit) } : {}),
     terrain: { margin: 450, mode: 'decorated', undulation: 3, provenance: 'decorative' },
     vegetation: { density: spec.trees ?? 90, clearance: 25, cover: 0.45, seed: spec.seed, provenance: 'decorative' },
     objects: spec.objects.map((object) => ({ provenance: 'provisional' as const, ...object })),
@@ -49,6 +50,7 @@ export function dirtTrack(spec: DirtTrackSpec): VirtualCircuitConfig {
       { what: 'Trackside structures, lights and signs', source: 'Generic models positioned from the aerial and lap outline', provenance: 'provisional',
         notes: spec.notes ?? 'Approximate dimensions and orientation.' },
       { what: 'Racing surface width, walls and pit road', source: 'Estimated from the aerial for Track Studio review', provenance: 'provisional' },
+      ...(spec.banking?.length ? [{ what: 'Banking', source: 'Published banking figures, eased between the points given', provenance: 'provisional' as const }] : []),
     ],
   };
 }

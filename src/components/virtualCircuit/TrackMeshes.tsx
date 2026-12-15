@@ -36,6 +36,8 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
     const load = (name: string, target: typeof materials.aerial) => new THREE.TextureLoader().load(`${landscape.source.base}/${name}.webp`, texture => {
       if (!active) return;
       texture.colorSpace = THREE.SRGBColorSpace;
+      // Avoid stretching the last texel into stripes beyond the regional photo.
+      if (name === 'region') texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
       texture.anisotropy = materials.terrain.map?.anisotropy ?? 1;
       target.value = texture;
     });

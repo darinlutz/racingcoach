@@ -1,4 +1,4 @@
-"""Reproject an Esri World Imagery Wayback release to the same bounds as a venue export."""
+"""Reproject historical Web Mercator tiles to the same bounds as a venue export."""
 from concurrent.futures import ThreadPoolExecutor
 import math
 from pathlib import Path
@@ -34,6 +34,9 @@ def load(position):
     if not path.exists():
         url = ("https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/"
                f"WMTS/1.0.0/default028mm/MapServer/tile/{release}/{zoom}/{y}/{x}")
+        if release == "nsw-2005":
+            url = ("https://portal.spatial.nsw.gov.au/tileservices/Hosted/"
+                   f"HistoricalImagery2005/MapServer/tile/{zoom}/{y}/{x}")
         part = path.with_suffix(".part")
         subprocess.run(["curl", "-fsSL", "--retry", "3", "--max-time", "35", url, "-o", part], check=True)
         part.replace(path)

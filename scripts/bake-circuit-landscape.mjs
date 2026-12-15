@@ -37,7 +37,8 @@ const { base, west, south, east, north, cols, rows, regionSpan } = entry;
 const season = option('--season');
 if (season && season !== 'summer') throw new Error('--season takes "summer"');
 if (Boolean(season) !== Boolean(entry.graded)) throw new Error(`The entry's graded field must say whether --season is used (graded: ${entry.graded ?? 'none'})`);
-const sources = option('--sources') ?? path.join(tmpdir(), `rc-landscape-${id}${entry.wayback ? `-${entry.wayback}` : ''}`);
+const archive = entry.historicalVenue ?? entry.wayback;
+const sources = option('--sources') ?? path.join(tmpdir(), `rc-landscape-${id}${archive ? `-${archive}` : ''}`);
 // Esri's export makes its pixels square in degrees, widening the box when they aren't: so must the grid's cells be
 if (Math.abs((east - west) / cols - (north - south) / rows) > 1e-9) throw new Error(`Cells must be square in degrees: ${(east - west) / cols} × ${(north - south) / rows}`);
 const PHOTO_WIDTH = 3780;
@@ -70,7 +71,7 @@ const urls = {
 };
 await mkdir(sources, { recursive: true });
 const venueFile = path.join(sources, 'venue.jpg');
-if (entry.wayback) {
+if (archive) {
   for (const [file, box, zoom, width, height] of [
     [venueFile, bbox, 17, PHOTO_WIDTH, photoHeight],
     [path.join(sources, 'region.jpg'), regionBox, 14, 2048, 2048],
@@ -78,7 +79,7 @@ if (entry.wayback) {
     if (existsSync(file)) continue;
     if (!flag('--download')) throw new Error(`Missing ${file}; run with --download`);
     execFileSync('python3', [fileURLToPath(new URL('./circuit-wayback.py', import.meta.url)), file + '.part',
-      String(entry.wayback), String(zoom), box, String(width), String(height)], { stdio: 'inherit' });
+      String(archive), String(zoom), box, String(width), String(height)], { stdio: 'inherit' });
     await rename(file + '.part', file);
   }
 }

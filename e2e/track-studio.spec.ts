@@ -33,7 +33,15 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await page.goto('/admin/track-studio');
     await expect(page.getByRole('button', { name: 'Validate & save' })).toBeEnabled();
     const circuit = page.locator('select').filter({ has: page.locator('option[value="road-atlanta-full"]') }).first();
+    await expect(circuit.locator('option[value="oran-gp"]')).toHaveCount(1);
+    const references = page.locator('details').filter({ hasText: 'Road course venue references' }).first();
+    await references.locator('summary').click();
+    await references.getByLabel('Venue and layout').selectOption('california competition');
+    await expect(references.getByRole('img')).toBeVisible();
+    await expect(references.locator('figcaption')).toContainText(/\d+\.\d m · USGS 3DEP/);
+    await references.locator('summary').click();
     await page.getByRole('radio', { name: 'Oval' }).check();
+    await expect(references).toHaveCount(0);
     await expect(page.locator('option[value="road-atlanta-full"]')).toHaveCount(0);
     await page.getByRole('radio', { name: 'Road Course' }).check();
     await page.getByRole('checkbox', { name: 'Published', exact: true }).uncheck();

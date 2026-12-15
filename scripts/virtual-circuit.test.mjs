@@ -12,6 +12,8 @@ import { toLocal } from '../src/lib/liveMap3d.ts';
 import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
 import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { ROAD_VENUE_REFERENCES } from '../src/lib/virtualCircuit/roadCourseLandscapes.ts';
+import { roadVenueId } from '../src/lib/virtualCircuit/roadVenue.ts';
 import { decodeLandscape, landscapes } from '../src/lib/virtualCircuit/landscape.ts';
 
 test('replay can start on the first simulated frame and after two seconds of low-rate live frames', () => {
@@ -64,6 +66,7 @@ import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/vi
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
+import { ROAD_COURSE_SPECS } from '../src/lib/virtualCircuit/circuits/roadCourseSpecs.ts';
 import { ROAD_COURSES } from '../src/lib/virtualCircuit/circuits/roadCourses.ts';
 import { DIRT_TRACKS } from '../src/lib/virtualCircuit/circuits/dirtTracks.ts';
 import { MONZA_GP } from '../src/lib/virtualCircuit/circuits/monzaGp.ts';
@@ -405,6 +408,37 @@ const bakedLandscape = (path, id) => {
   return { id, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.length) };
 };
 
+test('venue references provide terrain without registering substitute layouts', () => {
+  for (const [id, source] of ROAD_VENUE_REFERENCES) {
+    const path = source.base.replace('/assets/circuits/', '');
+    assert.ok(decodeLandscape(id, bakedLandscape(path, id).buffer), id);
+    assert.equal(circuitById(id), null);
+  }
+  assert.equal(roadVenueId('california competition'), 'auto-club');
+  assert.equal(roadVenueId('oran north'), 'oran-gp');
+  assert.equal(circuitForTrackKey('oran north'), null);
+  assert.equal(roadVenueId('unknown venue'), null);
+});
+
+test('aerial road drafts keep layout-specific pits and landmarks', () => {
+  for (const spec of ROAD_COURSE_SPECS) {
+    const config = circuitForTrackKey(spec.key);
+    assert.equal(config.status, 'draft');
+    assert.ok(config.objects.length >= 4, spec.id);
+    assert.equal(Boolean(config.pitRoad), !['roadamerica-2026-west', 'winton-club'].includes(spec.id), spec.id);
+  }
+});
+
+// Raw surface models include canopies, buildings and overpasses. Bound the observed peaks
+// separately from the typical error and always check the rendered road clearance below.
+const surfacePeakMeters = new Map(Object.entries({
+  adelaide: 9, 'barcelona-historic': 8, 'brandshatch-grandprix': 15, 'cadwell-full': 23,
+  'chicago-2023': 8, 'cota-gp': 11, 'lemans-full': 16, montreal: 10, mosport: 11,
+  'nurburgring-nordschleife': 16, 'nurburgring-nordschleifetourist': 16, 'okayama-full': 8,
+  'spa-2024-bike': 14, 'suzuka-grandprix': 11, 'twinring-fullrc': 9, 'zolder-gp': 11,
+}));
+const expansion = new Set(ROAD_COURSE_SPECS.map(spec => spec.id));
+
 for (const [config, outline, path, graded, kindsKnown] of [
   [ROAD_ATLANTA, fixture, 'road-atlanta/v2', false, false],
   [LIME_ROCK_GP, limeRockFixture, 'lime-rock/v1', true, true],
@@ -415,8 +449,8 @@ for (const [config, outline, path, graded, kindsKnown] of [
     const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
     assert.equal(circuitForTrackKey(outline.trackKey), config);
     assert.equal(outline.alts.length, outline.points.length);
-    const summer = config.id === 'road-america-full';
-    return [config, outline, `${config.id}/v1`, summer, summer];
+    const source = landscapes.get(config.id);
+    return [config, outline, source.base.replace('/assets/circuits/', ''), source.graded === 'summer', expansion.has(config.id) ? null : source.graded === 'summer'];
   }),
   ...DIRT_TRACKS.map(config => {
     const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
@@ -448,12 +482,16 @@ for (const [config, outline, path, graded, kindsKnown] of [
     for (const quality of GRAPHICS_QUALITIES) {
       const build = buildCircuit(config, { ...outline, landscape }, quality);
       const { terrain, line, trees } = build;
+      if (expansion.has(config.id)) {
+        const placed = new Set(build.objects.map(object => object.id));
+        for (const object of config.objects) assert.ok(placed.has(object.id), `${config.id} ${quality} ${object.id}`);
+      }
       assert.ok(terrain.landscape);
       assert.ok(terrain.heights.every(Number.isFinite));
       assert.ok(trees.every(tree => terrain.landscape.wooded(...tree.position)));
       // St Petersburg runs along an airport and a marina, with little woodland on either end; dirt tracks are often
       // fairgrounds and stadiums with few trees, so only the trees' placement is checked there.
-      if (DIRT_TRACKS.includes(config)) {
+      if (DIRT_TRACKS.includes(config) || expansion.has(config.id)) {
         if (landscape.kindsKnown) assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
       } else if (config.id === 'st-petersburg-gp') {
         assert.ok(trees.length > 0);
@@ -466,6 +504,7 @@ for (const [config, outline, path, graded, kindsKnown] of [
         assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
         assert.ok(trees.every(tree => tree.hue > 0.1 && tree.hue < 0.4));
       }
+      const errors = [];
       for (const sample of line.samples) {
         const [east, north, road] = sample.position;
         assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
@@ -477,8 +516,13 @@ for (const [config, outline, path, graded, kindsKnown] of [
           ((sample.pct >= 0.215 && sample.pct <= 0.235) || (sample.pct >= 0.89 && sample.pct <= 0.95));
         // At Barcelona the rallycross joker runs beside the main grandstand, which GLO-30 measures as ground.
         const stands = config.id === 'barcelona-rallycross' && sample.pct >= 0.01 && sample.pct <= 0.1;
-        const tolerance = cutting ? 12 : wooded || stands ? 14 : 7;
-        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)} at ${sample.pct.toFixed(3)}`);
+        const tolerance = cutting ? 12 : wooded || stands ? 14 : surfacePeakMeters.get(config.id) ?? 7;
+        errors.push(Math.abs(terrain.landscape.heightAt(east, north) - road));
+        assert.ok(errors.at(-1) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)} at ${sample.pct.toFixed(3)}`);
+      }
+      if (surfacePeakMeters.has(config.id)) {
+        errors.sort((a, b) => a - b);
+        assert.ok(errors[Math.floor(errors.length / 2)] < 3, config.id);
       }
     }
   });
@@ -808,7 +852,8 @@ test('configuration: Road Atlanta is valid, and bad configurations are refused w
   assert.equal(circuitForTrackKey('watkinsglen 2021 fullcourse')?.id, 'watkins-glen-boot');
   assert.equal(circuitForTrackKey('limerock 2019 gp')?.id, 'lime-rock-gp');
   // Only the exact layout: the short course is another circuit
-  assert.equal(circuitForTrackKey('roadatlanta short'), null);
+  assert.equal(circuitForTrackKey('roadatlanta short')?.id, 'roadatlanta-short');
+  assert.equal(circuitForTrackKey('roadatlanta unknown'), null);
   assert.equal(circuitForTrackKey(null), null);
   const codes = (c) => validateConfig(c).map((p) => p.code);
   assert.ok(codes({ ...ROAD_ATLANTA, format: 2 }).includes('format'));

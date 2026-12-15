@@ -5,6 +5,7 @@
 
 import { toLocal } from '../liveMap3d.ts';
 import type { TrackLine } from './centerline.ts';
+import { ROAD_COURSE_LANDSCAPES, ROAD_COURSE_SHARED_LANDSCAPES, ROAD_VENUE_REFERENCES } from './roadCourseLandscapes.ts';
 
 export type LandscapeSource = {
   base: string;
@@ -22,6 +23,7 @@ export type LandscapeSource = {
   graded?: 'summer';
   // Use an archived World Imagery release where the current photo is obscured.
   wayback?: number;
+  historicalVenue?: 'nsw-2005';
   // USGS 3DEP is the default. See docs/virtual-circuit.md for attribution.
   elevation?: 'usgs-3dep' | 'lombardia-dtm5' | 'copernicus-glo30';
 };
@@ -365,7 +367,10 @@ export const landscapes = new Map<string, LandscapeSource>([
   }],
   // Daytona's rallycross layouts lie inside the road course's landscape
   ...['daytona-rallycross-long', 'daytona-rallycross-short'].map(id => [id, { base: '/assets/circuits/daytona-road/v1', ...DAYTONA }] as const),
+  ...ROAD_COURSE_LANDSCAPES,
+  ...ROAD_VENUE_REFERENCES,
 ]);
+for (const [id, from] of ROAD_COURSE_SHARED_LANDSCAPES) landscapes.set(id, landscapes.get(from)!);
 
 // The ground heights' source, as the viewer names it
 export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m', 'copernicus-glo30': 'Copernicus DEM GLO-30' } as const;
@@ -406,8 +411,12 @@ export function decodeLandscape(id: string, data: ArrayBuffer) {
 
 export type Landscape = NonNullable<ReturnType<typeof decodeLandscape>>;
 
+export function groundElevation(landscape: Landscape, index: number) {
+  return landscape.floor + (landscape.pixels[index] & HEIGHT) / 10;
+}
+
 export function projectLandscape(line: TrackLine, landscape: Landscape) {
-  const { source, pixels, floor } = landscape;
+  const { source, pixels } = landscape;
   const { cols, rows } = source;
   const [west, south] = toLocal(line.origin, [source.south, source.west]);
   const [east, north] = toLocal(line.origin, [source.north, source.east]);
@@ -416,7 +425,7 @@ export function projectLandscape(line: TrackLine, landscape: Landscape) {
   if (line.bounds.minX < west || line.bounds.maxX > east || line.bounds.minY < south || line.bounds.maxY > north) return null;
   const scaleX = cols / (east - west);
   const scaleY = rows / (north - south);
-  const height = (index: number) => floor + (pixels[index] & HEIGHT) / 10;
+  const height = (index: number) => groundElevation(landscape, index);
   const elevation = (eastM: number, northM: number) => {
     const col = Math.min(cols - 1.00001, Math.max(0, (eastM - west) * scaleX - 0.5));
     const row = Math.min(rows - 1.00001, Math.max(0, (north - northM) * scaleY - 0.5));

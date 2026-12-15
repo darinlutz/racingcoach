@@ -170,10 +170,17 @@ function SceneContent({
   const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
   useEffect(() => () => materials.dispose(), [materials]);
   const pose = useMemo(() => poser(build.racingLine), [build]);
-  const pitPlace = useMemo(() => (build.pit ? { place: pitPlacer(build.line, build.pit), centre: poser(build.line), heightAt: build.terrain.heightAt } : null), [build]);
+  const pitPlace = useMemo(() => {
+    if (!build.pit) return null;
+    const primary = pitPlacer(build.line, build.pit);
+    const secondary = build.secondaryPit && pitPlacer(build.line, build.secondaryPit);
+    const place = secondary ? (pct: number, stopped: boolean) => primary(pct, stopped) ?? secondary(pct, stopped) : primary;
+    return { place, centre: poser(build.line), heightAt: build.terrain.heightAt };
+  }, [build]);
   const positionsRef = useRef(new Map<string, CarPosition>());
   const worldRef = useRef(new Map<string, Vec3>());
-  const pitCameras = useMemo(() => (build.pit ? pitLaneCameras(build.line, build.pit) : []), [build]);
+  const pitCameras = useMemo(() => [build.pit, build.secondaryPit].flatMap(pit =>
+    pit ? pitLaneCameras(build.line, pit) : []), [build]);
   const followedRef = useRef<string | null>(null);
   const overcast = useMemo(() => overcastLight(weather), [weather]);
   const sun = useMemo(() => {

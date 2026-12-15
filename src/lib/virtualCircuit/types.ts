@@ -166,6 +166,7 @@ export type VirtualCircuitConfig = {
   extraRunoff?: RunoffDef[];
   extraBarriers?: BarrierDef[];
   pitRoad?: PitRoadDef;
+  secondaryPitRoad?: PitRoadDef; // separate backstretch lane on dual-pit ovals
   terrain: TerrainDef;
   vegetation: VegetationDef;
   objects: EnvironmentObject[];

@@ -3,6 +3,7 @@
 // heights and where the woods are), made once by scripts/bake-circuit-landscape.mjs from Esri World Imagery and USGS
 // 3DEP (or, outside the US, a regional terrain model: `elevation`). The browser never calls any of them. A new circuit's landscape is one entry here, then the bake.
 
+import { OVAL_LANDSCAPES, OVAL_SHARED_LANDSCAPES } from './ovalLandscapes.ts';
 import { toLocal } from '../liveMap3d.ts';
 import type { TrackLine } from './centerline.ts';
 import { ROAD_COURSE_LANDSCAPES, ROAD_COURSE_SHARED_LANDSCAPES, ROAD_VENUE_REFERENCES } from './roadCourseLandscapes.ts';
@@ -369,8 +370,9 @@ export const landscapes = new Map<string, LandscapeSource>([
   ...['daytona-rallycross-long', 'daytona-rallycross-short'].map(id => [id, { base: '/assets/circuits/daytona-road/v1', ...DAYTONA }] as const),
   ...ROAD_COURSE_LANDSCAPES,
   ...ROAD_VENUE_REFERENCES,
+  ...OVAL_LANDSCAPES,
 ]);
-for (const [id, from] of ROAD_COURSE_SHARED_LANDSCAPES) landscapes.set(id, landscapes.get(from)!);
+for (const [id, from] of [...ROAD_COURSE_SHARED_LANDSCAPES, ...OVAL_SHARED_LANDSCAPES]) landscapes.set(id, landscapes.get(from)!);
 
 // The ground heights' source, as the viewer names it
 export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m', 'copernicus-glo30': 'Copernicus DEM GLO-30' } as const;

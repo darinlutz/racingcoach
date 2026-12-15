@@ -19,6 +19,8 @@ export type DirtTrackSpec = {
   // A row of tires along the inside (ovals)
   innerTires?: number;
   pit: { from: number; to: number; side: Side; offset: number; width: number; blend: number; lane: [number, number] } | null;
+  // A second pit road on the other straight (ovals with backstretch pits)
+  secondaryPit?: { from: number; to: number; side: Side; offset: number; width: number; blend: number; lane: [number, number] };
   objects: Omit<EnvironmentObject, 'provenance'>[];
   notes?: string;
 };

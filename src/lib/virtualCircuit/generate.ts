@@ -101,6 +101,7 @@ export type CircuitBuild = {
   skipped: Skipped[];
   cameras: FixedCamera[];
   pit?: PitRoadDef;
+  secondaryPit?: PitRoadDef;
   pitCones: PitCone[];
   curbs: CurbDef[];
   runoff: RunoffDef[];
@@ -217,9 +218,10 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   const runoff = [...(config.runoff === 'auto' ? autoRunoff(line, corners) : config.runoff), ...(config.extraRunoff ?? [])];
   const runoffBySurface: Partial<Record<SurfaceKind, MeshData[]>> = {};
   // Runoff never covers pit road: where it would, it sinks out of sight under pit road's surface
-  const pitAt = config.pitRoad;
+  const pits = [config.pitRoad, config.secondaryPitRoad].filter((p): p is PitRoadDef => !!p);
   const underPit = (s: TrackSample, offset: number) => {
-    if (!pitAt || !withinRange(s.pct, pitAt.from, pitAt.to) || Math.sign(offset) !== sideSign(line, pitAt.side)) return false;
+    const pitAt = pits.find(p => withinRange(s.pct, p.from, p.to));
+    if (!pitAt || Math.sign(offset) !== sideSign(line, pitAt.side)) return false;
     const [near, far] = pitEdges(line, pitAt, s.pct, s.width);
     return Math.abs(offset) > near - 0.5 && Math.abs(offset) < far + 0.5;
   };
@@ -245,8 +247,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   let pitMarkings: MeshData | null = null;
   const pitCones: PitCone[] = [];
   const pitWalls: MeshData[] = [];
-  const pit = config.pitRoad;
-  if (pit) {
+  for (const pit of pits) {
     const sign = sideSign(line, pit.side);
     const edges = (s: TrackSample) => pitEdges(line, pit, s.pct, s.width);
     const pitHeight: HeightFn = (x, y, s, offset) => {
@@ -262,7 +263,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
       return sign > 0 ? [at(from), at(to)] : [-at(to), -at(from)];
     };
     // Its surface, with a column at the track's edge so it meets the track along that edge
-    pitRoadMesh = buildStrip(line, {
+    const laneMesh = buildStrip(line, {
       range: pit,
       columns: (s) => {
         const [near, far] = edges(s);
@@ -273,6 +274,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
       repeatAlong: 8,
       repeatAcross: 8,
     });
+    pitRoadMesh = pitRoadMesh ? mergeMeshes([pitRoadMesh, laneMesh]) : laneMesh;
     const painted: MeshData[] = [];
     const paintOn = (range: LapRange, from: number, to: number, color: Vec3) =>
       painted.push(buildStrip(line, { range, columns: (s) => across(s, from, to), height: lift(pitHeight, 0.012), repeatAlong: 1, repeatAcross: 1, color: () => color }));
@@ -285,6 +287,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     const across05 = 0.5 / line.length;
     paintOn({ from: wrap(pit.lane.from - across05 / 2), to: wrap(pit.lane.from + across05 / 2) }, 0, pit.width, PIT_YELLOW);
     paintOn({ from: wrap(pit.lane.to - across05 / 2), to: wrap(pit.lane.to + across05 / 2) }, 0, pit.width, PIT_GREEN);
+    if (pitMarkings) painted.push(pitMarkings);
     pitMarkings = mergeMeshes(painted);
     // A cone just beyond the far edge at each end
     for (const [kind, pct] of [['laneStart', pit.lane.from], ['laneEnd', pit.lane.to]] as const) {
@@ -345,7 +348,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     objects.push(placed);
   }
 
-  const trees = scatterTrees(line, terrain, index, config, q, objects, config.pitRoad ? pitRoadZone(line, config.pitRoad) : null);
+  const trees = scatterTrees(line, terrain, index, config, q, objects, pits.map(p => pitRoadZone(line, p)));
 
   const cameras = [
     ...config.cameras.map((c) => {
@@ -387,6 +390,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     skipped,
     cameras,
     pit: config.pitRoad,
+    secondaryPit: config.secondaryPitRoad,
     pitCones,
     curbs,
     runoff,
@@ -532,7 +536,7 @@ function scatterTrees(
   config: VirtualCircuitConfig,
   q: QualitySettings,
   objects: PlacedObject[],
-  pit: { from: number; to: number; sign: number; outer: number } | null
+  pits: ReturnType<typeof pitRoadZone>[]
 ): Tree[] {
   const v = config.vegetation;
   const density = Math.max(0, v.density * q.treeShare);
@@ -560,7 +564,7 @@ function scatterTrees(
         const sample = line.samples[near.index];
         const beyond = near.distance - sample.width / 2;
         if (beyond < v.clearance) continue;
-        if (pit && withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer) continue;
+        if (pits.some(pit => withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer)) continue;
       }
       if (objectBoxes.some(({ o, r }) => Math.hypot(o.position[0] - px, o.position[1] - py) < r)) continue;
       // Where the photograph tells evergreens from hardwoods (leaf-off imagery), it decides; else a seeded mix

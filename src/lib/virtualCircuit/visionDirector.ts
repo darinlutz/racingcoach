@@ -7,7 +7,9 @@
 // 2. An announcer's cue (src/lib/broadcastCues.ts), while it holds: the car and shot of the moment being described, so
 //    the picture cuts as the announcers speak.
 // 3. Otherwise a rotation of shots on the followed car or the leader, eight seconds each, with close pairs framed
-//    together and a lead change shown from behind.
+//    together and a lead change shown from behind. At least every two laps (FIXED_EVERY_LAPS; FIXED_EVERY_SECONDS
+//    when laps aren't known) one of the 3D Camera Manager's four cameras (cam1-cam4, each over a quarter of the lap)
+//    takes its turn: the one whose quarter the car will be in halfway through the shot.
 
 import type { CameraCueKind } from '../broadcastCues.ts';
 import type { CameraKind } from './cameras.ts';
@@ -43,7 +45,31 @@ export type Programme = {
   rivalId?: string;
   reason?: ProgrammeReason;
   cueId?: number;
+  // When one of the four broadcast cameras was last used: the subject's laps run (lap + pct) and the clock
+  fixedProgress?: number;
+  fixedSince?: number;
 };
+
+export const FIXED_EVERY_LAPS = 2;
+export const FIXED_EVERY_SECONDS = 150;
+const SHOT_SECONDS = 8;
+const FIXED_CAMERAS = ['cam1', 'cam2', 'cam3', 'cam4'] as const;
+
+const progressOf = (entry: Entry) => (entry.lap != null ? entry.lap + entry.pct : null);
+
+// The camera (cam1-cam4) whose quarter of the lap the car will be in halfway through a shot
+export function fixedCameraFor(entry: Entry, length: number): CameraKind {
+  const ahead = length > 0 ? (Math.max(0, entry.speed) * SHOT_SECONDS) / 2 / length : 0;
+  const pct = (((entry.pct + ahead) % 1) + 1) % 1;
+  return FIXED_CAMERAS[Math.min(3, Math.floor(pct * 4))];
+}
+
+function fixedDue(previous: Programme | null, subject: Entry, seconds: number) {
+  if (previous?.fixedSince == null) return true;
+  const progress = progressOf(subject);
+  if (progress != null && previous.fixedProgress != null) return progress - previous.fixedProgress >= FIXED_EVERY_LAPS;
+  return seconds - previous.fixedSince >= FIXED_EVERY_SECONDS;
+}
 
 function separation(first: Entry, second: Entry, length: number) {
   if (first.lap != null && second.lap != null) return Math.abs(first.lap - second.lap + first.pct - second.pct) * length;
@@ -87,6 +113,8 @@ export function directVision(entries: Entry[], previous: Programme | null, pinne
       sequence: previous?.sequence ?? 0,
       leaderId: leader?.position === 1 ? leader.id : undefined,
       cueId: previous?.cueId,
+      fixedProgress: previous?.fixedProgress,
+      fixedSince: previous?.fixedSince,
     };
   }
 
@@ -107,6 +135,8 @@ export function directVision(entries: Entry[], previous: Programme | null, pinne
       sequence: previous?.sequence ?? 0,
       leaderId: leader?.position === 1 ? leader.id : undefined,
       rivalId: shot === 'battle' && rival ? rival.id : undefined,
+      fixedProgress: previous?.fixedProgress,
+      fixedSince: previous?.fixedSince,
     };
   }
 
@@ -124,7 +154,7 @@ export function directVision(entries: Entry[], previous: Programme | null, pinne
   const forced = specific ?? commentary;
   const leaderId = leader.position === 1 ? leader.id : undefined;
   const changedLead = previous?.leaderId && leaderId && leaderId !== previous.leaderId;
-  if (fromRotation && last && last.session === session && elapsed >= 0 && elapsed < 8 && (!forced || forced === last) &&
+  if (fromRotation && last && last.session === session && elapsed >= 0 && elapsed < SHOT_SECONDS && (!forced || forced === last) &&
       (elapsed < 3 || !changedLead || forced)) {
     const rival = order.find(entry => entry.id === fromRotation.rivalId && !entry.unavailable);
     const lostBattle = fromRotation.shot === 'battle' && (!rival || separation(last, rival, length) >= 55);
@@ -151,5 +181,16 @@ export function directVision(entries: Entry[], previous: Programme | null, pinne
       }
     }
   }
-  return { subject, shot, order, since: seconds, sequence, leaderId, rivalId, reason: 'rotation', cueId: previous?.cueId };
+  // One of the four broadcast cameras when it's their turn (not over a battle or a lead change, which come back round)
+  let fixedProgress = previous?.fixedProgress;
+  let fixedSince = previous?.fixedSince;
+  if (shot !== 'battle' && !changedLead && fixedDue(previous, subject, seconds)) {
+    shot = fixedCameraFor(subject, length);
+    rivalId = undefined;
+  }
+  if ((FIXED_CAMERAS as readonly string[]).includes(shot)) {
+    fixedProgress = progressOf(subject) ?? undefined;
+    fixedSince = seconds;
+  }
+  return { subject, shot, order, since: seconds, sequence, leaderId, rivalId, reason: 'rotation', cueId: previous?.cueId, fixedProgress, fixedSince };
 }

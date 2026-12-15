@@ -6,7 +6,7 @@ import type { CameraSet } from '@/lib/broadcastCameras/cameraRules';
 
 // The Live Racing 3D map's four broadcast cameras for a track (docs/broadcast-cameras.md), from GET
 // /api/live/cameras: loaded together when the map opens and asked for again every minute, so cameras an Admin saves
-// in the 3D Camera Manager reach a broadcast that's already running (LiveTrackMap3D takes them at its next camera
+// in the 3D Camera Manager reach a broadcast that's already running (the 3D Virtual Circuit takes them at its next camera
 // change). Never per frame, telemetry update or camera switch. Null until loaded, and whenever they can't be: the map
 // then uses its built-in cameras, as before the manager.
 const REFRESH_MS = 60_000;

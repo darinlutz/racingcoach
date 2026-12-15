@@ -5,7 +5,7 @@ import type { MapCar } from '@/components/LiveTrackMap';
 
 // Where each Live Racing car is shown round the lap (LapDistPct, 0-1), every frame: between the page's updates (once
 // a second) each car keeps moving at its last speed (or pace round the lap), and eases to where the next update puts
-// it. Shared by the 2D map and Circle view (LiveTrackMap) and the 3D map (LiveTrackMap3D), so they move the same way.
+// it. Shared by the 2D map and Circle view (LiveTrackMap) and the Camera Manager previews.
 
 // Stop predicting this long after the last update (a dropped connection shouldn't send the car round the lap)
 const MAX_PREDICT_S = 2;

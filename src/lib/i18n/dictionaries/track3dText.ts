@@ -3,7 +3,6 @@
 export const track3dEn = {
   title: '3D Track Analysis',
   intro: 'Both laps’ driving lines on satellite imagery in 3D, at their own altitude. Drag to turn the view, scroll to zoom, right-drag to tilt.',
-  preview: 'Preview: still being built.',
   open: 'Open 3D view',
   loading: 'Loading the 3D view…',
   modes: {
@@ -231,7 +230,7 @@ export const track3dEn = {
     scale: 'Car size',
     trueScale: 'True size',
     scaleNote: 'Cars drawn {n} times their true size',
-    standIn: '{lap}: stand-in box, there’s no approved 3D model of this car',
+    standIn: '{lap}: generic car, there’s no approved 3D model of this car',
     loading: '{lap}: loading the car’s 3D model…',
     failed: '{lap}: the car’s 3D model couldn’t be loaded, so a stand-in box is shown',
     pitchNote: 'Cars tilt with the slope of their line. Lap files have no pitch or roll, so they never lean.',

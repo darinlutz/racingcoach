@@ -8,7 +8,8 @@ import { BASE_LAP_COLOR, COMPARE_LAP_COLOR } from '@/lib/lapCharts';
 import { lapHeadings, type LapSamples } from '@/lib/lapData';
 import { formatSpeed } from '@/lib/units';
 import { useCarModel, type CarModelState } from '@/lib/carModels/carModelClient';
-import { normalizationMatrix } from '@/lib/carModels/matrix';
+import { identity, normalizationMatrix } from '@/lib/carModels/matrix';
+import { genericCarUrl } from '@/lib/carModels/genericCarGlb';
 import { transformer } from '@/lib/track3d/calibration';
 import { approximateLine, calibratedLine, clampExaggeration, stretch, type LapLine3D } from '@/lib/track3d/geometry';
 import { gapBetween, timeAtPct, trailPoints, unwrapInto, type CarPose, type PlaybackLap } from '@/lib/track3d/playback';
@@ -449,11 +450,15 @@ export default function Track3DAnalysis({
   );
   const deltaHere = referencePct === null ? NaN : deltaAtPct(targetChannels, compareChannels, referencePct);
 
-  // The cars: each lap's approved 3D model, or the stand-in
+  // The cars: each lap's approved 3D model, or the generic car (genericCarGlb.ts) when it has none
   const targetModel = useCarModel({ carKey: target.carKey, carName: target.carName });
   const compareModel = useCarModel({ carKey: compare.carKey, carName: compare.carName });
   const modelOf = (state: CarModelState) =>
-    state.status === 'ready' ? { url: state.model.url, normalization: normalizationMatrix(state.model.normalization, state.model.rawBounds) } : null;
+    state.status === 'ready'
+      ? { url: state.model.url, normalization: normalizationMatrix(state.model.normalization, state.model.rawBounds) }
+      : state.status === 'loading'
+        ? null
+        : { url: genericCarUrl(), normalization: identity() };
   const targetGlb = useMemo(() => modelOf(targetModel), [targetModel]);
   const compareGlb = useMemo(() => modelOf(compareModel), [compareModel]);
   const driving = cameraSettings.mode === 'driver' && mode !== 'satellite2d';
@@ -595,7 +600,6 @@ export default function Track3DAnalysis({
             {t.title}
           </h3>
           <p className="text-xs text-muted-foreground">{t.intro}</p>
-          <p className="text-xs text-amber-300/80">{t.preview}</p>
         </div>
         {!open && (
           <button type="button" onClick={() => {

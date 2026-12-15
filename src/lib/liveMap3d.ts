@@ -1,4 +1,4 @@
-// The Live Racing page's 3D map (src/components/LiveTrackMap3D.tsx), its geometry without React or deck.gl: the
+// The earlier Live Racing 3D map's geometry (now the 3D Camera Manager's previews and cameras), without React or deck.gl: the
 // track's outline in meters around its middle, where a car at a LapDistPct sits on it and which way it points, which
 // satellite tiles lie under the track, and how much larger than real the cars are drawn at a zoom. Pure, so
 // scripts/live-map-3d.test.mjs runs it with node (npm run test:track-outlines).

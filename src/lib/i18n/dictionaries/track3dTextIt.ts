@@ -4,7 +4,6 @@ import type { Track3dText } from './track3dText';
 export const track3dIt: Track3dText = {
   title: 'Analisi 3D del tracciato',
   intro: 'Le traiettorie dei due giri sulle immagini satellitari in 3D, alla loro altitudine. Trascina per ruotare la vista, scorri per lo zoom, trascina con il tasto destro per inclinarla.',
-  preview: 'Anteprima: ancora in costruzione.',
   open: 'Apri la vista 3D',
   loading: 'Caricamento della vista 3D…',
   modes: {
@@ -232,7 +231,7 @@ export const track3dIt: Track3dText = {
     scale: 'Dimensione auto',
     trueScale: 'Dimensione reale',
     scaleNote: 'Auto disegnate {n} volte la loro dimensione reale',
-    standIn: '{lap}: scatola sostitutiva, non c’è un modello 3D approvato di questa auto',
+    standIn: '{lap}: auto generica, non c’è un modello 3D approvato di questa auto',
     loading: '{lap}: caricamento del modello 3D dell’auto…',
     failed: '{lap}: non è stato possibile caricare il modello 3D dell’auto, quindi è mostrata una scatola sostitutiva',
     pitchNote: 'Le auto si inclinano con la pendenza della loro linea. I file dei giri non hanno beccheggio né rollio, quindi non si inclinano mai di lato.',

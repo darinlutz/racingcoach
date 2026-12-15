@@ -4,7 +4,6 @@ import type { Track3dText } from './track3dText';
 export const track3dFr: Track3dText = {
   title: 'Analyse 3D du circuit',
   intro: 'Les trajectoires des deux tours sur l’imagerie satellite en 3D, à leur propre altitude. Faites glisser pour tourner la vue, la molette pour zoomer, glissez avec le bouton droit pour l’incliner.',
-  preview: 'Aperçu : encore en construction.',
   open: 'Ouvrir la vue 3D',
   loading: 'Chargement de la vue 3D…',
   modes: {
@@ -232,7 +231,7 @@ export const track3dFr: Track3dText = {
     scale: 'Taille des voitures',
     trueScale: 'Taille réelle',
     scaleNote: 'Voitures dessinées {n} fois leur taille réelle',
-    standIn: '{lap} : boîte de remplacement, il n’y a pas de modèle 3D approuvé de cette voiture',
+    standIn: '{lap} : voiture générique, il n’y a pas de modèle 3D approuvé de cette voiture',
     loading: '{lap} : chargement du modèle 3D de la voiture…',
     failed: '{lap} : le modèle 3D de la voiture n’a pas pu être chargé, une boîte de remplacement est donc affichée',
     pitchNote: 'Les voitures s’inclinent avec la pente de leur ligne. Les fichiers de tour n’ont ni tangage ni roulis, elles ne penchent donc jamais sur le côté.',

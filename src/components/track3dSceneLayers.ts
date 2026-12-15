@@ -2,7 +2,7 @@ import { COORDINATE_SYSTEM } from '@deck.gl/core';
 import { BitmapLayer, PathLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
 import { placeCar, stretch, type ImageryTile, type OutlineGeometry, type Vec3 } from '@/lib/liveMap3d';
 
-// The Live Racing 3D map's track (src/components/LiveTrackMap3D.tsx), shared with the 3D Camera Manager's previews
+// The earlier Live Racing 3D map's track, now used by the 3D Camera Manager's previews
 // (src/components/broadcastCameras/), so an Admin sets the cameras up on exactly the picture Live Racing shows: the
 // satellite tiles under the track, the road at the outline's altitudes (times heightScale) with a see-through wall
 // under it down to the imagery, the start/finish line and the focus areas' names. Every layer is in meters round the

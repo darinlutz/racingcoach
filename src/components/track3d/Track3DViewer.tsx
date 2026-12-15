@@ -41,7 +41,8 @@ export type CameraCommand = { kind: 'overview' | 'overhead' | 'focus'; seq: numb
 export type ViewerMarker = { id: string; lat: number; lon: number; color: string; label?: string; size?: number; alt?: number };
 export type ViewerSegment = { id: string; from: [number, number]; to: [number, number]; color: string };
 // A lap's car (phase 4): where it is (playback.ts's pose, on its drawn line), its approved GLB (the file's address and
-// its normalization into the canonical car frame, src/lib/carModels/matrix.ts) or null for the labelled stand-in box,
+// its normalization into the canonical car frame, src/lib/carModels/matrix.ts; the generic car's, genericCarGlb.ts, for a car
+// without one) or null for the stand-in box while it loads,
 // its display scale (1 is true size), its label and its trail. `dim` draws it faded (its lap doesn't reach here);
 // `hidden` leaves the car itself out (the Driver Perspective camera sits in it)
 export type ViewerCar = {
@@ -845,7 +846,7 @@ export default function Track3DViewer({
       carModels.current.set(id, entry);
       const color = Cesium.Color.fromCssColorString(car.color);
       Cesium.Model.fromGltfAsync({
-        url: liteModelUrl(url),
+        url: url.startsWith('blob:') ? url : liteModelUrl(url),
         upAxis: Cesium.Axis.Z,
         forwardAxis: Cesium.Axis.X,
         color,

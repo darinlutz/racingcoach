@@ -89,6 +89,8 @@ Kern, Lakeland, Lanier, Indianapolis, Milwaukee, Monza, Mexico City, New Hampshi
 venue-reference speedways'). Concord, Myrtle Beach and Irwindale use Esri Wayback release 10 (2014-02-20), from before
 they closed. Banking is the published figure at each turn and straight where there is one, eased between points, and
 estimated (and said so in the layout's notes) at small tracks without one; Monza's oval is capped at 35° (it is steeper).
+A positive bank raises the road's left edge as driven, so counter-clockwise ovals have negative banking (the outside, on
+the right, higher) and the clockwise ones (Monza Oval, Monza Junior, Tsukuba 1K Outer) positive.
 Tracks with pit stalls on both straights (Bristol, Martinsville, North Wilkesboro, Richmond) have a second pit road,
 `secondaryPitRoad`, edited in Track Studio's Pit road tool under Backstretch pit road; it must not overlap the main one.
 Stands next to steep banking sit further from the wall than the real ones where closer placement needed concrete
@@ -170,11 +172,17 @@ with the live field (or a labelled simulated demo) driving round it.
 
 ## Where it is
 
-Live Racing → the tab bar under the heading → **3D Virtual Circuit** (`src/components/virtualCircuit/LiveRacingTabs.tsx`).
-The original view is now the **Live Timing & Maps** tab and is unchanged; it stays mounted while the 3D tab is open, so
-its polling, announcers, driver radio and messages keep running. The 3D tab is mounted only while selected (its WebGL
-context, geometry, textures and models are freed when you leave it). The chosen tab is kept in `localStorage`
-`liveRacing.tab`; the tab's own settings in `virtualCircuit.settings` (both in the cookie inventory, strictly necessary).
+Live Racing → the map picker under each track's map → **3D** (the default, before Track map and Circle;
+`src/components/virtualCircuit/LiveVirtualCircuit.tsx`), in the map's own panel. It takes the cars the page already
+polls and the camera cue of the commentary line playing, so nothing is polled twice; it is mounted only while 3D is
+picked (its WebGL context, geometry, textures and models are freed when you leave it). A track without a circuit, or
+without an exact outline, shows the track map with a note. The earlier 3D Virtual Circuit tab is gone;
+`VirtualCircuitTab.tsx` is Track Studio's preview, whose settings are `virtualCircuit.settings` (cookie inventory,
+strictly necessary). The picker's choice is `liveRacing.mapView`.
+
+The director's rotation gives the 3D Camera Manager's Cam 1-4 a turn at least every two laps (`FIXED_EVERY_LAPS`, or
+150 s when laps aren't known): the camera whose quarter of the lap the car will be in halfway through the 8 s shot
+(`fixedCameraFor` in `visionDirector.ts`), on the Live Racing page and the TV alike.
 
 ## Architecture
 

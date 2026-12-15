@@ -269,6 +269,13 @@
             </Grid>
 
             <!-- Newer version: downloading, ready to install (Restart Now), or the manual Download fallback -->
+            <!-- A newer collector than this one is the latest release (UpdateCheck, at start and every hour): close and
+                 restart the collector to run it -->
+            <Border x:Name="VersionBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,14" CornerRadius="10" Padding="16,10"
+                    Background="#3D2310" BorderBrush="#F97316" BorderThickness="1">
+                <TextBlock x:Name="VersionText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#FB923C" FontWeight="SemiBold" />
+            </Border>
+
             <Border x:Name="UpdateBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,14" CornerRadius="10" Padding="16,10"
                     Background="#1F3A5F" BorderBrush="{StaticResource BlueBrush}" BorderThickness="1">
                 <DockPanel>

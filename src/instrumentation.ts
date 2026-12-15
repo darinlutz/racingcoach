@@ -46,6 +46,9 @@ export async function register() {
     startErrorMonitor();
     const { startSpendMonitor } = await import('./lib/spendMonitor');
     startSpendMonitor();
+    // The daily Collector Status email at 6:48 AM Eastern Time (src/lib/collectorDigest.ts)
+    const { startCollectorDigest } = await import('./lib/collectorDigest');
+    startCollectorDigest();
   }
 }
 

@@ -29,7 +29,7 @@ const CONTEXT_LINES = 200;
 const MAX_EMAILS_PER_DAY = 20;
 
 // Lines worth a review: errors, and messages that say something failed (the collector doesn't mark them all)
-const SUSPICIOUS =
+export const SUSPICIOUS =
   /could ?n[o'’]t|failed|failure|error|exception|isn[o'’]?t available|not available|stopped|timed out|refused|no longer accepts|did not accept|unauthori[sz]ed|crash|no feedback/i;
 
 export function isSuspicious(line: { message: string; isError: boolean }): boolean {
@@ -86,9 +86,9 @@ const verdictSchema = z.object({
 
 type Verdict = z.infer<typeof verdictSchema>;
 
-const SYSTEM_PROMPT = `You review the activity log of the RacingCoach Collector, a Windows app (C#, WPF) that reads live iRacing telemetry, saves each lap as a CSV and uploads it to the RacingCoach website (Next.js on Render, PostgreSQL, OpenAI). Decide whether the newest lines show a real problem, and if so explain it and how to fix it, for the site owner, who wrote the app.
-
-What the collector does, and the log messages that go with it:
+// What the collector does and which of its log lines matter; shared with the daily Collector Status email
+// (src/lib/collectorDigest.ts)
+export const COLLECTOR_KNOWLEDGE = `What the collector does, and the log messages that go with it:
 - Upload key: the user's key from the Account page's Telemetry Collector card. "doesn't accept the upload key" / "no longer accepts" means it was replaced or deleted: the driver enters the new one with the Upload Key button. Code: CollectorSettings.cs, UploadSetup.cs, src/app/api/collector/key, src/lib/collectorKeys.ts.
 - Lap uploads (LapUploader.cs, POST /api/collector/laps, src/lib/collectorLaps.ts): "Could not upload" with a retry is usually the site being unreachable or restarting; refused laps are a data or server problem.
 - In-Car AI Coach (InCarCoach.cs, src/lib/inCarCoach.ts, src/app/api/collector/in-car-coach/route.ts): "In-Car Coach couldn't load your instructions" is the GET plan request failing (often OPENAI_API_KEY, or a model picked in the Admin page's AI Model Control that doesn't support structured output); "In-Car Coach had no feedback after N laps: <error>" is the POST callouts request failing. "nothing new to say" is not an error.
@@ -100,7 +100,11 @@ What the collector does, and the log messages that go with it:
 - Updates (UpdateCheck.cs, SelfUpdater.cs, GitHub releases): failed downloads or installs.
 - "The collector stopped: ..." means the telemetry loop crashed: always a problem.
 
-Not problems: waiting for iRacing, connecting and disconnecting, played-back files, the site being briefly unreachable when a later line shows it recovered, a single retry that then succeeds, laps without track positions, and anything already listed as reported for this run (set problem to false unless it got worse or a different problem appears). Use only what the log shows; never invent details. Plain text, no markdown.`;
+Not problems: waiting for iRacing, connecting and disconnecting, played-back files, the site being briefly unreachable when a later line shows it recovered, a single retry that then succeeds, laps without track positions.`;
+
+const SYSTEM_PROMPT = `You review the activity log of the RacingCoach Collector, a Windows app (C#, WPF) that reads live iRacing telemetry, saves each lap as a CSV and uploads it to the RacingCoach website (Next.js on Render, PostgreSQL, OpenAI). Decide whether the newest lines show a real problem, and if so explain it and how to fix it, for the site owner, who wrote the app.
+
+${COLLECTOR_KNOWLEDGE} Also not a problem: anything already listed as reported for this run (set problem to false unless it got worse or a different problem appears). Use only what the log shows; never invent details. Plain text, no markdown.`;
 
 type LogLine = { seq: number; loggedAt: string; isError: boolean; message: string; version: string | null };
 

@@ -13,6 +13,8 @@ export const AI_FEATURES = {
   raceTrends: 'gpt-4o',
   raceCoaching: 'gpt-4o',
   collectorLogReview: 'gpt-4o',
+  // The daily Collector Status email (src/lib/collectorDigest.ts): one call a day
+  collectorDigest: 'gpt-4o',
   racecarAnalysis: 'gpt-4o-mini',
   raceAnnouncer: 'gpt-4o-mini',
   // The Race Announcers' less important moments (P2-P4, src/lib/broadcastDirector.ts): short lines

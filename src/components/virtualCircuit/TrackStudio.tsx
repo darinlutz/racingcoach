@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_TRACK_CATEGORY, TRACK_CATEGORIES } from '@/lib/trackCategories';
 import { VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
 import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/virtualCircuit/generate';
 import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
@@ -45,17 +46,60 @@ function Choice<Value extends string>({ label, value, options, change }: {
   </select></label>;
 }
 
-export default function TrackStudio() {
+export default function TrackStudio({ publishedIds, categories }: {
+  publishedIds: string[]; categories: Record<string, string>;
+}) {
+  const [published, setPublished] = useState(() => new Set(publishedIds));
+  const unsavedRef = useRef(false);
+  const canLeave = () => !unsavedRef.current || confirm('Discard unsaved layout changes?');
+  const [category, setCategory] = useState('All');
+  const [showPublished, setShowPublished] = useState(true);
+  const [showUnpublished, setShowUnpublished] = useState(true);
   const [id, setId] = useState(VIRTUAL_CIRCUITS[0].id);
+  const matches = (circuit: VirtualCircuitConfig, type: string, live: boolean, unpublished: boolean) =>
+    (type === 'All' || (categories[circuit.trackKeys[0]] ?? DEFAULT_TRACK_CATEGORY) === type) &&
+    (published.has(circuit.id) ? live : unpublished);
+  const visible = VIRTUAL_CIRCUITS.filter(c => matches(c, category, showPublished, showUnpublished));
+  const selected = visible.find(circuit => circuit.id === id) ?? visible[0];
+  function filter(type: string, live: boolean, unpublished: boolean) {
+    if (selected && !matches(selected, type, live, unpublished) && !canLeave()) return;
+    if (selected) setId(selected.id);
+    setCategory(type);
+    setShowPublished(live);
+    setShowUnpublished(unpublished);
+  }
   return <div className="space-y-4 text-sm">
-    <label className="block max-w-md">Circuit<select className={input} value={id} onChange={event => setId(event.target.value)}>
-      {VIRTUAL_CIRCUITS.map(base => <option key={base.id} value={base.id}>{base.name}</option>)}
-    </select></label>
-    <LayoutEditor key={id} base={VIRTUAL_CIRCUITS.find(base => base.id === id)!} />
+    <div className="flex flex-wrap gap-x-10 gap-y-3 rounded-xl border border-border bg-card p-4">
+      <fieldset>
+        <legend className="mb-2 font-semibold">Track type</legend>
+        <div className="flex flex-wrap gap-4">
+          {['All', ...TRACK_CATEGORIES].map(type => <label key={type} className="flex items-center gap-2">
+            <input type="radio" name="track-type" checked={category === type} onChange={() => filter(type, showPublished, showUnpublished)} />{type}
+          </label>)}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className="mb-2 font-semibold">Publication status</legend>
+        <div className="flex flex-wrap gap-4">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={showPublished} onChange={e => filter(category, e.target.checked, showUnpublished)} />Published</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={showUnpublished} onChange={e => filter(category, showPublished, e.target.checked)} />Unpublished</label>
+        </div>
+      </fieldset>
+    </div>
+    {selected ? <>
+      <label className="block max-w-lg">Circuit<select className={input} value={selected.id} onChange={event => { if (canLeave()) setId(event.target.value); }}>
+        {visible.map(base => <option key={base.id} value={base.id}>{base.name} · {published.has(base.id) ? 'Published' : 'Unpublished'}</option>)}
+      </select></label>
+      <LayoutEditor unsavedRef={unsavedRef} key={selected.id} base={selected} onPublish={() => {
+        setPublished(previous => new Set(previous).add(selected.id));
+        setShowPublished(true);
+        setId(selected.id);
+      }} />
+    </> : <p role="status">No circuits match these filters.</p>}
   </div>;
 }
 
-function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
+function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefObject<boolean>; base: VirtualCircuitConfig; onPublish: () => void }) {
   const [store] = useState(createLiveCarsStore);
   const [saved, setSaved] = useState<Snapshot>();
   const [config, setConfig] = useState(base);
@@ -71,6 +115,10 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
   const [tool, setTool] = useState<'Venue' | 'Road' | 'Pit road' | 'Sections' | 'Landscape'>('Venue');
   const [redrawPit, setRedrawPit] = useState(!base.pitRoad);
   const dirty = saved && config !== saved.config;
+  useEffect(() => {
+    unsavedRef.current = !!dirty;
+    return () => { unsavedRef.current = false; };
+  }, [dirty, unsavedRef]);
   const object = config.objects[selected];
   const pit = config.pitRoad;
   const build = useMemo(() => outline ? buildCircuit(config, outline, 'medium') : null, [config, outline]);
@@ -107,6 +155,7 @@ function LayoutEditor({ base }: { base: VirtualCircuitConfig }) {
         body: JSON.stringify({ action, expected: saved.expected, id: base.id, config }) });
       setConfig(data.config);
       setSaved(data);
+      if (action === 'publish') onPublish();
       setMessage(`Revision ${data.expected} · ${data.config.status}`);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Save failed'); }
     finally { setBusy(false); }

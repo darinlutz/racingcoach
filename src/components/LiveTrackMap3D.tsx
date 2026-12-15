@@ -16,7 +16,9 @@ import { LIFT, sceneOffsets, trackSceneLayers } from '@/components/track3dSceneL
 import { resolveCameras, resolvedView, type CameraSet } from '@/lib/broadcastCameras/cameraRules';
 import { loadCarModel } from '@/lib/carModels/carModelClient';
 import { loadDeckModel } from '@/lib/carModels/deckModel';
-import { deckPoseMatrix, multiply, normalizationMatrix, scaling, type Mat4 } from '@/lib/carModels/matrix';
+import { carScreenBox, placeDriverTag, TAG_MAX_WIDTH, type ScreenBox } from '@/lib/driverTag';
+import { driverMapLabel } from '@/lib/driverMapLabel';
+import { canonicalBounds, transformPoint, deckPoseMatrix, multiply, normalizationMatrix, scaling, type Mat4 } from '@/lib/carModels/matrix';
 import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules';
 import { BRAKE_LIGHT_MESH, CAR_BODY_MESH, CAR_DETAIL_MESH, HEADLIGHT_MESH, WHEEL_MESH } from '@/lib/carModel3d';
 import { wheelsOf } from '@/lib/lapModel3d';
@@ -350,6 +352,27 @@ export default function LiveTrackMap3D({
       orientation: w.orientation,
     }))
   );
+  const viewport = new WebMercatorViewport({ ...viewState, ...size });
+  const project = (point: Vec3) => viewport.project(viewport.addMetersToLngLat(offsets.coordinateOrigin, point));
+  const occupied: ScreenBox[] = [];
+  const candidates = placed.flatMap(p => {
+    const { position, pitch, yaw } = p.at;
+    const matrix = multiply(deckPoseMatrix(position, pitch, yaw), scaling(scale));
+    const model = p.model?.model;
+    const bounds = model && canonicalBounds(model.normalization, model.rawBounds);
+    const box = carScreenBox(bounds, point => project(transformPoint(matrix, point)));
+    if (!box) return [];
+    occupied.push(box);
+    return [{ p, box }];
+  });
+  const tags = candidates.sort((a, b) => Number(b.p === followed) - Number(a.p === followed)).flatMap(({ p, box }) => {
+    const [x, y, depth] = project(p.at.position);
+    if (depth < -1 || depth > 1) return [];
+    const tag = placeDriverTag(box, TAG_MAX_WIDTH, occupied);
+    if (!tag) return [];
+    const offset: [number, number] = [(tag.left + tag.right) / 2 - x, (tag.top + tag.bottom) / 2 - y];
+    return [{ ...p, offset }];
+  });
   const layers = [
     ...trackSceneLayers({ geometry, tiles, imageryOpacity, areas, heightScale: hs }),
     // A red ring for the signed-in driver, white under the RacingCoach.app drivers' cars, as on the 2D map
@@ -409,21 +432,21 @@ export default function LiveTrackMap3D({
       material: MATERIAL,
       ...offsets,
     }),
-    new TextLayer<Placed>({
+    new TextLayer<Placed & { offset: [number, number] }>({
       id: 'car-labels',
-      data: placed,
-      getPosition: (p) => [p.at.position[0], p.at.position[1], p.at.position[2] + 1.4 * scale],
-      getText: (p) => p.car.label,
-      getSize: (p) => (p.car.fieldCar ? 12 : 14),
+      data: tags,
+      getPosition: (p) => p.at.position,
+      getText: (p) => driverMapLabel(p.car.label),
+      getSize: (p) => (p.car.fieldCar ? 10 : 11),
+      sizeMaxPixels: 11,
       getColor: WHITE,
-      getPixelOffset: [0, -12],
-      outlineWidth: 3,
+      getPixelOffset: (p) => p.offset,
+      outlineWidth: 2,
       outlineColor: [0, 0, 0, 230],
       fontWeight: 700,
       fontSettings: { sdf: true },
       characterSet: 'auto',
       pickable: true,
-      updateTriggers: { getPosition: [scale] },
       ...offsets,
     }),
   ];

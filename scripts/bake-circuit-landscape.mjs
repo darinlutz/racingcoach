@@ -1,13 +1,12 @@
 // Bakes a 3D Virtual Circuit landscape (docs/virtual-circuit.md, "Baked landscapes"): the aerial photograph, a wider
 // regional photograph and the ground heights with where the woods are, for one entry of src/lib/virtualCircuit/
 // landscape.ts. Run it once per circuit (or again to refresh the imagery); the browser then loads only these local
-// files and never calls Esri or USGS.
+// files. Copernicus and Esri Wayback downloads require Python 3 with rasterio.
 //
 //   node scripts/bake-circuit-landscape.mjs <circuit id> [--download] [--sources <folder>] [--season summer]
 //
-// --download   fetches the three sources for the entry's box (Esri World Imagery and the entry's elevation ImageServer:
-//              USGS 3DEP, or Regione Lombardia's 5 m DTM; north-up EPSG:4326) into the sources folder (default: the
-//              system temp folder)
+// --download   saves Esri imagery and the configured elevation grid in north-up EPSG:4326
+//              in the sources folder (by default in the system temp folder).
 // --season summer
 //              grades leaf-off (winter) imagery towards summer foliage: bare woods and dormant fields are recoloured
 //              green, keeping the photograph's own light and texture. Decorative, and recorded as such by the entry's
@@ -19,7 +18,9 @@
 // Woods are estimated from the photograph's colour and texture (evergreen: green, dark and textured; bare hardwood: dark,
 // brownish and coarse; both smoothed by a majority filter), not a tree survey.
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,7 +37,7 @@ const { base, west, south, east, north, cols, rows, regionSpan } = entry;
 const season = option('--season');
 if (season && season !== 'summer') throw new Error('--season takes "summer"');
 if (Boolean(season) !== Boolean(entry.graded)) throw new Error(`The entry's graded field must say whether --season is used (graded: ${entry.graded ?? 'none'})`);
-const sources = option('--sources') ?? path.join(tmpdir(), `rc-landscape-${id}`);
+const sources = option('--sources') ?? path.join(tmpdir(), `rc-landscape-${id}${entry.wayback ? `-${entry.wayback}` : ''}`);
 // Esri's export makes its pixels square in degrees, widening the box when they aren't: so must the grid's cells be
 if (Math.abs((east - west) / cols - (north - south) / rows) > 1e-9) throw new Error(`Cells must be square in degrees: ${(east - west) / cols} × ${(north - south) / rows}`);
 const PHOTO_WIDTH = 3780;
@@ -52,7 +53,8 @@ const ELEVATION = {
   'lombardia-dtm5': 'https://www.cartografia.servizirl.it/arcgis2/rest/services/BaseMap/DTM5_RL_img/ImageServer/exportImage',
 };
 const elevation = ELEVATION[entry.elevation ?? 'usgs-3dep'];
-if (!elevation) throw new Error(`Unknown elevation source ${entry.elevation}`);
+const copernicus = entry.elevation === 'copernicus-glo30';
+if (!copernicus && !elevation) throw new Error(`Unknown elevation source ${entry.elevation}`);
 // The venue photograph comes in strips of at most STRIP rows, as Esri's export times out on the whole of it
 const STRIP = 1024;
 const rowDegrees = (north - south) / photoHeight;
@@ -68,11 +70,29 @@ const urls = {
 };
 await mkdir(sources, { recursive: true });
 const venueFile = path.join(sources, 'venue.jpg');
+if (entry.wayback) {
+  for (const [file, box, zoom, width, height] of [
+    [venueFile, bbox, 17, PHOTO_WIDTH, photoHeight],
+    [path.join(sources, 'region.jpg'), regionBox, 14, 2048, 2048],
+  ]) {
+    if (existsSync(file)) continue;
+    if (!flag('--download')) throw new Error(`Missing ${file}; run with --download`);
+    execFileSync('python3', [fileURLToPath(new URL('./circuit-wayback.py', import.meta.url)), file + '.part',
+      String(entry.wayback), String(zoom), box, String(width), String(height)], { stdio: 'inherit' });
+    await rename(file + '.part', file);
+  }
+}
 for (const [name, url] of Object.entries(urls)) {
   const file = path.join(sources, name);
   // Already fetched (a strip, or the whole venue photograph from an earlier run): kept, so a failed run resumes
   if (existsSync(file) || (name.startsWith('venue-') && existsSync(venueFile))) continue;
   if (!flag('--download')) throw new Error(`Missing ${file}; run with --download`);
+  if (name === 'ground.tif' && copernicus) {
+    execFileSync('python3', [fileURLToPath(new URL('./circuit-copernicus.py', import.meta.url)),
+      file + '.part', bbox, String(cols), String(rows)], { stdio: 'inherit' });
+    await rename(file + '.part', file);
+    continue;
+  }
   // Both services time out now and then on large exports
   for (let attempt = 1; ; attempt++) {
     console.log(`Fetching ${name}${attempt > 1 ? ` (attempt ${attempt})` : ''}`);

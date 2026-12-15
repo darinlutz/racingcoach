@@ -6,17 +6,18 @@ import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
 import { broadcastFixedCameras, type FixedCamera } from '@/lib/virtualCircuit/cameras';
 import { buildCircuit, type CircuitBuild } from '@/lib/virtualCircuit/generate';
 import { decodeLandscape, landscapes, type Landscape } from '@/lib/virtualCircuit/landscape';
+import { tvLayout } from '@/lib/virtualCircuit/tvLayout';
 import type { GraphicsQuality, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import type { TrackOutline } from '@/lib/trackOutlines';
 
 // Everything a 3D Virtual Circuit needs before it can be drawn, for the Live Racing page's tab and TV Broadcast Mode
-// alike (docs/virtual-circuit.md): the circuit's published layout (else the registered one), Track Data's outline, the
+// alike (docs/virtual-circuit.md): the circuit's published layout (only Live Racing can fall back to the registered one), Track Data's outline, the
 // baked landscape, the build at a graphics quality, and the 3D Camera Manager's broadcast cameras. The routes differ
-// only by who's asking (a signed-in browser or a paired TV), so they're passed in.
+// by who's asking (a signed-in browser or a paired TV), so they're passed in.
 
-export type CircuitEndpoints = { published: string; outline: string; cameras: string };
+export type CircuitEndpoints = { published: string; outline: string; cameras: string; publishedOnly?: boolean };
 export const LIVE_CIRCUIT_ENDPOINTS: CircuitEndpoints = { published: '/api/live/virtual-circuit', outline: '/api/live/outline', cameras: '/api/live/cameras' };
-export const TV_CIRCUIT_ENDPOINTS: CircuitEndpoints = { published: '/api/tv/virtual-circuit', outline: '/api/tv/outline', cameras: '/api/tv/cameras' };
+export const TV_CIRCUIT_ENDPOINTS: CircuitEndpoints = { published: '/api/tv/virtual-circuit', outline: '/api/tv/outline', cameras: '/api/tv/cameras', publishedOnly: true };
 
 export type OutlineState =
   | { status: 'loading'; circuit: string }
@@ -41,8 +42,8 @@ export function useCircuitBuild({ base, preview, quality, endpoints }: {
   preview?: VirtualCircuitConfig;
   quality: GraphicsQuality;
   endpoints: CircuitEndpoints;
-}): CircuitBuildState | null {
-  const [published, setPublished] = useState<VirtualCircuitConfig | null>(null);
+}): CircuitBuildState | null | undefined {
+  const [published, setPublished] = useState<VirtualCircuitConfig | null>();
   const baseId = base?.id ?? null;
   useEffect(() => {
     if (preview || !baseId) return;
@@ -53,7 +54,9 @@ export function useCircuitBuild({ base, preview, quality, endpoints }: {
       .catch(() => { if (!controller.signal.aborted) setPublished(null); });
     return () => controller.abort();
   }, [baseId, preview, endpoints.published]);
-  const config = preview ?? (base && published?.id === base.id ? published : base);
+  const config = endpoints.publishedOnly
+    ? tvLayout(base, published)
+    : preview ?? (base && published?.id === base.id ? published : base);
   const trackKey = config?.trackKeys[0] ?? null;
   const configId = config?.id ?? '';
 
@@ -91,6 +94,6 @@ export function useCircuitBuild({ base, preview, quality, endpoints }: {
   const geometry = useMemo(() => (ready ? outlineGeometry(ready.points, ready.alts) : null), [ready]);
   const cameraSet = useBroadcastCameras(ready ? trackKey : null, endpoints.cameras);
   const broadcastCameras = useMemo(() => (geometry ? broadcastFixedCameras(geometry, cameraSet) : []), [geometry, cameraSet]);
-  if (!config) return null;
+  if (!config) return config;
   return { config, outline: outline.circuit === configId ? outline : { status: 'loading', circuit: configId }, ready, build, broadcastCameras, retry: () => setAttempt(n => n + 1) };
 }

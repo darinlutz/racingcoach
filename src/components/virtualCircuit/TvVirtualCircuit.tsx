@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import { webglAvailable } from '@/components/car3d/threeModels';
@@ -22,8 +22,7 @@ import type { SceneCar } from './VirtualCars';
 // as the Live Racing page's 3D tab draws it, in the map's panel, with its director choosing every shot: the pit lane
 // cameras while the followed driver is on pit road, the announcers' camera cue while it holds (useTvCommentary's
 // cue), else its rotation. Nothing to pick on a TV, so no toolbar: Low quality by default for Fire TV, the sim's
-// weather, labels and scenery on. At a track with no registered circuit, no exact outline, no WebGL, or when the
-// graphics card resets, it shows `fallback` (the track map) instead, so the panel is never empty.
+// weather, labels and scenery on. Requires a published Track Studio revision, an exact outline and WebGL.
 
 const VirtualCircuitScene = dynamic(() => import('./VirtualCircuitScene'), { ssr: false });
 const MemoScene = memo(function MemoScene(props: VirtualCircuitSceneProps) {
@@ -40,7 +39,6 @@ export default function TvVirtualCircuit({
   weather,
   getCue,
   quality = 'low',
-  fallback,
 }: {
   trackKey: string | null;
   cars: TvMapCar[];
@@ -50,7 +48,6 @@ export default function TvVirtualCircuit({
   // The announcers' camera cue of the line playing (useTvCommentary)
   getCue: () => LiveCameraCue | null;
   quality?: GraphicsQuality;
-  fallback: ReactNode;
 }) {
   const { t } = useLanguage();
   const base = circuitForTrackKey(trackKey) ?? null;
@@ -95,8 +92,14 @@ export default function TvVirtualCircuit({
   const sceneWeather = useMemo(() => weatherFor('live', w), [weatherKey]);
 
   const build = circuit?.build ?? null;
-  if (!base || !circuit || webgl === false || lost || circuit.outline.status === 'none' || circuit.outline.status === 'error') return <>{fallback}</>;
-  if (!build || webgl === null) return <>{fallback}</>;
+  const unavailable = circuit === null || webgl === false || lost || circuit?.outline.status === 'none' || circuit?.outline.status === 'error';
+  if (unavailable || !circuit || !build || webgl === null) {
+    return (
+      <div className="grid h-full place-items-center text-[36px] font-semibold text-[#a7b0bd]" role="status">
+        {unavailable ? t.tv.trackUnavailable : t.common.loading}
+      </div>
+    );
+  }
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl bg-black" data-testid="tv-virtual-circuit">
       <MemoScene
@@ -123,6 +126,9 @@ export default function TvVirtualCircuit({
         onContextLost={onContextLost}
         cueSource={cueSource}
       />
+      {build.terrain.landscape && <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-xs text-white">
+        {build.terrain.landscape.source.credit}
+      </span>}
       <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/60 px-3 py-1 text-[18px] text-white/90">{t.tv.virtualCircuitBadge}</span>
     </div>
   );

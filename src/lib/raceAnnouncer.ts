@@ -175,6 +175,7 @@ export function describeEvent(event: RaceEvent, driver: string, name: NameFor, c
         (event.passedBy && event.to - event.from === 1 ? `, passed by ${inCar(event.passedBy)}` : '')
       );
     case 'flag':
+      if (event.flag === 'black') return `${driver} was shown a black flag. The penalty is unknown.`;
       return `The ${event.flag} flag is out` + (event.notes.length > 0 ? ` (${event.notes.join(', ')})` : '');
     case 'leaderChange':
       return `${inCar(event.leader)} takes the lead of the race` + (event.previous ? ` from ${inCar(event.previous)}` : '');

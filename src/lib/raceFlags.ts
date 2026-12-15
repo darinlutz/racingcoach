@@ -114,3 +114,22 @@ export function sessionFlag(bits: number | null | undefined, state: number | nul
 
   return { flag, waving, notes, driverFlags };
 }
+
+// SessionFlags also carries the collector driver's personal flags. A missing sample
+// cannot establish a new penalty, and a track-wide change can arrive on the same tick.
+export type FlagEvent = { type: 'flag'; flag: FlagKind; notes: FlagNote[] };
+type FlagSample = { sessionFlags?: number | null; sessionState?: number | null };
+
+export function flagEvents(before: FlagSample, now: FlagSample): FlagEvent[] {
+  const previous = sessionFlag(before.sessionFlags, before.sessionState);
+  const current = sessionFlag(now.sessionFlags, now.sessionState);
+  if (!previous || !current) return [];
+  const events: FlagEvent[] = [];
+  if (current.flag !== previous.flag && current.flag !== 'none') {
+    events.push({ type: 'flag', flag: current.flag, notes: current.notes });
+  }
+  if (before.sessionFlags != null && current.driverFlags.includes('black') && !previous.driverFlags.includes('black')) {
+    events.push({ type: 'flag', flag: 'black', notes: [] });
+  }
+  return events;
+}

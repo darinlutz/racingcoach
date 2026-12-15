@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import GenericCar3D from '@/components/car3d/GenericCar3D';
 import { acquireModel, releaseModel } from '@/components/car3d/threeModels';
 import { useCarModel } from '@/lib/carModels/carModelClient';
-import { normalizationMatrix } from '@/lib/carModels/matrix';
+import { driverMapLabel } from '@/lib/driverMapLabel';
+import { carScreenBox, placeDriverTag, tagSpriteScale, TAG_HEIGHT, TAG_MAX_WIDTH, type ScreenBox } from '@/lib/driverTag';
+import { canonicalBounds, normalizationMatrix } from '@/lib/carModels/matrix';
 import { liteModelUrl, type ResolvedCarModel } from '@/lib/carModels/modelRules';
 import { distanceAt, sampleAt, type LinePose, type TrackLine, type Vec3 } from '@/lib/virtualCircuit/centerline';
 import { wheelTravel } from '@/lib/virtualCircuit/wheelMotion';
@@ -31,7 +33,7 @@ export type CarPosition = import('@/lib/virtualCircuit/visionDirector').RaceCont
 // Offsets are from the track's centre line (`centre`), not the racing line the cars otherwise follow
 export type PitPlace = { place: (pct: number, stopped: boolean) => { offset: number; yaw: number } | null; centre: (pct: number) => LinePose; heightAt: (x: number, y: number) => number };
 export type ModelStatus = 'loading' | 'model' | 'generic';
-type LabelSpace = React.RefObject<{ horizontal: number; vertical: number; width: number; height: number }[]>;
+type LabelSpace = React.RefObject<ScreenBox[]>;
 
 export function VirtualCars({
   line, dusk,
@@ -198,6 +200,20 @@ function VirtualCar({
     brake.current?.color.setHex(state.braking ? 0xff3020 : dusk ? 0xc10d08 : 0x7f090b);
   }, -1.5);
 
+  const bounds = useMemo(() => ready && canonicalBounds(ready.normalization, ready.rawBounds), [ready]);
+  const screen = useRef<ScreenBox | null>(null);
+  // After both the camera and the cars have moved, before any tags are laid out.
+  useFrame(({ camera, size }) => {
+    const g = group.current;
+    if (!g?.visible) return;
+    camera.updateMatrixWorld();
+    screen.current = carScreenBox(bounds ?? undefined, point => {
+      world.fromArray(point).applyMatrix4(g.matrixWorld).project(camera);
+      return [(1 + world.x) * size.width / 2, (1 - world.y) * size.height / 2, world.z];
+    });
+    if (screen.current) occupied.current.push(screen.current);
+  }, -0.75);
+
   const paint = useMemo(() => racePaint(car.color), [car.color]);
   const fallback = <>
     <GenericCar3D key={car.color} bodyColor={car.color} race={{ wheels: <RaceWheels kit={kit} gear={gear} />, dusk, brake, paint }} />
@@ -212,7 +228,7 @@ function VirtualCar({
       {ready ? (
         <GlbCar key={ready.url} kit={kit} gear={gear} fallback={fallback} model={ready} color={car.color} shadows={shadows} onFailed={() => setFailed(ready.url)} />
       ) : fallback}
-      {(label || selected) && <CarLabel occupied={occupied} text={car.label} color={car.color} selected={selected} dim={!!car.dim} />}
+      {(label || selected) && <CarLabel screen={screen} occupied={occupied} text={driverMapLabel(car.label)} color={car.color} selected={selected} dim={!!car.dim} />}
     </group>
   );
 }
@@ -276,7 +292,7 @@ function GlbCar({ model, color, shadows, onFailed, kit, gear, fallback }: WheelP
 }
 
 // The driver's name over the car: a sprite of constant size on screen, drawn by three.js so it goes with the canvas
-function CarLabel({ occupied, text, color, selected, dim }: { occupied: LabelSpace; text: string; color: string; selected: boolean; dim: boolean }) {
+function CarLabel({ screen, occupied, text, color, selected, dim }: { screen: React.RefObject<ScreenBox | null>; occupied: LabelSpace; text: string; color: string; selected: boolean; dim: boolean }) {
   const { texture, aspect } = useMemo(() => {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -305,23 +321,27 @@ function CarLabel({ occupied, text, color, selected, dim }: { occupied: LabelSpa
     return { texture: t, aspect: width / 48 };
   }, [text, color, selected]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const h = 0.029;
+  const width = Math.min(TAG_MAX_WIDTH, TAG_HEIGHT * aspect);
   const sprite = useRef<THREE.Sprite>(null);
   const projected = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera }) => {
+  useFrame(({ camera, size }) => {
     const label = sprite.current;
     if (!label?.parent?.visible) return;
-    camera.updateMatrixWorld();
-    label.getWorldPosition(projected).project(camera);
-    const width = h * aspect * camera.projectionMatrix.elements[0];
-    const height = h * camera.projectionMatrix.elements[5];
-    label.visible = projected.z <= 1 && projected.z >= -1 && (selected || !occupied.current.some(box =>
-      Math.abs(box.horizontal - projected.x) < (box.width + width) * 0.52 && Math.abs(box.vertical - projected.y) < (box.height + height) * 0.54));
-    if (label.visible) occupied.current.push({ horizontal: projected.x, vertical: projected.y, width, height });
+    label.visible = false;
+    const box = screen.current;
+    if (!box) return;
+    label.parent.getWorldPosition(projected).project(camera);
+    if (projected.z < -1 || projected.z > 1) return;
+    const tag = placeDriverTag(box, width, occupied.current);
+    if (!tag) return;
+    projected.set((tag.left + tag.right) / size.width - 1, 1 - (tag.top + tag.bottom) / size.height, projected.z);
+    label.position.copy(label.parent.worldToLocal(projected.unproject(camera)));
+    label.scale.set(...tagSpriteScale(size.height, camera.projectionMatrix.elements[5], width));
+    label.visible = true;
   }, selected ? -0.5 : 0);
   return (
-    <sprite ref={sprite} position={[0, 0, 2.6]} scale={[h * aspect, h, 1]} renderOrder={20}>
-      <spriteMaterial map={texture} depthTest={false} transparent sizeAttenuation={false} opacity={dim ? 0.55 : 1} />
+    <sprite ref={sprite} renderOrder={20}>
+      <spriteMaterial map={texture} depthTest={false} depthWrite={false} transparent sizeAttenuation={false} opacity={dim ? 0.55 : 1} />
     </sprite>
   );
 }

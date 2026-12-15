@@ -64,6 +64,7 @@ import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/vi
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
+import { ROAD_COURSES } from '../src/lib/virtualCircuit/circuits/roadCourses.ts';
 import { MONZA_GP } from '../src/lib/virtualCircuit/circuits/monzaGp.ts';
 import { WATKINS_GLEN_BOOT } from '../src/lib/virtualCircuit/circuits/watkinsGlenBoot.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
@@ -409,6 +410,13 @@ for (const [config, outline, path, graded, kindsKnown] of [
   [WATKINS_GLEN_BOOT, watkinsGlenFixture, 'watkins-glen/v1', true, true],
   // Summer (leaf-on) imagery: every tree green, so the kinds stay a mix
   [MONZA_GP, monzaFixture, 'monza/v1', false, false],
+  ...ROAD_COURSES.map(config => {
+    const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
+    assert.equal(circuitForTrackKey(outline.trackKey), config);
+    assert.equal(outline.alts.length, outline.points.length);
+    const summer = config.id === 'road-america-full';
+    return [config, outline, `${config.id}/v1`, summer, summer];
+  }),
 ]) {
   test(`${config.name}: Track Studio accepts the registered layout`, () => {
     const draft = studioConfig(config, config);
@@ -434,8 +442,13 @@ for (const [config, outline, path, graded, kindsKnown] of [
       assert.ok(terrain.landscape);
       assert.ok(terrain.heights.every(Number.isFinite));
       assert.ok(trees.length > 0 && trees.every(tree => terrain.landscape.wooded(...tree.position)));
-      assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
-      assert.ok(trees.some(tree => tree.position[1] < line.bounds.minY));
+      // St Petersburg runs along an airport and a marina, with little woodland on either end.
+      if (config.id === 'st-petersburg-gp') {
+        assert.ok(trees.length < 250);
+      } else {
+        assert.ok(trees.some(tree => tree.position[1] > line.bounds.maxY));
+        assert.ok(trees.some(tree => tree.position[1] < line.bounds.minY));
+      }
       if (kindsKnown) {
         assert.ok(trees.every(tree => (tree.kind === 'pine') === terrain.landscape.evergreen(...tree.position)));
         assert.ok(trees.every(tree => tree.hue > 0.1 && tree.hue < 0.4));
@@ -445,7 +458,11 @@ for (const [config, outline, path, graded, kindsKnown] of [
         assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
         // At Monza the old oval crosses above the GP road. Bound the raw height discrepancy
         // only in that cutting, while still checking the rendered ground at every sample.
-        const tolerance = config === MONZA_GP && sample.pct >= 0.605 && sample.pct <= 0.636 ? 12 : 7;
+        const cutting = config === MONZA_GP && sample.pct >= 0.605 && sample.pct <= 0.636;
+        // GLO-30 measures the canopy too. At Spa, trees border the road at Kemmel and Blanchimont.
+        const wooded = config.id === 'spa-gp-pits' &&
+          ((sample.pct >= 0.215 && sample.pct <= 0.235) || (sample.pct >= 0.89 && sample.pct <= 0.95));
+        const tolerance = cutting ? 12 : wooded ? 14 : 7;
         assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)}`);
       }
     }

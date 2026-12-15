@@ -439,7 +439,7 @@ export function commitIntel(input: {
   if (input.lines.length === 1 && input.lines[0].speaker === 'lead' && last?.followUp) {
     addPending(ch.memory, { at: now, topic: input.lines[0].text, drivers: input.drivers, storylineId: last.storylineIds[0] ?? null, eventSeq: c.seq });
   }
-  if (c.event.type === 'flag') ch.previousFlag = String((c.event as unknown as { flag?: string }).flag ?? '');
+  if (c.event.type === 'flag' && c.event.flag !== 'black') ch.previousFlag = c.event.flag;
   return usedIds;
 }
 

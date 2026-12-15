@@ -7,7 +7,7 @@ import { watchedDriverColors } from './driverColors';
 import { DAMAGE_ZONES, fittedTire, isWetSession, type FittedTire } from './liveCarStatus';
 import { query } from './db';
 import { WEATHER_SAMPLE_MS, TREND_MS, weatherSample, weatherTrend, type WeatherSample, type WeatherTrend } from './liveWeather';
-import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
+import { flagEvents, type FlagEvent } from './raceFlags';
 import { canSeeAllLaps, ROLES } from './roles';
 import { findTrackByKey, readTracks, type FocusArea } from './tracks';
 import { OUTLINE_POINTS, type TrackOutline } from './trackOutlines';
@@ -301,7 +301,7 @@ export type RaceEvent =
   | { type: 'incident'; added: number; total: number }
   | { type: 'positionGained'; from: number; to: number; passed: string | null }
   | { type: 'positionLost'; from: number; to: number; passedBy: string | null }
-  | { type: 'flag'; flag: FlagKind; notes: FlagNote[] }
+  | FlagEvent
   | { type: 'leaderChange'; leader: string; previous: string | null }
   | { type: 'sessionFastestLap'; driver: string; lapTime: number; isDriver: boolean }
   // Another car near the driver went off track, or slowed suddenly on track (a spin or crash, by its pace round the
@@ -699,13 +699,7 @@ export function detectRaceEvents(
   ) {
     return [];
   }
-  const events: RaceEvent[] = [];
-
-  const flagBefore = sessionFlag(before.sessionFlags, before.sessionState);
-  const flagNow = sessionFlag(now.sessionFlags, now.sessionState);
-  if (flagBefore && flagNow && flagNow.flag !== flagBefore.flag && flagNow.flag !== 'none') {
-    events.push({ type: 'flag', flag: flagNow.flag, notes: flagNow.notes });
-  }
+  const events: RaceEvent[] = flagEvents(before, now);
 
   if (now.onTrack && before.onTrack) {
     const lapTime = now.lastLapTime;

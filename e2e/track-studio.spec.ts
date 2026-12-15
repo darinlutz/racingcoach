@@ -32,6 +32,12 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [{ ...outline, kind: 'latlon' }, key]);
     await page.goto('/admin/track-studio');
     await expect(page.getByRole('button', { name: 'Validate & save' })).toBeEnabled();
+    const circuit = page.locator('select').filter({ has: page.locator('option[value="road-atlanta-full"]') }).first();
+    await page.getByRole('radio', { name: 'Oval' }).check();
+    await expect(page.getByText('No circuits match these filters.')).toBeVisible();
+    await page.getByRole('radio', { name: 'Road Course' }).check();
+    await page.getByRole('checkbox', { name: 'Published', exact: true }).uncheck();
+    await expect(circuit).toHaveValue(id);
     await page.getByText('AI Track Builder', { exact: true }).click();
     await page.getByRole('button', { name: 'Use geometry rules' }).click();
     await page.getByRole('button', { name: 'Apply to draft' }).click();
@@ -50,6 +56,9 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Revision 3 · published' })).toBeVisible();
     expect(await (await page.request.get(live)).json()).toMatchObject({ version: 3, status: 'published', width: [{ width: 13 }] });
+    await page.getByRole('checkbox', { name: 'Unpublished', exact: true }).uncheck();
+    await expect(circuit).toHaveValue(id);
+    await expect(circuit.locator('option')).toHaveCount(1);
     await page.getByLabel('Restore revision').selectOption('0');
     await expect(page.getByLabel('Width (m)')).toHaveValue('12');
     const shaderErrors: string[] = [];

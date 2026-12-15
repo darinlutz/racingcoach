@@ -6,6 +6,7 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { flagEvents, SESSION_FLAG_BITS as flags } from '../src/lib/raceFlags.ts';
 import { BroadcastTracker, TRACKER_CONFIG } from '../src/lib/broadcastTracker.ts';
 import {
   AI_BUDGET,
@@ -746,6 +747,55 @@ describe('announcers never read their directions aloud', () => {
   test('ordinary commentary passes', () => {
     assert.ok(!echoesInstruction('Lutz dives past Moreau for ninth, and that matters for the points.', job));
     assert.ok(!echoesInstruction('What a move from Lutz into ninth place!', job));
+  });
+});
+
+describe('the followed driver’s black flag', () => {
+  const sample = (sessionFlags) => ({ sessionFlags, sessionState: 4 });
+  const clear = sample(flags.green);
+  const black = sample(flags.green | flags.black);
+  const event = { type: 'flag', flag: 'black', notes: [] };
+
+  test('the personal flag rises independently of the session flag, once until cleared', () => {
+    assert.deepEqual(flagEvents(clear, black), [event]);
+    assert.deepEqual(flagEvents(black, black), []);
+    assert.deepEqual(flagEvents(black, clear), []);
+    assert.deepEqual(flagEvents(sample(null), black), []);
+    assert.deepEqual(flagEvents(clear, sample(flags.repair | flags.blue | flags.disqualify)), []);
+    assert.deepEqual(flagEvents(clear, sample(flags.yellow | flags.black | flags.fiveToGo)), [
+      { type: 'flag', flag: 'yellow', notes: ['fiveToGo'] }, event,
+    ]);
+  });
+
+  test('interrupts routine coverage, even in quiet mode, with no model call or penalty guess', () => {
+    const ctx = { isRace: true, phase: 'middle', raceProgress: 0.5, userIdx: 3, userPosition: 7, storylines: [] };
+    const state = newDirectorState('s');
+    state.busyUntil = T0 + 10_000;
+    const args = { now: T0, settings: settings({ mode: 'quiet' }), speakers: ['lead', 'color'], ctx, state };
+    const { decision } = direct({ ...args, events: [n({ type: 'offTrack' }), n(event, 2)] });
+    assert.equal(decision.selected.priority, 0);
+    assert.equal(decision.selected.userInvolved, true);
+    assert.equal(decision.replaceQueued, true);
+    assert.equal(cueFor(decision.selected, 3).carIdx, 3);
+    assert.equal(planCommentary(decision, state, 'quiet', T0), 'fixed');
+    commitDecision(state, decision, T0, 5000, decision.format, 3);
+    assert.equal(direct({ ...args, events: [n(event, 2)] }).decision, null);
+    const next = direct({ ...args, events: [n(event, 3)], speakers: ['color'] }).decision;
+    assert.equal(next.format, 'color');
+    const facts = { driver: 'Dana Driver', name: (d) => d, carOf: () => null, multiClass: false, decimal: '.' };
+    for (const dict of [en, de, es, fr, it, pt]) {
+      for (const random of [0, 0.5, 0.99]) {
+        const lines = phraseLines(next.selected, next.format, facts, dict.broadcastPhrases, newPhraseMemory(), () => random);
+        assert.equal(lines.length, 1);
+        assert.equal(lines[0].speaker, 'color');
+        assert.ok(lines[0].text.includes(facts.driver));
+        assert.ok(lines[0].text.toLowerCase().includes(dict.tv.flags.black.toLowerCase()));
+        if (dict === en) {
+          assert.match(lines[0].text, /slowdown or a drive-through/i);
+          assert.match(lines[0].text, /could|possible/i);
+        }
+      }
+    }
   });
 });
 

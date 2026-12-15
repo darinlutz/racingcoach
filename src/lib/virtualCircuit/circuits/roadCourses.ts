@@ -1,14 +1,14 @@
 // Track Studio starting layouts. Pit markers are estimates from rulesPitRoad on each measured outline.
 // Store them as data so an updated lap never moves the markers an editor has reviewed.
+import { roadCourseLandmarks } from './roadCourseLandmarks.ts';
 import { elevationName, landscapes } from '../landscape.ts';
 import { VIRTUAL_CIRCUIT_FORMAT, type VirtualCircuitConfig } from '../types.ts';
 
 function roadCourse(
-  id: string, name: string, key: string, seed: number, width: number, density: number,
+  id: keyof typeof roadCourseLandmarks, name: string, key: string, seed: number, width: number, density: number,
   side: 'left' | 'right', [from, laneStart, laneEnd, to, blend]: number[],
 ): VirtualCircuitConfig {
   const landscape = landscapes.get(id)!;
-  const opposite = side === 'left' ? 'right' : 'left';
   return {
     format: VIRTUAL_CIRCUIT_FORMAT, id, version: 1, name, trackKeys: [key], status: 'draft',
     width, smoothing: 1, edgeLines: true, startFinish: { pct: 0 }, gridSlots: 20,
@@ -19,9 +19,8 @@ function roadCourse(
     terrain: { margin: 600, mode: 'decorated', undulation: 6, provenance: 'decorative' },
     vegetation: { density, clearance: 30, cover: 0.45, seed, provenance: 'decorative' },
     objects: [
-      { id: 'pit-building', asset: 'pitBuilding', at: { pct: 0, side, offset: 32 }, provenance: 'provisional' },
+      ...roadCourseLandmarks[id],
       { id: 'start-gantry', asset: 'gantry', at: { pct: 0.002, side, offset: 0 }, provenance: 'provisional' },
-      { id: 'main-grandstand', asset: 'grandstand', at: { pct: 0.007, side: opposite, offset: 22 }, provenance: 'provisional' },
     ],
     cameras: [],
     lighting: { sunAzimuth: 230, sunElevation: 42, turbidity: 5, fogDensity: 0.0002 },
@@ -29,7 +28,9 @@ function roadCourse(
       { what: 'Road and altitudes', source: `iRacing Track Data (${key})`, provenance: 'measured' },
       { what: 'Terrain', source: elevationName(landscape), provenance: 'measured' },
       { what: 'Aerial imagery and woodland estimates', source: landscape.credit, provenance: 'decorative' },
-      { what: 'Road width, curbs, runoff, barriers, pit road and buildings', source: 'Estimated from circuit geometry and imagery for Track Studio review', provenance: 'provisional' },
+      { what: 'Trackside structures', source: 'Generic models positioned from the aerial and lap outline', provenance: 'provisional',
+        notes: id === 'st-petersburg-gp' ? 'Temporary race-weekend seating is estimated.' : 'Approximate dimensions and orientation.' },
+      { what: 'Road width, curbs, runoff, barriers and pit road', source: 'Estimated from circuit geometry and imagery for Track Studio review', provenance: 'provisional' },
     ],
   };
 }

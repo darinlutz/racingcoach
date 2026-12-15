@@ -11,7 +11,7 @@ import { buildTrackLine, poseAt, sideSign, type TrackLine, type TrackSample, typ
 import { buildStrip, buildWall, mergeMeshes, resolveSide, roadHeight, triangleCount, type HeightFn, type MeshData } from './meshes.ts';
 import { mulberry32 } from './proceduralTextures.ts';
 import { pitEdges, rangeSpan } from './pitRoad.ts';
-import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
+import { buildTerrainField, sinkUnderRoad, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
 import { elevationName, projectLandscape, type Landscape } from './landscape.ts';
 import { planRacingLine } from './racingLine.ts';
 import type {
@@ -65,6 +65,7 @@ export type PlacedObject = {
   yaw: number;
   size: Vec3;
   castShadow: boolean;
+  foundationDepth?: number;
   assetUrl?: string;
   label?: string;
   provenance: Provenance;
@@ -94,6 +95,7 @@ export type CircuitBuild = {
     terrain: MeshData;
   };
   terrain: TerrainField;
+  surface: 'asphalt' | 'dirt';
   trees: Tree[];
   objects: PlacedObject[];
   skipped: Skipped[];
@@ -110,6 +112,7 @@ export type CircuitBuild = {
 // Default size [along the road, away from it, up] of each built-in asset
 export const ASSET_SIZES: Record<EnvironmentAssetId, Vec3> = {
   grandstand: [60, 16, 12],
+  bleachers: [60, 16, 12],
   pitBuilding: [110, 18, 9],
   garageRow: [90, 14, 6],
   controlTower: [14, 14, 20],
@@ -161,6 +164,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
       return [shade, shade, shade];
     },
   });
+  sinkUnderRoad(terrain, road.positions);
   const paint = (inset: number, width: number) => [
     buildStrip(line, { columns: (s) => [-edgeOf(s) + inset, -edgeOf(s) + inset + width], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),
     buildStrip(line, { columns: (s) => [edgeOf(s) - inset - width, edgeOf(s) - inset], repeatAlong: 1, repeatAcross: 1, height: lift(roadHeight, 0.012) }),
@@ -377,6 +381,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     corners,
     meshes,
     terrain,
+    surface: config.surface ?? 'asphalt',
     trees,
     objects,
     skipped,
@@ -442,13 +447,37 @@ function placeObject(line: TrackLine, terrain: TerrainField, object: Environment
   const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
   const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
   if (x < terrain.minX + margin || x > maxX - margin || y < terrain.minY + margin || y > maxY - margin) return null;
-  // Stood on the lowest of its corners, so it never floats over a slope (it sinks into the hill instead)
-  const corners = footprint({ position: [x, y, 0], yaw, size } as PlacedObject);
   let ground = terrain.heightAt(x, y);
-  if (!SPANS.includes(object.asset)) for (const [cx, cy] of corners) ground = Math.min(ground, terrain.heightAt(cx, cy));
-  else ground = poseAt(line, (object.at as { pct: number }).pct).position[2];
+  let foundationDepth = 0;
+  if (SPANS.includes(object.asset)) {
+    ground = poseAt(line, (object.at as { pct: number }).pct).position[2];
+  } else {
+    const corners = footprint({ position: [x, y, 0], yaw, size });
+    const heights = corners.map(([cx, cy]) => terrain.heightAt(cx, cy));
+    const lowest = Math.min(ground, ...heights);
+    if (['grandstand', 'bleachers', 'pitBuilding', 'garageRow'].includes(object.asset)) {
+      // Tall changes of grade can bury the front of a long stand or garage. Sample both
+      // edges along its length and support the downhill end with a concrete base.
+      const steps = Math.ceil(size[0] / terrain.cell);
+      let floor = ground;
+      let bottom = lowest;
+      for (let i = 0; i <= steps; i++) {
+        for (const [a, b] of [[0, 1], [3, 2]]) {
+          const [cx, cy] = corners[a];
+          const z = terrain.heightAt(cx + (corners[b][0] - cx) * i / steps, cy + (corners[b][1] - cy) * i / steps);
+          bottom = Math.min(bottom, z);
+          // The seats rise towards the back, which can sit partway into a hillside.
+          const bank = a === 0 && (object.asset === 'grandstand' || object.asset === 'bleachers');
+          floor = Math.max(floor, z - size[2] * (bank ? 0.55 : 0.12));
+        }
+      }
+      foundationDepth = floor - bottom;
+      ground = floor;
+    } else ground = lowest;
+  }
   return {
     id: object.id,
+    foundationDepth,
     asset: object.asset,
     position: [x, y, ground + (object.elevationOffset ?? 0)],
     yaw,

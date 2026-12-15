@@ -56,6 +56,7 @@ export type WorldAnchor = { east: number; north: number };
 
 export type EnvironmentAssetId =
   | 'grandstand'
+  | 'bleachers'
   | 'pitBuilding'
   | 'garageRow'
   | 'controlTower'
@@ -146,7 +147,8 @@ export type VirtualCircuitConfig = {
   trackKeys: string[];
   status: 'draft' | 'validated' | 'published';
   builderSource?: 'local' | 'rules';
-  // The road
+  // The road: its racing surface (asphalt by default; dirt ovals and rallycross are drawn as dirt) and width
+  surface?: 'asphalt' | 'dirt';
   width: number | WidthPoint[];
   adjustments?: { pct: number; east: number; north: number; up: number }[];
   banking?: BankPoint[];

@@ -42,6 +42,26 @@ Contains modified Copernicus DEM data (2021). [Dataset and attribution](https://
 Silverstone uses Esri Wayback release 20512 (2025-10-23) because clouds obscure the current image.
 Road America’s leaf-off imagery uses the summer grade. The bounds, grid and credits are in `landscape.ts`.
 
+**Dirt tracks** (`circuits/dirtTracks.ts`, data in `circuits/dirtTrackSpecs.ts`): every Track Data layout in the Dirt
+category that has a recorded outline with altitudes, 34 in all: dirt ovals and rallycross courses. Layouts at one venue
+share its folder (Charlotte's oval and rallycross, Kern's two, Kokomo's two); Daytona's rallycross layouts
+use the Daytona road course's landscape. Each venue's box reaches about 610 m past its layouts, with a 0.08° regional
+photograph. Elevation is USGS 3DEP in the US and Copernicus GLO-30 at Barcelona, Knockhill and Winton. Ovals are drawn
+with `surface: 'dirt'` (the road and pit road use the dirt texture, no edge lines, curbs or runoff), an outer concrete
+wall with a catch fence and, where present, a tire row inside; rallycross uses the automatic curbs, runoff and barriers
+on the surface that dominates its course. Pit road, stands, buildings, light poles, flag stands and signs (labelled
+only with the venue's own name or plain words such as PIT ENTRY, never sponsors) were placed by reading each aerial,
+then built and checked against Track Studio's validation; they are provisional and unpublished until reviewed. The Chili
+Bowl is indoors, so its photo shows the Expo building's roof. Layouts without a recorded outline (Brands Hatch, Lånkebanen,
+Lucas Oil Raceway and Lucas Oil Speedway's dirt road, Daytona's dirt road layouts, Atlanta's short rallycross) and those
+without altitudes (Oswego, Wild West) get one after a clean lap is uploaded with track positions. Bristol's 2022 dirt
+layout (its outline lies about 118 m off the real track and 30 m low) and Phoenix's rallycross (its outline doesn't
+close, leaving an 18.9 m gap) are left out until Reset Learned Map relearns them. Lakeland's speedway was demolished,
+so it uses Esri Wayback release 10 (2014-02-20). Barcelona's test allows the DEM 14 m off the road beside the main
+grandstand, which GLO-30 measures as ground. On a landscape the terrain's blend into the road now starts a cell
+further out, and `sinkUnderRoad` lowers any grid node still above a road vertex, so narrow ovals stay above ground at
+every quality.
+
 Sources: Esri World Imagery (credit **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site
 owner's confirmed imagery license; keep the credit in the viewer, never treat it as open data) and USGS 3DEP Elevation
 ImageServer (public) for US circuits. Monza uses Regione Lombardia’s 5 m terrain model (`DTM5_RL_img`).

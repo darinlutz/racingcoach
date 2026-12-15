@@ -34,7 +34,7 @@ export function venueDetails({ asset, size }: Pick<PlacedObject, 'asset' | 'size
       box([side * length * 0.5, 0, height - 2.52], [0.4, depth + 5, 0.15], '#fbc632');
       for (let post = -6; post <= 6; post++) box([side * length * 0.5, post * (depth + 5) / 12, height + 1.15], [0.21, 0.17, 1.4], '#465765');
     }
-  } else if (asset === 'grandstand') {
+  } else if (asset === 'grandstand' || asset === 'bleachers') {
     const sections = Math.max(2, Math.round(length / 14));
     const tread = depth * 0.75 / 8;
     const rise = height * 0.7 / 8;
@@ -55,7 +55,7 @@ export function venueDetails({ asset, size }: Pick<PlacedObject, 'asset' | 'size
         }
       }
     }
-    box([0, depth * 0.45, height + 0.15], [length + 2, 0.14, 0.65], fascia);
+    if (asset === 'grandstand') box([0, depth * 0.45, height + 0.15], [length + 2, 0.14, 0.65], fascia);
     for (let aisle = 1; aisle < sections; aisle++) {
       const along = length * (aisle / sections - 0.5);
       for (let row = 0; row < 8; row++) {

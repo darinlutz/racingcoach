@@ -64,6 +64,8 @@ import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/vi
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
+import { MONZA_GP } from '../src/lib/virtualCircuit/circuits/monzaGp.ts';
+import { WATKINS_GLEN_BOOT } from '../src/lib/virtualCircuit/circuits/watkinsGlenBoot.ts';
 import { venueDetails } from '../src/lib/virtualCircuit/venueDetails.ts';
 import { studioConfig, checkStudioBuild } from '../src/lib/virtualCircuit/studio.ts';
 import { outlineGeometry } from '../src/lib/liveMap3d.ts';
@@ -394,6 +396,8 @@ test('terrain: never above the road, under it by a little, and heightAt matches 
 });
 
 const limeRockFixture = JSON.parse(readFileSync(new URL('./fixtures/lime-rock-gp-outline.json', import.meta.url), 'utf8'));
+const watkinsGlenFixture = JSON.parse(readFileSync(new URL('./fixtures/watkins-glen-boot-outline.json', import.meta.url), 'utf8'));
+const monzaFixture = JSON.parse(readFileSync(new URL('./fixtures/monza-gp-outline.json', import.meta.url), 'utf8'));
 const bakedLandscape = (path, id) => {
   const data = readFileSync(new URL(`../public/assets/circuits/${path}/ground.bin`, import.meta.url));
   return { id, buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.length) };
@@ -402,7 +406,16 @@ const bakedLandscape = (path, id) => {
 for (const [config, outline, path, graded, kindsKnown] of [
   [ROAD_ATLANTA, fixture, 'road-atlanta/v2', false, false],
   [LIME_ROCK_GP, limeRockFixture, 'lime-rock/v1', true, true],
+  [WATKINS_GLEN_BOOT, watkinsGlenFixture, 'watkins-glen/v1', true, true],
+  // Summer (leaf-on) imagery: every tree green, so the kinds stay a mix
+  [MONZA_GP, monzaFixture, 'monza/v1', false, false],
 ]) {
+  test(`${config.name}: Track Studio accepts the registered layout`, () => {
+    const draft = studioConfig(config, config);
+    assert.ok(draft);
+    assert.equal(checkStudioBuild(draft, outline), null);
+  });
+
   test(`${config.name}: baked DEM stays aligned and below the road at every quality`, () => {
     const { buffer } = bakedLandscape(path, config.id);
     const landscape = decodeLandscape(config.id, buffer);
@@ -429,8 +442,11 @@ for (const [config, outline, path, graded, kindsKnown] of [
       }
       for (const sample of line.samples) {
         const [east, north, road] = sample.position;
-        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < 7, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)}`);
         assert.ok(terrain.heightAt(east, north) <= road + 1e-5);
+        // At Monza the old oval crosses above the GP road. Bound the raw height discrepancy
+        // only in that cutting, while still checking the rendered ground at every sample.
+        const tolerance = config === MONZA_GP && sample.pct >= 0.605 && sample.pct <= 0.636 ? 12 : 7;
+        assert.ok(Math.abs(terrain.landscape.heightAt(east, north) - road) < tolerance, `${config.id} ${quality}: DEM ${terrain.landscape.heightAt(east, north).toFixed(1)} vs road ${road.toFixed(1)}`);
       }
     }
   });

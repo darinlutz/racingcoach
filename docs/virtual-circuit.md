@@ -14,21 +14,24 @@ Wheel rotation uses the signed distance between rendered positions on the line, 
 
 The R2 lite GLBs are merged by paint. Only when all four anchors are verified and a circular surface fits each rim does the renderer add rotating wheel faces. It never rotates or cuts the merged body, steers a flat overlay, or moves unidentified lights. Other models retain their original wheels. Close wheel detail is culled beyond 95 m. Geometry and textures for the wheel kit are generated locally and shared for the scene lifetime.
 
-### Baked landscapes (Road Atlanta, Lime Rock Park)
+### Baked landscapes
 
 Each circuit with a landscape has an entry in `landscapes` (`src/lib/virtualCircuit/landscape.ts`): its folder, the
 north-up EPSG:4326 box, the ground grid's size, the regional span, the credit, the retrieval date and whether the photo
-was graded. The browser loads only those local files (no Esri or USGS request): `aerial-1890.webp` (Low/Medium),
+was graded. The browser loads only those local files (no external imagery or terrain requests): `aerial-1890.webp` (Low/Medium),
 `aerial-3780.webp` (High/Ultra), `region.webp` (2048 px beyond the venue) and `ground.bin`.
 
 | Circuit | Folder | Box (W, S, E, N) | Grid | Retrieved | Graded |
 | --- | --- | --- | --- | --- | --- |
 | Road Atlanta (Full) | `road-atlanta/v2` | -83.828, 34.129, -83.801, 34.158 | 540 × 580 | 2026-12-14 | no (leaf-on photo) |
 | Lime Rock Park (GP) | `lime-rock/v1` | -73.398, 41.918, -73.368, 41.937 | 600 × 380 | 2026-12-14 | summer |
+| Watkins Glen International (Boot) | `watkins-glen/v1` | -76.939, 42.321, -76.911, 42.351 | 560 × 600 | 2026-12-14 | summer |
+| Monza (Grand Prix) | `monza/v1` | 9.27, 45.605, 9.3078, 45.639 | 756 × 680 | 2026-12-14 | no (leaf-on photo) |
 
 Sources: Esri World Imagery (credit **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site
 owner's confirmed imagery license; keep the credit in the viewer, never treat it as open data) and USGS 3DEP Elevation
-ImageServer (public). The grid's spacing is the export's, not an accuracy claim. The road keeps iRacing Track Data's line
+ImageServer (public) for US circuits. Monza uses Regione Lombardia’s 5 m terrain model (`DTM5_RL_img`).
+The site owner confirmed terrain redistribution permission for all circuits on 2026-12-14. Keep provider credits in the viewer. The grid's spacing is the export's, not an accuracy claim. The road keeps iRacing Track Data's line
 and heights: the engine subtracts the median ground-to-road difference and blends the ground into the road corridor.
 
 **`ground.bin` (RCL2)**: a 16-byte header (`'RCL2'`, int16 floor in metres, uint16 flags (1 = graded), the deciduous
@@ -36,12 +39,12 @@ and evergreen canopy RGB, 2 spare bytes), then one little-endian uint16 per cell
 above the floor, bit 14 evergreen, bit 15 wooded. `decodeLandscape` refuses a wrong magic or length (the scene then
 uses procedural terrain).
 
-**Woods**: each cell's colour and texture over about 3 m (local mean and spread): green and dark is evergreen, textured,
+**Woods**: each cell's colour and texture over about 3 m (local mean and spread): textured dark green is evergreen, textured,
 dark and brownish is bare (leaf-off) woods, smooth and tan is field; majority per cell, then a 3 × 3 vote. Estimated
-from colour, not a tree survey. Trees are placed only in wooded cells; where the photo shows both kinds (`kindsKnown`:
+from colour, not a tree survey. Trees are placed only in wooded cells; where a leaf-off photo shows both kinds (`kindsKnown`:
 evergreens 2-90% of the woods) each tree's kind and hue follow the photo, else a random mix.
 
-**Summer grade** (`--season summer`, Lime Rock's winter photo): a luminance-preserving recolour of bare woods and
+**Summer grade** (`--season summer`, Lime Rock and Watkins Glen): a luminance-preserving recolour of bare woods and
 dormant fields to summer greens. Decorative; recorded in the header's flag and the entry's `graded`, and the circuit's
 sources say so.
 
@@ -51,9 +54,11 @@ Rebuild (downloads in strips of 1024 rows, as Esri times out on large exports; f
 node scripts/bake-circuit-landscape.mjs <circuit id> --download [--sources <folder>] [--season summer]
 ```
 
+Use square cells in degrees so the imagery service preserves each strip’s bounds. Set `elevation` to
+`lombardia-dtm5` for Monza. USGS 3DEP is the default.
 The entry's `graded` must match `--season`. To add a circuit: add its `landscapes` entry (the photo is 3780 px wide, so
 `3780 · rows / cols` must be whole), bake, check the outline over the aerial, and add it to `npm run test:virtual-circuit`'s
-landscape test (DEM within 7 m of the road, terrain under the road, trees only in woods).
+landscape test (raw heights within 7 m of the road, 12 m at Monza’s old oval crossing, rendered ground under the road everywhere, trees only in woods).
 
 ### Broadcast: director, cues, pit lane and the TV
 
@@ -129,9 +134,9 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
   `generate.ts` (quality presets, `buildCircuit`), `registry.ts` (circuits by track key).
 - **Circuits are data**: Road Atlanta is `circuits/roadAtlanta.ts`, a `VirtualCircuitConfig` (track keys, width,
   pit lane, extra barriers, objects by lap position and side, vegetation, lighting, sources). A new circuit is another
-  config in `registry.ts`; no new component. Watkins Glen International (Boot, `circuits/watkinsGlenBoot.ts`) and Lime
-  Rock Park (Grand Prix, `circuits/limeRockGp.ts`) are registered the same way for Track Studio, with Track Data's
-  measured outlines and provisional pit road (by `rulesPitRoad`), buildings and scenery to be refined there.
+  config in `registry.ts`; no new component. Watkins Glen International (Boot, `circuits/watkinsGlenBoot.ts`), Lime
+  Rock Park (Grand Prix, `circuits/limeRockGp.ts`) and Monza (Grand Prix, `circuits/monzaGp.ts`) are registered the same way for Track Studio, with Track Data's
+  measured outlines and provisional pit roads, buildings and scenery to be refined there.
 - **Reused systems**: Track Data outlines (`/api/live/outline`, `liveMap3d`'s frame), the live field as Live Racing
   already polls it (`LiveRacing`'s new optional `onLiveTracks` prop publishes each track's cars; nothing is polled
   twice), 3D Car Models (`useCarModel`, `acquireModel(liteModelUrl())`, `normalizationMatrix`, `GenericCar3D`), the
@@ -181,10 +186,10 @@ it once per live track.
 | Element | Source | Status |
 |---|---|---|
 | Road line and altitudes | Track Data outline of iRacing `roadatlanta full` (500 points from laps with track positions) | Measured |
-| Road width (12 m) | FIA minimum; iRacing gives no edges | Provisional |
+| Road width (12–13 m) | Estimated per circuit; iRacing gives no edges | Provisional |
 | Curbs, runoff, barriers, marshal posts | Proposed from the line's curvature | Provisional |
 | Pit road, pit lane, pit building, grandstands, bridge, gantry | Placed approximately from public knowledge of the venue | Provisional |
-| Terrain beyond the road | USGS 3DEP blended near road, procedural fallback | Approximate |
+| Terrain beyond the road | USGS 3DEP or Lombardia DTM blended near road, procedural fallback | Approximate |
 | Trees, billboards, tents | Procedural | Decorative |
 | Sun position | Time of day, not date or location | Decorative |
 | Textures | Esri World Imagery and original procedural materials | Licensed / own work |
@@ -214,7 +219,9 @@ Edits require revalidation. Restore any of the latest 100 revisions or the built
 The admin-only `GET/PUT /api/admin/track-studio` appends immutable JSONB snapshots with actor and timestamp to
 `racingcoach."VirtualCircuitVersions"`, created on first use. A per-circuit transaction lock and expected revision
 prevent lost updates. Signed-in viewers load only the last publication from `GET /api/live/virtual-circuit?id=…`
-on opening the tab, falling back to the registered layout. No draft changes reach live sessions automatically.
+on opening the tab, falling back to the registered layout. The registered layout is visible even if its status is draft.
+The landscape files are selected by circuit ID independently of Studio revisions. Updating imagery or terrain
+does not require republishing an existing layout. Studio edits reach viewers only after publication.
 
 ## Phase 4: AI Track Builder and cameras
 

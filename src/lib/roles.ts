@@ -30,6 +30,10 @@ export const canEditCars = canCoach;
 // Coaches and Admins see the Subscribers page (src/app/admin/subscribers/), linked from the Admin and Coach pages
 export const canSeeSubscribers = canCoach;
 
+// Subscriber library. Staff manage uploads separately on the Coach page.
+export const canUseExpertLaps = (user: { membershipLevel: string }) =>
+  user.membershipLevel === MEMBERSHIP_LEVEL.silver || user.membershipLevel === MEMBERSHIP_LEVEL.gold;
+
 // The In-Car AI Coach is for Silver and Gold members (and Admins): the collector's /api/collector/in-car-coach and
 // the Account page's In-Car AI Coach Instructions
 export const canUseInCarCoach = (user: { membershipLevel: string; role: string }) =>

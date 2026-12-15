@@ -3,12 +3,13 @@ import { readExpertLap } from '@/lib/expertLaps';
 import { referenceIdOf } from '@/lib/expertReferences/routes';
 import { setPublishedLapAsTarget } from '@/lib/expertReferences/store';
 import { apiText } from '@/lib/i18n/server';
+import { canCoach, canUseExpertLaps } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 import { setTargetLap } from '@/lib/targetLap';
 
 // The Expert Laps Set Target button (the Coach page and the nav bar's Expert Laps page): copies the Expert Lap
 // into the signed-in user's Target Lap (src/lib/targetLap.ts). Answers { targetLap: { fileName, setAt } }.
-// Any signed-in user; visitors get a 404.
+// Silver and Gold members, plus staff using the Coach page.
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: Params) {
   const user = await getCurrentUser();
   const t = await apiText(user);
   try {
-    if (!user) {
+    if (!user || (!canUseExpertLaps(user) && !canCoach(user.role))) {
       return NextResponse.json({ error: t.adminOnly }, { status: 404 });
     }
     const { id } = await params;

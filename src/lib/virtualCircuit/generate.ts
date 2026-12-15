@@ -12,7 +12,7 @@ import { buildStrip, buildWall, mergeMeshes, resolveSide, roadHeight, triangleCo
 import { mulberry32 } from './proceduralTextures.ts';
 import { pitEdges, rangeSpan } from './pitRoad.ts';
 import { buildTerrainField, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
-import { projectLandscape, type Landscape } from './landscape.ts';
+import { elevationName, projectLandscape, type Landscape } from './landscape.ts';
 import { planRacingLine } from './racingLine.ts';
 import type {
   BarrierDef,
@@ -398,7 +398,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     provenance: {
       geometry: 'measured',
       elevation: line.hasAltitudes ? 'measured' : 'none',
-      terrain: landscape ? 'USGS 3DEP' : config.terrain.mode,
+      terrain: landscape ? elevationName(landscape.source) : config.terrain.mode,
       curbs: explicitCurbs && curbs.every((c) => c.provenance === 'measured') ? 'measured' : 'provisional',
       runoff: config.runoff !== 'auto' && runoff.every((r) => r.provenance === 'measured') ? 'measured' : 'provisional',
       objects: objects.every((o) => o.provenance === 'measured') && objects.length > 0 ? 'measured' : 'provisional',

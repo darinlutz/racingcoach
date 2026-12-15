@@ -1,7 +1,7 @@
 // Baked landscapes (docs/virtual-circuit.md, "Baked landscapes"): per circuit, a box of local files under
 // public/assets/circuits/ (the aerial photograph at two sizes, a wider regional photograph and ground.bin, the ground's
 // heights and where the woods are), made once by scripts/bake-circuit-landscape.mjs from Esri World Imagery and USGS
-// 3DEP. The browser never calls either service. A new circuit's landscape is one entry here, then the bake.
+// 3DEP (or, outside the US, a regional terrain model: `elevation`). The browser never calls any of them. A new circuit's landscape is one entry here, then the bake.
 
 import { toLocal } from '../liveMap3d.ts';
 import type { TrackLine } from './centerline.ts';
@@ -10,7 +10,8 @@ export type LandscapeSource = {
   base: string;
   // The box, degrees, north-up EPSG:4326; it should reach about 800 m past the track on every side
   west: number; south: number; east: number; north: number;
-  // ground.bin's cells (0.00005° each way is about 5 m); cols × rows must keep the box's shape
+  // ground.bin's cells, 0.00005° each way (about 4-5 m), square in degrees: Esri's export widens a box to make its
+  // pixels square in degrees, so any other shape misplaces the photograph (the bake refuses it)
   cols: number; rows: number;
   // The regional photograph's width and height, degrees, round the box's middle
   regionSpan: number;
@@ -19,6 +20,10 @@ export type LandscapeSource = {
   retrieved: string;
   // Leaf-off imagery graded towards summer foliage by the bake (decorative)
   graded?: 'summer';
+  // Where the ground heights come from: USGS 3DEP (the US, the default) or Regione Lombardia's 5 m DTM (bare earth;
+  // see docs/virtual-circuit.md for attribution and redistribution); both ArcGIS
+  // ImageServers the bake exports from
+  elevation?: 'usgs-3dep' | 'lombardia-dtm5';
 };
 
 export const landscapes = new Map<string, LandscapeSource>([
@@ -39,7 +44,29 @@ export const landscapes = new Map<string, LandscapeSource>([
     retrieved: '2026-12-14',
     graded: 'summer',
   }],
+  ['watkins-glen-boot', {
+    base: '/assets/circuits/watkins-glen/v1',
+    west: -76.939, south: 42.321, east: -76.911, north: 42.351,
+    cols: 560, rows: 600,
+    regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · USGS 3DEP',
+    retrieved: '2026-12-14',
+    graded: 'summer',
+  }],
+  ['monza-gp', {
+    base: '/assets/circuits/monza/v1',
+    west: 9.27, south: 45.605, east: 9.3078, north: 45.639,
+    cols: 756, rows: 680,
+    regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Regione Lombardia DTM 5x5',
+    retrieved: '2026-12-14',
+    elevation: 'lombardia-dtm5',
+  }],
 ]);
+
+// The ground heights' source, as the viewer names it
+export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m' } as const;
+export const elevationName = (source: LandscapeSource) => ELEVATION_NAMES[source.elevation ?? 'usgs-3dep'];
 
 export const LANDSCAPE_MAGIC = 'RCL2';
 export const LANDSCAPE_HEADER_BYTES = 16;
@@ -60,7 +87,8 @@ export function decodeLandscape(id: string, data: ArrayBuffer) {
   const canopy = { deciduous: [bytes[0], bytes[1], bytes[2]] as Rgb, evergreen: [bytes[3], bytes[4], bytes[5]] as Rgb };
   const pixels = new Uint16Array(data, LANDSCAPE_HEADER_BYTES);
   // Leaf-on imagery shows every tree green, so evergreens can't be told from hardwoods: the evergreen bit means
-  // something only where both kinds were seen (at least 2% of the woods evergreen, and 10% not)
+  // something only in leaf-off imagery (graded towards summer by the bake), and where both kinds were seen there
+  // (at least 2% of the woods evergreen, and 10% not)
   let woods = 0;
   let evergreens = 0;
   for (const value of pixels) {
@@ -68,8 +96,9 @@ export function decodeLandscape(id: string, data: ArrayBuffer) {
     woods++;
     if (value & EVERGREEN) evergreens++;
   }
-  const kindsKnown = woods > 0 && evergreens > woods * 0.02 && evergreens < woods * 0.9;
-  return { id, source, pixels, floor, canopy, kindsKnown, graded: (header.getUint16(6, true) & 1) === 1 };
+  const graded = (header.getUint16(6, true) & 1) === 1;
+  const kindsKnown = graded && woods > 0 && evergreens > woods * 0.02 && evergreens < woods * 0.9;
+  return { id, source, pixels, floor, canopy, kindsKnown, graded };
 }
 
 export type Landscape = NonNullable<ReturnType<typeof decodeLandscape>>;

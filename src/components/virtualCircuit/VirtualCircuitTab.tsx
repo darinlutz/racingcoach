@@ -12,6 +12,7 @@ import { webglAvailable } from '@/components/car3d/threeModels';
 import { CAMERA_KINDS, type CameraKind } from '@/lib/virtualCircuit/cameras';
 import { demoField, demoPitStops, speedProfile, type LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { GRAPHICS_QUALITIES, type CircuitBuild } from '@/lib/virtualCircuit/generate';
+import { elevationName } from '@/lib/virtualCircuit/landscape';
 import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
 import type { GraphicsQuality, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { WEATHER_PRESETS, weatherFor, type WeatherPreset } from '@/lib/virtualCircuit/weather';
@@ -564,7 +565,7 @@ function Diagnostics({
     [d.trackGeometry, `${provenance(build.provenance.geometry)} · ${fmt(d.samples, { n: build.stats.samples, corners: build.corners.length })}`],
     [d.trackSource, fmt(d.trackDataSource, { points: build.line.points.length, length: meters(lengthFeet ? lengthFeet * 0.3048 : build.line.length) })],
     [d.elevationSource, build.provenance.elevation === 'none' ? d.none : fmt(d.iracingAlt, { range: meters(elevationRange) })],
-    [d.terrain, build.terrain.landscape ? 'USGS 3DEP' : d[config.terrain.mode]],
+    [d.terrain, build.terrain.landscape ? elevationName(build.terrain.landscape.source) : d[config.terrain.mode]],
     [d.layout, `${provenance(build.provenance.curbs)} / ${provenance(build.provenance.objects)}`],
     [d.assets, `${fmt(d.models, { loaded, total: carCount, generic })}${generic ? ` (${t.virtualCircuit.genericCar})` : ''}`],
     [d.telemetry, mode === 'live' ? fmt(d.connected, { n: carCount }) : mode === 'demo' ? d.simulated : d.waiting],

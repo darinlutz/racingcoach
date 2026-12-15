@@ -1,7 +1,7 @@
 // Watkins Glen International, Boot (iRacing's `watkinsglen 2021 fullcourse`) on the 3D Virtual Circuit
 // (docs/virtual-circuit.md), added for Track Studio to customize. Data only; the generic engine (generate.ts) draws it.
-// The road's line and altitudes are measured (Track Data's outline, from uploaded laps with track positions); the width
-// is the FIA minimum (iRacing gives no edges); curbs, runoff and barriers are proposed from the line's corners; pit road
+// The road's line and altitudes are measured (Track Data's outline, from uploaded laps with track positions); the land
+// and its woods come from the baked landscape (landscape.ts: Esri imagery and USGS 3DEP); the width is the FIA minimum (iRacing gives no edges); curbs, runoff and barriers are proposed from the line's corners; pit road
 // (inside the front straight, by the geometry rules of pitRoad.ts' rulesPitRoad) and the buildings are placed
 // approximately and are provisional until refined in Track Studio. Nothing here claims to be surveyed.
 
@@ -29,7 +29,7 @@ export const WATKINS_GLEN_BOOT: VirtualCircuitConfig = {
   // Pit road from where it leaves the track to where it rejoins it; the pit lane (speed limit) inside it
   pitRoad: { from: 0.9412, to: 0.0519, side: 'inside', offset: 9, width: 12, blend: 140, lane: { from: 0.9578, to: 0.0353 }, provenance: 'provisional' },
   terrain: { margin: 600, mode: 'decorated', undulation: 6, provenance: 'decorative' },
-  // The Finger Lakes hills: hardwood woods round much of the circuit
+  // The Finger Lakes hills: hardwood woods round much of the circuit (where they are comes from the baked photograph)
   vegetation: { density: 120, clearance: 30, cover: 0.55, seed: 1948, provenance: 'decorative' },
   autoMarshalPosts: true,
   objects: [
@@ -56,8 +56,9 @@ export const WATKINS_GLEN_BOOT: VirtualCircuitConfig = {
     { what: 'Curbs, runoff and barriers', source: 'Proposed from the line’s corners (autoLayout.ts)', provenance: 'provisional' },
     { what: 'Pit road and pit lane', source: 'Geometry rules round the start/finish straight (pitRoad.ts)', provenance: 'provisional' },
     { what: 'Buildings and grandstands', source: 'Approximate placement round the start/finish line', provenance: 'provisional' },
-    { what: 'Land away from the road', source: 'Carried out from the road’s altitudes, with decorative undulation', provenance: 'decorative' },
-    { what: 'Trees', source: 'Seeded scatter', provenance: 'decorative' },
+    { what: 'Land away from the road', source: 'USGS 3DEP elevation, baked 2026-12-14, levelled to the road', provenance: 'measured' },
+    { what: 'Aerial photograph', source: 'Esri World Imagery (Esri, Vantor, Earthstar Geographics, GIS User Community), under the site owner’s imagery licence; leaf-off imagery graded to summer foliage', provenance: 'decorative' },
+    { what: 'Trees', source: 'Where the photograph shows woods, evergreens and hardwoods told apart by colour; not a tree survey', provenance: 'decorative' },
     { what: 'Surface textures', source: 'Generated in the browser from seeded noise (proceduralTextures.ts); original, no licence', provenance: 'decorative' },
   ],
 };

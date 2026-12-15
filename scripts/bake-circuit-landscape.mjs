@@ -5,8 +5,9 @@
 //
 //   node scripts/bake-circuit-landscape.mjs <circuit id> [--download] [--sources <folder>] [--season summer]
 //
-// --download   fetches the three sources for the entry's box (Esri World Imagery and the USGS 3DEP elevation
-//              ImageServer, north-up EPSG:4326) into the sources folder (default: the system temp folder)
+// --download   fetches the three sources for the entry's box (Esri World Imagery and the entry's elevation ImageServer:
+//              USGS 3DEP, or Regione Lombardia's 5 m DTM; north-up EPSG:4326) into the sources folder (default: the
+//              system temp folder)
 // --season summer
 //              grades leaf-off (winter) imagery towards summer foliage: bare woods and dormant fields are recoloured
 //              green, keeping the photograph's own light and texture. Decorative, and recorded as such by the entry's
@@ -15,7 +16,7 @@
 // ground.bin: a 16-byte header, then cols × rows little-endian uint16, row-major north to south:
 //   header  'RCL2', int16 floor (m), uint16 flags (1 = graded), deciduous canopy RGB, evergreen canopy RGB, 2 spare
 //   value   bits 0-13 decimeters above the floor (to 1638 m of relief), bit 14 evergreen, bit 15 wooded
-// Woods are estimated from the photograph's colour and texture (evergreen: green and dark; bare hardwood: dark,
+// Woods are estimated from the photograph's colour and texture (evergreen: green, dark and textured; bare hardwood: dark,
 // brownish and coarse; both smoothed by a majority filter), not a tree survey.
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -36,6 +37,8 @@ const season = option('--season');
 if (season && season !== 'summer') throw new Error('--season takes "summer"');
 if (Boolean(season) !== Boolean(entry.graded)) throw new Error(`The entry's graded field must say whether --season is used (graded: ${entry.graded ?? 'none'})`);
 const sources = option('--sources') ?? path.join(tmpdir(), `rc-landscape-${id}`);
+// Esri's export makes its pixels square in degrees, widening the box when they aren't: so must the grid's cells be
+if (Math.abs((east - west) / cols - (north - south) / rows) > 1e-9) throw new Error(`Cells must be square in degrees: ${(east - west) / cols} × ${(north - south) / rows}`);
 const PHOTO_WIDTH = 3780;
 const photoHeight = Math.round((PHOTO_WIDTH * rows) / cols);
 if (Math.abs((PHOTO_WIDTH * rows) / cols - photoHeight) > 1e-9) throw new Error(`cols × rows must give a whole photo height at ${PHOTO_WIDTH} px`);
@@ -44,7 +47,12 @@ const bbox = `${west},${south},${east},${north}`;
 const middle = [(west + east) / 2, (south + north) / 2];
 const regionBox = `${middle[0] - regionSpan / 2},${middle[1] - regionSpan / 2},${middle[0] + regionSpan / 2},${middle[1] + regionSpan / 2}`;
 const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export';
-const usgs = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
+const ELEVATION = {
+  'usgs-3dep': 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage',
+  'lombardia-dtm5': 'https://www.cartografia.servizirl.it/arcgis2/rest/services/BaseMap/DTM5_RL_img/ImageServer/exportImage',
+};
+const elevation = ELEVATION[entry.elevation ?? 'usgs-3dep'];
+if (!elevation) throw new Error(`Unknown elevation source ${entry.elevation}`);
 // The venue photograph comes in strips of at most STRIP rows, as Esri's export times out on the whole of it
 const STRIP = 1024;
 const rowDegrees = (north - south) / photoHeight;
@@ -56,7 +64,7 @@ for (let top = 0; top < photoHeight; top += STRIP) {
 const urls = {
   ...Object.fromEntries(strips.map((strip) => [strip.name, `${esri}?bbox=${strip.box}&bboxSR=4326&imageSR=4326&size=${PHOTO_WIDTH},${strip.height}&format=jpg&f=image`])),
   'region.jpg': `${esri}?bbox=${regionBox}&bboxSR=4326&imageSR=4326&size=2048,2048&format=jpg&f=image`,
-  'ground.tif': `${usgs}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${cols},${rows}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&adjustAspectRatio=false&f=image`,
+  'ground.tif': `${elevation}?bbox=${bbox}&bboxSR=4326&imageSR=4326&size=${cols},${rows}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&adjustAspectRatio=false&f=image`,
 };
 await mkdir(sources, { recursive: true });
 const venueFile = path.join(sources, 'venue.jpg');
@@ -85,7 +93,7 @@ if (!existsSync(venueFile)) {
 }
 
 // Per-pixel class from the local mean and spread of colour over a window about `radius` pixels round it
-const OPEN = 0, BARE = 1, EVERGREEN = 2, FIELD = 3;
+const BARE = 1, EVERGREEN = 2, FIELD = 3;
 function classify(rgb, width, height, radius) {
   const stride = width + 1;
   const sums = [new Float64Array(stride * (height + 1)), new Float64Array(stride * (height + 1)), new Float64Array(stride * (height + 1)), new Float64Array(stride * (height + 1))];
@@ -122,7 +130,8 @@ function classify(rgb, width, height, radius) {
       const lum = box(sums[2], x0, y0, x1, y1) / n;
       const spread = Math.sqrt(Math.max(0, box(sums[3], x0, y0, x1, y1) / n - lum * lum));
       const saturation = Math.max(red, green, blue) - Math.min(red, green, blue);
-      if (green > red * 1.055 && green > blue * 1.13 && green < 115) classes[y * width + x] = EVERGREEN;
+      // Canopy is textured; mown grass (fairways, lawns) is as green and dark but smooth
+      if (green > red * 1.055 && green > blue * 1.13 && green < 115 && spread > 7) classes[y * width + x] = EVERGREEN;
       else if (spread > 13 && lum < 105 && saturation > 10 && red >= blue) classes[y * width + x] = BARE;
       else if (spread < 12 && lum > 90 && lum < 200 && red > green * 1.025 && green > blue * 1.08 && saturation > 24 && saturation < 95) classes[y * width + x] = FIELD;
     }

@@ -92,7 +92,7 @@ export default async function PricingPage() {
   ]);
   // Like My Sessions, signed-out visitors log in first and come back here
   if (!user) redirect(withReturnTo('/login', '/pricing'));
-  const t = getDictionary(await getLanguage(user)).pricing;
+  const { pricing: t, nav } = getDictionary(await getLanguage(user));
   const prices: Record<PaidLevel, Stripe.Price | null> = { Silver: silverMonthly, Gold: goldMonthly };
   // Bronze, or the level of a current (or canceled but still paid for) subscription
   const level = user?.membershipLevel ?? null;
@@ -117,6 +117,7 @@ export default async function PricingPage() {
             const featured = cardLevel === MEMBERSHIP_LEVEL.gold;
             const isCurrent = level === cardLevel;
             const paid = cardLevel === MEMBERSHIP_LEVEL.bronze ? null : cardLevel;
+            const features = paid ? [nav.expertLaps, ...text.features] : text.features;
             const monthly = paid && prices[paid];
             const name = t.levelNames[cardLevel] ?? cardLevel;
             return (
@@ -151,7 +152,7 @@ export default async function PricingPage() {
                     </p>
                   )}
                   <ul className="flex-1 space-y-3">
-                    {text.features.map((feature) => (
+                    {features.map((feature) => (
                       <li key={feature} className="flex items-start gap-3">
                         <Check className="tier-text mt-0.5 h-5 w-5 shrink-0" />
                         <span>{feature}</span>

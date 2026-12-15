@@ -23,7 +23,7 @@ const byTrackAndCar = (a: Lap, b: Lap) =>
 // their car and track (POST /api/coach/expert-laps, src/lib/expertLaps.ts). Several files go one at a time; when
 // one's car and track already has an Expert Lap, a modal asks whether to replace it, and the upload waits for
 // the answer. Lists the Expert Laps with Set Target (copies it into the user's own Target Lap), Download and
-// Remove. readOnly (the nav bar's Expert Laps page, for every signed-in user) lists them with Set Target only.
+// Remove. readOnly (the nav bar's Expert Laps page, for Silver and Gold members) lists them with Set Target only.
 export default function ExpertLapsManager({ expertLaps: initial, published = [], readOnly = false }: { expertLaps: ExpertLapInfo[]; published?: PublishedLap[]; readOnly?: boolean }) {
   const { t, fmt, locale } = useLanguage();
   const c = t.coach;

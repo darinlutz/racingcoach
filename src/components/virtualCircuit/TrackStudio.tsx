@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import RoadVenueReview, { type VenueReference } from './RoadVenueReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TRACK_CATEGORY, TRACK_CATEGORIES } from '@/lib/trackCategories';
 import { VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
@@ -46,7 +47,8 @@ function Choice<Value extends string>({ label, value, options, change }: {
   </select></label>;
 }
 
-export default function TrackStudio({ publishedIds, categories }: {
+export default function TrackStudio({ publishedIds, categories, references }: {
+  references: VenueReference[];
   publishedIds: string[]; categories: Record<string, string>;
 }) {
   const [published, setPublished] = useState(() => new Set(publishedIds));
@@ -86,6 +88,8 @@ export default function TrackStudio({ publishedIds, categories }: {
         </div>
       </fieldset>
     </div>
+    {showUnpublished && (category === 'All' || category === 'Road Course') && references.length > 0 &&
+      <RoadVenueReview references={references} />}
     {selected ? <>
       <label className="block max-w-lg">Circuit<select className={input} value={selected.id} onChange={event => { if (canLeave()) setId(event.target.value); }}>
         {visible.map(base => <option key={base.id} value={base.id}>{base.name} · {published.has(base.id) ? 'Published' : 'Unpublished'}</option>)}

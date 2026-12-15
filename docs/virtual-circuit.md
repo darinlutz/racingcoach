@@ -28,7 +28,26 @@ was graded. The browser loads only those local files (no external imagery or ter
 | Watkins Glen International (Boot) | `watkins-glen/v1` | -76.939, 42.321, -76.911, 42.351 | 560 × 600 | 2026-12-14 | summer |
 | Monza (Grand Prix) | `monza/v1` | 9.27, 45.605, 9.3078, 45.639 | 756 × 680 | 2026-12-14 | no (leaf-on photo) |
 
-The nine road courses in `circuits/roadCourses.ts` use `<circuit id>/v1`. Each has a recorded iRacing outline and
+### Road courses
+
+Track Studio has 95 additional measured road layouts in `circuits/roadCourseSpecs.ts`. Each uses the exact
+simulator key and its own measured lap. Layouts at the same venue share aerials and terrain through
+`roadCourseLandscapes.ts`. Start with the Unpublished filter. Check the pit entry, exit, buildings and
+stands against the aerial before validation. The models and lane transitions are estimates. Road America
+Short West and Winton Club bypass the main pit straight and have no proposed lane.
+
+The venue reference selector provides a separate read-only photo and ground elevation for courses that
+lack an editable layout. Its venue lookup never substitutes a different lap for preview or publication.
+A clean lap with coordinates and altitudes is needed before placing objects by lap percentage.
+Terrain readings use the local raster cell in metres and may include structures or tree cover.
+
+Oran Park uses [Historical Imagery 2005](https://portal.spatial.nsw.gov.au/portal/home/item.html?id=b66129447b0347908f045016f9965bce)
+© State of New South Wales (Spatial Services). For current information go to [www.nsw.gov.au](https://www.nsw.gov.au).
+The image was cropped, reprojected and compressed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The wider photo also comes from 2005. The terrain model reflects modern conditions. Auto Club uses Esri Wayback release 10
+before redevelopment and New Jersey uses release 20512 to avoid clouds.
+
+The original nine road courses in `circuits/roadCourses.ts` use `<circuit id>/v1`. Each has a recorded iRacing outline and
 road altitudes. Pit markers, widths and structures are starting estimates for review in Track Studio.
 
 | Elevation source | Courses |

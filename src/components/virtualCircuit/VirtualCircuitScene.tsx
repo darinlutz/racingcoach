@@ -185,6 +185,17 @@ function SceneContent({
   const fogColor = sun.elevation > 0 ? new THREE.Color('#b9c8d4').lerp(new THREE.Color('#8e979f'), weather.cloud).getStyle() : '#1b2330';
   const reflectedSky = sun.elevation > 0 ? new THREE.Color('#5d6a76').lerp(new THREE.Color('#9aa3ab'), weather.cloud).multiplyScalar(0.35 + 0.65 * Math.min(1, sun.ambient * 1.4)) : new THREE.Color('#0d1118');
   const targetRef = useRef<Vec3>([0, 0, 0]);
+  // Long circuits put the overview camera farther away than the usual visibility range.
+  // Keep weather haze beyond the foreground as the camera pulls back or changes shots.
+  const fog = useRef<THREE.Fog>(null);
+  useFrame(({ camera: view }) => {
+    if (!fog.current) return;
+    const [x, y, z] = targetRef.current;
+    const distance = Math.hypot(view.position.x - x, view.position.y - z, view.position.z + y);
+    const far = haze ? 3200 : overcast.fogFar;
+    fog.current.near = Math.max(haze ? 120 : overcast.fogNear, distance - far * 0.5);
+    fog.current.far = Math.max(far, distance * 1.6);
+  }, -1);
 
   return (
     <>
@@ -208,7 +219,7 @@ function SceneContent({
       />
       <Lighting sun={sun} cloud={weather.cloud} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
       <SkyDome sun={sun} haze={haze} turbidity={overcast.turbidity} cloud={weather.cloud} />
-      <fog attach="fog" args={[fogColor, haze ? 120 : overcast.fogNear, haze ? 3200 : overcast.fogFar]} />
+      <fog ref={fog} attach="fog" args={[fogColor, haze ? 120 : overcast.fogNear, haze ? 3200 : overcast.fogFar]} />
       <WeatherClock wet={materials.wet} weather={weather} />
       <Rain weather={weather} maxDrops={RAIN_DROPS[quality]} dusk={timeOfDay < 7 || timeOfDay > 18} />
       {/* Reflections for the cars' paint and the wet road: a few soft lights rendered once, no image files (and no
@@ -269,13 +280,11 @@ function stepWet(wet: WetUniforms, weather: SceneWeather, dt: number) {
 // The sky, never fogged (the fog is for the land: a fogged sky dome is a white wall)
 function SkyDome({ sun, haze, turbidity, cloud }: { sun: ReturnType<typeof sunAt>; haze: boolean; turbidity: number; cloud: number }) {
   const ref = useRef<ComponentRef<typeof Sky>>(null);
-  useEffect(() => {
-    const m = (ref.current as unknown as THREE.Mesh | null)?.material as THREE.ShaderMaterial | undefined;
-    if (m) m.fog = false;
-  });
+  useFrame(({ camera }) => { ref.current?.position.copy(camera.position); });
   return (
     <Sky
       ref={ref}
+      material-fog={false}
       distance={9500}
       sunPosition={toThree([sun.direction[0] * 1000, sun.direction[1] * 1000, sun.direction[2] * 1000])}
       turbidity={haze ? Math.max(16, turbidity) : turbidity}
@@ -299,14 +308,19 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
     for (let j = t.rows - 1; j > 0; j--) edge.push(node(0, j));
     const low = horizonHeight(t);
     const tint = [0.86, 0.9, 0.84];
-    // The skirt: a quad per edge step, from the terrain's edge straight down to the ground, facing out
+    // Spread the drop to the horizon over a slope. A vertical skirt samples a
+    // single row of the regional photo, visibly streaking deep valleys in overview.
+    const cx = t.minX + ((t.cols - 1) * t.cell) / 2;
+    const cy = t.minY + ((t.rows - 1) * t.cell) / 2;
+    const apron = t.landscape ? Math.min(1800, (build.line.bounds.maxZ - low) * 4) : 0;
     const n = edge.length;
     const positions = new Float32Array(n * 2 * 3);
     const colors = new Float32Array(n * 2 * 3);
     const uvs = new Float32Array(n * 2 * 2);
     const indices: number[] = [];
     edge.forEach(([x, y, h], k) => {
-      positions.set([x, y, h, x, y, low], k * 6);
+      const scale = apron / Math.max(1, Math.hypot(x - cx, y - cy));
+      positions.set([x, y, h, x + (x - cx) * scale, y + (y - cy) * scale, low], k * 6);
       colors.set([...tint, ...tint], k * 6);
       uvs.set([k * 0.5, h / 6, k * 0.5, low / 6], k * 4);
       const a = k * 2;
@@ -321,13 +335,13 @@ function GroundBeyond({ build, material }: { build: CircuitBuild; material: THRE
     skirt.setIndex(indices);
     // Lit like the ground around it, not as a wall facing away from the sun
     skirt.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 2 * 3).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
-    const ground = new THREE.CircleGeometry(20000, 48);
+    const ground = new THREE.CircleGeometry(40000, 48);
     const groundColors = new Float32Array(ground.attributes.position.count * 3);
     for (let i = 0; i < groundColors.length; i += 3) groundColors.set(tint, i);
     ground.setAttribute('color', new THREE.BufferAttribute(groundColors, 3));
     ground.setAttribute('landUV', new THREE.BufferAttribute(new Float32Array(ground.attributes.position.count * 4).map((_, index) => index % 4 === 2 ? 20 : 0), 4));
     const uv = ground.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6000, uv.getY(i) * 6000);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 12000, uv.getY(i) * 12000);
     return { ground, skirt, z: low };
   }, [build]);
   useEffect(
@@ -599,8 +613,10 @@ function CameraRig({
     // The near plane in step with how far away things are, so depth stays precise close up and far away
     const distance = Math.hypot(ex - tx, ey - ty, ez - tz);
     const near = Math.min(5, Math.max(0.1, distance / 400));
-    if (Math.abs(camera.near - near) > near * 0.2 || Math.abs(camera.fov - s.fov) > 0.01) {
+    const far = Math.max(12000, Math.ceil(distance * 2 / 1000) * 1000);
+    if (camera.far !== far || Math.abs(camera.near - near) > near * 0.2 || Math.abs(camera.fov - s.fov) > 0.01) {
       camera.near = near;
+      camera.far = far;
       camera.fov = s.fov;
       camera.updateProjectionMatrix();
     }

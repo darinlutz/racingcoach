@@ -2,10 +2,12 @@ import type { Dictionary } from '@/lib/i18n/dictionaries/en';
 import type { ServerErrorRow } from '@/lib/errorMonitor';
 import type { SpendToday } from '@/lib/spendMonitor';
 import { fmt } from '@/lib/i18n/languages';
+import CollectorDigestButton from './CollectorDigestButton';
 
 // The Admin page's Monitoring section: today's (UTC) spend on paid services against the warning level and the
 // ceiling at which they switch off (src/lib/spendMonitor.ts), and the kinds of server error seen in the last week
-// (src/lib/errorMonitor.ts), each with how often and when. Rendered on the server; nothing to change here.
+// (src/lib/errorMonitor.ts), each with how often and when, and Send now for the daily Collector Status email
+// (src/lib/collectorDigest.ts). Rendered on the server.
 export default function MonitoringCard({
   t,
   spend,
@@ -50,6 +52,12 @@ export default function MonitoringCard({
         ) : (
           <p className="text-sm text-muted-foreground">{t.monitorUnavailable}</p>
         )}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="font-semibold text-foreground">{t.monitorDigestTitle}</h3>
+        <p className="text-sm text-muted-foreground">{t.monitorDigestBody}</p>
+        <CollectorDigestButton t={t} />
       </div>
 
       <div className="space-y-2">

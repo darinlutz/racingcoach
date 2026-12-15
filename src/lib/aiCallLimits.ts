@@ -17,6 +17,8 @@ export const AI_CALL_LIMITS = {
   raceTrends: { maxOutputTokens: 4000, timeoutMs: 90_000, maxRetries: 1 },
   raceCoaching: { maxOutputTokens: 4000, timeoutMs: 90_000, maxRetries: 1 },
   collectorLogReview: { maxOutputTokens: 2500, timeoutMs: 60_000, maxRetries: 0 },
+  // Once a day, so one retry; up to ten issues with their fixes
+  collectorDigest: { maxOutputTokens: 5000, timeoutMs: 90_000, maxRetries: 1 },
   racecarAnalysis: { maxOutputTokens: 4000, timeoutMs: 60_000, maxRetries: 1 },
   raceAnnouncer: { maxOutputTokens: 7500, timeoutMs: 20_000, maxRetries: 0 },
   raceAnnouncerRoutine: { maxOutputTokens: 7500, timeoutMs: 20_000, maxRetries: 0 },

@@ -9,12 +9,6 @@ import { useLanguage } from '@/components/LanguageProvider';
 import TvEventFeed from '@/components/TvEventFeed';
 import TvInputs from '@/components/TvInputs';
 import TvLeaderboard from '@/components/TvLeaderboard';
-import MapViewSwitch from '@/components/MapViewSwitch';
-import TvMap from '@/components/TvMap';
-import TvObsPanel from '@/components/TvObsPanel';
-import TvLiveVideoDiagnostics from '@/components/TvLiveVideoDiagnostics';
-import type { PlayerMetrics } from '@/components/LiveOBSPlayer';
-import { useBroadcastTimeline } from '@/components/useBroadcastTimeline';
 import { useEngineBed } from '@/components/useEngineBed';
 import { useTvCommentary } from '@/components/useTvCommentary';
 import { useTvFeed, type FeedStatus } from '@/components/useTvFeed';
@@ -33,17 +27,14 @@ import { isNewerSnapshot, type DirectorSnapshot } from '@/lib/videoDirector';
 // 1920×1080 stage. Across the top the session, its flag, lap and time left, and the Weather Center (the conditions now
 // and the outlook); on the left the leaderboard (TvLeaderboard, 15 rows) with the Race Announcer speaking and their
 // line, and the race events, under it; on the right the followed driver (the account's own driving, else the first live
-// driver; Next driver changes it), then, side by side like the Live Racing page's Split view, the OBS live video
-// (TvObsPanel, always shown while the session has a stream, docs/live-video.md) and the track map with every car going
-// round it (TvMap; the whole width when there's no stream), and under them the driver's inputs (TvInputs). Along the
+// driver; Next driver changes it), then the published 3D Virtual Map and the driver's inputs (TvInputs). Along the
 // bottom the controls, worked with the remote's D-pad and Select: Start Broadcast (the TV's browser only plays sound
 // after a button press, so commentary waits for it), Test sound, commentary and each announcer on or off, volume, mute,
-// the Track map / Circle switch (MapViewSwitch, the map's panel showing the lap as a circle, LiveTrackMap's circle),
-// next driver, full screen where the browser allows it, and Settings (the map's satellite imagery, screen edges,
-// unpair), which the remote's Back closes. The choices are kept in the browser. While the broadcast runs the screen is
+// next driver, full screen where the browser allows it, and Settings (screen edges and unpair), which the remote's
+// Back closes. The choices are kept in the browser. While the broadcast runs the screen is
 // kept awake (Wake Lock) where the browser allows it. The Broadcast Director (src/lib/videoDirector.ts) cuts the map's
 // panel, and only it, to a recorded clip and back (BroadcastVideoSwitcher): the map carries on live behind the clip,
-// and the OBS video and everything else beside it. While it's raining or the followed driver is on wet tires, the map
+// as does the race information. While it's raining or the followed driver is on wet tires, the map
 // switches to the weather radar (WeatherRadar) for 10 seconds of every minute, except during a clip. Beside the
 // followed driver's name, their tires and a fuel gauge with the laps and time the fuel lasts.
 
@@ -53,12 +44,7 @@ const KEYS = {
   color: 'tv.colorAnnouncer',
   volume: 'tv.volume',
   muted: 'tv.muted',
-  satellite: 'tv.satellite',
-  circle: 'tv.circleMap',
-  virtualCircuit: 'tv.virtualCircuit',
-  videoSound: 'tv.videoSound',
 } as const;
-// The 3D Virtual Circuit in the map's panel (on by default): loaded only when shown
 const TvVirtualCircuit = dynamic(() => import('@/components/virtualCircuit/TvVirtualCircuit'), { ssr: false });
 const DEFAULT_VOLUME = 80;
 const VOLUME_STEP = 10;
@@ -111,7 +97,7 @@ const buttonClass = `${controlClass} bg-[#1b222d]`;
 
 function StatusPill({ status, recorded, t }: { status: FeedStatus; recorded: boolean; t: ReturnType<typeof useLanguage>['t']['tv'] }) {
   const live = status === 'live' || status === 'fallback';
-  // Recorded footage is on screen with no live video beside it, so nothing here says LIVE
+  // Label a recorded clip even while live telemetry continues to arrive
   if (recorded && live) return <span className="rounded-lg bg-[#3a4350] px-4 py-1 text-[26px] font-bold tracking-wide text-[#e6ebf2]">{t.director.recorded}</span>;
   return (
     <span
@@ -140,18 +126,7 @@ export default function TvBroadcast({
   const { t, fmt } = useLanguage();
   const [driver, setDriver] = useState<number | null>(null);
   const unpaired = useCallback(() => window.location.reload(), []);
-  const { state: liveState, status } = useTvFeed(driver, unpaired);
-  // Live video (docs/live-video.md): with the synchronized broadcast on, what's drawn from telemetry is shown on the
-  // video's delayed timeline (useBroadcastTimeline); the commentary is asked for from the live picture, and its lines
-  // wait for that timeline
-  const liveVideo = liveState?.focus?.liveVideo ?? null;
-  // The session's OBS stream: shown beside the map whenever there is one, live or not
-  const obsStream = liveVideo?.stream ?? null;
-  const obsLive = obsStream?.status === 'LIVE';
-  const [metrics, setMetrics] = useState<PlayerMetrics | null>(null);
-  const timeline = useBroadcastTimeline(liveState, liveVideo?.sync ?? null, metrics, obsLive);
-  const state = timeline.state;
-  const liveFocus = liveState?.focus ?? null;
+  const { state, status } = useTvFeed(driver, unpaired);
   const focus = state?.focus ?? null;
   // The Director's latest word: an older message arriving late doesn't undo it
   const incoming = focus?.director ?? null;
@@ -170,11 +145,6 @@ export default function TvBroadcast({
   const [color, setColor] = useState(true);
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [muted, setMuted] = useState(false);
-  const [satellite, setSatellite] = useState(true);
-  // The Circle view in place of the track map (off by default)
-  const [circleMap, setCircleMap] = useState(false);
-  const [virtualCircuit, setVirtualCircuit] = useState(true);
-  const [videoSound, setVideoSound] = useState(true);
   const [panelOpen, setPanelOpen] = useState(false);
   const [fullScreenSupported, setFullScreenSupported] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
@@ -192,10 +162,6 @@ export default function TvBroadcast({
     const savedVolume = Number(readStored(KEYS.volume) ?? NaN);
     if (Number.isFinite(savedVolume)) setVolume(Math.min(Math.max(Math.round(savedVolume), 0), 100));
     setMuted(readStored(KEYS.muted) === '1');
-    setSatellite(readStored(KEYS.satellite) !== '0');
-    setCircleMap(readStored(KEYS.circle) === '1');
-    setVirtualCircuit(readStored(KEYS.virtualCircuit) !== '0');
-    setVideoSound(readStored(KEYS.videoSound) !== '0');
     const doc = document as FullscreenDocument;
     setFullScreenSupported(!!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled));
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -212,51 +178,14 @@ export default function TvBroadcast({
   useEngineBed(engine, muted ? 0 : volume / 100);
 
   const { speaking, problem, paused, getCue } = useTvCommentary(
-    liveState?.focus ?? null,
-    { started, enabled: announcers && commentaryOn, lead, color, volume, muted, delayMs: timeline.appliedDelayMs },
+    focus,
+    { started, enabled: announcers && commentaryOn, lead, color, volume, muted },
     audioRef,
     director,
     state?.clockOffset ?? 0
   );
 
   const radar = useRadarCycle(!!focus?.wet && !focus.offline, recorded, state?.clockOffset ?? 0);
-
-  // This TV's player and timeline figures, for the Admin page's diagnostics, every 10 s while there's a stream
-  const reportRef = useRef({ metrics, timeline });
-  useEffect(() => {
-    reportRef.current = { metrics, timeline };
-  });
-  const streaming = !!liveVideo?.stream?.playback;
-  useEffect(() => {
-    if (!streaming) return;
-    const timer = window.setInterval(() => {
-      const { metrics: m, timeline: tl } = reportRef.current;
-      const measured = m?.measuredLatencyMs ?? null;
-      const estimated = m?.latencyS != null ? Math.round(m.latencyS * 1000) : null;
-      fetch('/api/tv/live-video/report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: m?.status ?? 'UNKNOWN',
-          latencyMs: measured != null ? Math.round(measured) : estimated,
-          latencyBasis: measured != null ? 'measured' : estimated != null ? 'estimated' : 'none',
-          appliedDelayMs: tl.appliedDelayMs,
-          delayBasis: tl.delay.basis,
-          syncErrorMs: tl.syncErrorMs,
-          bufferMs: m?.bufferS != null ? Math.round(m.bufferS * 1000) : null,
-          timelineSpanMs: tl.spanMs,
-          lateSamples: tl.stats.late,
-          outOfOrder: tl.stats.outOfOrder,
-          duplicates: tl.stats.duplicates,
-          droppedFrames: m?.droppedFrames ?? null,
-          stalls: m?.stalls ?? 0,
-          commentaryWaitMs: tl.appliedDelayMs > 0 ? tl.appliedDelayMs : null,
-          degraded: tl.delay.degraded || tl.filling,
-        }),
-      }).catch(() => undefined);
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [streaming]);
 
   const keepAwake = useCallback(async () => {
     try {
@@ -394,7 +323,7 @@ export default function TvBroadcast({
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 font-display text-[34px] font-bold leading-[1.05]">{focus?.track ?? t.tv.title}</p>
             <div className="mt-1.5 flex min-w-0 items-center gap-3">
-              <StatusPill status={status} recorded={recorded && !obsLive} t={t.tv} />
+              <StatusPill status={status} recorded={recorded} t={t.tv} />
               {focus?.flag && flagColors && (
                 <span className="shrink-0 rounded-lg px-3 py-0.5 text-[22px] font-bold uppercase" style={{ backgroundColor: flagColors.bg, color: flagColors.fg }}>
                   {fmt(t.tv.eventFlag, { flag: t.tv.flags[focus.flag] })}
@@ -425,7 +354,7 @@ export default function TvBroadcast({
         </div>
 
         {/* On the left the leaderboard, with the commentary and race events under it; on the right the followed driver,
-            the OBS live video beside the track map, and their inputs */}
+            the 3D Virtual Map, and their inputs */}
         <div className="flex min-h-0 flex-1 gap-5">
           <div className="flex w-[740px] shrink-0 flex-col gap-5">
             <section className="shrink-0 overflow-hidden rounded-2xl bg-[#0a0d12] py-2">
@@ -522,69 +451,38 @@ export default function TvBroadcast({
               )}
             </div>
 
-            {/* The OBS live video, always on while the session has a stream, and the track map beside it. The Broadcast
-                Director's recorded clips take the map's panel only */}
-            <div className="flex min-h-0 flex-1 gap-5">
-              {focus && state && liveVideo && obsStream && (
-                <div className="min-w-0 flex-[5] overflow-hidden rounded-2xl bg-[#0a0d12] p-2" data-testid="tv-obs-panel">
-                  <TvObsPanel
-                    stream={obsStream}
-                    liveVideo={liveVideo}
-                    clockOffset={state.clockOffset}
-                    volume={volume}
-                    muted={muted}
-                    started={started}
-                    quiet={!!speaking || recorded}
-                    videoSound={videoSound}
-                    onMetrics={setMetrics}
+            <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#0a0d12] p-2" data-testid="tv-map-panel">
+              {focus && state && (
+                <BroadcastVideoSwitcher
+                  director={director}
+                  clockOffset={state.clockOffset}
+                  volume={volume}
+                  muted={muted}
+                  duck={!!speaking}
+                  onRecordedChange={setRecorded}
+                >
+                  <TvVirtualCircuit
+                    key={focus.trackKey}
+                    trackKey={focus.trackKey}
+                    cars={focus.mapCars}
+                    receivedAt={state.receivedAt}
+                    weather={focus.weather}
+                    getCue={getCue}
                   />
-                </div>
+                </BroadcastVideoSwitcher>
               )}
-              <div className="relative min-w-0 flex-[3] overflow-hidden rounded-2xl bg-[#0a0d12] p-2" data-testid="tv-map-panel">
-                {focus && state && (
-                  <BroadcastVideoSwitcher
-                    director={director}
-                    clockOffset={state.clockOffset}
-                    volume={volume}
-                    muted={muted}
-                    duck={!!speaking}
-                    onRecordedChange={setRecorded}
-                  >
-                    {(() => {
-                      const map = (
-                        <TvMap
-                          trackKey={focus.trackKey}
-                          approximateFrom={focus.approximateOutlineFrom}
-                          cars={focus.mapCars}
-                          receivedAt={state.receivedAt}
-                          satellite={satellite}
-                          circle={circleMap}
-                        />
-                      );
-                      // The Circle view is a choice of its own; otherwise the 3D circuit where there is one
-                      return virtualCircuit && !circleMap ? (
-                        <TvVirtualCircuit trackKey={focus.trackKey} cars={focus.mapCars} receivedAt={state.receivedAt} weather={focus.weather} getCue={getCue} fallback={map} />
-                      ) : (
-                        map
-                      );
-                    })()}
-                  </BroadcastVideoSwitcher>
-                )}
-                {focus?.wet && <WeatherRadar weather={focus.weather} wetTires={focus.tire?.kind === 'wet' || focus.tire?.kind === 'intermediate'} visible={radar} size="tv" />}
-              </div>
+              {focus?.wet && <WeatherRadar weather={focus.weather} wetTires={focus.tire?.kind === 'wet' || focus.tire?.kind === 'intermediate'} visible={radar} size="tv" />}
             </div>
 
-            {/* The followed driver's inputs, in a strip under the video and the map */}
+            {/* The followed driver's inputs, in a strip under the map */}
             <div className="h-[212px] shrink-0 rounded-2xl bg-[#10141b] px-5 py-4">
               {focus && state && !focus.offline ? (
                 <TvInputs
                   driverId={focus.driverId}
                   color={focus.color}
-                  // The live picture's inputs, played back as far behind as the synchronized map
-                  inputs={liveFocus?.driverId === focus.driverId ? liveFocus.inputs : focus.inputs}
-                  inputsAgeMs={liveFocus?.driverId === focus.driverId ? liveFocus.inputsAgeMs : focus.inputsAgeMs}
-                  receivedAt={liveFocus?.driverId === focus.driverId && liveState ? liveState.receivedAt : state.receivedAt}
-                  syncDelayMs={liveFocus?.driverId === focus.driverId ? timeline.appliedDelayMs : 0}
+                  inputs={focus.inputs}
+                  inputsAgeMs={focus.inputsAgeMs}
+                  receivedAt={state.receivedAt}
                 />
               ) : (
                 <p className="text-[22px] leading-snug text-[#a7b0bd]">{t.liveRacing.inputsWaiting}</p>
@@ -632,14 +530,6 @@ export default function TvBroadcast({
             {muted ? <VolumeX size={28} aria-hidden /> : <Volume2 size={28} aria-hidden />}
             {muted ? t.tv.unmute : t.tv.mute}
           </button>
-          <MapViewSwitch
-            tv
-            circle={circleMap}
-            onChange={(on) => toggle(KEYS.circle, on, setCircleMap)}
-            label={t.liveRacing.mapView}
-            trackMapLabel={t.liveRacing.trackMapView}
-            circleLabel={t.liveRacing.circleView}
-          />
           <div className="flex-1" />
           {(state?.drivers.length ?? 0) > 1 && (
             <button type="button" data-tv-focus onClick={nextDriver} className={buttonClass}>
@@ -668,37 +558,6 @@ export default function TvBroadcast({
               </button>
             </div>
             <p className="mt-2 text-[24px] text-[#a7b0bd]">{fmt(t.tv.pairedTo, { name: userName })}</p>
-            <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.tv.satellite}</p>
-            <div className="mt-3 flex gap-3">
-              {[true, false].map((on) => (
-                <button
-                  key={String(on)}
-                  type="button"
-                  data-tv-focus
-                  onClick={() => toggle(KEYS.satellite, on, setSatellite)}
-                  aria-pressed={satellite === on}
-                  className={`${controlClass} ${satellite === on ? 'bg-[#e10600]' : 'bg-[#1b222d]'}`}
-                >
-                  {on ? t.tv.satelliteOn : t.tv.satelliteOff}
-                </button>
-              ))}
-            </div>
-            <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.tv.virtualCircuit}</p>
-            <div className="mt-3 flex gap-3">
-              {[true, false].map((on) => (
-                <button
-                  key={String(on)}
-                  type="button"
-                  data-tv-focus
-                  onClick={() => toggle(KEYS.virtualCircuit, on, setVirtualCircuit)}
-                  aria-pressed={virtualCircuit === on}
-                  className={`${controlClass} ${virtualCircuit === on ? 'bg-[#e10600]' : 'bg-[#1b222d]'}`}
-                >
-                  {on ? t.tv.on : t.tv.off}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-[20px] text-[#8b95a3]">{t.tv.virtualCircuitNote}</p>
             <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.tv.screenEdges}</p>
             <div className="mt-3 flex gap-3">
               {t.tv.screenEdgeValues.map((label, i) => (
@@ -714,26 +573,6 @@ export default function TvBroadcast({
                 </button>
               ))}
             </div>
-            {liveVideo && (
-              <>
-                <p className="mt-8 text-[22px] uppercase tracking-wide text-[#8b95a3]">{t.liveVideo.tv.videoVolume}</p>
-                <div className="mt-3 flex gap-3">
-                  {[true, false].map((on) => (
-                    <button
-                      key={String(on)}
-                      type="button"
-                      data-tv-focus
-                      onClick={() => toggle(KEYS.videoSound, on, setVideoSound)}
-                      aria-pressed={videoSound === on}
-                      className={`${controlClass} ${videoSound === on ? 'bg-[#e10600]' : 'bg-[#1b222d]'}`}
-                    >
-                      {on ? t.tv.on : t.tv.off}
-                    </button>
-                  ))}
-                </div>
-                <TvLiveVideoDiagnostics liveVideo={liveVideo} mapPanel={recorded ? 'VIDEO_CLIP' : 'TRACK_MAP'} metrics={metrics} timeline={timeline} />
-              </>
-            )}
             <div className="mt-10 flex items-center justify-between">
               <button type="button" data-tv-focus onClick={unpair} className={`${controlClass} bg-[#3a1215]`}>
                 {t.tv.unpair}

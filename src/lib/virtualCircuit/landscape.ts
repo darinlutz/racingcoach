@@ -20,10 +20,10 @@ export type LandscapeSource = {
   retrieved: string;
   // Leaf-off imagery graded towards summer foliage by the bake (decorative)
   graded?: 'summer';
-  // Where the ground heights come from: USGS 3DEP (the US, the default) or Regione Lombardia's 5 m DTM (bare earth;
-  // see docs/virtual-circuit.md for attribution and redistribution); both ArcGIS
-  // ImageServers the bake exports from
-  elevation?: 'usgs-3dep' | 'lombardia-dtm5';
+  // Use an archived World Imagery release where the current photo is obscured.
+  wayback?: number;
+  // USGS 3DEP is the default. See docs/virtual-circuit.md for attribution.
+  elevation?: 'usgs-3dep' | 'lombardia-dtm5' | 'copernicus-glo30';
 };
 
 export const landscapes = new Map<string, LandscapeSource>([
@@ -62,10 +62,81 @@ export const landscapes = new Map<string, LandscapeSource>([
     retrieved: '2026-12-14',
     elevation: 'lombardia-dtm5',
   }],
+  ['road-america-full', {
+    base: '/assets/circuits/road-america-full/v1',
+    graded: 'summer',
+    west: -88.01294, south: 43.7838, east: -87.97934, north: 43.8126,
+    cols: 672, rows: 576, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · USGS 3DEP',
+    retrieved: '2026-12-14',
+  }],
+  ['paul-ricard-gp', {
+    base: '/assets/circuits/paul-ricard-gp/v1',
+    west: 5.76783, south: 43.23961, east: 5.81403, north: 43.26601,
+    cols: 924, rows: 528, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
+  ['nurburgring-gp', {
+    base: '/assets/circuits/nurburgring-gp/v1',
+    west: 6.92239, south: 50.31616, east: 6.96159, north: 50.34556,
+    cols: 784, rows: 588, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
+  ['daytona-road', {
+    base: '/assets/circuits/daytona-road/v1',
+    west: -81.08341, south: 29.17092, east: -81.05401, north: 29.19927,
+    cols: 588, rows: 567, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · USGS 3DEP',
+    retrieved: '2026-12-14',
+  }],
+  ['silverstone-gp', {
+    base: '/assets/circuits/silverstone-gp/v1',
+    wayback: 20512, // 2025-10-23, before cloud cover obscured the north of the circuit
+    west: -1.0395, south: 52.05587, east: -1.0003, north: 52.08667,
+    cols: 784, rows: 616, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
+  ['spa-gp-pits', {
+    base: '/assets/circuits/spa-gp-pits/v1',
+    west: 5.94756, south: 50.41971, east: 5.98956, north: 50.45421,
+    cols: 840, rows: 690, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
+  ['st-petersburg-gp', {
+    base: '/assets/circuits/st-petersburg-gp/v1',
+    west: -82.64256, south: 27.75633, east: -82.61736, north: 27.77883,
+    cols: 504, rows: 450, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · USGS 3DEP',
+    retrieved: '2026-12-14',
+  }],
+  ['red-bull-ring-gp', {
+    base: '/assets/circuits/red-bull-ring-gp/v1',
+    west: 14.74274, south: 47.21163, east: 14.78194, north: 47.23403,
+    cols: 784, rows: 448, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
+  ['mount-panorama', {
+    base: '/assets/circuits/mount-panorama/v1',
+    west: 149.53778, south: -33.46594, east: 149.56998, north: -33.43144,
+    cols: 644, rows: 690, regionSpan: 0.14,
+    credit: 'Esri, Vantor, Earthstar Geographics, GIS User Community · Contains modified Copernicus DEM data (2021)',
+    retrieved: '2026-12-14',
+    elevation: 'copernicus-glo30',
+  }],
 ]);
 
 // The ground heights' source, as the viewer names it
-export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m' } as const;
+export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m', 'copernicus-glo30': 'Copernicus DEM GLO-30' } as const;
 export const elevationName = (source: LandscapeSource) => ELEVATION_NAMES[source.elevation ?? 'usgs-3dep'];
 
 export const LANDSCAPE_MAGIC = 'RCL2';

@@ -1,0 +1,56 @@
+// Track Studio starting layouts. Pit markers are estimates from rulesPitRoad on each measured outline.
+// Store them as data so an updated lap never moves the markers an editor has reviewed.
+import { elevationName, landscapes } from '../landscape.ts';
+import { VIRTUAL_CIRCUIT_FORMAT, type VirtualCircuitConfig } from '../types.ts';
+
+function roadCourse(
+  id: string, name: string, key: string, seed: number, width: number, density: number,
+  side: 'left' | 'right', [from, laneStart, laneEnd, to, blend]: number[],
+): VirtualCircuitConfig {
+  const landscape = landscapes.get(id)!;
+  const opposite = side === 'left' ? 'right' : 'left';
+  return {
+    format: VIRTUAL_CIRCUIT_FORMAT, id, version: 1, name, trackKeys: [key], status: 'draft',
+    width, smoothing: 1, edgeLines: true, startFinish: { pct: 0 }, gridSlots: 20,
+    curbs: 'auto', runoff: 'auto', barriers: 'auto', autoMarshalPosts: true,
+    pitRoad: {
+      from, to, side, offset: 9, width: 12, blend, lane: { from: laneStart, to: laneEnd }, provenance: 'provisional',
+    },
+    terrain: { margin: 600, mode: 'decorated', undulation: 6, provenance: 'decorative' },
+    vegetation: { density, clearance: 30, cover: 0.45, seed, provenance: 'decorative' },
+    objects: [
+      { id: 'pit-building', asset: 'pitBuilding', at: { pct: 0, side, offset: 32 }, provenance: 'provisional' },
+      { id: 'start-gantry', asset: 'gantry', at: { pct: 0.002, side, offset: 0 }, provenance: 'provisional' },
+      { id: 'main-grandstand', asset: 'grandstand', at: { pct: 0.007, side: opposite, offset: 22 }, provenance: 'provisional' },
+    ],
+    cameras: [],
+    lighting: { sunAzimuth: 230, sunElevation: 42, turbidity: 5, fogDensity: 0.0002 },
+    sources: [
+      { what: 'Road and altitudes', source: `iRacing Track Data (${key})`, provenance: 'measured' },
+      { what: 'Terrain', source: elevationName(landscape), provenance: 'measured' },
+      { what: 'Aerial imagery and woodland estimates', source: landscape.credit, provenance: 'decorative' },
+      { what: 'Road width, curbs, runoff, barriers, pit road and buildings', source: 'Estimated from circuit geometry and imagery for Track Studio review', provenance: 'provisional' },
+    ],
+  };
+}
+
+export const ROAD_COURSES = [
+  roadCourse('road-america-full', 'Road America (Full Course)', 'roadamerica 2026 full', 1955, 12, 110,
+    'right', [0.92, 0.944, 0.056, 0.08, 140]),
+  roadCourse('paul-ricard-gp', 'Circuit Paul Ricard (Grand Prix)', 'paulricard gp', 1970, 12, 80,
+    'right', [0.9546, 0.9734, 0.0612, 0.08, 140]),
+  roadCourse('nurburgring-gp', 'Nürburgring Grand-Prix-Strecke (Grand Prix)', 'nurburgring gp', 1984, 13, 105,
+    'right', [0.963, 0.9806, 0.0625, 0.08, 140]),
+  roadCourse('daytona-road', 'Daytona International Speedway (Road Course)', 'daytona 2011 road', 1959, 14, 55,
+    'left', [0.92, 0.9413, 0.0407, 0.062, 140]),
+  roadCourse('silverstone-gp', 'Silverstone Circuit (Grand Prix)', 'silverstone 2019 gp', 1948, 14, 75,
+    'right', [0.985, 0.9964, 0.0496, 0.061, 132]),
+  roadCourse('spa-gp-pits', 'Circuit de Spa-Francorchamps (Grand Prix Pits)', 'spa 2024 up', 1921, 12, 130,
+    'right', [0.984, 0.993, 0.0349, 0.0439, 124]),
+  roadCourse('st-petersburg-gp', 'St Petersburg (Grand Prix)', 'stpete', 2003, 11, 25,
+    'right', [0.92, 0.944, 0.056, 0.08, 137]),
+  roadCourse('red-bull-ring-gp', 'Red Bull Ring (Grand Prix)', 'spielberg gp', 2011, 13, 100,
+    'right', [0.9425, 0.9631, 0.0594, 0.08, 140]),
+  roadCourse('mount-panorama', 'Mount Panorama Circuit', 'bathurst', 1938, 10, 80,
+    'left', [0.985, 0.9947, 0.0402, 0.0499, 119]),
+];

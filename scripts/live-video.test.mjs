@@ -1,6 +1,6 @@
 // Live video from OBS (docs/live-video.md): the settings, the synchronization timeline, the Cloudflare Stream helpers,
 // commentary held for the delayed timeline, and source guards on the routes and components (authorization, no secrets
-// to browsers, the OBS video always on the TV beside the map). No Cloudflare account, OBS or simulator needed.
+// to browsers, the published 3D map on TV). No Cloudflare account, OBS or simulator needed.
 // npm run test:live-video
 
 import { describe, test } from 'node:test';
@@ -33,6 +33,7 @@ import {
   statusFromLiveInput,
   tokenClaims,
 } from '../src/lib/liveVideo/streamRules.ts';
+import { tvLayout } from '../src/lib/virtualCircuit/tvLayout.ts';
 import { CommentaryQueue } from '../src/lib/tvAudio.ts';
 
 const root = new URL('../', import.meta.url);
@@ -292,15 +293,28 @@ describe('source guards', () => {
       assert.ok(!/CLOUDFLARE_STREAM_/.test(read(`src/components/${file}`).replace(/\/\/.*$/gm, '').replace(/'[^']*CLOUDFLARE_STREAM[^']*'/g, '')), file);
     }
   });
-  test('the TV always shows the OBS video beside the map, and clips take the map’s panel only', () => {
+  test('TV keeps live race information and commentary without an OBS player or video delay', () => {
     const tv = read('src/components/TvBroadcast.tsx');
-    assert.match(tv, /data-testid="tv-obs-panel"[\s\S]*<TvObsPanel[\s\S]*data-testid="tv-map-panel"[\s\S]*<BroadcastVideoSwitcher[\s\S]*<TvMap/, 'the video, then the map under the clips');
-    const clips = tv.slice(tv.indexOf('<BroadcastVideoSwitcher'), tv.indexOf('</BroadcastVideoSwitcher>'));
-    assert.ok(!/TvObsPanel|LiveOBSPlayer/.test(clips), 'a recorded clip never covers the OBS video');
-    const panel = read('src/components/TvObsPanel.tsx');
-    assert.match(panel, /<LiveOBSPlayer/);
-    assert.ok(!/opacity|active=/.test(panel.replace(/\/\/.*$/gm, '')), 'nothing hides or pauses the player');
-    assert.ok(!/TRACK_MAP|OBS_LIVE|cameraAt|switchAt/.test(read('src/lib/liveVideo/broadcastSourceRuntime.ts')), 'no camera is chosen on the server');
+    assert.doesNotMatch(tv, /TvObsPanel|LiveOBSPlayer|useBroadcastTimeline|liveVideo|MapViewSwitch|<TvMap/);
+    assert.doesNotMatch(read('src/lib/tvBroadcast.ts'), /observeLiveVideo|TvLiveVideo/);
+    assert.match(tv, /useTvCommentary\(/);
+    assert.match(tv, /<TvLeaderboard/);
+    assert.match(tv, /<TvInputs/);
+    assert.match(tv, /<TvVirtualCircuit\s+key=\{focus.trackKey\}/);
+    const scene = read('src/components/virtualCircuit/TvVirtualCircuit.tsx');
+    assert.match(scene, /t\.tv\.trackUnavailable/);
+    assert.match(read('src/app/api/tv/virtual-circuit/route.ts'), /readVersion\(base.id, true\)/);
+  });
+  test('TV requires a matching published Studio response, even if the built-in layout says published', () => {
+    const base = { id: 'test', trackKeys: ['test track'], status: 'published', version: 1 };
+    const revision = { ...base, version: 2 };
+    assert.equal(tvLayout(null, revision), null);
+    assert.equal(tvLayout(base, undefined), undefined);
+    assert.equal(tvLayout(base, null), null);
+    for (const status of ['draft', 'validated']) assert.equal(tvLayout(base, { ...revision, status }), null);
+    assert.equal(tvLayout(base, { ...revision, id: 'other' }), null);
+    assert.equal(tvLayout(base, { ...revision, trackKeys: [] }), null);
+    assert.equal(tvLayout(base, revision), revision);
   });
   test('the TV’s inputs strip has the bars, wheel and gear, and no scrolling trace', () => {
     const inputs = read('src/components/TvInputs.tsx');

@@ -146,13 +146,13 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     purpose: 'Keeps a paired TV signed in to RacingCoach.app TV, for watching Live Racing and its commentary only. Holds a random token; the server stores only a hash of it.',
   },
   {
-    name: 'tv.screenEdges, tv.commentary, tv.leadAnnouncer, tv.colorAnnouncer, tv.volume, tv.muted, tv.satellite, tv.circleMap, tv.virtualCircuit, tv.videoSound',
+    name: 'tv.screenEdges, tv.commentary, tv.leadAnnouncer, tv.colorAnnouncer, tv.volume, tv.muted',
     kind: 'localStorage',
     category: 'necessary',
     provider: 'RacingCoach.app',
     firstParty: true,
     duration: 'Until you clear your browser data',
-    purpose: 'On a TV using RacingCoach.app TV: the screen edges, commentary, announcer, volume, mute, satellite map, track map or circle, 3D Virtual Circuit and live video sound choices made with the remote.',
+    purpose: 'On a TV using RacingCoach.app TV: the screen edges, commentary, announcer, volume and mute choices made with the remote.',
   },
   {
     name: 'visitor_id',

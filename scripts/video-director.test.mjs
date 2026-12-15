@@ -1131,7 +1131,7 @@ describe('guards', () => {
 
   test('the live map stays mounted under a clip', () => {
     const source = read('src/components/TvBroadcast.tsx');
-    assert.ok(/<BroadcastVideoSwitcher[\s\S]*<TvMap[\s\S]*<\/BroadcastVideoSwitcher>/.test(source));
+    assert.ok(/<BroadcastVideoSwitcher[\s\S]*<TvVirtualCircuit[\s\S]*<\/BroadcastVideoSwitcher>/.test(source));
   });
 
   test('the Director’s selection only happens on the server', () => {

@@ -198,7 +198,7 @@ export function commentaryRoute(c: Classified): CommentaryRoute {
 }
 
 // How many AI-written commentaries a broadcast may make in a rolling window, by mode. The race's critical moments
-// (P0) are always written by the AI; past the budget, everything else that can is said in fixed wording, and a
+// (P0) can always use the AI; past the budget, everything else that can is said in fixed wording, and a
 // P2-P4 moment only the AI can phrase (a statistic, a summary, a routine word on the weather) waits for the next one.
 export const AI_BUDGET = { windowMs: 10 * 60_000, calls: { quiet: 3, standard: 5, full: 7 } as Record<Exclude<BroadcastMode, 'off'>, number> };
 
@@ -357,6 +357,9 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
       case 'positionLost':
         return make({ key: 'userPos:lost', priority: 1, category: 'userLostPosition', kind: 'action', baseIntensity: 2, userInvolved: true, cars: mine, position: e.to });
       case 'flag':
+        // A fresh rising edge is a separate call even if another penalty came less than a minute ago.
+        if (e.flag === 'black')
+          return make({ key: `userBlackFlag:${n.seq}`, priority: 0, category: 'userIncident', kind: 'incident', baseIntensity: 3, userInvolved: true, cars: mine });
         if (e.flag === 'checkered') return make({ key: 'checkered', priority: 0, category: 'leadBattle', kind: 'action', baseIntensity: 4, ttlMs: 30_000 });
         if (e.flag === 'white') return make({ key: 'finalLap', priority: 1, category: 'leadBattle', kind: 'action', baseIntensity: 3, ttlMs: 30_000 });
         if (e.flag === 'green' && (ctx.phase === 'opening' || ctx.phase === 'preRace'))
@@ -570,6 +573,7 @@ export function cueFor(c: Pick<Classified, 'event' | 'key' | 'cars' | 'userInvol
     case 'raceStart':
       return cameraCue('start');
     case 'flag':
+      if (e.flag === 'black') return cameraCue('incident', { user: true, carIdx: mine });
       return c.key === 'start' ? cameraCue('start') : c.key === 'checkered' ? cameraCue('finish') : null;
     case 'raceWon':
       return cameraCue('finish', { user: e.userWon, carIdx: idxOf(e.winnerIdx) });
@@ -625,6 +629,7 @@ export function intensityFor(c: Classified, ctx: DirectorContext, state: Directo
 function chooseFormat(c: Classified, speakers: Speaker[], state: DirectorState, mode: BroadcastMode, intensity: number, now: number): Format {
   if (!speakers.includes('color')) return 'lead';
   if (!speakers.includes('lead')) return 'color';
+  if (c.event.type === 'flag' && c.event.flag === 'black') return 'lead';
   if (c.priority === 0) return 'leadColor';
   if (mode === 'quiet') return 'lead';
   const lastDialogue = state.lastFormat === 'leadColor' || state.lastFormat === 'leadColorLead';

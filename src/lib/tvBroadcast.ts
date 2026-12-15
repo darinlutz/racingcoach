@@ -7,7 +7,6 @@ import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
 import type { User } from './users';
 import type { DirectorSnapshot } from './videoDirector';
 import { directorSessionKey, observeDirector } from './videoDirectorRuntime';
-import { observeLiveVideo, type TvLiveVideo } from './liveVideo/broadcastSourceRuntime';
 
 // TV Broadcast Mode's picture of the race (src/app/tv/): what the TV shows, worked out here from the Live Racing
 // drivers the paired account may watch (readLiveDrivers, src/lib/liveRacing.ts), so the TV only draws it. Sent by
@@ -93,9 +92,8 @@ export type TvFocus = {
   isMe: boolean;
   offline: boolean;
   track: string;
-  // iRacing's track key, for the map (GET /api/tv/outline), and whether a driver on it sent an approximate outline
+  // iRacing's track key, for the map (GET /api/tv/outline)
   trackKey: string | null;
-  approximateOutlineFrom: number | null;
   car: string;
   sessionType: string | null;
   sessionName: string | null;
@@ -122,7 +120,7 @@ export type TvFocus = {
   rows: TvRow[] | null;
   multiClass: boolean;
   events: TvEvent[];
-  // The map's dots: the watched drivers on this track, and the other cars in the followed driver's session
+  // The cars on the 3D Virtual Map: the watched drivers on this track, and the other cars in the followed driver's session
   mapCars: TvMapCar[];
   // The followed driver's inputs over the last TV_INPUTS_S seconds (InputSample: SessionTime first), oldest first,
   // the newest inputsAgeMs old; null from collectors before 1.52.0
@@ -131,9 +129,6 @@ export type TvFocus = {
   // What the Broadcast Director is showing (src/lib/videoDirector.ts), the same for everyone watching this session; null
   // when it isn't running
   director: DirectorSnapshot | null;
-  // The live video (docs/live-video.md): the session's OBS stream when there is one, which the TV always shows beside
-  // the map, with its sync and audio settings; null when live video is off
-  liveVideo: TvLiveVideo | null;
   // The Weather Center: the weather now (null from collectors before 1.54.0), the outlook for the next half hour
   // (src/lib/liveWeather.ts, projected from the trend over outlookMinutes, as iRacing shares no forecast; null for
   // static weather or before there's a trend)
@@ -250,7 +245,7 @@ function fieldColors(focused: LiveDriver, watched: Map<string, LiveDriver & { co
 const sameTrack = (a: LiveDriver, b: LiveDriver) =>
   a.trackKey && b.trackKey ? a.trackKey.toLowerCase() === b.trackKey.toLowerCase() : a.track === b.track;
 
-// The map's dots: every watched driver on the followed driver's track, then the other cars in the followed driver's
+// The cars on the 3D Virtual Map: every watched driver on the followed driver's track, then the other cars in the followed driver's
 // session (not the watched drivers' own, drawn already), as the Live Racing page draws them
 function mapCars(leaderIdx: number | undefined, focused: LiveDriver, drivers: LiveDriver[], colors: Map<number, string>, carColors: Map<number, string>): TvMapCar[] {
   const here = drivers.filter((d) => sameTrack(d, focused));
@@ -344,8 +339,7 @@ function recentInputs(inputs: InputSample[] | null): InputSample[] | null {
 
 // The TV's picture for the account, following driverId when it may watch them, else the account's own driving, else
 // the first driver listed
-// viewerKey names this TV among the live video's viewers
-export async function readTvState(viewer: User, driverId: number | null, viewerKey = `u${viewer.id}`): Promise<TvState> {
+export async function readTvState(viewer: User, driverId: number | null): Promise<TvState> {
   const pick = (list: LiveDriver[]) =>
     list.find((d) => d.userId === driverId) ?? list.find((d) => d.isMe) ?? list.find((d) => !d.offline) ?? list[0] ?? null;
   // The inputs come only for the driver asked for: ask again when the one followed turns out to be someone else
@@ -379,16 +373,6 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
       console.error('Broadcast Director error:', error);
       return null;
     });
-    // Like the clips, the race carries on whatever becomes of the live video
-    const liveVideo = await observeLiveVideo(viewer, viewerKey, {
-      key: directorSessionKey(sessionKey, focused.userId, focused.field?.subSessionId),
-      label: [focused.track, focused.sessionName ?? focused.sessionType].filter(Boolean).join(' · '),
-      driverId: focused.userId,
-      offline: focused.offline,
-    }).catch((error) => {
-      console.error('Live video error:', error);
-      return null;
-    });
     focus = {
       driverId: focused.userId,
       driver: focused.driver,
@@ -397,7 +381,6 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
       offline: focused.offline,
       track: focused.track,
       trackKey: focused.trackKey ?? null,
-      approximateOutlineFrom: drivers.find((d) => sameTrack(d, focused) && d.hasApproximateOutline)?.userId ?? null,
       car: focused.car,
       sessionType: focused.sessionType ?? null,
       sessionName: focused.sessionName ?? null,
@@ -431,7 +414,6 @@ export async function readTvState(viewer: User, driverId: number | null, viewerK
       inputs: recentInputs(focused.inputs),
       inputsAgeMs: focused.ageMs,
       director,
-      liveVideo,
       weather: focused.weather ?? null,
       outlook: focused.weather ? weatherOutlook(focused.weather, focused.weatherTrend) : [],
       outlookMinutes: focused.weatherTrend?.minutes ?? null,

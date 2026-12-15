@@ -32,10 +32,9 @@ The recorded clips the map's panel can cut to are the Broadcast Director's, in `
 | `src/app/tv/link/page.tsx`, `src/components/TvLink.tsx` | The TV Link page: type the TV's code, list and unpair TVs (signed-in users) |
 | `src/components/TvApp.tsx` | The 1920×1080 stage scaled to the window, with the screen edges (overscan) margin |
 | `src/components/TvPairing.tsx` | The pairing code, its countdown, a new code when it expires |
-| `src/components/TvBroadcast.tsx` | The broadcast: header; on the left the leaderboard (15 rows) with the announcer lower third and race events under it; on the right the followed driver, the OBS live video (when the session has a stream) beside the map, and the inputs strip; controls; Settings |
-| `src/components/TvObsPanel.tsx` | The OBS live video, always on beside the map (`docs/live-video.md`) |
+| `src/components/TvBroadcast.tsx` | The broadcast: header; on the left the leaderboard (15 rows) with the announcer lower third and race events under it; on the right the followed driver, the 3D Virtual Map, and the inputs strip; controls; Settings |
 | `src/components/TvLeaderboard.tsx` | The leaderboard: Live Racing's look (country flags, car maker logos, watched drivers' dots, fastest-lap stopwatch, You) at TV size, memoized rows |
-| `src/components/TvMap.tsx` | The track map: Live Racing's `LiveTrackMap` at 10 redraws a second, no imagery sharpening, satellite on/off in Settings |
+| `src/components/virtualCircuit/TvVirtualCircuit.tsx` | Published 3D circuit, weather, TV Director and driver labels |
 | `src/components/TvInputs.tsx` | The followed driver's inputs (delta, pedals, wheel, gear, speed; no scrolling trace) at TV size, 20 redraws a second |
 | `src/components/TvEventFeed.tsx` | The race events |
 | `src/lib/liveMapTrack.ts` | A map's track (outline, length, focus areas), shared by `/api/live/outline` and `/api/tv/outline` |
@@ -91,11 +90,10 @@ Created by `ensureUserSchema` (`src/lib/users.ts`) on first use; no migration st
 
 ## Map, inputs and leaderboard on a low-powered TV
 
-- The map and the inputs are the Live Racing page's, but redrawn at most 20 times a second instead of every frame,
-  and the satellite imagery isn't sharpened (an SVG filter that is costly to redraw). The satellite imagery can be
-  turned off in Settings if the TV struggles.
-- Each picture of the race carries the map's dots with how old their positions are; the TV moves them on between
-  pictures at each car's pace, as the Live Racing map does.
+- The TV loads the published layout from `/api/tv/virtual-circuit` and uses Low graphics quality.
+  Driver tags stay above the projected car bounds and hide when there is no clear space.
+- A new personal black flag triggers a critical announcement for the followed driver. It mentions a possible
+  slowdown or drive-through. The current line can finish before the critical call replaces routine queued lines.
 - Each picture carries only the last 3 seconds of the followed driver's inputs (rounded); the TV keeps 12 seconds
   itself and plays them back 1.6 s behind live, like the Live Racing page.
 - A picture is about 10-20 KB with a full field, once a second.
@@ -220,18 +218,16 @@ practice or race session; an online race tests the leaderboard and race events b
 - [ ] With two RacingCoach.app drivers you can watch live, *Next driver* switches who the TV follows.
 
 **Map, inputs and leaderboard**
-- [ ] The map shows the track (over satellite imagery where it's set up), your car as a large dot in your color and
-      the other cars as small numbered dots in their class colors, moving smoothly round the lap, in step with iRacing.
-- [ ] On a track with no saved map yet, the map is a dashed approximate outline (or a placeholder oval) with a note.
-- [ ] Settings → Satellite map → Off hides the imagery; the choice survives a reload.
+- [ ] Published track with an exact outline and WebGL shows the 3D Virtual Map above the inputs.
+- [ ] Unpublished track shows **Track Unavailable**. No OBS player or alternative map appears.
 - [ ] The Driver Inputs panel shows the delta to best, throttle and brake bars, wheel, gear and speed (in your
       Preferred Units), about 2 s behind live, moving smoothly; there is no scrolling throttle and brake trace.
 - [ ] *Next driver* moves the map highlight, the inputs and the leaderboard highlight to the new driver.
 - [ ] The leaderboard shows 15 rows; further back than P15, it shows the first 7 and the cars around you.
 - [ ] The leaderboard shows each driver's country flag and car maker logo, the purple stopwatch on the fastest lap,
       watched drivers' colored dots, and "You" on your row.
-- [ ] **Performance**: watch for 10 minutes in a full race. The dots and inputs should move without stutter and the
-      remote should respond at once. If it lags, turn the satellite map off and note whether that fixes it.
+- [ ] **Performance**: watch for 10 minutes in a full race. The cars and inputs should move without stutter and the
+      remote should respond at once. If it lags, note the circuit and number of cars.
 
 **Layout and readability**
 - [ ] The whole picture fits the screen with nothing cut off. If the edges are cropped, Settings → Screen edges →

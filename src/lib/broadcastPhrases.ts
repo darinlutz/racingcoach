@@ -161,7 +161,7 @@ export function phraseLines(
     case 'flag':
       if (e.flag === 'yellow' || e.flag === 'caution' || e.flag === 'debris') lead = { key: 'yellow', values: {} };
       else if (e.flag === 'blue') lead = { key: 'blue', values: { driver } };
-      else if (e.flag === 'black' || e.flag === 'repair') lead = { key: 'black', values: { driver } };
+      else if (e.flag === 'black') lead = { key: 'black', values: { driver } };
       break;
     case 'fieldIncident':
       lead = { key: e.kind === 'offTrack' ? 'carOff' : 'carSlowed', values: { who: name(e.driver) } };

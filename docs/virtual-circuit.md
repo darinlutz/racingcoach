@@ -28,6 +28,20 @@ was graded. The browser loads only those local files (no external imagery or ter
 | Watkins Glen International (Boot) | `watkins-glen/v1` | -76.939, 42.321, -76.911, 42.351 | 560 × 600 | 2026-12-14 | summer |
 | Monza (Grand Prix) | `monza/v1` | 9.27, 45.605, 9.3078, 45.639 | 756 × 680 | 2026-12-14 | no (leaf-on photo) |
 
+The nine road courses in `circuits/roadCourses.ts` use `<circuit id>/v1`. Each has a recorded iRacing outline and
+road altitudes. Pit markers, widths and structures are starting estimates for review in Track Studio.
+
+| Elevation source | Courses |
+| --- | --- |
+| USGS 3DEP | Road America Full Course, Daytona Road Course, St Petersburg Grand Prix |
+| Copernicus DEM GLO-30 | Paul Ricard GP, Nürburgring GP, Silverstone GP, Spa GP Pits, Red Bull Ring GP, Mount Panorama |
+
+GLO-30 measures surface heights, including some treetops. Its approximately 30 m samples are resampled onto
+the image grid. The road remains at the recorded heights, including through Spa’s forested sections.
+Contains modified Copernicus DEM data (2021). [Dataset and attribution](https://registry.opendata.aws/copernicus-dem/).
+Silverstone uses Esri Wayback release 20512 (2025-10-23) because clouds obscure the current image.
+Road America’s leaf-off imagery uses the summer grade. The bounds, grid and credits are in `landscape.ts`.
+
 Sources: Esri World Imagery (credit **Esri, Vantor, Earthstar Geographics, and the GIS User Community**, under the site
 owner's confirmed imagery license; keep the credit in the viewer, never treat it as open data) and USGS 3DEP Elevation
 ImageServer (public) for US circuits. Monza uses Regione Lombardia’s 5 m terrain model (`DTM5_RL_img`).
@@ -54,11 +68,13 @@ Rebuild (downloads in strips of 1024 rows, as Esri times out on large exports; f
 node scripts/bake-circuit-landscape.mjs <circuit id> --download [--sources <folder>] [--season summer]
 ```
 
-Use square cells in degrees so the imagery service preserves each strip’s bounds. Set `elevation` to
+For Copernicus or Wayback downloads, install `rasterio` in the active Python 3 environment. The bake calls
+`scripts/circuit-copernicus.py` for the elevation window and `scripts/circuit-wayback.py` for archived tiles.
+Use a fresh sources folder if you change the bounds. Use square cells in degrees so the imagery service preserves each strip’s bounds. Set `elevation` to
 `lombardia-dtm5` for Monza. USGS 3DEP is the default.
 The entry's `graded` must match `--season`. To add a circuit: add its `landscapes` entry (the photo is 3780 px wide, so
 `3780 · rows / cols` must be whole), bake, check the outline over the aerial, and add it to `npm run test:virtual-circuit`'s
-landscape test (raw heights within 7 m of the road, 12 m at Monza’s old oval crossing, rendered ground under the road everywhere, trees only in woods).
+landscape test (raw heights within 7 m of the road, 12 m at Monza’s old oval crossing and 14 m in two wooded sections of Spa, rendered ground under the road everywhere, trees only in woods).
 
 ### Broadcast: director, cues, pit lane and the TV
 
@@ -79,9 +95,9 @@ The **TV Director** camera (`directVision` in `visionDirector.ts`) decides each 
 **TV Broadcast Mode** shows the circuit in the map's panel (`TvVirtualCircuit.tsx`, through `useCircuitBuild` with
 `TV_CIRCUIT_ENDPOINTS`: `/api/tv/virtual-circuit`, `/api/tv/outline`, `/api/tv/cameras`, which take the TV's session;
 car models too, `/api/car-models` and its file route, published versions only). Director camera, Low quality, the sim's
-weather, no toolbar. At a track without a circuit or an exact outline, without WebGL or after the graphics card resets,
-it shows the track map. The Circle view still shows the circle. Settings → 3D Virtual Circuit turns it off
-(`localStorage` `tv.virtualCircuit`, in the cookie inventory). `TvMapCar` carries `onPitRoad` and the director's `race`
+weather, no toolbar. Only a published Studio revision with an exact outline can appear on TV. The TV shows
+**Track Unavailable** when the layout or outline is unavailable or WebGL fails. The map fills the space above
+the inputs. OBS remains on Live Racing. `TvMapCar` carries `onPitRoad` and the director's `race`
 context (session, number, position, lap, gear, car index, commentary).
 
 Live positions retain velocity through corrections with a critically damped filter over wrapped lap distance. Prediction remains capped at two seconds. Demo timing integrates actual segment distances and acceleration. Moving cameras damp their offsets relative to the car. Rendering reduces pixel ratio after sustained low frame rates and recovers within the quality preset's cap.
@@ -212,6 +228,9 @@ to move across it. Width sets both edges symmetrically. Centerline and elevation
 over 60 m each way, including across the finish. They never modify Track Data. Sections supplement automatic
 curbs, barriers and runoff. Landscape includes vegetation, terrain and trackside cameras. The 3D preview uses
 simulated cars, the viewer's cameras, daylight and a preview-only haze toggle; no viewer preferences are written.
+
+Use the track type radio buttons and the Published and Unpublished checkboxes to filter the circuit list.
+A circuit with a published revision stays Published while a newer draft is being edited.
 
 Save draft, or **Validate & save** to build all four presets on the server against the exact outline. Review in 3D,
 then **Publish** explicitly. Publishing rechecks the stored validated revision, not a client-supplied replacement.

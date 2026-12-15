@@ -1,4 +1,5 @@
 import { query, transaction } from '@/lib/db';
+import { VIRTUAL_CIRCUITS } from './registry';
 import { withPitRoad } from './pitRoad';
 import type { VirtualCircuitConfig } from './types';
 
@@ -20,6 +21,20 @@ export async function readVersion(circuit: string, published = false, revision?:
     ORDER BY revision DESC LIMIT 1`, [circuit, published, revision ?? null]);
   // Layouts saved before pit road and pit lane were told apart have a single pitLane
   return row?.config ? withPitRoad(row.config) : null;
+}
+
+// A draft saved after publication leaves the previous publication live.
+export async function studioFilters() {
+  await ensureStudio();
+  const [published, tracks] = await Promise.all([
+    query<{ circuit: string }>(`SELECT DISTINCT circuit FROM racingcoach."VirtualCircuitVersions" WHERE status = 'published'`),
+    query<{ track_key: string; track_category: string }>(`SELECT track_key, track_category FROM racingcoach."Tracks"
+      WHERE track_key = ANY($1::text[]) AND track_category IS NOT NULL`, [VIRTUAL_CIRCUITS.map(c => c.trackKeys[0])]),
+  ]);
+  return {
+    publishedIds: published.map(row => row.circuit),
+    categories: Object.fromEntries(tracks.map(row => [row.track_key, row.track_category])),
+  };
 }
 
 export async function studioHistory(circuit: string) {

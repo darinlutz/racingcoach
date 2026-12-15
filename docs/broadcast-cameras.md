@@ -137,11 +137,11 @@ Bodies are size-capped (`readJsonLimited`) and parsed without zod (`cameraInput.
 
 ## Live Racing
 
-`LiveTrackMap3D` gets the session's track key and `useBroadcastCameras` fetches `/api/live/cameras` once on mount and
+The 3D Virtual Circuit (Live Racing's 3D map and the TV) gets the session's track key and `useBroadcastCameras` fetches `/api/live/cameras` once on mount and
 every 60 s; the server keeps each answer 30 s. Nothing is fetched per frame.
 
-New cameras are taken only at a safe point: when the next shot changes (Auto Switch or a Cam button), or at once when
-no camera is on air. A shot on screen never jumps.
+New cameras are taken only at a safe point: when the next shot changes, or at once when no camera is on air. The
+director uses Cam 1-4 in its rotation at least every two laps (docs/virtual-circuit.md). A shot on screen never jumps.
 
 Any failure (network, a bad answer, no exact outline) keeps the built-in cameras. Field of view is part of the camera
 pose, so glides between cameras interpolate it too.

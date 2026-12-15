@@ -4,7 +4,6 @@ import type { Track3dText } from './track3dText';
 export const track3dDe: Track3dText = {
   title: '3D-Streckenanalyse',
   intro: 'Die Fahrlinien beider Runden auf Satellitenbildern in 3D, in ihrer eigenen Höhe. Ziehen dreht die Ansicht, Scrollen zoomt, Ziehen mit der rechten Maustaste neigt sie.',
-  preview: 'Vorschau: noch im Aufbau.',
   open: '3D-Ansicht öffnen',
   loading: '3D-Ansicht wird geladen…',
   modes: {
@@ -232,7 +231,7 @@ export const track3dDe: Track3dText = {
     scale: 'Autogröße',
     trueScale: 'Echte Größe',
     scaleNote: 'Autos in {n}-facher echter Größe gezeichnet',
-    standIn: '{lap}: Ersatzquader, es gibt kein freigegebenes 3D-Modell dieses Autos',
+    standIn: '{lap}: generisches Auto, es gibt kein freigegebenes 3D-Modell dieses Autos',
     loading: '{lap}: 3D-Modell des Autos wird geladen…',
     failed: '{lap}: das 3D-Modell des Autos konnte nicht geladen werden, daher wird ein Ersatzquader gezeigt',
     pitchNote: 'Die Autos neigen sich mit dem Gefälle ihrer Linie. Rundendateien haben weder Nick- noch Rollwinkel, daher neigen sie sich nie zur Seite.',

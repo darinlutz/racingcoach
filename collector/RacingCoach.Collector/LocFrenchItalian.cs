@@ -346,6 +346,8 @@ internal static partial class Loc
             "Scarica"),
         ["main.restartNow"] = ("Redémarrer maintenant",
             "Riavvia ora"),
+        ["main.versionOutdated"] = ("Un RacingCoach.app Collector plus récent, le {0}, est sorti (tu utilises la {1}). Ferme le collecteur et relance-le pour le mettre à jour.",
+            "È uscito un RacingCoach.app Collector più recente, il {0} (stai usando la {1}). Chiudi il collector e riavvialo per aggiornarlo."),
         ["main.updateAvailable"] = ("RacingCoach.app Collector {0} est disponible (tu as la {1}). Télécharge-le, ferme celui-ci et lance le nouveau.",
             "RacingCoach.app Collector {0} è disponibile (hai la {1}). Scaricalo, chiudi questo e avvia quello nuovo."),
         ["main.downloading"] = ("Téléchargement de RacingCoach.app Collector {0}…",

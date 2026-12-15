@@ -14,7 +14,7 @@ import type { TvGap, TvRow } from '@/lib/tvBroadcast';
 // (src/lib/carBrands.ts; a plain car for makers without one) and their own color (src/lib/driverColors.ts) on their car number's
 // badge, the same as their dot on the map; RacingCoach.app drivers the account watches have a white ring round theirs, the account's own row says You, the followed driver's row is highlighted, and the session's fastest lap
 // has a purple stopwatch. A row that didn't change since the last update isn't drawn again (a low-powered TV redraws
-// only what moved).
+// only what moved). No gap-to-leader column, so the map beside it has more room: races show the interval to the car ahead.
 
 const FASTEST = '#b56cff';
 
@@ -85,7 +85,6 @@ const Row = memo(
             )}
           </div>
         </td>
-        <td className="px-2 text-right tabular-nums">{gapText(row.gap, labels, fmt)}</td>
         {isRace && <td className="px-2 text-right tabular-nums">{gapText(row.interval, labels, fmt)}</td>}
         <td
           className="pl-2 pr-4 text-right tabular-nums"
@@ -108,7 +107,6 @@ export default function TvLeaderboard({ rows, multiClass, isRace }: { rows: TvRo
         {multiClass && <col className="w-[52px]" />}
         <col className="w-[70px]" />
         <col />
-        <col className="w-[106px]" />
         {isRace && <col className="w-[100px]" />}
         <col className="w-[120px]" />
       </colgroup>
@@ -118,7 +116,6 @@ export default function TvLeaderboard({ rows, multiClass, isRace }: { rows: TvRo
           {multiClass && <th className="px-2 font-semibold">{t.tv.classPos}</th>}
           <th className="px-2 font-semibold">#</th>
           <th className="px-2 font-semibold">{t.tv.driver}</th>
-          <th className="px-2 text-right font-semibold">{isRace ? t.tv.gap : t.tv.gapToFastest}</th>
           {isRace && <th className="px-2 text-right font-semibold">{t.tv.interval}</th>}
           <th className="pl-2 pr-4 text-right font-semibold">{t.tv.best}</th>
         </tr>

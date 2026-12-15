@@ -129,7 +129,6 @@ export default function TvVirtualCircuit({
       {build.terrain.landscape && <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-xs text-white">
         {build.terrain.landscape.source.credit}
       </span>}
-      <span className="pointer-events-none absolute left-3 top-3 rounded bg-black/60 px-3 py-1 text-[18px] text-white/90">{t.tv.virtualCircuitBadge}</span>
     </div>
   );
 }

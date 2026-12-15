@@ -1,3 +1,5 @@
+using RacingCoach.Collector.Simulators;
+
 namespace RacingCoach.Collector;
 
 /// <summary>
@@ -79,7 +81,8 @@ internal sealed class TargetLapSource(CollectorEngine engine)
         else if (LengthFeet <= 0)
             message = status = Loc.T(language, "target.waitingForTrack");
         else
-            status = live ? Lap.FileName : Loc.T(language, "target.waitingForIRacing", Lap.FileName);
+            // Without the driver's name, as drivers stream their screens
+            status = live ? TargetLapLabel.WithoutDriver(Lap.FileName) : Loc.T(language, "target.waitingForIRacing", TargetLapLabel.WithoutDriver(Lap.FileName));
         if (Lap is not null && !onTrack && message is null)
             message = Loc.T(language, "target.waitingForCar");
         return (status, message, warning);

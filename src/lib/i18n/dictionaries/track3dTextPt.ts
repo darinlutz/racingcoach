@@ -4,7 +4,6 @@ import type { Track3dText } from './track3dText';
 export const track3dPt: Track3dText = {
   title: 'Análise 3D da Pista',
   intro: 'As trajetórias das duas voltas sobre imagens de satélite em 3D, na própria altitude delas. Arraste para girar a vista, role para dar zoom, arraste com o botão direito para inclinar.',
-  preview: 'Prévia: ainda em construção.',
   open: 'Abrir vista 3D',
   loading: 'Carregando a vista 3D…',
   modes: {
@@ -232,7 +231,7 @@ export const track3dPt: Track3dText = {
     scale: 'Tamanho do carro',
     trueScale: 'Tamanho real',
     scaleNote: 'Carros desenhados {n} vezes o tamanho real',
-    standIn: '{lap}: caixa substituta, não há modelo 3D aprovado deste carro',
+    standIn: '{lap}: carro genérico, não há modelo 3D aprovado deste carro',
     loading: '{lap}: carregando o modelo 3D do carro…',
     failed: '{lap}: o modelo 3D do carro não pôde ser carregado, então uma caixa substituta é mostrada',
     pitchNote: 'Os carros inclinam com a rampa da sua linha. Os arquivos de volta não têm arfagem nem rolagem, então eles nunca se inclinam de lado.',

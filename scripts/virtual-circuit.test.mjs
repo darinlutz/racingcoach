@@ -9,7 +9,7 @@ import { CylinderGeometry, Group, Matrix4, Mesh } from 'three';
 import { fitWheelFaces } from '../src/lib/virtualCircuit/wheelFaces.ts';
 import { spokeBlur, steerAngle, wheelRoll, wheelTravel } from '../src/lib/virtualCircuit/wheelMotion.ts';
 import { toLocal } from '../src/lib/liveMap3d.ts';
-import { directVision } from '../src/lib/virtualCircuit/visionDirector.ts';
+import { directVision, FIXED_EVERY_LAPS } from '../src/lib/virtualCircuit/visionDirector.ts';
 import { InstantReplay } from '../src/lib/virtualCircuit/instantReplay.ts';
 import { replayCraneShot } from '../src/lib/virtualCircuit/cameras.ts';
 import { ROAD_VENUE_REFERENCES } from '../src/lib/virtualCircuit/roadCourseLandscapes.ts';
@@ -92,6 +92,31 @@ test('director holds cuts, follows changes of lead and prioritizes valid pins ov
   assert.equal(directVision([leader, cue], start, leader.id, 1, 4000).subject.id, leader.id);
   assert.equal(directVision([{ ...leader, unavailable: true }, cue], start, leader.id, 1, 4000).subject.id, second.id);
   assert.equal(directVision([], start, null, 1, 4000), null);
+});
+
+test('director: the four broadcast cameras take a turn at least every couple of laps', () => {
+  const length = 4000;
+  let previous = null;
+  let lastFixed = null;
+  let longest = 0;
+  let fixedShots = 0;
+  // The leader lapping at 50 m/s (80 s a lap) for ten laps, the director asked four times a second
+  for (let seconds = 0; seconds < 800; seconds += 0.25) {
+    const run = (seconds * 50) / length;
+    const leader = { id: 'one', session: 'race', position: 1, lap: Math.floor(run), pct: run % 1, speed: 50 };
+    previous = directVision([leader], previous, null, seconds, length);
+    if (/^cam[1-4]$/.test(previous.shot)) {
+      if (previous.since === seconds) {
+        fixedShots += 1;
+        // The camera whose quarter the car is in halfway through the shot
+        const mid = (run + (4 * 50) / length) % 1;
+        assert.equal(previous.shot, `cam${Math.floor(mid * 4) + 1}`);
+      }
+      lastFixed = run;
+    } else if (lastFixed != null) longest = Math.max(longest, run - lastFixed);
+  }
+  assert.ok(fixedShots >= 4, `${fixedShots} broadcast camera shots`);
+  assert.ok(longest <= FIXED_EVERY_LAPS + 0.25, `${longest.toFixed(2)} laps without one`);
 });
 
 test('director: the followed driver on pit road gets the pit lane cameras until they leave it', () => {

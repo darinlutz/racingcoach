@@ -76,7 +76,6 @@ export default function LiveLeaderboard({
             {multiClass && <th className="px-1 py-2 font-medium">{t.liveRacing.classPos}</th>}
             <th className="px-1 py-2 font-medium">#</th>
             <th className="px-1 py-2 font-medium">{t.liveRacing.driverColumn}</th>
-            <th className="px-1 py-2 font-medium text-right">{isRace ? t.liveRacing.gap : t.liveRacing.gapToFastest}</th>
             <th className="px-1 py-2 font-medium text-right">{t.liveRacing.last}</th>
             <th className="pl-1 pr-2 py-2 font-medium text-right">{t.liveRacing.best}</th>
           </tr>
@@ -90,6 +89,8 @@ export default function LiveLeaderboard({
             const tooltip = [
               details.car,
               car.lap != null ? `${t.liveRacing.lapColumn} ${car.lap}` : null,
+              // No gap column, so the map has the room: the gap is in the tooltip
+              `${isRace ? t.liveRacing.gap : t.liveRacing.gapToFastest} ${leaderGap(car)}`,
               i > 0 ? `${t.liveRacing.interval} ${gap(car, order[i - 1])}` : null,
               details.iRating != null ? `iR ${details.iRating}${details.license ? ` · ${details.license}` : ''}` : null,
             ]
@@ -144,7 +145,6 @@ export default function LiveLeaderboard({
                     )}
                   </div>
                 </td>
-                <td className="px-1 py-2 text-right font-mono text-foreground whitespace-nowrap">{leaderGap(car)}</td>
                 <td className="px-1 py-2 text-right font-mono text-foreground">{formatLapTime(car.lastLapTime)}</td>
                 <td className={`pl-1 pr-2 py-2 text-right font-mono ${isFastest ? `${FASTEST_COLOR} font-semibold` : 'text-foreground'}`}>
                   {formatLapTime(car.bestLapTime)}

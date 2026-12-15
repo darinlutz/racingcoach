@@ -64,15 +64,14 @@ const RADIO_KEY = 'liveRacing.playRadio';
 // The satellite imagery's opacity under the maps (0-100), kept in the browser
 const IMAGERY_KEY = 'liveRacing.satelliteOpacity';
 const DEFAULT_IMAGERY_OPACITY = 60;
-// The map's view, Track map, Circle or 3D, kept in the browser (the track map by default): '1' the Circle (what the
-// key held when it was a switch), '3d' the 3D map, anything else the track map
-const CIRCLE_KEY = 'liveRacing.circleMap';
+// The map's view, 3D, Track map or Circle, kept in the browser (3D by default)
+const MAP_VIEW_KEY = 'liveRacing.mapView';
 type MapView = 'track' | 'circle' | '3d';
-const MAP_VIEWS: MapView[] = ['track', 'circle', '3d'];
-// The 3D map (deck.gl) downloads only when picked
-const LiveTrackMap3D = dynamic(() => import('@/components/LiveTrackMap3D'), { ssr: false });
-// The live video's view and Sync map to video, kept in the browser
-const VIDEO_VIEW_KEY = 'liveRacing.videoView';
+const MAP_VIEWS: MapView[] = ['3d', 'track', 'circle'];
+// The 3D map is the track's 3D Virtual Circuit (three.js), downloaded only when picked
+const LiveVirtualCircuit = dynamic(() => import('@/components/virtualCircuit/LiveVirtualCircuit'), { ssr: false });
+// The live video's view (Track map by default) and Sync map to video, kept in the browser
+const VIDEO_VIEW_KEY = 'liveRacing.trackView';
 const VIDEO_SYNC_KEY = 'liveRacing.syncMapToVideo';
 type VideoView = 'map' | 'video' | 'split';
 type Announcer = keyof typeof ANNOUNCER_KEYS;
@@ -296,6 +295,12 @@ export default function LiveRacing({
   const commentary = useRef(new CommentaryQueue());
   const commentaryPlaying = useRef(false);
   const cueRef = useRef(onCameraCue);
+  // The camera cue of the commentary line playing now, for the 3D map's director
+  const currentCue = useRef<LiveCameraCue | null>(null);
+  const getCue = useCallback(() => currentCue.current, []);
+  // Tracks the 3D map has no circuit for (LiveVirtualCircuit's onMissing), which show the track map instead
+  const [noCircuit, setNoCircuit] = useState<ReadonlySet<string>>(() => new Set());
+  const markNoCircuit = useCallback((key: string) => setNoCircuit((known) => (known.has(key) ? known : new Set(known).add(key))), []);
   useEffect(() => {
     cueRef.current = onCameraCue;
   }, [onCameraCue]);
@@ -305,7 +310,7 @@ export default function LiveRacing({
   // started watching them), one at a time
   const [playRadio, setPlayRadio] = useState(true);
   const [imageryOpacity, setImageryOpacity] = useState(DEFAULT_IMAGERY_OPACITY);
-  const [mapView, setMapView] = useState<MapView>('track');
+  const [mapView, setMapView] = useState<MapView>('3d');
   const mapSettings = useMapSettings();
   const [radioError, setRadioError] = useState('');
   const radioHeard = useRef<{ driver: number; seq: number } | null>(null);
@@ -322,8 +327,8 @@ export default function LiveRacing({
       setPlayRadio(window.localStorage.getItem(RADIO_KEY) !== '0');
       const opacity = Number(window.localStorage.getItem(IMAGERY_KEY) ?? NaN);
       if (Number.isFinite(opacity)) setImageryOpacity(Math.min(Math.max(opacity, 0), 100));
-      const storedView = window.localStorage.getItem(CIRCLE_KEY);
-      setMapView(storedView === '1' ? 'circle' : storedView === '3d' ? '3d' : 'track');
+      const storedView = window.localStorage.getItem(MAP_VIEW_KEY);
+      if (MAP_VIEWS.includes(storedView as MapView)) setMapView(storedView as MapView);
     } catch {
       // storage blocked: announcers and radio on, the imagery at its default
     }
@@ -339,7 +344,7 @@ export default function LiveRacing({
   const changeMapView = (next: MapView) => {
     setMapView(next);
     try {
-      window.localStorage.setItem(CIRCLE_KEY, next === 'circle' ? '1' : next === '3d' ? '3d' : '0');
+      window.localStorage.setItem(MAP_VIEW_KEY, next);
     } catch {
       // kept for this visit only
     }
@@ -516,7 +521,8 @@ export default function LiveRacing({
         }
         setCommentaryDriver(focusRef.current);
         const cue = parseCameraCue(line.cue);
-        cueRef.current?.(cue && focusRef.current != null ? { driverId: focusRef.current, cue, at: Date.now() } : null);
+        currentCue.current = cue && focusRef.current != null ? { driverId: focusRef.current, cue, at: Date.now() } : null;
+        cueRef.current?.(currentCue.current);
         await playWav(line.audio, line.volume ?? 1, line.elevenLabs ? { continuing: () => !!commentary.current.peek()?.elevenLabs } : undefined);
         // a breath between speakers, when the broadcast asks for one
         if (line.pauseAfterMs && commentary.current.peek()) await delay(Math.min(line.pauseAfterMs, 3000));
@@ -524,6 +530,7 @@ export default function LiveRacing({
     } finally {
       commentaryPlaying.current = false;
       setCommentaryDriver(null);
+      currentCue.current = null;
       cueRef.current?.(null);
     }
   }, []);
@@ -783,17 +790,10 @@ export default function LiveRacing({
         };
         // By account, as a track synchronized with the video lists the drivers as they were, not the live objects
         const focusedHere = focused && group.some((d) => d.userId === focused.userId) ? focused : null;
-        // The leader of the focused driver's session (else the first session's), whom the 3D map's Auto Switch cameras follow
-        const leaderSession =
-          sessions.find((session) => focusedHere && [...driversInSession(group, session).values()].some((d) => d.userId === focusedHere.userId)) ??
-          sessions[0];
-        const leaderCar = leaderSession ? runningOrder(leaderSession.field.cars)[0] : undefined;
-        const leaderOurs = leaderSession && leaderCar ? driversInSession(group, leaderSession).get(leaderCar.idx) : undefined;
-        const leaderId = leaderSession && leaderCar ? (leaderOurs ? `driver:${leaderOurs.userId}` : `car:${leaderSession.key}:${leaderCar.idx}`) : null;
         const wetHere = wetDriver(group);
-        // The 3D map needs the exact outline (Lat/Lon); with only an approximate one, or none, the track map is shown
-        const exactOutline = track?.outline?.kind === 'latlon' && !track.approximate ? track.outline.points : null;
-        const show3d = mapView === '3d' && exactOutline !== null;
+        // The 3D map is the track's 3D Virtual Circuit; a track without one (it says so) shows the track map, with a note
+        const trackKeyHere = group.find((d) => d.trackKey)?.trackKey ?? null;
+        const show3d = mapView === '3d' && !noCircuit.has(trackKeyHere ?? '');
         const circleMap = mapView === 'circle';
         return (
           <div key={key} className="bg-card rounded-lg border border-border overflow-hidden">
@@ -801,9 +801,9 @@ export default function LiveRacing({
               <h2 className="text-lg font-semibold text-foreground">{track?.name ?? group[0].track}</h2>
             </div>
             {(sessions.length > 0 ? sessions.map((session) => session.from) : [group.find((d) => !d.offline) ?? group[0]]).map((d) => (
-              <LiveSessionBanner key={d.userId} driver={d} driverName={d.isMe ? t.liveRacing.you : d.driver} />
+              <LiveSessionBanner key={d.userId} driver={d} driverName={d.driver} />
             ))}
-            <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)_minmax(0,1fr)]">
               <div className="order-3 xl:order-1 border-t xl:border-t-0 xl:border-r border-border divide-y divide-border">
                 {sessions.length === 0 && <div className="p-3">{statusOf(group[0], null)}</div>}
                 {sessions.map((session) => {
@@ -891,16 +891,13 @@ export default function LiveRacing({
                       />
                     )}
                     {show3d ? (
-                      <LiveTrackMap3D
-                        outline={exactOutline}
-                        alts={track?.outline?.alts ?? null}
-                        areas={track?.areas ?? []}
+                      <LiveVirtualCircuit
+                        trackKey={trackKeyHere}
                         cars={cars}
-                        lengthMeters={track?.lengthFeet ? track.lengthFeet * METERS_PER_FOOT : null}
-                        imageryOpacity={imageryOpacity / 100}
+                        weather={published[published.length - 1]?.weather ?? null}
                         followId={focusedHere ? `driver:${focusedHere.userId}` : null}
-                        leaderId={leaderId}
-                        trackKey={group.find((d) => d.trackKey)?.trackKey ?? null}
+                        getCue={getCue}
+                        onMissing={markNoCircuit}
                       />
                     ) : (
                     <LiveTrackMap
@@ -934,7 +931,7 @@ export default function LiveRacing({
                           </button>
                         ))}
                       </div>
-                  {!circleMap && track?.outline?.kind === 'latlon' && mapSettings?.available && (
+                  {!circleMap && !show3d && track?.outline?.kind === 'latlon' && mapSettings?.available && (
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
                       {t.liveRacing.satellite}
                       <input
@@ -952,12 +949,10 @@ export default function LiveRacing({
                   )}
                     </div>
                   )}
-                  {!circleMap && (!track?.outline || track.approximate) && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {track?.outline ? t.liveRacing.approximateMap : t.liveRacing.noMap}
-                      {mapView === '3d' && ` ${t.liveRacing.map3d.needsExactMap}`}
-                    </p>
+                  {!circleMap && !show3d && (!track?.outline || track.approximate) && (
+                    <p className="mt-2 text-xs text-muted-foreground">{track?.outline ? t.liveRacing.approximateMap : t.liveRacing.noMap}</p>
                   )}
+                  {mapView === '3d' && !show3d && <p className="mt-2 text-xs text-muted-foreground">{t.liveRacing.map3d.noCircuit}</p>}
                 </div>
                 <ul className="grid sm:grid-cols-2 border-t border-border divide-y sm:divide-y-0 divide-border">
                   {group.map((d) => (

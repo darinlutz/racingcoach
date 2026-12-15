@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 // The leaderboard's country flags (`fi fi-<code>`, src/lib/countryFlags.ts)
 import 'flag-icons/css/flag-icons.min.css';
 import LiveRacingWatchers from '@/components/LiveRacingWatchers';
-import LiveRacingTabs from '@/components/virtualCircuit/LiveRacingTabs';
+import LiveRacing from '@/components/LiveRacing';
 import { readEngineBedConfig } from '@/lib/engineAudioAssets';
 import { canUseLighting } from '@/lib/lighting/devices';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
@@ -38,7 +38,7 @@ export default async function LiveRacingPage() {
             </Link>
           </p>
         </div>
-        <LiveRacingTabs announcers={enableAiFeatures && canUseVoiceAi(user)} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
+        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
         <LiveRacingWatchers />
       </div>
     </section>

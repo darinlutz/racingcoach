@@ -170,8 +170,49 @@ public partial class MainWindow : Window
 
         await SetUpUploadsAsync();
 
-        if (await UpdateCheck.FindNewerAsync() is { } update)
-            await GetUpdateAsync(update);
+        _ = WatchForNewVersionsAsync();
+    }
+
+    // ---------------------------------------------------------------- Version check
+
+    // How often the latest release is looked up on GitHub while the collector runs
+    private static readonly TimeSpan VersionCheckEvery = TimeSpan.FromHours(1);
+    private Version? _latestVersion;
+
+    // At start and then every hour: when the latest release on GitHub differs from (is newer than) this collector,
+    // the orange banner at the top says so and asks to close and restart it, and the update is downloaded (once)
+    private async Task WatchForNewVersionsAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            if (await UpdateCheck.FindNewerAsync() is { } update)
+            {
+                if (_latestVersion != update.Version)
+                {
+                    _latestVersion = update.Version;
+                    ShowVersionBanner();
+                    ActivityLog.Shared.Write($"RacingCoach.app Collector {update.Version} is the latest version (this is {UpdateCheck.Current}). Close and restart the collector to update.");
+                }
+                if (_update is null)
+                    await GetUpdateAsync(update);
+            }
+            try
+            {
+                await Task.Delay(VersionCheckEvery, _stop.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private void ShowVersionBanner()
+    {
+        if (_latestVersion is null)
+            return;
+        VersionText.Text = T("main.versionOutdated", _latestVersion, UpdateCheck.Current);
+        VersionBanner.Visibility = Visibility.Visible;
     }
 
     // ---------------------------------------------------------------- Updates
@@ -424,6 +465,7 @@ public partial class MainWindow : Window
             SubtitleText.Text = T("main.playingBack", Path.GetFileName(_engine.PlaybackFile), _options.Speed);
         if (_updateMessage is not null)
             UpdateText.Text = _updateMessage();
+        ShowVersionBanner();
         UpdateButton.Content = T(_updateButtonKey);
         if (_keyIntroKey is not null)
             KeyIntro.Text = T(_keyIntroKey);

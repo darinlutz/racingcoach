@@ -280,3 +280,14 @@ describe('source guards', () => {
     assert.match(read('src/components/DrivingLineMap.tsx'), /ssr: false/);
   });
 });
+
+test('the generic car (genericCarGlb.ts) is a valid GLB in the canonical car frame, for cars without a model', async () => {
+  const { genericCarGlb } = await import('../src/lib/carModels/genericCarGlb.ts');
+  const { checkGlb } = await import('../src/lib/carModels/glb.ts');
+  const check = checkGlb(genericCarGlb());
+  assert.equal(check.ok, true);
+  const { min, max } = check.info.bounds;
+  assert.ok(max[0] - min[0] > 4.5 && max[0] - min[0] < 5.5, 'about a GT3 long, along +X');
+  assert.ok(max[1] - min[1] > 1.8 && max[1] - min[1] < 2.5, 'about a GT3 wide, along +Y');
+  assert.ok(Math.abs(min[2]) < 0.01 && max[2] > 1 && max[2] < 1.5, 'standing on the ground, +Z up');
+});

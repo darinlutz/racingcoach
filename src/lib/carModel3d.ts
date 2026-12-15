@@ -4,7 +4,7 @@
 // (carbon, tub, number panels: their own colors), the headlights and brake lights (unlit, the brake lights
 // lit by the lap's brake), and the wheels (WHEELS gives where they go, so the front ones can steer).
 
-import { MeshBuilder, type Mesh, type Vec3 } from '@/lib/mesh3d';
+import { MeshBuilder, type Mesh, type Vec3 } from './mesh3d.ts';
 
 export const WHEEL_RADIUS = 0.34;
 const WHEEL_HALF_WIDTH = 0.155;

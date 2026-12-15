@@ -356,7 +356,7 @@ export default function TvBroadcast({
         {/* On the left the leaderboard, with the commentary and race events under it; on the right the followed driver,
             the 3D Virtual Map, and their inputs */}
         <div className="flex min-h-0 flex-1 gap-5">
-          <div className="flex w-[740px] shrink-0 flex-col gap-5">
+          <div className="flex w-[634px] shrink-0 flex-col gap-5">
             <section className="shrink-0 overflow-hidden rounded-2xl bg-[#0a0d12] py-2">
               {!state ? (
                 <p className="p-8 text-[32px] text-[#a7b0bd]">{t.tv.connecting}</p>
@@ -375,7 +375,7 @@ export default function TvBroadcast({
             <div className="flex min-h-0 flex-1 gap-5">
               {/* The announcer speaking, as a lower third */}
               <div
-                className="w-[400px] shrink-0 overflow-hidden rounded-2xl border-l-[10px] bg-[#10141b] px-4 py-3"
+                className="w-[340px] shrink-0 overflow-hidden rounded-2xl border-l-[10px] bg-[#10141b] px-4 py-3"
                 style={{ borderColor: speaking ? ANNOUNCER_COLORS[speaking.speaker] : '#2a313c' }}
                 aria-live="polite"
               >

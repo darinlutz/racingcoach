@@ -304,7 +304,6 @@ export type RaceEvent =
   | { type: 'positionLost'; from: number; to: number; passedBy: string | null }
   | FlagEvent
   | { type: 'leaderChange'; leader: string; previous: string | null }
-  | { type: 'sessionFastestLap'; driver: string; lapTime: number; isDriver: boolean }
   // Another car near the driver went off track, or slowed suddenly on track (a spin or crash, by its pace round the
   // lap); idx is its car index, pct where it happened, and place the focus area there (trackPlace), filled in by
   // readRaceEvents, null when the track has no Track Data
@@ -494,7 +493,7 @@ export function recordLiveUpdate(
     events.push({ seq: ++eventSeq, at: now, event });
   }
   // The field-wide events; a failure there never stops the live position being kept
-  const broadcastSession = [field?.subSessionId ?? `u${user.id}`, rest.sessionType, rest.sessionName, trackKey ?? rest.track].join('|');
+  const broadcastSession = [field?.subSessionId ?? fieldSubSession ?? `u${user.id}`, rest.sessionType, rest.sessionName, trackKey ?? rest.track].join('|');
   const broadcast = previous && previous.broadcastSession === broadcastSession ? previous.broadcast : new BroadcastTracker();
   try {
     for (const event of broadcast.update(trackerSnapshot(rest, liveField, now))) events.push({ seq: ++eventSeq, at: now, event });
@@ -620,17 +619,6 @@ type UpdateState = Omit<LiveUpdate, 'outline' | 'field' | 'inputs'>;
 const isRace = (update: UpdateState) => update.sessionType?.toLowerCase() === 'race';
 const carName = (field: LiveField, idx: number) => field.cars.find((c) => c.idx === idx)?.details?.name ?? null;
 const carAt = (field: LiveField | null, position: number) => field?.cars.find((c) => c.position === position);
-
-// The session's fastest lap so far: its time and car index
-function fastestLap(field: LiveField | null): { time: number; idx: number } | null {
-  let best: { time: number; idx: number } | null = null;
-  for (const car of field?.cars ?? []) {
-    if (car.bestLapTime != null && car.bestLapTime > 0 && (!best || car.bestLapTime < best.time)) {
-      best = { time: car.bestLapTime, idx: car.idx };
-    }
-  }
-  return best;
-}
 
 // Other cars within NEARBY_PCT of the driver's (at myPct) that went off track or slowed suddenly since the update before
 function nearbyIncidents(beforeField: LiveField, field: LiveField, myCarIdx: number, myPct: number): RaceEvent[] {
@@ -763,12 +751,6 @@ export function detectRaceEvents(
     }
   }
 
-  const fastest = fastestLap(field);
-  const fastestBefore = fastestLap(beforeField);
-  if (field && fastest && fastestBefore && fastest.time < fastestBefore.time - 0.0005) {
-    const name = carName(field, fastest.idx);
-    if (name) events.push({ type: 'sessionFastestLap', driver: name, lapTime: fastest.time, isDriver: fastest.idx === field.myCarIdx });
-  }
   return events;
 }
 
@@ -1081,7 +1063,8 @@ export async function readRaceEvents(
   for (const c of entry.field?.cars ?? []) {
     if (c.details?.car) carsByDriver[c.details.name] = c.details.car;
   }
-  const events = entry.events.filter((e) => e.seq > after);
+  const events = entry.events.filter((e) => e.seq > after &&
+    (e.event.type !== 'sessionFastestLap' || e.event.lapTime === entry.broadcast.sessionBestTime));
   const areas = events.some((e) => e.event.type === 'nearbyIncident')
     ? (findTrackByKey(await readTracks(), u.trackKey)?.areas ?? [])
     : [];

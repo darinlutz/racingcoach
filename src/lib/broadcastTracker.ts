@@ -69,6 +69,7 @@ export type BattlePhase = 'start' | 'veryClose' | 'closing' | 'pulling' | 'ended
 
 // What the tracker detects; positions are class positions in a multiclass race, else overall
 export type BroadcastEvent =
+  | { type: 'sessionFastestLap'; driver: string; lapTime: number; isDriver: boolean }
   | { type: 'preRace'; starters: number; pole: string | null; userGrid: number | null; classes: string[]; lapsTotal: number | null; minutes: number | null }
   | { type: 'raceStart'; starters: number; userGrid: number | null }
   | {
@@ -329,6 +330,8 @@ function stdev(values: number[]): number | null {
 }
 
 export class BroadcastTracker {
+  // Official timing across all classes, including cars that have since left the field.
+  sessionBestTime: number | null = null;
   private cars = new Map<number, CarState>();
   private battles = new Map<string, Battle>();
   private pendingPasses = new Map<string, number>();
@@ -385,7 +388,20 @@ export class BroadcastTracker {
     this.multiClass = new Set(snap.cars.map((c) => c.carClass ?? this.cars.get(c.idx)?.carClass).filter(Boolean)).size > 1;
     const racing = this.kind === 'race' && this.state === RACING;
 
-    for (const car of snap.cars) this.updateCar(car);
+    const previousBest = this.sessionBestTime;
+    let holder: TrackerCar | null = null;
+    for (const car of snap.cars) {
+      this.updateCar(car);
+      const time = positive(car.bestLapTime);
+      if (time !== null && (this.sessionBestTime === null || time < this.sessionBestTime)) {
+        this.sessionBestTime = time;
+        holder = car;
+      }
+    }
+    // The first timing snapshot is a baseline, possibly from the middle of a race.
+    if (holder?.name && previousBest !== null && this.sessionBestTime !== null && this.sessionBestTime < previousBest - 0.0005) {
+      events.push({ type: 'sessionFastestLap', driver: holder.name, lapTime: this.sessionBestTime, isDriver: holder.idx === snap.myCarIdx });
+    }
     // a car that left the session is gone from its next update
     const present = new Set(snap.cars.map((c) => c.idx));
     for (const idx of this.cars.keys()) if (!present.has(idx)) this.cars.delete(idx);

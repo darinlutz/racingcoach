@@ -145,7 +145,8 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   });
   if (!line) return null;
   const corners = findCorners(line);
-  const { path: racingLine, offsets } = planRacingLine(line, corners);
+  const pavedOval = config.id.startsWith('oval-') && !config.id.includes('figure');
+  const { path: racingLine, offsets } = planRacingLine(line, corners, pavedOval);
   const index = trackIndex(line);
   const landscape = outline.landscape?.id === config.id && outline.alts?.length === outline.points.length ? projectLandscape(line, outline.landscape) : null;
   const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index, 7, landscape);

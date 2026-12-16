@@ -303,7 +303,7 @@ export type Decision = {
 };
 
 const isBroadcast = (e: RaceEvent): e is BroadcastEvent =>
-  ['preRace', 'raceStart', 'overtake', 'battle', 'pitStop', 'fieldIncident', 'finalLap', 'raceWon', 'driverFinished', 'storyline', 'raceSummary', 'statsUpdate', 'weatherUpdate'].includes(
+  ['sessionFastestLap', 'preRace', 'raceStart', 'overtake', 'battle', 'pitStop', 'fieldIncident', 'finalLap', 'raceWon', 'driverFinished', 'storyline', 'raceSummary', 'statsUpdate', 'weatherUpdate'].includes(
     e.type
   );
 
@@ -391,10 +391,6 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
         return make({ key: `flag:${e.flag}`, priority: 3, category: 'neutral', kind: 'action', baseIntensity: 1 });
       case 'leaderChange':
         return make({ key: `lead:${e.leader}`, priority: finalStage ? 0 : 1, category: 'leadBattle', kind: 'action', baseIntensity: 4, position: 1 });
-      case 'sessionFastestLap':
-        return e.isDriver
-          ? make({ key: 'fastestLap', priority: 2, category: 'personalBest', kind: 'action', baseIntensity: 2, userInvolved: true, cars: mine })
-          : make({ key: 'fastestLap', priority: 2, category: 'neutral', kind: 'action', baseIntensity: 2 });
       case 'nearbyIncident':
         return make({
           key: `near:${e.idx}`,
@@ -411,6 +407,10 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
 
   const b = e as BroadcastEvent;
   switch (b.type) {
+    case 'sessionFastestLap':
+      return b.isDriver
+        ? make({ key: 'fastestLap', priority: 2, category: 'personalBest', kind: 'action', baseIntensity: 2, userInvolved: true, cars: mine })
+        : make({ key: 'fastestLap', priority: 2, category: 'neutral', kind: 'action', baseIntensity: 2 });
     case 'preRace':
       return make({ key: 'preRace', priority: 1, category: 'neutral', kind: 'preRace', baseIntensity: 2, ttlMs: 120_000 });
     case 'raceStart':

@@ -881,12 +881,13 @@ function statsFacts(s: CarStats, name: NameFor) {
     startPosition: s.startPosition,
     placesGainedSinceStart: s.gained,
     cleanLaps: s.cleanLaps,
-    bestLap: s.best !== null ? formatSeconds(s.best) : null,
+    personalBestObserved: s.best !== null ? formatSeconds(s.best) : null,
     lastLap: s.last !== null ? formatSeconds(s.last) : null,
     averageLap: s.average !== null ? formatSeconds(s.average) : null,
     lapTimeSpreadSeconds: s.consistency !== null && s.cleanLaps >= 4 ? tenth(s.consistency) : null,
     lastThreeLapsVsThreeBefore: s.trend !== null ? `${s.trend < 0 ? 'faster' : 'slower'} by ${Math.abs(s.trend).toFixed(1)} s a lap` : null,
-    recentPaceRankInClass: s.paceRank,
+    lastThreeCleanLapsAverage: s.recent !== null ? formatSeconds(s.recent) : null,
+    lastThreeCleanLapsRankInClass: s.paceRank,
     pitStops: s.pitStops,
     lastPitStopSeconds: tenth(s.lastPitSeconds),
   };
@@ -899,7 +900,6 @@ function statTopics(user: CarStats | null, tracker: BroadcastTracker): string[] 
   if (user?.paceRank != null) topics.push('listenersDriverRecentPace');
   if (user?.consistency != null && user.cleanLaps >= 4) topics.push('listenersDriverConsistency');
   if (user && tracker.neighbors(user.idx).ahead) topics.push('listenersDriverGapAhead');
-  if (tracker.isRace) topics.push('fastestInTheField');
   return topics;
 }
 
@@ -1011,13 +1011,8 @@ export function buildRequest(
   const neighbors = userStats ? tracker.neighbors(userStats.idx) : null;
   const order = tracker.runningOrder(5);
   let statFocus: string | null = null;
-  let fastest: CarStats | null = null;
   if (decision.selected.kind === 'stats') {
     statFocus = pickStatTopic(statTopics(userStats, tracker), listener.director);
-    if (statFocus === 'fastestInTheField') {
-      fastest = roster.map((r) => tracker.carStats(r.idx)).find((s) => s?.paceRank === 1 && s.carClass === (userStats?.carClass ?? s.carClass)) ?? null;
-      if (fastest && !carStats.some((c) => c.idx === fastest!.idx) && fastest.idx !== tracker.userIdx) carStats.push(fastest);
-    }
   }
   const phase = tracker.phase();
   const request: Record<string, unknown> = {
@@ -1088,7 +1083,7 @@ export function buildRequest(
   collect(listener.recent.map((l) => l.text), allowedNumbers, allowedDecimals);
   return {
     request,
-    facts: { allowedNames: [...allowedNames], fieldNames: roster.map((r) => r.driver), allowedNumbers, allowedDecimals },
+    facts: { allowFastestLap: decision.selected.event.type === 'sessionFastestLap', allowedNames: [...allowedNames], fieldNames: roster.map((r) => r.driver), allowedNumbers, allowedDecimals },
     pronunciations: namePronunciations([driver, context.driver], namePronunciation),
   };
 }

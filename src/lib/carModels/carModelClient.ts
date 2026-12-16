@@ -11,24 +11,28 @@ import type { ResolvedCarModel } from './modelRules';
 export type CarModelLookup = { carKey?: string | null; carName?: string | null };
 export type CarModelState =
   | { status: 'loading' }
-  | { status: 'none' } // no approved model: the generic car, labelled as such
+  | { status: 'none' } // no approved model, not even the fallback car's: the generic car, labelled as such
   | { status: 'error' } // couldn't ask: the generic car, with a note
   | { status: 'ready'; model: ResolvedCarModel };
 
 const RETRY_MS = 30_000;
 const answers = new Map<string, { promise: Promise<ResolvedCarModel | null>; failedAt?: number }>();
 
+// A lap with neither is asked about too, as 'fallback': the server answers the fallback car's model
 const lookupKey = ({ carKey, carName }: CarModelLookup) =>
-  carKey?.trim() ? `key:${carKey.trim().toLowerCase()}` : carName?.trim() ? `name:${carName.trim().toLowerCase()}` : '';
+  carKey?.trim() ? `key:${carKey.trim().toLowerCase()}` : carName?.trim() ? `name:${carName.trim().toLowerCase()}` : 'fallback';
 
 export function loadCarModel(lookup: CarModelLookup): Promise<ResolvedCarModel | null> {
   const key = lookupKey(lookup);
-  if (!key) return Promise.resolve(null);
   const hit = answers.get(key);
   if (hit && !(hit.failedAt && Date.now() - hit.failedAt > RETRY_MS)) return hit.promise;
-  const params = lookup.carKey?.trim() ? `carKey=${encodeURIComponent(lookup.carKey.trim())}` : `carName=${encodeURIComponent(lookup.carName!.trim())}`;
+  const params = lookup.carKey?.trim()
+    ? `carKey=${encodeURIComponent(lookup.carKey.trim())}`
+    : lookup.carName?.trim()
+      ? `carName=${encodeURIComponent(lookup.carName.trim())}`
+      : '';
   const entry: { promise: Promise<ResolvedCarModel | null>; failedAt?: number } = {
-    promise: fetch(`/api/car-models?${params}`).then(async (res) => {
+    promise: fetch(params ? `/api/car-models?${params}` : '/api/car-models').then(async (res) => {
       // Visitors aren't told about models: the generic car
       if (res.status === 401) return null;
       if (!res.ok) throw new Error(`car model ${res.status}`);
@@ -51,7 +55,6 @@ export function useCarModel(lookup: CarModelLookup, preview?: ResolvedCarModel |
   useEffect(() => {
     if (preview) return;
     let live = true;
-    if (!key) return;
     loadCarModel(lookup).then(
       (model) => live && setState({ key, value: model ? { status: 'ready', model } : { status: 'none' } }),
       () => live && setState({ key, value: { status: 'error' } })
@@ -63,6 +66,5 @@ export function useCarModel(lookup: CarModelLookup, preview?: ResolvedCarModel |
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, preview]);
   if (preview) return { status: 'ready', model: preview };
-  if (!key) return { status: 'none' };
   return state.key === key ? state.value : { status: 'loading' };
 }

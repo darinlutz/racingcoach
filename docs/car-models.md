@@ -7,8 +7,10 @@ the same approved model, normalization and file:
 - **Setups → Suspension → Interactive 3D.** The compared setups' car can be turned, zoomed, panned and inspected corner
   by corner.
 
-A car without an approved model shows the generic GT3-class car, labelled "Generic vehicle". A car never gets another
-car's model.
+A car without an active model of its own (or of a model shared with it) shows the fallback car's model, the McLaren
+720S GT3 EVO's (`FALLBACK_CAR_KEY` in `carModelStore.ts`, answered by `/api/car-models` with `resolvedBy: 'fallback'`),
+and so does a lap with no car path or known name. Only while the McLaren has no active model either is the generic
+GT3-class car shown, labelled "Generic vehicle".
 
 ## Architecture
 

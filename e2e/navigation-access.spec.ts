@@ -23,11 +23,14 @@ test('Support requires sign-in in the menu and Expert Laps follows paid membersh
       userName: 'Nav Driver', emailAddress: email, password: 'correct-horse-9', preferredLanguage: 'en', acceptedPolicies: POLICY_VERSIONS,
     } });
     expect(signup.status()).toBe(201);
-    await page.goto('/expert-laps');
-    await expect(page).toHaveURL(/\/pricing$/);
+    await page.goto('/cookies');
     await nav.getByRole('button', { name: 'Open menu' }).click();
     await expect(support.filter({ visible: true })).toHaveCount(1);
-    await expect(expert).toHaveCount(0);
+    await expert.filter({ visible: true }).click();
+    await expect(page).toHaveURL(/\/expert-laps$/);
+    await expect(page.getByText('Bronze members do not have access to Expert Laps.', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Upgrade now', exact: true }).click();
+    await expect(page).toHaveURL(/\/pricing$/);
     const target = await page.request.post('/api/coach/expert-laps/1/target');
     expect(target.status()).toBe(404);
     for (const level of ['Bronze', 'Silver', 'Gold']) {

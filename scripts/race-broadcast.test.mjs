@@ -898,3 +898,27 @@ describe('camera cues', () => {
       assert.equal(cue(quiet), null, quiet.type);
   });
 });
+
+test('a 2:09 personal best cannot displace a 2:07 across classes or after the holder leaves', () => {
+  const sim = new Sim({ cars: [
+    { idx: 0, name: 'Listener', best: 131 },
+    { idx: 1, name: 'Leader', best: 127, carClass: 'GTP' },
+  ] });
+  const records = () => sim.run(TICK).filter(e => e.type === 'sessionFastestLap');
+  assert.deepEqual(records(), []);
+  sim.cars.pop();
+  assert.deepEqual(records(), []);
+  sim.car(0).best = 129;
+  assert.deepEqual(records(), []);
+  assert.equal(sim.tracker.sessionBestTime, 127);
+  sim.car(0).best = 126;
+  assert.deepEqual(records(), [{ type: 'sessionFastestLap', driver: 'Listener', lapTime: 126, isDriver: true }]);
+});
+
+test('unsupported fastest lap claims are dropped from captions and speech', () => {
+  const facts = { allowedNames: [], fieldNames: [], allowedNumbers: [], allowedDecimals: ['2:09'] };
+  assert.ok(checkLine('Personal best of 2:09', facts).ok);
+  assert.equal(checkLine('Fastest lap of 2:09', facts).ok, false);
+  assert.equal(checkLine('Personal best', facts, 'Quickest lap of the race').ok, false);
+  assert.ok(checkLine('Fastest lap of 2:09', { ...facts, allowFastestLap: true }).ok);
+});

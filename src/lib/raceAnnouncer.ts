@@ -164,7 +164,7 @@ export function describeEvent(event: RaceEvent, driver: string, name: NameFor, c
     case 'lapComplete':
       return (
         `${driver} completed ${event.lap ? `lap ${event.lap}` : 'a lap'} in ${formatSeconds(event.lapTime)}` +
-        (event.newBest ? ', a new personal best lap' : event.bestLapTime ? ` (best so far ${formatSeconds(event.bestLapTime)})` : '')
+        (event.newBest ? ', a new personal best lap' : event.bestLapTime ? ` (personal best so far ${formatSeconds(event.bestLapTime)})` : '')
       );
     case 'pitEntry': {
       const left = event.lapsRemaining != null ? `, ${event.lapsRemaining} lap${event.lapsRemaining === 1 ? '' : 's'} left in the race` : event.minutesRemaining != null ? `, about ${event.minutesRemaining} minute${event.minutesRemaining === 1 ? '' : 's'} left in the race` : '';
@@ -199,8 +199,6 @@ export function describeEvent(event: RaceEvent, driver: string, name: NameFor, c
       return `The ${event.flag} flag is out` + (event.notes.length > 0 ? ` (${event.notes.join(', ')})` : '');
     case 'leaderChange':
       return `${inCar(event.leader)} takes the lead of the race` + (event.previous ? ` from ${inCar(event.previous)}` : '');
-    case 'sessionFastestLap':
-      return `${event.isDriver ? driver : inCar(event.driver)} set the fastest lap of the session, ${formatSeconds(event.lapTime)}`;
     case 'nearbyIncident': {
       const what = event.kind === 'offTrack' ? 'went off the track' : 'slowed suddenly on track, likely a spin or a crash (inferred from its speed)';
       return `Incident near ${driver}: ${inCar(event.driver)}, just ${event.ahead ? 'ahead of' : 'behind'} ${driver}, ${what}` + (event.place ? `, ${event.place}` : '');
@@ -212,6 +210,8 @@ export function describeEvent(event: RaceEvent, driver: string, name: NameFor, c
 
 function describeBroadcastEvent(e: BroadcastEvent, driver: string, name: NameFor, inCar: (n: string) => string): string {
   switch (e.type) {
+    case 'sessionFastestLap':
+      return `${e.isDriver ? driver : inCar(e.driver)} set the fastest lap of the session, ${formatSeconds(e.lapTime)}`;
     case 'preRace':
       return (
         `Before the start: ${e.starters} cars` +
@@ -410,6 +410,8 @@ export const announcerPrompt = (intensityGuidance?: string) =>
   'Start every line differently from those, and never reuse their phrases, descriptive words, sentence shapes or ' +
   'jokes; vary the verbs (passes, gets by, makes it stick, dives through), how drivers and cars are referred to, and ' +
   'the sentence length, the way real commentators keep a long race fresh. ' +
+  'Only call a fastest lap when the selected event explicitly says fastest lap of the session. ' +
+  'Personal bests belong to one driver. Recent pace ranks compare three-lap averages within a class. ' +
   'The broadcast covers the whole field but follows one driver more closely (listenersDriver); talk about them when ' +
   'the facts are about them, not otherwise, and when you do, say their situation in a concrete way: the place they ' +
   'hold, the gap to the car ahead or behind and the laps left, whichever the request gives. When the event is the ' +
@@ -568,8 +570,8 @@ export async function validateLines(input: {
       break;
     }
     const text = line.text.trim();
-    const lineCheck = checkLine(text, input.facts);
     const spokenText = (line.spoken || line.text).trim();
+    const lineCheck = checkLine(text, input.facts, spokenText);
     const english = check ? englishWords(`${text}\n${spokenText}`, check.language, check.names) : [];
     const reason = !text
       ? 'empty'

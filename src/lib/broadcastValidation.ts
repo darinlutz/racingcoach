@@ -5,6 +5,7 @@
 // Numbers written as words aren't checked. No imports, so Node's tests run it directly (npm run test:broadcast).
 
 export type LineFacts = {
+  allowFastestLap?: boolean;
   // Drivers the line may name: those in the event, the listener's driver, and the others it was given
   allowedNames: string[];
   // Everyone in the session, so a name that's not allowed is recognised
@@ -15,7 +16,7 @@ export type LineFacts = {
   allowedDecimals: string[];
 };
 
-export type LineCheck = { ok: true } | { ok: false; reason: 'unsupportedDriver' | 'unsupportedNumber'; detail: string };
+export type LineCheck = { ok: true } | { ok: false; reason: 'unsupportedDriver' | 'unsupportedNumber' | 'unsupportedFastestLap'; detail: string };
 
 // iRacing adds a number to repeated names ("John Smith2"); the announcers say the name without it
 export const baseName = (name: string) => name.trim().replace(/\d+$/, '').trim();
@@ -28,7 +29,15 @@ function mentions(text: string, word: string): boolean {
   return new RegExp(`(^|[^\\p{L}])${escape(word)}($|[^\\p{L}])`, 'u').test(text);
 }
 
-export function checkLine(text: string, facts: LineFacts): LineCheck {
+// Check both the caption and the voice script. Personal bests and class pace can
+// contain perfectly valid numbers while still making a false overall claim.
+const fastestLapClaim = /\b(?:fastest|quickest) lap\b|\b(?:fastest|quickest) (?:of (?:all|anyone)|in the (?:field|race|session))\b|\bvolta mais r[aá]pida|vuelta más rápida|schnellste[nr]? runde|meilleur tour|giro (?:più )?veloce/iu;
+
+export function checkLine(text: string, facts: LineFacts, spoken = text): LineCheck {
+  if (!facts.allowFastestLap) {
+    const claim = fastestLapClaim.exec(text) ?? fastestLapClaim.exec(spoken);
+    if (claim) return { ok: false, reason: 'unsupportedFastestLap', detail: claim[0] };
+  }
   const allowedWords = new Set<string>();
   for (const name of facts.allowedNames) {
     for (const part of baseName(name).split(/\s+/)) allowedWords.add(part.toLowerCase());

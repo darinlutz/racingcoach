@@ -39,8 +39,46 @@ function cornerTargets(line: TrackLine, corners: Corner[]) {
   return targets.sort((first, second) => first.at - second.at);
 }
 
-export function planRacingLine(line: TrackLine, corners = findCorners(line)) {
-  const targets = cornerTargets(line, corners.length ? corners : findCorners(line, 500));
+// A paved oval has one continuous arc at each end. Project onto the long axis
+// so local curvature peaks and short chutes don't create extra apexes.
+function ovalTargets(line: TrackLine) {
+  const { samples, length } = line;
+  const count = samples.length;
+  let xxMinusYY = 0;
+  let twiceXY = 0;
+  for (const [i, sample] of samples.entries()) {
+    const opposite = samples[(i + Math.floor(count / 2)) % count];
+    const x = sample.position[0] - opposite.position[0];
+    const y = sample.position[1] - opposite.position[1];
+    xxMinusYY += x * x - y * y;
+    twiceXY += 2 * x * y;
+  }
+  const heading = Math.atan2(twiceXY, xxMinusYY) / 2;
+  const dx = Math.cos(heading);
+  const dy = Math.sin(heading);
+  const projection = samples.map(({ position: [x, y] }) => x * dx + y * dy);
+  const ends = [projection.indexOf(Math.min(...projection)), projection.indexOf(Math.max(...projection))];
+  const inside = line.clockwise ? -1 : 1;
+  const targets = [];
+  for (const [i, apex] of ends.entries()) {
+    targets.push({ at: samples[apex].pct * length, side: inside });
+    for (const direction of [-1, 1]) {
+      // Stop at the straight on each side, never beyond halfway to the other end.
+      const gap = wrap(direction * (ends[1 - i] - apex), count);
+      let steps = Math.ceil(gap * 0.16);
+      while (steps < Math.floor(gap / 2)) {
+        const [tx, ty] = samples[wrap(apex + direction * steps, count)].tangent;
+        if (Math.abs(tx * dx + ty * dy) > 0.99) break;
+        steps++;
+      }
+      targets.push({ at: samples[wrap(apex + direction * steps, count)].pct * length, side: -inside });
+    }
+  }
+  return targets.sort((a, b) => a.at - b.at);
+}
+
+export function planRacingLine(line: TrackLine, corners = findCorners(line), pavedOval = false) {
+  const targets = pavedOval ? ovalTargets(line) : cornerTargets(line, corners.length ? corners : findCorners(line, 500));
   const count = line.samples.length;
   if (!targets.length) return { path: line, offsets: new Array<number>(count).fill(0) };
   const spacing = line.length / count;
@@ -61,10 +99,13 @@ export function planRacingLine(line: TrackLine, corners = findCorners(line)) {
     const span = wrap(after.at - before.at, line.length) || line.length;
     const fraction = wrap(station - before.at, line.length) / span;
     const blend = (1 - Math.cos(Math.PI * fraction)) / 2;
-    return limits[index] * (before.side + (after.side - before.side) * blend);
+    const offset = pavedOval ? Math.min(sample.width / 3, limits[index]) : limits[index];
+    return offset * (before.side + (after.side - before.side) * blend);
   });
 
-  const reach = Math.max(1, Math.round(12 / spacing));
+  // A fixed 12 m smoothing radius would flatten the apex on short Legends ovals.
+  const radius = pavedOval ? Math.min(12, line.length * 0.01) : 12;
+  const reach = Math.max(1, Math.round(radius / spacing));
   for (let pass = 0; pass < 4; pass++) {
     let sum = 0;
     for (let step = -reach; step <= reach; step++) sum += offsets[(step + count) % count];

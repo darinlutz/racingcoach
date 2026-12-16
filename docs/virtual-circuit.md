@@ -91,6 +91,8 @@ they closed. Banking is the published figure at each turn and straight where the
 estimated (and said so in the layout's notes) at small tracks without one; Monza's oval is capped at 35° (it is steeper).
 A positive bank raises the road's left edge as driven, so counter-clockwise ovals have negative banking (the outside, on
 the right, higher) and the clockwise ones (Monza Oval, Monza Junior, Tsukuba 1K Outer) positive.
+On paved ovals the car follows one arc per end, from the outside third to the inside third and back out.
+The ends are the extremes along the layout’s long axis. Figure eights and dirt tracks keep the corner-based line.
 Tracks with pit stalls on both straights (Bristol, Martinsville, North Wilkesboro, Richmond) have a second pit road,
 `secondaryPitRoad`, edited in Track Studio's Pit road tool under Backstretch pit road; it must not overlap the main one.
 Stands next to steep banking sit further from the wall than the real ones where closer placement needed concrete

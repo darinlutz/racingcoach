@@ -567,6 +567,33 @@ test('auto layout: Road Atlanta has twelve corners, each on a consistent side', 
   }
 });
 
+test('paved ovals have one smooth outside-inside-outside arc at each end', () => {
+  for (const config of OVAL_TRACKS.filter(c => !c.id.includes('figure'))) {
+    const outline = JSON.parse(readFileSync(new URL(`./fixtures/${config.id}-outline.json`, import.meta.url), 'utf8'));
+    const { line, racingLine } = buildCircuit(config, outline, GRAPHICS_QUALITIES[0]);
+    const inside = line.clockwise ? -1 : 1;
+    const offsets = line.samples.map(({ position, left, width }, i) => {
+      const [x, y] = racingLine.samples[i].position;
+      return inside * ((x - position[0]) * left[0] + (y - position[1]) * left[1]) / width;
+    });
+    let crossings = 0;
+    let travel = 0;
+    let side = 0;
+    const start = offsets.findIndex(x => x < -1 / 6);
+    assert.ok(start >= 0, config.id);
+    for (let i = start; i <= start + offsets.length; i++) {
+      const x = offsets[i % offsets.length];
+      if (Math.abs(x) >= 1 / 6 && Math.sign(x) !== side) {
+        if (side) crossings++;
+        side = Math.sign(x);
+      }
+      if (i > start) travel += Math.abs(x - offsets[(i - 1) % offsets.length]);
+    }
+    assert.equal(crossings, 4, config.id);
+    assert.ok(travel <= 4 * (2 / 3) + 0.001, config.id);
+  }
+});
+
 test('racing line approaches wide, clips both left and right apexes, and unwinds outside', () => {
   const line = roadAtlanta();
   const { offsets, path } = planRacingLine(line);

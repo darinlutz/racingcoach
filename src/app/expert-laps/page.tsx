@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ExpertLapsManager from '@/components/ExpertLapsManager';
 import { listExpertLaps } from '@/lib/expertLaps';
@@ -12,9 +13,8 @@ import { getCurrentUser } from '@/lib/session';
 export default async function ExpertLapsPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/expert-laps'));
-  if (!canUseExpertLaps(user)) redirect('/pricing');
   const dictionary = getDictionary(await getLanguage(user));
-  const [expertLaps, published] = await Promise.all([listExpertLaps(), listPublishedLaps()]);
+  const laps = canUseExpertLaps(user) ? await Promise.all([listExpertLaps(), listPublishedLaps()]) : null;
 
   return (
     <section className="py-10 px-4">
@@ -22,7 +22,16 @@ export default async function ExpertLapsPage() {
         <h1 className="text-3xl font-bold bg-gradient-to-r from-primary-strong via-primary to-primary-strong bg-clip-text text-transparent">
           {dictionary.nav.expertLaps}
         </h1>
-        <ExpertLapsManager expertLaps={expertLaps} published={published} readOnly />
+        {laps ? (
+          <ExpertLapsManager expertLaps={laps[0]} published={laps[1]} readOnly />
+        ) : (
+          <div className="space-y-3 rounded-xl bg-card p-6">
+            <p>{dictionary.nav.expertLapsBronze}</p>
+            <Link href="/pricing" className="inline-block font-semibold text-primary-strong underline">
+              {dictionary.nav.upgradeNow}
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -21,6 +21,8 @@ export function eventText(event: RaceEvent, driver: string, t: Text, fmt: Fmt): 
         : fmt(t.eventLapNoNumber, { driver, time: formatLapTime(event.lapTime) });
     case 'pitEntry':
       return fmt(t.eventPitEntry, { driver });
+    case 'report':
+      return null;
     case 'pitExit':
       return fmt(t.eventPitExit, { driver });
     case 'offTrack':

@@ -3,6 +3,7 @@
 // in it uses {placeholders} (fmt in languages.ts); text that depends on a count is { one, other }
 // (plural in languages.ts). Keep it plain JSON: the root layout sends the user's dictionary to the browser.
 import { broadcastIntelEn } from './broadcastIntelText.ts';
+import { reporterAdminEn } from './reporterAdminText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
@@ -590,7 +591,7 @@ export const en = {
     voiceStyles: {
       informative: 'Informative', firm: 'Firm', clear: 'Clear', smooth: 'Smooth', knowledgeable: 'Knowledgeable',
       upbeat: 'Upbeat', excitable: 'Excitable',
-      raceCoach: 'RaceCoach', leadAnnouncer: 'Lead Announcer', colorAnnouncer: 'Color Announcer', setupEngineer: 'Setup Engineer', raceStrategist: 'Race Strategist',
+      raceCoach: 'RaceCoach', leadAnnouncer: 'Lead Announcer', colorAnnouncer: 'Color Announcer', setupEngineer: 'Setup Engineer', raceStrategist: 'Race Strategist', pitReporter: 'Trackside & Pit Lane Reporter',
     },
     // An ElevenLabs voice's name in the voice pickers (elevenLabsVoiceLabel in src/lib/elevenLabsVoiceRules.ts)
     elevenLabsVoiceName: 'Eleven Labs {language} {role}',
@@ -610,6 +611,7 @@ export const en = {
       colorAnnouncer: 'Color Announcer',
       setupEngineer: 'Setup Engineer',
       raceStrategist: 'Race Strategist',
+      pitReporter: 'Trackside & Pit Lane Reporter',
       ownerRadio: 'Owner Driver Radio',
     },
     // The accent the coach speaks Spanish with (only shown when the Preferred Language is Spanish)
@@ -644,6 +646,7 @@ export const en = {
     intro: 'The voices that commentate on the races you watch on the Live Racing page, in your Preferred Language: the Lead Announcer calls the action and the Color Announcer adds insight. Turn them on with the Lead Announcer and Color Announcer checkboxes on the Live Racing page.',
     lead: 'Lead Announcer',
     color: 'Color Announcer',
+    reporter: 'Trackside & Pit Lane Reporter',
     membersOnly: 'The Race Announcers are for Silver and Gold members. Upgrade to Silver or Gold to hear them.',
     voiceSaved: 'Announcer voice saved.',
     instructionsTitle: 'Race Announcer Instructions',
@@ -653,6 +656,7 @@ export const en = {
     // What each announcer's Listen button says
     sampleLead: 'And they go side by side into the braking zone... he makes it stick! Up into third place!',
     sampleColor: 'That was patience. He set that move up for two laps, and the tires are still in great shape.',
+    sampleReporter: "Down in the pit lane, they've just put on fresh tires. That stop was quick, and it could pay off over the next few laps.",
     // The Race Broadcast preferences (src/components/BroadcastSettings.tsx)
     broadcast: {
       title: 'Race Broadcast',
@@ -675,6 +679,7 @@ export const en = {
       masterVolume: 'Commentary volume',
       leadVolume: 'Lead Announcer volume',
       colorVolume: 'Color Announcer volume',
+      reporterVolume: 'Trackside Reporter volume',
       announceNames: 'Announce driver names',
       statistics: 'Statistical analysis',
       strategy: 'Race strategy discussion',
@@ -2431,6 +2436,7 @@ export const en = {
         colorAnnouncer: 'Color Announcer',
         setupEngineer: 'Setup Engineer',
         raceStrategist: 'Race Strategist',
+        pitReporter: 'Trackside & Pit Lane Reporter',
         ownerRadio: 'Owner Driver Radio',
       },
       languages: {
@@ -3019,6 +3025,7 @@ export const en = {
       racecarAnalysis: 'Racecar Analysis',
       raceAnnouncer: 'Live Racing: Race Announcers',
       raceAnnouncerRoutine: 'Live Racing: Race Announcers (routine moments)',
+      raceReporter: 'Live Racing: Trackside & Pit Lane Reporter',
       driverRadio: 'Live Racing: Driver Radio (speech to text)',
       raceEngineer: 'Live Racing: Race Engineer (radio answers)',
       setupEngineer: 'Live Racing: Setup Engineer (setup advice on the radio)',
@@ -4036,11 +4043,13 @@ export const en = {
     },
     leadAnnouncer: 'Lead Announcer',
     colorAnnouncer: 'Color Announcer',
+    reporterAnnouncer: 'Trackside & Pit Lane Reporter',
     commentary: 'Commentary',
     on: 'On',
     off: 'Off',
     lead: 'Lead',
     color: 'Color',
+    reporter: 'Reporter',
     volume: 'Volume {n}%',
     volumeDown: 'Volume down',
     volumeUp: 'Volume up',
@@ -4627,6 +4636,8 @@ export const en = {
   expertReferences: expertReferencesEn,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelEn,
+  // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
+  reporterAdmin: reporterAdminEn,
 
   // The AI Lab page's tabs (src/components/aiLab/), in its own file (aiLabText.ts)
   aiLab: aiLabEn,

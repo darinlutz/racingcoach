@@ -2,7 +2,8 @@
 // move on, it reads the new ones (detectRaceEvents and the field-wide BroadcastTracker, src/lib/broadcastTracker.ts)
 // and decides, by fixed rules rather than the AI, which deserves commentary now, which waits or is dropped, who speaks
 // (Lead only, Color only, Lead then Color, or Lead, Color, Lead), and how excited they sound. The AI only phrases what
-// it chose (src/lib/raceAnnouncer.ts).
+// it chose (src/lib/raceAnnouncer.ts). With the Trackside & Pit Lane Reporter on (src/lib/reporter/), its reports are
+// weighed with the race's other moments, and the reporter may lead a segment or join the announcers on one.
 //
 // Priority (P0 critical to P4 background) and intensity (1 calm to 5 race-deciding) are kept apart: a crash involving
 // the leader is P0 but called with controlled intensity, a clean-air fastest lap P2 at intensity 2. The listener's
@@ -16,11 +17,14 @@ import type { BroadcastSettings, BroadcastMode, CoverageFocus, CommentaryFrequen
 import { cameraCue, type CameraCue } from './broadcastCues.ts';
 import type { BroadcastEvent, SessionPhase, Storyline } from './broadcastTracker';
 import type { NumberedRaceEvent, RaceEvent } from './liveRacing';
+import type { ReportEvent } from './reporter/desk';
 
-export type Speaker = 'lead' | 'color';
+export type Speaker = 'lead' | 'color' | 'reporter';
 export type Priority = 0 | 1 | 2 | 3 | 4;
-export type Format = 'lead' | 'color' | 'leadColor' | 'leadColorLead';
-export type EventKind = 'action' | 'incident' | 'strategy' | 'stats' | 'summary' | 'storyline' | 'routine' | 'preRace' | 'postRace' | 'weather';
+// The reporter's formats: a report alone, handed over by the Lead, answered by the Color Announcer, or the reporter
+// between the Lead's call and the Color Announcer's analysis
+export type Format = 'lead' | 'color' | 'leadColor' | 'leadColorLead' | 'reporter' | 'leadReporter' | 'reporterColor' | 'leadReporterColor';
+export type EventKind = 'action' | 'incident' | 'strategy' | 'stats' | 'summary' | 'storyline' | 'routine' | 'preRace' | 'postRace' | 'weather' | 'report';
 
 // How much more the listener's own driver's moments count, before their Coverage Focus scales it
 export const RELEVANCE_WEIGHTS = {
@@ -167,6 +171,9 @@ export type CommentaryRoute = 'fixed' | 'either' | 'ai';
 export function commentaryRoute(c: Classified): CommentaryRoute {
   const e = c.event;
   switch (e.type) {
+    case 'report':
+      // the reporter's own budget (src/lib/reporter/desk.ts) is checked before a report is offered
+      return 'ai';
     case 'lapComplete':
       return e.newBest ? 'either' : 'fixed';
     case 'pitEntry':
@@ -206,6 +213,7 @@ export type CommentaryPlan = 'ai' | 'fixed' | 'skip';
 
 export function planCommentary(decision: Decision, state: DirectorState, mode: BroadcastMode, now: number): CommentaryPlan {
   const route = commentaryRoute(decision.selected);
+  if (decision.selected.event.type === 'report') return 'ai';
   if (route === 'fixed') return 'fixed';
   const priority = decision.selected.priority;
   if (priority === 0) return 'ai';
@@ -322,6 +330,19 @@ export function classify(n: NumberedRaceEvent, ctx: DirectorContext): Classified
 
   if (!isBroadcast(e)) {
     switch (e.type) {
+      case 'report':
+        return make({
+          key: `report:${e.trigger}:${e.story ? `${e.story.id}:${e.story.stage}` : e.cars.join('-')}`,
+          priority: e.priority,
+          category: me != null && e.cars.includes(me) ? 'userStory' : e.category === 'battles' && e.facts.position === 1 ? 'leadBattle' : 'neutral',
+          kind: 'report',
+          baseIntensity: e.priority <= 1 ? 2 : 1,
+          userInvolved: me != null && e.cars.includes(me),
+          cars: e.cars,
+          confidence: e.confidence === 'confirmed' || e.confidence === 'calculated' ? 'confirmed' : 'inferred',
+          ttlMs: e.priority <= 1 ? 60_000 : 90_000,
+          position: typeof e.facts.position === 'number' ? e.facts.position : null,
+        });
       case 'lapComplete':
         return e.newBest
           ? make({ key: 'userBest', priority: 2, category: 'personalBest', kind: 'action', baseIntensity: 2, userInvolved: true, cars: mine })
@@ -583,6 +604,13 @@ export function cueFor(c: Pick<Classified, 'event' | 'key' | 'cars' | 'userInvol
       return cameraCue('leader');
     case 'sessionFastestLap':
       return cameraCue('fastestLap', { user: e.isDriver, carIdx: e.isDriver ? mine : null });
+    case 'report': {
+      // the reporter's story about a car or two: the pit lane for a stop, the cars for a battle or trouble
+      const [a, b] = [idxOf(e.cars[0]), idxOf(e.cars[1])];
+      if (a === null) return null;
+      const kind = e.category === 'pitStrategy' ? 'pit' : e.category === 'battles' ? 'battle' : e.category === 'incidents' || e.category === 'mechanical' ? 'incident' : null;
+      return kind ? cameraCue(kind, { user: ofUser(a), carIdx: a, rivalIdx: b }) : null;
+    }
     default:
       return null;
   }
@@ -626,7 +654,38 @@ export function intensityFor(c: Classified, ctx: DirectorContext, state: Directo
   return { lead: level, color };
 }
 
+// Who gives a report: the reporter alone; handed over by the Lead for an important one; answered by the Color
+// Announcer when a story ends or the report is an inference worth a second view (not every time, so all three voices
+// aren't heard on every report)
+function reportFormat(c: Classified, speakers: Speaker[], state: DirectorState, mode: BroadcastMode): Format {
+  const r = c.event as ReportEvent;
+  const lead = speakers.includes('lead');
+  const color = speakers.includes('color');
+  if (c.priority <= 1 && lead && state.lastFormat !== 'leadReporter') return 'leadReporter';
+  if (color && r.story?.stage === 'conclusion') return 'reporterColor';
+  if (color && mode === 'full' && state.lastFormat !== 'reporterColor' && (r.confidence === 'inferred' || r.confidence === 'estimated')) return 'reporterColor';
+  if (lead && mode !== 'quiet' && r.story?.stage === 'followUp' && state.lastFormat !== 'leadReporter') return 'leadReporter';
+  return 'reporter';
+}
+
+// The format with the reporter joining a moment the announcers call (the reporter's beat: a pit stop, the weather, a
+// caution), or null when it can't
+export function joinFormat(format: Format, speakers: Speaker[]): Format | null {
+  if (!speakers.includes('reporter')) return null;
+  switch (format) {
+    case 'lead':
+      return 'leadReporter';
+    case 'leadColor':
+      return 'leadReporterColor';
+    case 'color':
+      return 'reporterColor';
+    default:
+      return null;
+  }
+}
+
 function chooseFormat(c: Classified, speakers: Speaker[], state: DirectorState, mode: BroadcastMode, intensity: number, now: number): Format {
+  if (c.kind === 'report') return reportFormat(c, speakers, state, mode);
   if (!speakers.includes('color')) return 'lead';
   if (!speakers.includes('lead')) return 'color';
   if (c.event.type === 'flag' && c.event.flag === 'black') return 'lead';
@@ -657,8 +716,10 @@ function chooseFormat(c: Classified, speakers: Speaker[], state: DirectorState, 
 function maxSecondsFor(c: Classified, intensity: number): Record<Speaker, number> {
   const urgent = c.priority <= 1 && intensity >= 4;
   return {
-    lead: c.kind === 'summary' || c.kind === 'preRace' || c.kind === 'postRace' ? 12 : urgent ? 7 : 10,
-    color: c.kind === 'stats' || c.kind === 'summary' || c.kind === 'preRace' ? 16 : urgent ? 10 : 14,
+    lead: c.kind === 'report' ? 6 : c.kind === 'summary' || c.kind === 'preRace' || c.kind === 'postRace' ? 12 : urgent ? 7 : 10,
+    color: c.kind === 'report' ? 10 : c.kind === 'stats' || c.kind === 'summary' || c.kind === 'preRace' ? 16 : urgent ? 10 : 14,
+    // the reporter's own maximum (its settings) replaces this when it speaks
+    reporter: urgent ? 10 : 14,
   };
 }
 
@@ -682,6 +743,7 @@ export function direct(input: {
     for (const c of classified) suppress(c, mode === 'off' ? 'broadcastOff' : 'noAnnouncers');
     return { decision: null, diagnostics };
   }
+  const announcers = speakers.includes('lead') || speakers.includes('color');
   const freq = FREQUENCY[settings.frequency];
   const silenceS = Math.max(0, (now - state.busyUntil) / 1000);
   const busy = now < state.busyUntil;
@@ -697,6 +759,10 @@ export function direct(input: {
   const candidates: { c: Classified; score: number }[] = [];
   for (const c of classified) {
     const userRelated = USER_CATEGORIES.has(c.category);
+    if (c.kind === 'report' ? !speakers.includes('reporter') : !announcers) {
+      suppress(c, c.kind === 'report' ? 'noReporter' : 'noAnnouncers');
+      continue;
+    }
     if (now - c.at > c.ttlMs) {
       suppress(c, 'stale');
       continue;
@@ -748,7 +814,7 @@ export function direct(input: {
       continue;
     }
     // with the AI budget used up, a P2-P4 moment only the AI can phrase makes way for one that can be said
-    if (c.priority >= 2 && !budgetLeft && commentaryRoute(c) === 'ai') {
+    if (c.priority >= 2 && !budgetLeft && commentaryRoute(c) === 'ai' && c.kind !== 'report') {
       suppress(c, 'aiBudget');
       continue;
     }
@@ -796,7 +862,8 @@ export function direct(input: {
   for (const { c, score } of candidates.slice(1)) {
     const sameMoment = c.key === selected.key || (c.key.startsWith('userPos:') && selected.key.startsWith('userPos:'));
     const linked = c.cars.some((idx) => selected.cars.includes(idx)) || c.kind === selected.kind;
-    if (!sameMoment && linked && related.length < 2 && c.priority <= 3) {
+    // a report is the reporter's own segment, never a mention in another
+    if (!sameMoment && linked && related.length < 2 && c.priority <= 3 && c.kind !== 'report' && selected.kind !== 'report') {
       related.push(c);
       diagnostics.push({ seq: c.seq, type: c.event.type, priority: c.priority, score: Math.round(score), verdict: 'merged', reason: `with ${selected.seq}` });
     } else {

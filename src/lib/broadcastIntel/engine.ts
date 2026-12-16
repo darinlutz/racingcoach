@@ -223,7 +223,8 @@ export async function writeIntelLines(input: {
       previousFlag: ch.previousFlag,
     })
   );
-  const roles = [...new Set(plans.map((p) => p.speaker))];
+  // the reporter's segments are written by the classic writer (src/lib/reporter/), never here
+  const roles = [...new Set(plans.map((p) => p.speaker).filter((s): s is 'lead' | 'color' => s !== 'reporter'))];
   const seed = `${ch.memory.sessionKey}|${c.seq}`;
   const offered = retrieveVocabulary(
     input.vocabulary,
@@ -273,7 +274,7 @@ export async function writeIntelLines(input: {
     engine,
     lines: plans.map((p) => {
       const lineI = p.speaker === 'lead' ? i10 : Math.max(1, i10 - (i10 >= 7 ? 2 : 1));
-      const persona = settings.personalities[p.speaker];
+      const persona = settings.personalities[p.speaker === 'reporter' ? 'color' : p.speaker];
       const seconds = secondsFor(lineI, p.maxSeconds);
       return {
         speaker: p.speaker === 'lead' ? 'Lead Announcer' : 'Color Announcer',

@@ -17,6 +17,7 @@ export const broadcastIntelEn = {
     repetition: 'Repetition Controls',
     monitor: 'Live Broadcast Monitor',
     lab: 'Broadcast Testing Lab',
+    reporter: 'Trackside Reporter',
   },
   common: {
     save: 'Save',

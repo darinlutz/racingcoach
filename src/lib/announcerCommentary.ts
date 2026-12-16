@@ -6,6 +6,7 @@ import {
   commitTireMention,
   cueFor,
   direct,
+  joinFormat,
   newDirectorState,
   pickStatTopic,
   planCommentary,
@@ -65,6 +66,27 @@ import { disciplineOf } from './broadcastIntel/discipline';
 import { recordIntel, type MonitorEntry } from './broadcastIntel/monitor';
 import { intelFor, type BroadcastIntelSettings } from './broadcastIntel/settings';
 import { getIntelSettings, loadVocabulary, recordUsage } from './broadcastIntel/store';
+import { similarity } from './broadcastIntel/repetition';
+import { damageStatus, fuelStatus } from './liveCarStatus';
+import { AI_MODEL_PRICES } from './aiModelPrices';
+import type { AiModel } from './aiModelList';
+import {
+  commitReporter,
+  followedStories,
+  joinCategory,
+  newDesk,
+  noteMajorMoment,
+  observeRace,
+  reportCandidates,
+  reporterGate,
+  type Desk,
+  type DeskEvent,
+  type ReportEvent,
+} from './reporter/desk';
+import { recordReporter, type ReporterLogEntry } from './reporter/log';
+import { FREQUENCY_SCALE, reporterFor, type ReportCategory, type ReporterSettings } from './reporter/settings';
+import { getReporterSettings, loadReporterVocabulary, recentOffers, recordOffers } from './reporter/store';
+import { pickPhrases } from './reporter/vocabulary';
 
 // One Race Broadcast commentary for a live driver the user may watch, shared by the Live Racing page
 // (POST /api/live/announcer, WAV) and TV Broadcast Mode (POST /api/tv/announcer, MP3). The pipeline: the driver's
@@ -122,12 +144,14 @@ type Channel = {
   // The Broadcast Intelligence Engine's memory, storylines and race intelligence for this broadcast, when it's on
   // (src/lib/broadcastIntel/engine.ts)
   intel: IntelChannel | null;
+  // The Trackside & Pit Lane Reporter's desk (src/lib/reporter/desk.ts), when the reporter is one of its voices
+  desk: Desk | null;
 };
 
 const store = globalThis as unknown as { raceBroadcastChannels?: Map<string, Channel> };
 const channels = (store.raceBroadcastChannels ??= new Map<string, Channel>());
 
-function channelFor(key: string, sessionKey: string, now: number, makeIntel: (() => IntelChannel) | null): Channel {
+function channelFor(key: string, sessionKey: string, now: number, makeIntel: (() => IntelChannel) | null, reporter = false): Channel {
   for (const [k, c] of channels) if (now - c.lastUsed > CHANNEL_IDLE_MS) channels.delete(k);
   let channel = channels.get(key);
   if (!channel || channel.director.sessionKey !== sessionKey) {
@@ -142,6 +166,7 @@ function channelFor(key: string, sessionKey: string, now: number, makeIntel: (()
       delivered: new Map(),
       lastUsed: now,
       intel: makeIntel ? makeIntel() : null,
+      desk: reporter ? newDesk() : null,
     };
     channels.set(key, channel);
   }
@@ -192,8 +217,8 @@ export type CommentaryResult =
 const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
   Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms))]);
 
-type Voices = { lead: CoachVoice; color: CoachVoice; spanishAccent: SpanishAccent; language: Language; format: SpeechFormat };
-const audioKey = (v: Voices) => [v.format, v.lead, v.color, v.spanishAccent].join('|');
+type Voices = { lead: CoachVoice; color: CoachVoice; reporter: CoachVoice; spanishAccent: SpanishAccent; language: Language; format: SpeechFormat };
+const audioKey = (v: Voices) => [v.format, v.lead, v.color, v.reporter, v.spanishAccent].join('|');
 
 function speak(segment: Segment, voices: Voices): Promise<(Buffer | null)[]> {
   const key = audioKey(voices);
@@ -203,7 +228,7 @@ function speak(segment: Segment, voices: Voices): Promise<(Buffer | null)[]> {
       segment.lines.map((line) =>
         synthesizeSpeech(
           withPronunciations(line.spoken, segment.pronunciations),
-          line.speaker === 'lead' ? voices.lead : voices.color,
+          voices[line.speaker],
           voices.language,
           voices.spanishAccent,
           ANNOUNCER_ROLES[line.speaker],
@@ -231,6 +256,8 @@ export async function commentate(input: {
   after: number;
   lead: boolean;
   color: boolean;
+  // The Trackside & Pit Lane Reporter, when the listener has it on (and the Admin's rollout gives it to them)
+  reporter?: boolean;
   format: SpeechFormat;
   // The Broadcast Director is holding commentary: only a P0 moment gets through
   held?: boolean;
@@ -241,24 +268,30 @@ export async function commentate(input: {
   const found = await readRaceEvents(user, driverId, after);
   if (!found) return { kind: 'notLive' };
   const nothing: CommentaryResult = { kind: 'lines', seq: found.seq, lines: [], replaceQueued: false };
-  const speakers: Speaker[] = [...(input.lead ? ['lead' as const] : []), ...(input.color ? ['color' as const] : [])];
-  if (found.events.length === 0 || speakers.length === 0) return nothing;
+  if (found.events.length === 0 || !(input.lead || input.color || input.reporter)) return nothing;
 
   // the listener's announcers, and how the driver they follow says their own name
-  const [settings, namePronunciation, { spanishAccent }, intelSettings] = await Promise.all([
+  const [settings, namePronunciation, { spanishAccent }, intelSettings, reporterSettings] = await Promise.all([
     getRaceAnnouncerSettings(user.id),
     getNamePronunciation(driverId),
     getCoachVoice(user.id),
     getIntelSettings(),
+    getReporterSettings(),
   ]);
-  const voices: Voices = { lead: settings.leadVoice, color: settings.colorVoice, spanishAccent, language: user.preferredLanguage, format };
+  // The reporter only when the listener has it on and the Admin's rollout gives it to them; off, the broadcast is the
+  // two-person one exactly as before
+  const reporterOn = !!input.reporter && reporterFor(reporterSettings.rollout, isAdmin(user.role));
+  const speakers: Speaker[] = [...(input.lead ? ['lead' as const] : []), ...(input.color ? ['color' as const] : []), ...(reporterOn ? ['reporter' as const] : [])];
+  if (speakers.length === 0) return nothing;
+  const voices: Voices = { lead: settings.leadVoice, color: settings.colorVoice, reporter: settings.reporterVoice, spanishAccent, language: user.preferredLanguage, format };
   // The feature flag: the Broadcast Intelligence Engine for this listener, or the Race Broadcast as it was
   const intelOn = intelFor(intelSettings.rollout, isAdmin(user.role));
   const channel = channelFor(
     channelKey(driverId, found.sessionKey, user, speakers, settings, intelOn),
     found.sessionKey,
     Date.now(),
-    intelOn ? () => newIntelChannel(found.sessionKey, intelSettings, found.context.simulator) : null
+    intelOn ? () => newIntelChannel(found.sessionKey, intelSettings, found.context.simulator) : null,
+    reporterOn
   );
   const viewer = input.viewerKey ?? `user:${user.id}`;
   if (!channel.delivered.has(viewer)) {
@@ -271,7 +304,7 @@ export async function commentate(input: {
   while (channel.busy) await channel.busy.catch(() => undefined);
   let made: Segment | null = null;
   if (found.events.some((e) => e.seq > channel.processedSeq)) {
-    const work = produce({ input, found, settings, namePronunciation, speakers, voices, channel, intelSettings, spanishAccent });
+    const work = produce({ input, found, settings, namePronunciation, speakers, voices, channel, intelSettings, spanishAccent, reporterSettings: reporterOn ? reporterSettings : null });
     channel.busy = work;
     let outcome: Awaited<ReturnType<typeof produce>>;
     try {
@@ -308,7 +341,7 @@ export async function commentate(input: {
       const b = bytes[i];
       if (!b) break;
       const line = segment.lines[i];
-      const voice = line.speaker === 'lead' ? voices.lead : voices.color;
+      const voice = voices[line.speaker];
       lines.push({
         speaker: line.speaker,
         text: line.text,
@@ -344,8 +377,9 @@ async function produce(args: {
   channel: Channel;
   intelSettings: BroadcastIntelSettings;
   spanishAccent: SpanishAccent;
+  reporterSettings: ReporterSettings | null;
 }): Promise<{ kind: 'done'; segment: Segment | null } | { kind: 'refused'; response: Response } | { kind: 'held' }> {
-  const { input, found, settings, namePronunciation, speakers, voices, channel, intelSettings } = args;
+  const { input, found, settings, namePronunciation, speakers, voices, channel, intelSettings, reporterSettings } = args;
   const { user, driverId } = input;
   const done = (segment: Segment | null = null) => {
     channel.processedSeq = Math.max(channel.processedSeq, found.seq);
@@ -368,6 +402,21 @@ async function produce(args: {
     ctx.overrides = directorOverrides(intelSettings);
   }
   const events = found.events.filter((e) => e.seq > channel.processedSeq);
+  // The reporter's desk reads the same events and the field, and offers the reports it may make now
+  const desk = reporterSettings ? channel.desk : null;
+  const lastMajorAt = [...channel.director.history].reverse().find((h) => h.priority <= 1)?.at ?? 0;
+  const frequencyScale = reporterSettings ? FREQUENCY_SCALE[reporterSettings.frequency] : 1;
+  if (desk && reporterSettings) {
+    try {
+      observeDesk(desk, reporterSettings, events.map((e) => e.event as DeskEvent), found, ctx.phase, user.units, now);
+      const { ready, held } = reportCandidates(desk, { now, settings: reporterSettings, lastMajorAt, frequencyScale });
+      for (const r of ready) events.push({ seq: found.seq, at: r.at, event: r.report });
+      void held;
+    } catch (error) {
+      // the reporter never stops the broadcast
+      console.error('Trackside Reporter desk error:', error);
+    }
+  }
   const { decision, diagnostics } = direct({ events, now, settings: settings.broadcast, speakers, ctx, state: channel.director });
   recordDecision(
     user.id,
@@ -378,9 +427,51 @@ async function produce(args: {
       : null,
     decision?.userRelated ?? false
   );
+  if (desk) logSuppressedReports(desk, events, diagnostics, found.sessionKey);
   if (!decision) return done();
   // held: these events are asked about again once the clip is over
   if (input.held && decision.selected.priority > 0) return { kind: 'held' };
+
+  // The reporter: its own report, or joining a moment on its beat (a stop, the weather, a caution) when its gate allows
+  const report = decision.selected.event.type === 'report' ? decision.selected.event : null;
+  let reporterCategory: ReportCategory | null = report?.category ?? null;
+  if (!report && desk && reporterSettings && decision.selected.priority > 0) {
+    const category = joinCategory(decision.selected.event as { type: string } & Record<string, unknown>, ctx.isRace);
+    const joined = category ? joinFormat(decision.format, speakers) : null;
+    if (
+      category &&
+      joined &&
+      reporterGate(desk, { now, settings: reporterSettings, category, priority: reporterSettings.categories[category].priority, stage: null, lastMajorAt, frequencyScale }).ok
+    ) {
+      decision.format = joined;
+      reporterCategory = category;
+    }
+  }
+  const withReporter = reporterCategory !== null && reporterSettings !== null && desk !== null;
+  if (withReporter) decision.maxSeconds.reporter = report ? reporterSettings.maxReportSeconds : Math.min(reporterSettings.maxReportSeconds, 10);
+  const reporterLog = (patch: Partial<ReporterLogEntry> & Pick<ReporterLogEntry, 'outcome'>) => {
+    if (!withReporter) return;
+    recordReporter({
+      at: Date.now(),
+      session: found.sessionKey,
+      category: reporterCategory!,
+      trigger: report?.trigger ?? decision.selected.event.type,
+      drivers: report?.drivers ?? [],
+      facts: report?.facts ?? {},
+      confidence: report?.confidence ?? decision.selected.confidence,
+      priority: decision.selected.priority,
+      storyStage: report?.story?.stage ?? null,
+      commentary: [],
+      reason: null,
+      mode: report ? 'report' : 'joined',
+      model: null,
+      latencyMs: null,
+      audioLatencyMs: null,
+      costUsd: null,
+      phrases: [],
+      ...patch,
+    });
+  };
 
   // The engine holds back a commentary that would only repeat the broadcast
   const drivers = intel ? decisionDrivers(decision, tracker, listenerName) : [];
@@ -420,7 +511,7 @@ async function produce(args: {
       }
     );
   };
-  if (intel) {
+  if (intel && !report) {
     const gate = gateDecision(intel, decision, drivers, intelSettings, now);
     if (!gate.ok) {
       recordNote(user.id, driverId, `Broadcast Intelligence: ${gate.reason}`, diagnostics);
@@ -432,7 +523,7 @@ async function produce(args: {
 
   const names = announcedNames(found.context, tracker, settings.broadcast, getDictionary(user.preferredLanguage).broadcastPhrases.carNumber);
   const pronunciations = namePronunciations([names.driver, found.context.driver], namePronunciation);
-  let plan = planCommentary(decision, channel.director, settings.broadcast.mode, now);
+  let plan = withReporter ? 'ai' : planCommentary(decision, channel.director, settings.broadcast.mode, now);
   let phrased: PhrasedLine[] | null = null;
   const phrase = () =>
     phraseLines(
@@ -478,6 +569,9 @@ async function produce(args: {
   let tires: string | null = null;
   let intelMeta: (IntelLineMeta | null)[] = [];
   let intelResult: Awaited<ReturnType<typeof writeIntelLines>> | null = null;
+  let reporterModel: string | null = null;
+  let reporterPhrases: string[] = [];
+  let reporterCost: number | null = null;
   try {
     let written: AnnouncerLine[];
     let llmMs = 0;
@@ -498,7 +592,26 @@ async function produce(args: {
       // The driver's tires only now and then (tireMentionAllowed), or the announcers mention them in every line
       const tireKind = found.context.tire && found.context.tire.kind !== 'unknown' ? found.context.tire.kind : (found.context.tire?.name ?? null);
       tires = tireMentionAllowed(channel.director, decision, tireKind, isWetSession(found.context.weather, found.context.tire), now) ? tireKind : null;
-      const built = buildRequest(decision, found.context, tracker, settings.broadcast, channel, namePronunciation, user.units, tires);
+      const { name: nameOf } = announcedNames(found.context, tracker, settings.broadcast, 'car number {n}');
+      const reporterExtra =
+        withReporter && desk
+          ? {
+              event: report
+                ? {
+                    report: {
+                      trigger: report.trigger,
+                      category: report.category,
+                      confidence: report.confidence,
+                      drivers: report.drivers.map(nameOf),
+                      facts: report.facts,
+                      story: report.story ? { stage: report.story.stage, reportsSoFar: report.story.reports, previously: report.story.previously } : null,
+                    },
+                  }
+                : { reporterAngle: reporterCategory },
+              top: { followedStories: followedStories(desk, nameOf, reporterSettings.contextStories) },
+            }
+          : undefined;
+      const built = buildRequest(decision, found.context, tracker, settings.broadcast, channel, namePronunciation, user.units, tires, reporterExtra);
       if (ctx.phase !== 'preRace' && ctx.phase !== 'finished') {
         const { name } = announcedNames(found.context, tracker, settings.broadcast, 'car number {n}');
         built.request.slowCarsOffPitRoad = (await found.slowCars()).map((car) => ({ ...car, driver: name(car.driver) }));
@@ -508,7 +621,7 @@ async function produce(args: {
       // the critical and major moments get the main model, the rest the cheaper one
       const feature = decision.selected.priority <= 1 ? 'raceAnnouncer' : 'raceAnnouncerRoutine';
       try {
-        if (intel) {
+        if (intel && !withReporter) {
           const [vocabulary, discipline] = await Promise.all([loadVocabulary(), disciplineOf(found.context.car)]);
           // the engine may write the lines twice (one regeneration), within the same wait
           const deadline = AI_TIMEOUT_MS + 6_000;
@@ -555,7 +668,26 @@ async function produce(args: {
             }
           }
         } else {
-          result = await limit.track(() =>
+          // the reporter's phrases for this moment, from its library, not offered again for a while
+          let reporter: { settings: ReporterSettings; vocabulary: string[]; name: string } | undefined;
+          if (withReporter) {
+            const offered = pickPhrases(await loadReporterVocabulary(), {
+              category: reporterCategory!,
+              handover: decision.format === 'leadReporter',
+              reply: decision.format === 'reporterColor' || decision.format === 'leadReporterColor',
+              recent: recentOffers(),
+              now,
+              cooldownMs: reporterSettings.phraseCooldownMinutes * 60_000,
+              count: reporterSettings.vocabularyPerReport,
+              seed: `${found.sessionKey}|${decision.selected.key}|${now}`,
+            });
+            recordOffers(offered.map((o) => o.id), now);
+            reporterPhrases = offered.map((o) => o.phrase);
+            reporter = { settings: reporterSettings, vocabulary: reporterPhrases, name: reporterSettings.displayName };
+          }
+          // the reporter's own segments may run longer, and get one fallback model call within the same wait
+          const wait = withReporter ? AI_TIMEOUT_MS + 6_000 : AI_TIMEOUT_MS;
+          const written = await limit.track(() =>
             withTimeout(
               raceAnnouncerLines({
                 request: built.request,
@@ -564,25 +696,42 @@ async function produce(args: {
                 instructions: settings.instructions,
                 language: user.preferredLanguage,
                 feature,
+                reporter,
                 // the model call ends with the wait for it
-                signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+                signal: AbortSignal.timeout(wait),
               }),
-              AI_TIMEOUT_MS
+              wait
             )
           );
+          result = written;
+          if (withReporter) {
+            reporterModel = written.model ?? null;
+            reporterCost = estimatedCost(reporterModel, JSON.stringify(built.request).length + 9_000, written.lines.reduce((n, l) => n + l.text.length + l.spoken.length, 0) + 400);
+            // a report much like one the reporter gave lately is held back, with the lines that answer it
+            const earlier = channel.recent.filter((l) => l.speaker === 'reporter').map((l) => l.text);
+            const at = written.lines.findIndex((l) => l.speaker === 'reporter' && earlier.some((e) => similarity(l.text, e, tracker.driverNames()) >= reporterSettings.similarityThreshold));
+            if (at >= 0) {
+              for (const l of written.lines.slice(at)) result.dropped.push({ speaker: l.speaker, text: l.text, reason: 'reporterRepetition' });
+              result = { ...written, lines: written.lines.slice(0, at) };
+            }
+          }
         }
       } catch (error) {
         recordFailure('llm');
         if (intel) monitor({ reason: 'llmFailed' });
+        reporterLog({ outcome: 'suppressed', reason: 'llmFailed' });
         throw error;
       }
       llmMs = Date.now() - started;
-      commitAiCall(channel.director, Date.now());
+      // the reporter's segments count against its own budget (commitReporter), the rest against the announcers'
+      if (!withReporter) commitAiCall(channel.director, Date.now());
+      else if (desk) desk.aiCalls = [...desk.aiCalls, Date.now()];
       for (const d of result.dropped) {
         recordDroppedLine(d.reason.split(':')[0]);
         console.warn(`Race Broadcast dropped a ${d.speaker} line (${d.reason}): ${d.text}`);
       }
       if (result.lines.length === 0) {
+        reporterLog({ outcome: 'suppressed', reason: result.dropped[0]?.reason ?? 'noLines', model: reporterModel, latencyMs: llmMs, costUsd: reporterCost, phrases: reporterPhrases });
         recordNote(user.id, driverId, intel ? 'every line failed the factual or repetition check' : 'every line failed the factual check', diagnostics);
         if (intel && intelResult)
           monitor({
@@ -619,6 +768,7 @@ async function produce(args: {
       return done();
     }
     if (Date.now() > decision.expiresAt) {
+      reporterLog({ outcome: 'suppressed', reason: 'stale', model: reporterModel, latencyMs: llmMs, costUsd: reporterCost, phrases: reporterPhrases });
       recordStale();
       recordNote(user.id, driverId, 'expired before the audio was ready', diagnostics);
       return done();
@@ -630,6 +780,29 @@ async function produce(args: {
     commitDecision(channel.director, decision, Date.now(), audioMs + 400 * segment.lines.length, decision.format, ctx.userIdx);
     channel.recent = [...channel.recent, ...segment.lines.map((l) => ({ speaker: l.speaker, text: l.text }))].slice(-RECENT_LINES);
     channel.segments.push(segment);
+    if (desk) {
+      const committedAt = Date.now();
+      commitReporter(desk, {
+        now: committedAt,
+        lines: segment.lines.map((l, i) => ({ speaker: l.speaker, ms: durationOf(audio[i]!, l.text, voices.format), text: l.text })),
+        reporterCategory: segment.lines.some((l) => l.speaker === 'reporter') ? reporterCategory : null,
+        report,
+        // already counted when the call was made
+        aiCall: false,
+      });
+      if (!report && decision.selected.priority <= 1) noteMajorMoment(desk, committedAt);
+      if (withReporter)
+        reporterLog({
+          outcome: segment.lines.some((l) => l.speaker === 'reporter') ? 'broadcast' : 'suppressed',
+          reason: segment.lines.some((l) => l.speaker === 'reporter') ? null : 'reporterLineDropped',
+          commentary: segment.lines.map((l) => ({ speaker: l.speaker, text: l.text })),
+          model: reporterModel,
+          latencyMs: llmMs,
+          audioLatencyMs: speechMs,
+          costUsd: reporterCost,
+          phrases: reporterPhrases,
+        });
+    }
     if (intel) {
       const used = commitIntel({
         ch: intel,
@@ -816,7 +989,10 @@ export function buildRequest(
   namePronunciation: string,
   units: Units,
   // the driver's tire compound (a TIRE_WORDS key or iRacing's name) when the announcers may mention it now, else null
-  tires: string | null
+  tires: string | null,
+  // The Trackside & Pit Lane Reporter's report and stories (src/lib/reporter/), added to the event and the request, so
+  // its lines are checked against them too
+  extra?: { event?: Record<string, unknown>; top?: Record<string, unknown> }
 ): { request: Record<string, unknown>; facts: LineFacts; pronunciations: Pronunciation[] } {
   const roster = tracker.roster();
   // the driver as the field knows them (their iRacing name), and their RacingCoach.app name too; the AI is given
@@ -876,14 +1052,16 @@ export function buildRequest(
       confidence: decision.selected.confidence,
       what: describe(decision.selected),
       ...(statFocus ? { statisticToDiscuss: statFocus } : {}),
+      ...(extra?.event ?? {}),
     },
     alsoJustHappened: decision.related.map(describe),
     runningOrder: order.map((o) => ({ position: o.position, driver: name(o.driver), car: carsByDriver[o.driver] ? spokenCarName(carsByDriver[o.driver]) : null })),
     otherDriversStatistics: stats ? carStats.map((s) => statsFacts(s, name)) : [],
     storylines: decision.storylines.map((s) => ({ story: describeStoryline(s, name), since: `${Math.max(1, Math.round((Date.now() - s.startedAt) / 60_000))} minutes` })),
-    recentCommentary: listener.recent.map((l) => `${l.speaker === 'lead' ? 'Lead' : 'Color'}: ${l.text}`),
+    recentCommentary: listener.recent.map((l) => `${l.speaker === 'lead' ? 'Lead' : l.speaker === 'color' ? 'Color' : 'Reporter'}: ${l.text}`),
     avoidOpenings: [...new Set(listener.recent.map((l) => l.text.split(/\s+/).slice(0, 3).join(' ')))],
     strategyDiscussion: settings.strategy,
+    ...(extra?.top ?? {}),
   };
 
   const allowedNames = new Set<string>([driver, context.driver]);
@@ -914,3 +1092,79 @@ export function buildRequest(
     pronunciations: namePronunciations([driver, context.driver], namePronunciation),
   };
 }
+
+// What the desk reads about the race and the followed car on each decision (src/lib/reporter/desk.ts)
+function observeDesk(desk: Desk, settings: ReporterSettings, events: DeskEvent[], found: Found, phase: string, units: Units, now: number): void {
+  const tracker = found.broadcast;
+  const c = found.context;
+  const fuel = fuelStatus({ fuelLevel: c.fuel?.level, fuelLevelPct: c.fuel?.pct, fuelPerLap: c.fuel?.perLap, lastLapTime: c.lastLapTime, bestLapTime: c.bestLapTime });
+  const damage = damageStatus(c.damage ?? null);
+  const pace = c.lastLapTime && c.bestLapTime ? Math.min(c.lastLapTime, c.bestLapTime * 1.1) : (c.lastLapTime ?? c.bestLapTime);
+  // the laps the race still needs: laps left, else the time left at the driver's pace (the current lap counted whole)
+  const lapsToGo = c.lapsRemain != null && c.lapsTotal ? c.lapsRemain : c.timeRemain != null && pace ? Math.ceil(c.timeRemain / pace) + 1 : null;
+  const temperature = (celsius: number) => `${Math.round(temperatureFromCelsius(celsius, units))} degrees ${units === 'metric' ? 'Celsius' : 'Fahrenheit'}`;
+  const change = (celsius: number) => {
+    const v = units === 'metric' ? celsius : celsius * 1.8;
+    return `${v > 0 ? 'up' : 'down'} ${Math.round(Math.abs(v))} degrees`;
+  };
+  const speed = (ms: number) => `${Math.round(speedFromMetersPerSecond(ms, units))} ${units === 'metric' ? 'kilometers' : 'miles'} per hour`;
+  observeRace(desk, {
+    now,
+    tracker,
+    events,
+    phase,
+    weather: c.weather
+      ? { trackTemp: c.weather.trackTemp ?? null, airTemp: c.weather.airTemp ?? null, precipitation: c.weather.precipitation ?? null, windSpeed: c.weather.windSpeed ?? null, windDir: c.weather.windDir ?? null }
+      : null,
+    followed: {
+      idx: tracker.userIdx,
+      driver: tracker.roster().find((r) => r.idx === tracker.userIdx)?.driver ?? c.driver,
+      fuel: fuel ? { lapsLeft: fuel.lapsLeft, liters: fuel.liters, perLap: c.fuel?.perLap ?? null } : null,
+      lapsToGo,
+      damage: damage ? { severity: damage.severity, repairSeconds: damage.repairSeconds, zones: damage.zones?.map((z) => z.zone) ?? damage.areas ?? [] } : null,
+    },
+    settings,
+    format: { temperature, temperatureChange: change, speed },
+  });
+}
+
+// Reports the Director passed over, logged once each with why (the desk keeps them until they go stale)
+const loggedReports = new WeakSet<object>();
+function logSuppressedReports(desk: Desk, events: NumberedRaceEvent[], diagnostics: { seq: number; type: string; verdict: string; reason: string }[], session: string): void {
+  const reports = events.filter((e) => e.event.type === 'report').map((e) => e.event as ReportEvent);
+  const reasons = diagnostics.filter((d) => d.type === 'report' && d.verdict === 'suppressed').map((d) => d.reason);
+  reports.forEach((r, i) => {
+    const reason = reasons[i];
+    if (!reason || reason === 'outranked' || loggedReports.has(r)) return;
+    loggedReports.add(r);
+    recordReporter({
+      at: Date.now(),
+      session,
+      category: r.category,
+      trigger: r.trigger,
+      drivers: r.drivers,
+      facts: r.facts,
+      confidence: r.confidence,
+      priority: r.priority,
+      storyStage: r.story?.stage ?? null,
+      commentary: [],
+      outcome: 'suppressed',
+      reason,
+      mode: 'report',
+      model: null,
+      latencyMs: null,
+      audioLatencyMs: null,
+      costUsd: null,
+      phrases: [],
+    });
+  });
+  void desk;
+}
+
+// A rough cost of a call from its characters (about four a token), at the model's list price
+function estimatedCost(model: string | null, inputChars: number, outputChars: number): number | null {
+  const price = model ? AI_MODEL_PRICES[model as AiModel] : undefined;
+  if (!price) return null;
+  return Math.round(((inputChars / 4) * price.input + (outputChars / 4) * price.output) / 10) / 100_000;
+}
+

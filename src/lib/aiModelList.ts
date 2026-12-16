@@ -19,6 +19,8 @@ export const AI_FEATURES = {
   raceAnnouncer: 'gpt-4o-mini',
   // The Race Announcers' less important moments (P2-P4, src/lib/broadcastDirector.ts): short lines
   raceAnnouncerRoutine: 'gpt-4o-mini',
+  // The Trackside & Pit Lane Reporter's segments (src/lib/reporter/); its own settings may pick another model
+  raceReporter: 'gpt-4o-mini',
   raceEngineer: 'gpt-4o-mini',
   setupEngineer: 'gpt-4o-mini',
   // Driver Radio's Race Strategist (src/lib/raceStrategist.ts): pit strategy and fuel, the Setup Engineer's default

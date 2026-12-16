@@ -22,6 +22,7 @@
     "test:cookie-consent": "node --test scripts/cookie-consent.test.mjs && node --experimental-transform-types --no-warnings --test scripts/cookie-consent-db.test.mjs",
     "test:tv": "node --test scripts/tv-broadcast.test.mjs",
     "test:broadcast": "node --test scripts/race-broadcast.test.mjs",
+    "test:reporter": "node --experimental-transform-types --no-warnings --test scripts/reporter.test.mjs && node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/reporter-db.test.mjs",
     "test:broadcast-intelligence": "node --experimental-transform-types --no-warnings --test scripts/broadcast-intelligence.test.mjs && node --experimental-transform-types --no-warnings --test scripts/broadcast-intelligence-db.test.mjs",
     "test:engine-bed": "node --test scripts/engine-bed.test.mjs",
     "test:live-video": "node --experimental-transform-types --no-warnings --test scripts/live-video.test.mjs",

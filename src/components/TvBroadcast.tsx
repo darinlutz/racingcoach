@@ -42,6 +42,7 @@ const KEYS = {
   commentary: 'tv.commentary',
   lead: 'tv.leadAnnouncer',
   color: 'tv.colorAnnouncer',
+  reporter: 'tv.reporter',
   volume: 'tv.volume',
   muted: 'tv.muted',
 } as const;
@@ -59,7 +60,7 @@ const FLAG_COLORS: Partial<Record<FlagKind, { bg: string; fg: string }>> = {
   checkered: { bg: '#ffffff', fg: '#000' },
 };
 
-const ANNOUNCER_COLORS = { lead: '#e10600', color: '#2f7bff' } as const;
+const ANNOUNCER_COLORS = { lead: '#e10600', color: '#2f7bff', reporter: '#f5a623' } as const;
 
 function clock(seconds: number | null): string {
   if (seconds == null) return '—';
@@ -112,6 +113,7 @@ export default function TvBroadcast({
   userName,
   announcers,
   announcersMembersOnly,
+  reporter: reporterName = null,
   engine,
   edges,
   onEdges,
@@ -119,6 +121,7 @@ export default function TvBroadcast({
   userName: string;
   announcers: boolean;
   announcersMembersOnly: boolean;
+  reporter?: string | null;
   engine: EngineBedConfig;
   edges: number;
   onEdges: (edges: number) => void;
@@ -143,6 +146,7 @@ export default function TvBroadcast({
   const [commentaryOn, setCommentaryOn] = useState(true);
   const [lead, setLead] = useState(true);
   const [color, setColor] = useState(true);
+  const [reporter, setReporter] = useState(true);
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [muted, setMuted] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -159,6 +163,7 @@ export default function TvBroadcast({
     setCommentaryOn(readStored(KEYS.commentary) !== '0');
     setLead(readStored(KEYS.lead) !== '0');
     setColor(readStored(KEYS.color) !== '0');
+    setReporter(readStored(KEYS.reporter) !== '0');
     const savedVolume = Number(readStored(KEYS.volume) ?? NaN);
     if (Number.isFinite(savedVolume)) setVolume(Math.min(Math.max(Math.round(savedVolume), 0), 100));
     setMuted(readStored(KEYS.muted) === '1');
@@ -179,7 +184,7 @@ export default function TvBroadcast({
 
   const { speaking, problem, paused, getCue } = useTvCommentary(
     focus,
-    { started, enabled: announcers && commentaryOn, lead, color, volume, muted },
+    { started, enabled: announcers && commentaryOn, lead, color, reporter: !!reporterName && reporter, volume, muted },
     audioRef,
     director,
     state?.clockOffset ?? 0
@@ -383,7 +388,7 @@ export default function TvBroadcast({
                   <>
                     <p className="flex items-center gap-2 text-[18px] font-bold uppercase tracking-wide" style={{ color: ANNOUNCER_COLORS[speaking.speaker] }}>
                       <Mic size={22} aria-hidden />
-                      {speaking.speaker === 'lead' ? t.tv.leadAnnouncer : t.tv.colorAnnouncer}
+                      {speaking.speaker === 'lead' ? t.tv.leadAnnouncer : speaking.speaker === 'color' ? t.tv.colorAnnouncer : t.tv.reporterAnnouncer}
                       {muted && <span className="text-[#8b95a3]">· {t.tv.muted}</span>}
                     </p>
                     <p className="mt-1 line-clamp-3 text-[22px] leading-snug">{speaking.text}</p>
@@ -517,6 +522,12 @@ export default function TvBroadcast({
                 <span className="h-4 w-4 rounded-full" style={{ backgroundColor: color ? ANNOUNCER_COLORS.color : '#3a4350' }} aria-hidden />
                 {t.tv.color}
               </button>
+              {reporterName && (
+                <button type="button" data-tv-focus onClick={() => toggle(KEYS.reporter, !reporter, setReporter)} className={buttonClass} aria-pressed={reporter}>
+                  <span className="h-4 w-4 rounded-full" style={{ backgroundColor: reporter ? ANNOUNCER_COLORS.reporter : '#3a4350' }} aria-hidden />
+                  {t.tv.reporter}
+                </button>
+              )}
             </>
           )}
           <button type="button" data-tv-focus onClick={() => changeVolume(-VOLUME_STEP)} className={buttonClass} aria-label={t.tv.volumeDown}>

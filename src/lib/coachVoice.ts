@@ -459,6 +459,9 @@ const DELIVERY: Record<ElevenLabsRole, string> = {
   raceStrategist:
     'You are the race strategist on the team radio talking to a driver: measured, decisive and clear with numbers ' +
     'and the plan.',
+  pitReporter:
+    'You are the pit lane and trackside reporter of a televised motor race, an experienced journalist reporting from ' +
+    'the pit wall: clear, informed and conversational, calm but alive to a developing story.',
 };
 
 async function chirpSpeech(text: string, voice: ChirpVoice, locale: string, format: SpeechFormat): Promise<Buffer> {

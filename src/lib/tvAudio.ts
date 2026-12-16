@@ -8,7 +8,7 @@
 import type { CameraCue } from './broadcastCues.ts';
 
 export type QueuedLine = {
-  speaker: 'lead' | 'color';
+  speaker: 'lead' | 'color' | 'reporter';
   text: string;
   audio: string;
   queuedAt: number;

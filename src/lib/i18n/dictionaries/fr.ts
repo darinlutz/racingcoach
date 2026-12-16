@@ -1,5 +1,6 @@
 import type { Dictionary } from './en';
 import { broadcastIntelFr } from './broadcastIntelTextFr.ts';
+import { reporterAdminFr } from './reporterAdminTextFr.ts';
 import { setupsFr } from './setupsTextFr.ts';
 import { lightingFr } from './lightingTextFr.ts';
 import { ptzCameraFr } from './ptzCameraTextFr.ts';
@@ -574,7 +575,7 @@ export const fr: Dictionary = {
     voiceStyles: {
       informative: 'Informatif', firm: 'Ferme', clear: 'Clair', smooth: 'Posé', knowledgeable: 'Expert',
       upbeat: 'Enjoué', excitable: 'Passionné',
-      raceCoach: 'RaceCoach', leadAnnouncer: 'Commentateur principal', colorAnnouncer: 'Consultant', setupEngineer: 'Ingénieur réglages', raceStrategist: 'Stratège de course',
+      raceCoach: 'RaceCoach', leadAnnouncer: 'Commentateur principal', colorAnnouncer: 'Consultant', setupEngineer: 'Ingénieur réglages', raceStrategist: 'Stratège de course', pitReporter: 'Reporter bord de piste et pit lane',
     },
     // An ElevenLabs voice's name in the voice pickers (elevenLabsVoiceLabel in src/lib/elevenLabsVoiceRules.ts)
     elevenLabsVoiceName: 'Eleven Labs {role} en {language}',
@@ -594,6 +595,7 @@ export const fr: Dictionary = {
       colorAnnouncer: 'Consultant',
       setupEngineer: 'Ingénieur réglages',
       raceStrategist: 'Stratège de course',
+      pitReporter: 'Reporter bord de piste et pit lane',
       ownerRadio: 'Radio du propriétaire',
     },
     accentTitle: 'Accent espagnol',
@@ -621,6 +623,7 @@ export const fr: Dictionary = {
     intro: 'Les voix qui commentent les courses que tu regardes sur la page Live Racing, dans ta langue préférée : le commentateur principal décrit l’action et le consultant apporte son analyse. Active-les avec les cases Commentateur principal et Consultant sur la page Live Racing.',
     lead: 'Commentateur principal',
     color: 'Consultant',
+    reporter: 'Reporter bord de piste et pit lane',
     membersOnly: 'Les commentateurs de course sont réservés aux membres Silver et Gold. Passe à Silver ou Gold pour les entendre.',
     voiceSaved: 'Voix du commentateur enregistrée.',
     instructionsTitle: 'Instructions pour les commentateurs de course',
@@ -629,6 +632,7 @@ export const fr: Dictionary = {
     instructionsSaved: 'Instructions pour les commentateurs de course enregistrées.',
     sampleLead: 'Et les voilà côte à côte dans la zone de freinage... il réussit son coup ! Il monte en troisième position !',
     sampleColor: 'Ça, c’est de la patience. Il a préparé ce dépassement pendant deux tours, et ses pneus sont encore en très bon état.',
+    sampleReporter: "Ici dans la pit lane, on vient de monter des pneus neufs. L'arrêt a été rapide, et cela pourrait payer dans les prochains tours.",
     broadcast: {
       title: 'Diffusion de la course',
       intro: 'Comment tes commentateurs couvrent une course : ils suivent tout le plateau, en gardant un œil plus attentif sur le pilote que tu regardes, et commentent les grands moments où qu’ils se produisent.',
@@ -650,6 +654,7 @@ export const fr: Dictionary = {
       masterVolume: 'Volume des commentaires',
       leadVolume: 'Volume du commentateur principal',
       colorVolume: 'Volume du consultant',
+      reporterVolume: 'Volume du reporter bord de piste',
       announceNames: 'Annoncer les noms des pilotes',
       statistics: 'Analyse statistique',
       strategy: 'Discussion de la stratégie de course',
@@ -2362,6 +2367,7 @@ export const fr: Dictionary = {
         colorAnnouncer: 'Consultant',
         setupEngineer: 'Ingénieur réglages',
         raceStrategist: 'Stratège de course',
+        pitReporter: 'Reporter bord de piste et pit lane',
         ownerRadio: 'Radio du propriétaire',
       },
       languages: {
@@ -2948,6 +2954,7 @@ export const fr: Dictionary = {
       racecarAnalysis: 'Analyse de voitures de course',
       raceAnnouncer: 'Live Racing : commentateurs de course',
       raceAnnouncerRoutine: 'Live Racing : commentateurs de course (moments de routine)',
+      raceReporter: 'Live Racing : reporter bord de piste et pit lane',
       driverRadio: 'Live Racing : Radio pilote (reconnaissance vocale)',
       raceEngineer: 'Live Racing : ingénieur de course (réponses radio)',
       setupEngineer: 'Live Racing : ingénieur setup (conseils de setup à la radio)',
@@ -3944,11 +3951,13 @@ export const fr: Dictionary = {
     },
     leadAnnouncer: 'Commentateur principal',
     colorAnnouncer: 'Consultant',
+    reporterAnnouncer: 'Reporter bord de piste et pit lane',
     commentary: 'Commentaires',
     on: 'Activés',
     off: 'Désactivés',
     lead: 'Principal',
     color: 'Consultant',
+    reporter: 'Reporter',
     volume: 'Volume {n} %',
     volumeDown: 'Baisser le volume',
     volumeUp: 'Monter le volume',
@@ -4520,6 +4529,8 @@ export const fr: Dictionary = {
   expertReferences: expertReferencesFr,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelFr,
+  // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
+  reporterAdmin: reporterAdminFr,
   aiLab: aiLabFr,
   // The Account page's AI Memory card, in its own file (aiMemoryTextFr.ts)
   aiMemory: aiMemoryFr,

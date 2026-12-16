@@ -31,6 +31,8 @@ internal sealed class CollectorSettings
     public bool CircleMap { get; set; }
     /// <summary>The Target Telemetry window's Show Throttle: the driver's own throttle trace over the Target Lap's.</summary>
     public bool ShowThrottle { get; set; }
+    /// <summary>The Target Telemetry window's Incident Flash: the whole window flashes light red twice at each new incident (off by default).</summary>
+    public bool IncidentFlash { get; set; }
     /// <summary>Driver Radio's microphone, by its Windows name, or null for Windows' default (<see cref="MicRecorder.DeviceName"/>).</summary>
     public string? Microphone { get; set; }
     /// <summary>The driver's wheel rotation, lock to lock in degrees (the window's Wheel rotation, or --steering-range),

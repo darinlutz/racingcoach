@@ -9,6 +9,7 @@ import { readEngineBedConfig } from '@/lib/engineAudioAssets';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { canUseVoiceAi } from '@/lib/roles';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
+import { reporterNameFor } from '@/lib/reporter/store';
 import { getTvSession } from '@/lib/tvAuth';
 import { getUnits } from '@/lib/unitsServer';
 
@@ -21,11 +22,12 @@ export const metadata: Metadata = { title: 'RacingCoach.app TV' };
 // Units once paired, the browser's before.
 export default async function TvPage() {
   const session = await getTvSession();
-  const [language, units, enableAiFeatures, engine] = await Promise.all([
+  const [language, units, enableAiFeatures, engine, reporterName] = await Promise.all([
     session ? session.user.preferredLanguage : getLanguage(null),
     getUnits(session?.user ?? null),
     getEnableAiFeatures(),
     session ? readEngineBedConfig(session.user.id) : null,
+    session ? reporterNameFor(session.user) : null,
   ]);
   // Where to type the code: the site's own address, without https://
   const siteUrl = process.env.SITE_URL?.trim().replace(/\/+$/, '') || `https://${(await headers()).get('host') ?? 'racingcoach.app'}`;
@@ -38,6 +40,7 @@ export default async function TvPage() {
           paired={session && engine ? { userName: session.user.userName, engine } : null}
           announcers={enableAiFeatures && !!session && canUseVoiceAi(session.user)}
           announcersMembersOnly={enableAiFeatures && !!session && !canUseVoiceAi(session.user)}
+          reporter={reporterName}
           linkAddress={linkAddress}
         />
       </UnitsProvider>

@@ -1,12 +1,13 @@
 // The ElevenLabs voices' rules (the Admin page's Eleven Labs Voice Management; src/lib/elevenLabsVoices.ts keeps them
 // in racingcoach."ElevenLabsVoices"). Pure, no I/O, so the Admin page and the voice pickers can use it too.
 //
-// Each voice fills one slot: a role (the In-Car AI Coach's Race Coach, the Race Announcers' Lead and Color, Driver
+// Each voice fills one slot: a role (the In-Car AI Coach's Race Coach, the Race Announcers' Lead and Color and the
+// Trackside & Pit Lane Reporter, Driver
 // Radio's Setup Engineer and Race Strategist, or the site owner's own Driver Radio voice) in one language (Spanish twice,
 // by its accent; the owner's radio voice is the same in every language). One enabled voice per slot; a disabled one is
 // kept for later and never spoken.
 
-export const ELEVENLABS_VOICE_ROLES = ['raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'ownerRadio'] as const;
+export const ELEVENLABS_VOICE_ROLES = ['raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'pitReporter', 'ownerRadio'] as const;
 export type ElevenLabsVoiceRole = (typeof ELEVENLABS_VOICE_ROLES)[number];
 
 // A slot's language: the site's languages, Spanish by its accent, or every language (the owner's radio voice only)
@@ -91,6 +92,7 @@ const ADMIN_ROLE_NAMES: Record<ElevenLabsVoiceRole, string> = {
   colorAnnouncer: 'Color Announcer',
   setupEngineer: 'Setup Engineer',
   raceStrategist: 'Race Strategist',
+  pitReporter: 'Trackside & Pit Lane Reporter',
   ownerRadio: 'Owner Driver Radio',
 };
 

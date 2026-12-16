@@ -13,6 +13,8 @@ const bodySchema = z.object({
   after: z.number().int().min(0),
   lead: z.boolean(),
   color: z.boolean(),
+  // The Trackside & Pit Lane Reporter (src/lib/reporter/), heard only when the Admin's rollout gives it to the listener
+  reporter: z.boolean().optional(),
 });
 
 // Live Racing's Race Announcers (src/lib/raceAnnouncer.ts): the race events of a driver the signed-in user may watch

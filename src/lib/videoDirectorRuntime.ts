@@ -268,7 +268,7 @@ export function clipFacts(video: DirectorVideo, secondsLong: number) {
   };
 }
 
-type Slot = { when: LineTiming; speaker: Announcer; maxSeconds: number; job: string; intensity: number };
+type Slot = { when: LineTiming; speaker: 'lead' | 'color'; maxSeconds: number; job: string; intensity: number };
 
 // The lines of this clip's sequence: the Lead's introduction, the Color Announcer's during it when it's long enough and
 // the Admin page allows it, and the Lead's handing back to the live race
@@ -621,7 +621,7 @@ async function loadVoices(viewer: Viewer, user: DirectorViewer): Promise<void> {
   try {
     const [announcers, coach] = await Promise.all([getRaceAnnouncerSettings(user.id), getCoachVoice(user.id)]);
     viewer.voices = { language: user.preferredLanguage, accent: coach.spanishAccent, lead: announcers.leadVoice, color: announcers.colorVoice };
-    viewer.volumes = { lead: lineVolume(announcers.broadcast, 'lead'), color: lineVolume(announcers.broadcast, 'color') };
+    viewer.volumes = { lead: lineVolume(announcers.broadcast, 'lead'), color: lineVolume(announcers.broadcast, 'color'), reporter: lineVolume(announcers.broadcast, 'reporter') };
     viewer.announcersOff = announcers.broadcast.mode === 'off';
   } catch (error) {
     console.error('Broadcast Director voices error:', error);

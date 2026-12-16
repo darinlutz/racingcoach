@@ -33,6 +33,7 @@ export default function TvApp({
   paired,
   announcers,
   announcersMembersOnly,
+  reporter = null,
   linkAddress,
 }: {
   paired: { userName: string; engine: EngineBedConfig } | null;
@@ -40,6 +41,8 @@ export default function TvApp({
   // so the Race Announcers can speak; announcersMembersOnly when only the membership stops them
   announcers: boolean;
   announcersMembersOnly: boolean;
+  // The Trackside & Pit Lane Reporter's name when the Admin's rollout gives it to the account, else null
+  reporter?: string | null;
   linkAddress: string;
 }) {
   const scale = useStageScale();
@@ -88,7 +91,7 @@ export default function TvApp({
         }}
       >
         {paired ? (
-          <TvBroadcast userName={paired.userName} announcers={announcers} announcersMembersOnly={announcersMembersOnly} engine={paired.engine} edges={edges} onEdges={changeEdges} />
+          <TvBroadcast userName={paired.userName} announcers={announcers} announcersMembersOnly={announcersMembersOnly} reporter={reporter} engine={paired.engine} edges={edges} onEdges={changeEdges} />
         ) : (
           <TvPairing linkAddress={linkAddress} />
         )}

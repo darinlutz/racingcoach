@@ -1,5 +1,6 @@
 import type { Dictionary } from './en';
 import { broadcastIntelDe } from './broadcastIntelTextDe.ts';
+import { reporterAdminDe } from './reporterAdminTextDe.ts';
 import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
 import { ptzCameraDe } from './ptzCameraTextDe.ts';
@@ -588,7 +589,7 @@ export const de: Dictionary = {
     voiceStyles: {
       informative: 'Informativ', firm: 'Bestimmt', clear: 'Klar', smooth: 'Sanft', knowledgeable: 'Kompetent',
       upbeat: 'Beschwingt', excitable: 'Temperamentvoll',
-      raceCoach: 'RaceCoach', leadAnnouncer: 'Hauptkommentator', colorAnnouncer: 'Co-Kommentator', setupEngineer: 'Setup-Ingenieur', raceStrategist: 'Rennstratege',
+      raceCoach: 'RaceCoach', leadAnnouncer: 'Hauptkommentator', colorAnnouncer: 'Co-Kommentator', setupEngineer: 'Setup-Ingenieur', raceStrategist: 'Rennstratege', pitReporter: 'Strecken- und Boxengassenreporter',
     },
     // An ElevenLabs voice's name in the voice pickers (elevenLabsVoiceLabel in src/lib/elevenLabsVoiceRules.ts)
     elevenLabsVoiceName: 'Eleven Labs {role} ({language})',
@@ -608,6 +609,7 @@ export const de: Dictionary = {
       colorAnnouncer: 'Co-Kommentator',
       setupEngineer: 'Setup-Ingenieur',
       raceStrategist: 'Rennstratege',
+      pitReporter: 'Strecken- und Boxengassenreporter',
       ownerRadio: 'Funk des Inhabers',
     },
     // The accent the coach speaks Spanish with (only shown when the Preferred Language is Spanish)
@@ -640,6 +642,7 @@ export const de: Dictionary = {
     intro: 'Die Stimmen, die die Rennen auf der Live-Racing-Seite in deiner bevorzugten Sprache kommentieren: Der Hauptkommentator ruft das Geschehen aus und der Co-Kommentator liefert die Einordnung. Aktiviere sie mit den Kästchen Hauptkommentator und Co-Kommentator auf der Live-Racing-Seite.',
     lead: 'Hauptkommentator',
     color: 'Co-Kommentator',
+    reporter: 'Strecken- und Boxengassenreporter',
     membersOnly: 'Die Rennkommentatoren sind für Silber- und Gold-Mitglieder. Wechsle zu Silber oder Gold, um sie zu hören.',
     voiceSaved: 'Kommentatorstimme gespeichert.',
     instructionsTitle: 'Anweisungen für die Rennkommentatoren',
@@ -649,6 +652,7 @@ export const de: Dictionary = {
     // What each announcer's Listen button says
     sampleLead: 'Und da gehen sie Seite an Seite in die Bremszone... er bringt es durch! Hoch auf Platz drei!',
     sampleColor: 'Das war Geduld. Dieses Manöver hat er zwei Runden lang vorbereitet, und die Reifen sind immer noch in Top-Zustand.',
+    sampleReporter: 'Hier in der Boxengasse gab es gerade frische Reifen. Der Stopp war schnell, und das könnte sich in den nächsten Runden auszahlen.',
     // The Race Broadcast preferences (src/components/BroadcastSettings.tsx)
     broadcast: {
       title: 'Rennübertragung',
@@ -671,6 +675,7 @@ export const de: Dictionary = {
       masterVolume: 'Lautstärke des Kommentars',
       leadVolume: 'Lautstärke des Hauptkommentators',
       colorVolume: 'Lautstärke des Co-Kommentators',
+      reporterVolume: 'Lautstärke des Streckenreporters',
       announceNames: 'Fahrernamen nennen',
       statistics: 'Statistische Analyse',
       strategy: 'Diskussion der Rennstrategie',
@@ -2419,6 +2424,7 @@ export const de: Dictionary = {
         colorAnnouncer: 'Co-Kommentator',
         setupEngineer: 'Setup-Ingenieur',
         raceStrategist: 'Rennstratege',
+        pitReporter: 'Strecken- und Boxengassenreporter',
         ownerRadio: 'Funk des Inhabers',
       },
       languages: {
@@ -3007,6 +3013,7 @@ export const de: Dictionary = {
       racecarAnalysis: 'Rennwagenanalyse',
       raceAnnouncer: 'Live Racing: Rennkommentatoren',
       raceAnnouncerRoutine: 'Live Racing: Rennkommentatoren (Routinemomente)',
+      raceReporter: 'Live Racing: Strecken- und Boxengassenreporter',
       driverRadio: 'Live Racing: Fahrerfunk (Sprache zu Text)',
       raceEngineer: 'Live Racing: Renningenieur (Funkantworten)',
       setupEngineer: 'Live Racing: Setup-Ingenieur (Setup-Tipps per Funk)',
@@ -4024,11 +4031,13 @@ export const de: Dictionary = {
     },
     leadAnnouncer: 'Hauptkommentator',
     colorAnnouncer: 'Co-Kommentator',
+    reporterAnnouncer: 'Strecken- und Boxengassenreporter',
     commentary: 'Kommentar',
     on: 'An',
     off: 'Aus',
     lead: 'Haupt',
     color: 'Co',
+    reporter: 'Reporter',
     volume: 'Lautstärke {n} %',
     volumeDown: 'Leiser',
     volumeUp: 'Lauter',
@@ -4610,6 +4619,8 @@ export const de: Dictionary = {
   expertReferences: expertReferencesDe,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelDe,
+  // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
+  reporterAdmin: reporterAdminDe,
   aiLab: aiLabDe,
   // The Account page's AI Memory card, in its own file (aiMemoryTextDe.ts)
   aiMemory: aiMemoryDe,

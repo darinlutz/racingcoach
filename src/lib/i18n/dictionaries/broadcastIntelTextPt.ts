@@ -15,6 +15,7 @@ export const broadcastIntelPt: BroadcastIntelText = {
     repetition: 'Controles de repetição',
     monitor: 'Monitor ao vivo',
     lab: 'Laboratório de testes',
+    reporter: 'Repórter de pista',
   },
   common: {
     save: 'Salvar',

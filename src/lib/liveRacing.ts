@@ -14,6 +14,7 @@ import { OUTLINE_POINTS, type TrackOutline } from './trackOutlines';
 import { ensureUserSchema, getUserById, type User } from './users';
 import { nextWeatherAlert, type WeatherAlertKind, type WeatherAlertState } from './engineering/weatherAlerts';
 import { weatherContextFromLive, type WeatherContext } from './engineering/weatherContext';
+import type { ReportEvent } from './reporter/desk';
 
 // Live Racing: where each driver running the telemetry collector is right now, for the Live Racing page
 // (src/app/live-racing/) and the collector's Live Racing tab. The collector posts the driver's live position and
@@ -309,7 +310,10 @@ export type RaceEvent =
   // readRaceEvents, null when the track has no Track Data
   | { type: 'nearbyIncident'; idx: number; driver: string; kind: 'offTrack' | 'slowed'; ahead: boolean; pct: number; place?: string | null }
   // From anywhere in the field (src/lib/broadcastTracker.ts)
-  | BroadcastEvent;
+  | BroadcastEvent
+  // The Trackside & Pit Lane Reporter's report (src/lib/reporter/desk.ts): never stored with the driver's events, only
+  // offered to the Commentary Director by the broadcast that made it
+  | ReportEvent;
 
 export type NumberedRaceEvent = { seq: number; at: number; event: RaceEvent };
 
@@ -1026,6 +1030,10 @@ export type RaceEventContext = {
   tire: FittedTire | null;
   // The simulator the collector read (none means iRacing), for what the broadcast's data can support
   simulator?: 'iracing' | 'acc' | 'ac';
+  // The followed car's fuel (liters, and per green lap) and damage as the collector sent them, for the Trackside &
+  // Pit Lane Reporter's estimates (src/lib/reporter/desk.ts); absent when not sent
+  fuel?: { level: number | null; perLap: number | null; pct: number | null };
+  damage?: z.infer<typeof liveUpdateSchema>['damage'] | null;
 };
 
 type SlowCar = { driver: string; place: string | null };
@@ -1106,6 +1114,8 @@ export async function readRaceEvents(
       weatherTrend: entryTrend(entry),
       tire: fittedTire(u.tires),
       simulator: u.simulator ?? 'iracing',
+      fuel: { level: u.fuelLevel ?? null, perLap: u.fuelPerLap ?? null, pct: u.fuelLevelPct ?? null },
+      damage: u.damage ?? null,
     },
   };
 }

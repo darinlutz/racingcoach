@@ -50,7 +50,7 @@ export type LabInput = {
   settings?: unknown;
 };
 
-export type LabLine = { at: number; engine: 'legacy' | 'intel'; speaker: 'lead' | 'color'; text: string; route: 'ai' | 'fixed'; eventType: string; intensity: number; audio?: string | null; meta?: IntelLineMeta | null };
+export type LabLine = { at: number; engine: 'legacy' | 'intel'; speaker: 'lead' | 'color' | 'reporter'; text: string; route: 'ai' | 'fixed'; eventType: string; intensity: number; audio?: string | null; meta?: IntelLineMeta | null };
 
 export type LabEngineResult = {
   lines: LabLine[];
@@ -68,7 +68,7 @@ type Pipe = {
   engine: 'legacy' | 'intel';
   director: DirectorState;
   phrases: PhraseMemory;
-  recent: { speaker: 'lead' | 'color'; text: string }[];
+  recent: { speaker: 'lead' | 'color' | 'reporter'; text: string }[];
   intel: IntelChannel | null;
   lines: LabLine[];
   evaluated: EvaluatedLine[];

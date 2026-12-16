@@ -128,6 +128,9 @@ const toResolved = (row: Row): ResolvedCarModel => ({
   license: row.license,
 });
 
+// The car path whose active model every car without one of its own is shown with (/api/car-models): the McLaren 720S GT3 EVO
+export const FALLBACK_CAR_KEY = 'mclaren720sgt3';
+
 // The active model by car path, kept a minute in this server's memory, emptied by every Admin change
 const resolved = new Map<string, { at: number; value: ResolvedCarModel | null }>();
 const RESOLVED_TTL_MS = 60_000;

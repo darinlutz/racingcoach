@@ -4,7 +4,7 @@
 // An Admin uploads the test car GLB (scripts/testCarGlb.mjs) for the BMW M4 GT3 EVO, sets it up and takes it through
 // review to active; then a driver gets it, and only it, from the file route with a cache-forever header, sees it in the
 // Setups page's Suspension tab's Interactive 3D view (rotated, a camera preset, a corner picked), and another car
-// gets the generic car. The rules and the database are tested in scripts/car-models*.test.mjs.
+// gets the generic car (the fallback McLaren 720S GT3 EVO has no model in this database). The rules and the database are tested in scripts/car-models*.test.mjs.
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';

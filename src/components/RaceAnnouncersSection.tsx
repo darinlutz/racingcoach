@@ -10,7 +10,7 @@ import type { BroadcastSettings } from '@/lib/broadcastSettings';
 const selectClass =
   'min-w-0 flex-1 px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors';
 
-type Announcer = 'lead' | 'color';
+type Announcer = 'lead' | 'color' | 'reporter';
 type Message = { ok: boolean; text: string } | null;
 
 function StatusMessage({ message }: { message: Message }) {
@@ -118,6 +118,8 @@ export default function RaceAnnouncersSection({
   colorVoice,
   leadVoices,
   colorVoices,
+  reporterVoice,
+  reporterVoices,
   instructions: initial,
   maxLength,
   broadcast,
@@ -127,6 +129,9 @@ export default function RaceAnnouncersSection({
   colorVoice: string;
   leadVoices: CoachVoiceDetails;
   colorVoices: CoachVoiceDetails;
+  // The Trackside & Pit Lane Reporter's voice, shown only while the Admin's rollout gives the account the reporter
+  reporterVoice?: string;
+  reporterVoices?: CoachVoiceDetails | null;
   instructions: string;
   maxLength: number;
   broadcast: BroadcastSettings;
@@ -173,6 +178,9 @@ export default function RaceAnnouncersSection({
       <div className="grid gap-3 sm:grid-cols-2">
         <AnnouncerVoice announcer="lead" label={r.lead} voice={leadVoice} voices={leadVoices} onMessage={setVoiceMessage} onVoice={setPreviewVoice} />
         <AnnouncerVoice announcer="color" label={r.color} voice={colorVoice} voices={colorVoices} onMessage={setVoiceMessage} />
+        {reporterVoices && reporterVoice && (
+          <AnnouncerVoice announcer="reporter" label={r.reporter} voice={reporterVoice} voices={reporterVoices} onMessage={setVoiceMessage} />
+        )}
       </div>
       <StatusMessage message={voiceMessage} />
 

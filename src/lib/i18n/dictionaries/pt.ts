@@ -1,5 +1,6 @@
 import type { Dictionary } from './en';
 import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
+import { reporterAdminPt } from './reporterAdminTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
@@ -576,7 +577,7 @@ export const pt: Dictionary = {
     voiceStyles: {
       informative: 'Informativa', firm: 'Firme', clear: 'Clara', smooth: 'Suave', knowledgeable: 'Experiente',
       upbeat: 'Animada', excitable: 'Empolgada',
-      raceCoach: 'RaceCoach', leadAnnouncer: 'Narrador principal', colorAnnouncer: 'Comentarista', setupEngineer: 'Engenheiro de acerto', raceStrategist: 'Estrategista de corrida',
+      raceCoach: 'RaceCoach', leadAnnouncer: 'Narrador principal', colorAnnouncer: 'Comentarista', setupEngineer: 'Engenheiro de acerto', raceStrategist: 'Estrategista de corrida', pitReporter: 'Repórter de pista e pit lane',
     },
     // An ElevenLabs voice's name in the voice pickers (elevenLabsVoiceLabel in src/lib/elevenLabsVoiceRules.ts)
     elevenLabsVoiceName: 'Eleven Labs {role} em {language}',
@@ -596,6 +597,7 @@ export const pt: Dictionary = {
       colorAnnouncer: 'Comentarista',
       setupEngineer: 'Engenheiro de acerto',
       raceStrategist: 'Estrategista de corrida',
+      pitReporter: 'Repórter de pista e pit lane',
       ownerRadio: 'Rádio do proprietário',
     },
     accentTitle: 'Sotaque do espanhol',
@@ -623,6 +625,7 @@ export const pt: Dictionary = {
     intro: 'As vozes que narram as corridas que você assiste na página Corrida ao Vivo, no seu idioma preferido: o Narrador principal narra a ação e o Comentarista traz a análise. Ative-os nas caixas Narrador principal e Comentarista da página Corrida ao Vivo.',
     lead: 'Narrador principal',
     color: 'Comentarista',
+    reporter: 'Repórter de pista e pit lane',
     membersOnly: 'Os narradores da corrida são para membros Prata e Ouro. Faça upgrade para Prata ou Ouro para ouvi-los.',
     voiceSaved: 'Voz do narrador salva.',
     instructionsTitle: 'Instruções para os narradores da corrida',
@@ -631,6 +634,7 @@ export const pt: Dictionary = {
     instructionsSaved: 'Instruções para os narradores salvas.',
     sampleLead: 'Eles entram lado a lado na zona de frenagem... e ele segura! Sobe para o terceiro lugar!',
     sampleColor: 'Isso foi paciência. Ele preparou essa manobra por duas voltas, e os pneus ainda estão ótimos.',
+    sampleReporter: 'Aqui no pit lane, acabaram de colocar pneus novos. A parada foi rápida e pode valer a pena nas próximas voltas.',
     // The Race Broadcast preferences (src/components/BroadcastSettings.tsx)
     broadcast: {
       title: 'Transmissão da Corrida',
@@ -653,6 +657,7 @@ export const pt: Dictionary = {
       masterVolume: 'Volume dos comentários',
       leadVolume: 'Volume do narrador principal',
       colorVolume: 'Volume do comentarista',
+      reporterVolume: 'Volume do repórter de pista',
       announceNames: 'Dizer os nomes dos pilotos',
       statistics: 'Análise estatística',
       strategy: 'Discussão de estratégia',
@@ -2390,6 +2395,7 @@ export const pt: Dictionary = {
         colorAnnouncer: 'Comentarista',
         setupEngineer: 'Engenheiro de acerto',
         raceStrategist: 'Estrategista de corrida',
+        pitReporter: 'Repórter de pista e pit lane',
         ownerRadio: 'Rádio do proprietário',
       },
       languages: {
@@ -2978,6 +2984,7 @@ export const pt: Dictionary = {
       racecarAnalysis: 'Análise de carro de corrida',
       raceAnnouncer: 'Corridas ao vivo: narradores da corrida',
       raceAnnouncerRoutine: 'Corridas ao vivo: narradores da corrida (momentos de rotina)',
+      raceReporter: 'Corridas ao vivo: repórter de pista e pit lane',
       driverRadio: 'Corridas ao vivo: rádio do piloto (fala para texto)',
       raceEngineer: 'Corridas ao vivo: engenheiro de corrida (respostas no rádio)',
       setupEngineer: 'Corridas ao vivo: engenheiro de acerto (dicas de acerto no rádio)',
@@ -3981,11 +3988,13 @@ export const pt: Dictionary = {
     },
     leadAnnouncer: 'Narrador',
     colorAnnouncer: 'Comentarista',
+    reporterAnnouncer: 'Repórter de pista e pit lane',
     commentary: 'Narração',
     on: 'Ligada',
     off: 'Desligada',
     lead: 'Narrador',
     color: 'Comentarista',
+    reporter: 'Repórter',
     volume: 'Volume {n}%',
     volumeDown: 'Diminuir volume',
     volumeUp: 'Aumentar volume',
@@ -4558,6 +4567,8 @@ export const pt: Dictionary = {
   expertReferences: expertReferencesPt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelPt,
+  // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
+  reporterAdmin: reporterAdminPt,
   aiLab: aiLabPt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextPt.ts)
   aiMemory: aiMemoryPt,

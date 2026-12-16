@@ -32,7 +32,7 @@ import { LATE_LINE_MS, type DirectorSnapshot } from '@/lib/videoDirector';
 // delayMs: synchronized broadcast (docs/live-video.md). Commentary is still asked for as soon as the live event arrives,
 // so the AI and speech take up the delay, but each line waits until its event's moment reaches the video's delayed
 // timeline (the event's server time plus the delay, counted once)
-export type CommentarySettings = { started: boolean; enabled: boolean; lead: boolean; color: boolean; volume: number; muted: boolean; delayMs?: number };
+export type CommentarySettings = { started: boolean; enabled: boolean; lead: boolean; color: boolean; reporter?: boolean; volume: number; muted: boolean; delayMs?: number };
 
 const HOLD_LEAD_MS = 700;
 const HOLD_MARGIN_MS = 300;
@@ -215,7 +215,7 @@ export function useTvCommentary(
     audio.muted = settings.muted;
   }, [settings.volume, settings.muted, settings.started, audioRef]);
 
-  const on = settings.started && settings.enabled && (settings.lead || settings.color);
+  const on = settings.started && settings.enabled && (settings.lead || settings.color || !!settings.reporter);
 
   const playDirectorLine = useCallback(
     async (line: DirectorLine) => {
@@ -336,7 +336,7 @@ export function useTvCommentary(
         const response = await fetch('/api/tv/announcer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ driverId, after: s.seq, lead: settings.lead, color: settings.color }),
+          body: JSON.stringify({ driverId, after: s.seq, lead: settings.lead, color: settings.color, reporter: !!settings.reporter }),
         });
         const data = await response.json().catch(() => ({}));
         if (response.ok && data.held) {
@@ -375,7 +375,7 @@ export function useTvCommentary(
         asking.current = false;
       }
     })();
-  }, [focus, on, visible, settings.lead, settings.color, settings.delayMs, stop, playQueue, t]);
+  }, [focus, on, visible, settings.lead, settings.color, settings.reporter, settings.delayMs, stop, playQueue, t]);
 
   return { speaking, problem, paused: settings.started && !visible, getCue };
 }

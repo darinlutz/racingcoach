@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -22,7 +23,9 @@ namespace RacingCoach.Collector;
 /// Data's, or iRacing's when Track Data has none). The Target Lap loads when the window opens, when the track or
 /// the upload key changes, and with Reload. Above the chart are copies of the overlay's Max Brake, Min Speed and
 /// handling boxes (OverlayStats), and under it its Upcoming Focus Area row (OverlayAreaRow), from the same
-/// TelemetryEngine.js as the overlay (OverlayFeed); without them if the script didn't load.
+/// TelemetryEngine.js as the overlay (OverlayFeed); without them if the script didn't load. With Incident Flash
+/// checked (under Show Throttle, saved as incidentFlash in collector.json, off by default) the whole window turns
+/// light red and flashes twice, quickly, each time the driver's incident count goes up.
 /// </summary>
 public partial class TargetTelemetryWindow : Window
 {
@@ -59,6 +62,9 @@ public partial class TargetTelemetryWindow : Window
     // The driver's throttle behind the car, over the Target Lap's, only with Show Throttle
     private readonly Polyline _driverThrottleTrace = new() { Stroke = DriverThrottleBrush, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round };
     private bool _showThrottle;
+    // Incident Flash, and the incident count last seen (null until one is, and after the count went down: a new session)
+    private bool _incidentFlash;
+    private int? _lastIncidents;
     // The driver's brake behind the car, over the Target Lap's trace
     private readonly Polyline _driverTrace = new() { Stroke = DriverTraceBrush, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round };
     private readonly Canvas _gears = new();
@@ -97,6 +103,8 @@ public partial class TargetTelemetryWindow : Window
         _engine = engine;
         _showThrottle = CollectorSettings.Load().ShowThrottle;
         ShowThrottleCheck.IsChecked = _showThrottle;
+        _incidentFlash = CollectorSettings.Load().IncidentFlash;
+        IncidentFlashCheck.IsChecked = _incidentFlash;
         _feed = feed;
         if (feed is null)
         {
@@ -140,6 +148,7 @@ public partial class TargetTelemetryWindow : Window
             DrawAxes(); // "car" on the distance axis
         }
         var live = _engine.TryGetLatest(out var data) && data.LapDistPct is { } pct && pct >= 0;
+        WatchIncidents(live ? data.PlayerCarMyIncidentCount : null);
         var lengthFeet = _target.LengthFeet;
         if (live)
         {
@@ -484,6 +493,44 @@ public partial class TargetTelemetryWindow : Window
         var settings = CollectorSettings.Load();
         settings.ShowThrottle = _showThrottle;
         settings.Save();
+    }
+
+    // Turns Incident Flash on or off, and remembers the choice
+    private void IncidentFlash_Click(object sender, RoutedEventArgs e)
+    {
+        _incidentFlash = IncidentFlashCheck.IsChecked == true;
+        if (!_incidentFlash)
+        {
+            IncidentFlashLayer.BeginAnimation(OpacityProperty, null);
+            IncidentFlashLayer.Opacity = 0;
+        }
+        var settings = CollectorSettings.Load();
+        settings.IncidentFlash = _incidentFlash;
+        settings.Save();
+    }
+
+    // A new incident (the count went up in the same session) flashes the window, when Incident Flash is on. The count
+    // is followed either way, so turning it on doesn't flash for incidents from before
+    private void WatchIncidents(int? incidents)
+    {
+        if (incidents is not { } count || count < 0)
+            return;
+        if (_incidentFlash && _lastIncidents is { } before && count > before)
+            FlashIncident();
+        _lastIncidents = count;
+    }
+
+    // Light red over the whole window, on and off twice, quickly (about 0.6 s)
+    private void FlashIncident()
+    {
+        const double On = 0.55;
+        var step = TimeSpan.FromMilliseconds(150);
+        var flash = new DoubleAnimationUsingKeyFrames { Duration = step * 4 };
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(On, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(On, KeyTime.FromTimeSpan(step * 2)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step * 3)));
+        IncidentFlashLayer.BeginAnimation(OpacityProperty, flash);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

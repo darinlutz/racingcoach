@@ -438,6 +438,8 @@ export const NON_PERSONAL_TABLES = [
   // The Broadcast Intelligence Engine's vocabulary library and its Testing Lab's runs of simulated races with invented
   // names (src/lib/broadcastIntel/store.ts): no user, IP address or real driver
   'BroadcastVocabulary',
+  // The Trackside & Pit Lane Reporter's vocabulary library (src/lib/reporter/store.ts): phrases only, no user
+  'ReporterVocabulary',
   'BroadcastQualityRuns',
   // The iRacing setup folder names collectors report (setupFolders.ts): iRacing's car paths, with no user or IP address
   'IRacingSetupFolders',

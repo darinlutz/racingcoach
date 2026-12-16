@@ -19,7 +19,7 @@ const selectClass =
   'w-full px-3 py-2 bg-secondary border border-border rounded-lg text-foreground text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors';
 
 const TOGGLES = ['announceNames', 'statistics', 'strategy', 'preRace', 'postRace'] as const;
-const VOLUMES = ['masterVolume', 'leadVolume', 'colorVolume'] as const;
+const VOLUMES = ['masterVolume', 'leadVolume', 'colorVolume', 'reporterVolume'] as const;
 // Volume sliders save once they stop moving
 const VOLUME_SAVE_MS = 600;
 const FADES = ['engineFadeInMs', 'engineFadeOutMs'] as const;

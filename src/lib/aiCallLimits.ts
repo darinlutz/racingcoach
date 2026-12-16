@@ -22,6 +22,9 @@ export const AI_CALL_LIMITS = {
   racecarAnalysis: { maxOutputTokens: 4000, timeoutMs: 60_000, maxRetries: 1 },
   raceAnnouncer: { maxOutputTokens: 7500, timeoutMs: 20_000, maxRetries: 0 },
   raceAnnouncerRoutine: { maxOutputTokens: 7500, timeoutMs: 20_000, maxRetries: 0 },
+  raceReporter: { maxOutputTokens: 7500, timeoutMs: 20_000, maxRetries: 0 },
+  // The Trackside Reporter tab's scenarios and phrase generation: an Admin waits, one call each
+  reporterLab: { maxOutputTokens: 6000, timeoutMs: 60_000, maxRetries: 0 },
   raceEngineer: { maxOutputTokens: 2500, timeoutMs: 25_000, maxRetries: 0 },
   setupEngineer: { maxOutputTokens: 2000, timeoutMs: 25_000, maxRetries: 0 },
   raceStrategist: { maxOutputTokens: 2000, timeoutMs: 25_000, maxRetries: 0 },

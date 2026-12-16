@@ -12,6 +12,7 @@ import MyAiUsageCard from '@/components/MyAiUsageCard';
 import NamePronunciationPreference from '@/components/NamePronunciationPreference';
 import EngineerVoicesSection from '@/components/EngineerVoicesSection';
 import RaceAnnouncersSection from '@/components/RaceAnnouncersSection';
+import { reporterNameFor } from '@/lib/reporter/store';
 import SpanishAccentSelect from '@/components/SpanishAccentSelect';
 import ThemeToggle from '@/components/ThemeToggle';
 import UnitsToggle from '@/components/UnitsToggle';
@@ -84,6 +85,7 @@ export default async function AccountPage({
   const { discord: discordResult, emailVerified: emailVerifiedResult, billing: billingResult } = await searchParams;
   // Arrived from the email's confirmation link (GET /api/auth/verify-email)
   const justVerified = emailVerifiedResult === '1' && user.emailVerified;
+  const reporterName = await reporterNameFor(user).catch(() => null);
   const discordText = typeof discordResult === 'string' ? t.account.discordMessages[discordResult] : undefined;
   const discordOk = typeof discordResult === 'string' && DISCORD_OK.has(discordResult);
   const [discord, collectorKey, inCarCoachInstructions, coachVoice, engineerVoices, raceAnnouncers, namePronunciation, engineAssets, showPricing, enableAiFeatures, aiUsage, aiLimits, aiMemory] = await Promise.all([
@@ -323,6 +325,8 @@ export default async function AccountPage({
                 colorVoice={raceAnnouncers.colorVoice}
                 leadVoices={announcerVoicesFor('lead', user.preferredLanguage, coachVoice.spanishAccent, user)}
                 colorVoices={announcerVoicesFor('color', user.preferredLanguage, coachVoice.spanishAccent, user)}
+                reporterVoice={raceAnnouncers.reporterVoice}
+                reporterVoices={reporterName ? announcerVoicesFor('reporter', user.preferredLanguage, coachVoice.spanishAccent, user) : null}
                 instructions={raceAnnouncers.instructions}
                 maxLength={MAX_RACE_ANNOUNCER_INSTRUCTIONS}
                 broadcast={raceAnnouncers.broadcast}

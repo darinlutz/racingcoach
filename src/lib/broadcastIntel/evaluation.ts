@@ -8,7 +8,7 @@ import { containsPhrase, contentTokens, normalize, opensWithFiller, similarity }
 
 export type EvaluatedLine = {
   at: number;
-  speaker: 'lead' | 'color';
+  speaker: 'lead' | 'color' | 'reporter';
   text: string;
   eventType: string;
   drivers: string[];

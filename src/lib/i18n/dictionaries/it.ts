@@ -1,5 +1,6 @@
 import type { Dictionary } from './en';
 import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
+import { reporterAdminIt } from './reporterAdminTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
@@ -574,7 +575,7 @@ export const it: Dictionary = {
     voiceStyles: {
       informative: 'Informativo', firm: 'Deciso', clear: 'Chiaro', smooth: 'Pacato', knowledgeable: 'Esperto',
       upbeat: 'Allegro', excitable: 'Entusiasta',
-      raceCoach: 'RaceCoach', leadAnnouncer: 'Telecronista principale', colorAnnouncer: 'Commentatore tecnico', setupEngineer: 'Ingegnere di assetto', raceStrategist: 'Stratega di gara',
+      raceCoach: 'RaceCoach', leadAnnouncer: 'Telecronista principale', colorAnnouncer: 'Commentatore tecnico', setupEngineer: 'Ingegnere di assetto', raceStrategist: 'Stratega di gara', pitReporter: 'Inviato a bordo pista e pit lane',
     },
     // An ElevenLabs voice's name in the voice pickers (elevenLabsVoiceLabel in src/lib/elevenLabsVoiceRules.ts)
     elevenLabsVoiceName: 'Eleven Labs {role} in {language}',
@@ -594,6 +595,7 @@ export const it: Dictionary = {
       colorAnnouncer: 'Commentatore tecnico',
       setupEngineer: 'Ingegnere di assetto',
       raceStrategist: 'Stratega di gara',
+      pitReporter: 'Inviato a bordo pista e pit lane',
       ownerRadio: 'Radio del proprietario',
     },
     accentTitle: 'Accento spagnolo',
@@ -621,6 +623,7 @@ export const it: Dictionary = {
     intro: 'Le voci che commentano le gare che guardi nella pagina Live Racing, nella tua lingua preferita: il telecronista principale racconta l’azione e il commentatore tecnico aggiunge l’analisi. Attivali con le caselle Telecronista principale e Commentatore tecnico nella pagina Live Racing.',
     lead: 'Telecronista principale',
     color: 'Commentatore tecnico',
+    reporter: 'Inviato a bordo pista e pit lane',
     membersOnly: 'I telecronisti sono riservati ai membri Silver e Gold. Passa a Silver o Gold per ascoltarli.',
     voiceSaved: 'Voce del telecronista salvata.',
     instructionsTitle: 'Istruzioni per i telecronisti',
@@ -629,6 +632,7 @@ export const it: Dictionary = {
     instructionsSaved: 'Istruzioni per i telecronisti salvate.',
     sampleLead: 'Ed eccoli affiancati in frenata... ce la fa! Sale in terza posizione!',
     sampleColor: 'Questa è pazienza. Ha preparato quel sorpasso per due giri, e le gomme sono ancora in ottime condizioni.',
+    sampleReporter: 'Qui in pit lane hanno appena montato gomme nuove. La sosta è stata rapida e potrebbe pagare nei prossimi giri.',
     broadcast: {
       title: 'Telecronaca della gara',
       intro: 'Come i tuoi telecronisti seguono una gara: seguono tutto il gruppo, con un occhio di riguardo per il pilota che guardi, e raccontano i grandi momenti ovunque accadano.',
@@ -650,6 +654,7 @@ export const it: Dictionary = {
       masterVolume: 'Volume dei commenti',
       leadVolume: 'Volume del telecronista principale',
       colorVolume: 'Volume del commentatore tecnico',
+      reporterVolume: "Volume dell'inviato a bordo pista",
       announceNames: 'Annuncia i nomi dei piloti',
       statistics: 'Analisi statistiche',
       strategy: 'Discussione sulla strategia di gara',
@@ -2362,6 +2367,7 @@ export const it: Dictionary = {
         colorAnnouncer: 'Commentatore tecnico',
         setupEngineer: 'Ingegnere di assetto',
         raceStrategist: 'Stratega di gara',
+        pitReporter: 'Inviato a bordo pista e pit lane',
         ownerRadio: 'Radio del proprietario',
       },
       languages: {
@@ -2948,6 +2954,7 @@ export const it: Dictionary = {
       racecarAnalysis: 'Analisi delle auto da corsa',
       raceAnnouncer: 'Live Racing: telecronisti',
       raceAnnouncerRoutine: 'Live Racing: telecronisti (momenti di routine)',
+      raceReporter: 'Live Racing: inviato a bordo pista e pit lane',
       driverRadio: 'Live Racing: Radio pilota (trascrizione vocale)',
       raceEngineer: 'Live Racing: ingegnere di pista (risposte via radio)',
       setupEngineer: 'Live Racing: ingegnere dell’assetto (consigli di assetto via radio)',
@@ -3944,11 +3951,13 @@ export const it: Dictionary = {
     },
     leadAnnouncer: 'Telecronista principale',
     colorAnnouncer: 'Commentatore tecnico',
+    reporterAnnouncer: 'Inviato a bordo pista e pit lane',
     commentary: 'Telecronaca',
     on: 'Attiva',
     off: 'Disattivata',
     lead: 'Principale',
     color: 'Tecnico',
+    reporter: 'Inviato',
     volume: 'Volume {n}%',
     volumeDown: 'Abbassa il volume',
     volumeUp: 'Alza il volume',
@@ -4520,6 +4529,8 @@ export const it: Dictionary = {
   expertReferences: expertReferencesIt,
   // Broadcast Intelligence (broadcastIntelText.ts)
   broadcastIntel: broadcastIntelIt,
+  // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
+  reporterAdmin: reporterAdminIt,
   aiLab: aiLabIt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextIt.ts)
   aiMemory: aiMemoryIt,

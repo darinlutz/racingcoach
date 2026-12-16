@@ -141,6 +141,8 @@ export type CarStats = {
   consistency: number | null;
   // Average of the last 3 clean laps minus the 3 before; negative is getting faster
   trend: number | null;
+  // Average of the last 3 clean laps (the Trackside & Pit Lane Reporter's pace comparisons, src/lib/reporter/desk.ts)
+  recent: number | null;
   // Rank of the last 3 clean laps' average among the class's cars with as many, 1 fastest
   paceRank: number | null;
   pitStops: number;
@@ -1071,6 +1073,7 @@ export class BroadcastTracker {
       average: clean.length >= 2 ? mean(clean.slice(-10)) : null,
       consistency: stdev(clean.slice(-10)),
       trend: lastThree.length === 3 && threeBefore.length === 3 ? mean(lastThree)! - mean(threeBefore)! : null,
+      recent: lastThree.length === 3 ? mean(lastThree) : null,
       paceRank,
       pitStops: c.pitStops,
       lastPitSeconds: c.lastPitSeconds,

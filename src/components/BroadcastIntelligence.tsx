@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+import TracksideReporterAdmin from '@/components/TracksideReporterAdmin';
 import { AI_MODELS } from '@/lib/aiModelList';
 import { EVENT_TYPES, ROLLOUTS, type BroadcastIntelSettings, type Personality } from '@/lib/broadcastIntel/settings';
 import { SCENARIOS } from '@/lib/broadcastIntel/scenarios';
@@ -19,7 +20,7 @@ const buttonClass = 'px-4 py-2 rounded-lg text-sm font-semibold border border-bo
 const primaryClass = 'px-4 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors disabled:opacity-50';
 const cardClass = 'bg-secondary rounded-xl border border-border p-4 sm:p-5';
 
-const TABS = ['overview', 'vocabulary', 'personalities', 'director', 'repetition', 'monitor', 'lab'] as const;
+const TABS = ['overview', 'vocabulary', 'personalities', 'director', 'repetition', 'monitor', 'lab', 'reporter'] as const;
 type Tab = (typeof TABS)[number];
 
 type Overview = {
@@ -121,6 +122,7 @@ export default function BroadcastIntelligence() {
       {tab === 'repetition' && settings && <RepetitionTab settings={settings} onChange={setSettings} />}
       {tab === 'monitor' && <MonitorTab />}
       {tab === 'lab' && <LabTab settings={dirty ? settings : null} />}
+      {tab === 'reporter' && <TracksideReporterAdmin />}
     </div>
   );
 }
@@ -834,7 +836,7 @@ function Details({ label, items }: { label: string; items: string[] }) {
 }
 
 type LabEngine = {
-  lines: { at: number; speaker: 'lead' | 'color'; text: string; route: string; eventType: string; intensity: number; audio?: string | null }[];
+  lines: { at: number; speaker: 'lead' | 'color' | 'reporter'; text: string; route: string; eventType: string; intensity: number; audio?: string | null }[];
   suppressed: { at: number; eventType: string; reason: string }[];
   metrics: Record<string, number | null | Record<string, number>> & { scores: Record<string, number> };
   judged: Record<string, number> | null;

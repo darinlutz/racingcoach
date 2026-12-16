@@ -44,7 +44,7 @@ const SCHEMA = [
      name TEXT NOT NULL,
      voice_id TEXT NOT NULL,
      role TEXT NOT NULL CONSTRAINT elevenlabs_voices_role_check
-       CHECK (role IN ('raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'ownerRadio')),
+       CHECK (role IN ('raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'pitReporter', 'ownerRadio')),
      language TEXT NOT NULL CHECK (language IN ('en', 'pt', 'de', 'fr', 'it', 'es-latam', 'es-es', 'all')),
      enabled BOOLEAN NOT NULL DEFAULT true,
      notes TEXT NOT NULL DEFAULT '',
@@ -55,14 +55,16 @@ const SCHEMA = [
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      CONSTRAINT elevenlabs_voices_owner_all CHECK ((role = 'ownerRadio') = (language = 'all'))
    )`,
-  // A table from before the Setup Engineer and Race Strategist roles has the column's own CHECK, named by Postgres,
-  // without them: replaced once by the named one above
+  // A table from before a role was added (the Setup Engineer, Race Strategist, Trackside & Pit Lane Reporter) has a CHECK
+  // without it (the column's own, named by Postgres, or an older named one): replaced by the one above
   `DO $$ BEGIN
      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'elevenlabs_voices_role_check'
-                      AND conrelid = 'racingcoach."ElevenLabsVoices"'::regclass) THEN
+                      AND conrelid = 'racingcoach."ElevenLabsVoices"'::regclass
+                      AND pg_get_constraintdef(oid) LIKE '%pitReporter%') THEN
+       ALTER TABLE racingcoach."ElevenLabsVoices" DROP CONSTRAINT IF EXISTS elevenlabs_voices_role_check;
        ALTER TABLE racingcoach."ElevenLabsVoices" DROP CONSTRAINT IF EXISTS "ElevenLabsVoices_role_check";
        ALTER TABLE racingcoach."ElevenLabsVoices" ADD CONSTRAINT elevenlabs_voices_role_check
-         CHECK (role IN ('raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'ownerRadio'));
+         CHECK (role IN ('raceCoach', 'leadAnnouncer', 'colorAnnouncer', 'setupEngineer', 'raceStrategist', 'pitReporter', 'ownerRadio'));
      END IF;
    END $$`,
   // One enabled voice per role and language

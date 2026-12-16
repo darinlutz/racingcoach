@@ -88,7 +88,7 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     purpose: 'The Standard or Metric units you chose.',
   },
   {
-    name: 'liveRacing.leadAnnouncer, liveRacing.colorAnnouncer, liveRacing.satelliteOpacity, liveRacing.mapView, liveRacing.trackView, liveRacing.syncMapToVideo, virtualCircuit.settings',
+    name: 'liveRacing.leadAnnouncer, liveRacing.colorAnnouncer, liveRacing.reporter, liveRacing.satelliteOpacity, liveRacing.mapView, liveRacing.trackView, liveRacing.syncMapToVideo, virtualCircuit.settings',
     kind: 'localStorage',
     category: 'necessary',
     provider: 'RacingCoach.app',
@@ -146,7 +146,7 @@ export const COOKIE_INVENTORY: InventoryItem[] = [
     purpose: 'Keeps a paired TV signed in to RacingCoach.app TV, for watching Live Racing and its commentary only. Holds a random token; the server stores only a hash of it.',
   },
   {
-    name: 'tv.screenEdges, tv.commentary, tv.leadAnnouncer, tv.colorAnnouncer, tv.volume, tv.muted',
+    name: 'tv.screenEdges, tv.commentary, tv.leadAnnouncer, tv.colorAnnouncer, tv.reporter, tv.volume, tv.muted',
     kind: 'localStorage',
     category: 'necessary',
     provider: 'RacingCoach.app',

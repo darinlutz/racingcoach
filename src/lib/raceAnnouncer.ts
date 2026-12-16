@@ -1,6 +1,6 @@
 import { createAgent } from 'langchain';
 import { z } from 'zod';
-import { chatModel } from './aiModels';
+import { chatModel, getAiModel } from './aiModels';
 import type { AiModel } from './aiModelList';
 import type { Decision, Format, Speaker } from './broadcastDirector';
 import { parseBroadcastSettings, type BroadcastSettings } from './broadcastSettings';
@@ -30,6 +30,9 @@ import type { RaceEvent } from './liveRacing';
 import { formatSeconds } from './stintExport';
 import { hasTrackPosition, TRACK_POSITION_RULE } from './trackPositions';
 import { ensureUserSchema } from './users';
+import { describeReport } from './reporter/desk';
+import { reporterPrompt } from './reporter/prompt';
+import type { ReporterSettings } from './reporter/settings';
 
 // The Race Announcers: a Lead Announcer (play-by-play) and a Color Announcer (analysis), the two-person broadcast team
 // of the Live Racing page and TV Broadcast Mode. Each user picks their voices, writes their Race Announcer Instructions
@@ -42,11 +45,14 @@ import { ensureUserSchema } from './users';
 // (src/lib/announcerCommentary.ts builds it), and every line is checked against those facts before it's spoken
 // (src/lib/broadcastValidation.ts).
 
-export const ANNOUNCERS = ['lead', 'color'] as const;
+// The Lead and Color Announcers, and the Trackside & Pit Lane Reporter (src/lib/reporter/), the third voice an Admin
+// turns on for some or all listeners
+export const ANNOUNCERS = ['lead', 'color', 'reporter'] as const;
 export type Announcer = (typeof ANNOUNCERS)[number];
 
 // Each announcer's ElevenLabs voice (src/lib/elevenLabs.ts)
-export const ANNOUNCER_ROLES: Record<Announcer, ElevenLabsRole> = { lead: 'leadAnnouncer', color: 'colorAnnouncer' };
+export const ANNOUNCER_ROLES: Record<Announcer, ElevenLabsRole> = { lead: 'leadAnnouncer', color: 'colorAnnouncer', reporter: 'pitReporter' };
+const ANNOUNCER_COLUMNS: Record<Announcer, string> = { lead: 'announcer_lead_voice', color: 'announcer_color_voice', reporter: 'announcer_reporter_voice' };
 
 export const MAX_RACE_ANNOUNCER_INSTRUCTIONS = 2000;
 
@@ -58,7 +64,7 @@ export function announcerVoicesFor(announcer: Announcer, language: Language, spa
   return voicesFor(ANNOUNCER_ROLES[announcer], language, spanishAccent, member);
 }
 
-export type RaceAnnouncerSettings = { leadVoice: CoachVoice; colorVoice: CoachVoice; instructions: string; broadcast: BroadcastSettings };
+export type RaceAnnouncerSettings = { leadVoice: CoachVoice; colorVoice: CoachVoice; reporterVoice: CoachVoice; instructions: string; broadcast: BroadcastSettings };
 
 // An account that never picked a voice gets the ElevenLabs one, which falls back to a Chirp voice where it isn't set up,
 // or where the member may not have it (French and Italian's are for Gold members and Admins, allowedVoice)
@@ -66,18 +72,30 @@ export async function getRaceAnnouncerSettings(userId: number): Promise<RaceAnno
   await ensureUserSchema();
   await loadElevenLabsVoices();
   const rows = await query<
-    { announcer_lead_voice: string; announcer_color_voice: string; race_announcer_instructions: string; broadcast_settings: unknown } & VoiceMemberRow
+    {
+      announcer_lead_voice: string;
+      announcer_color_voice: string;
+      announcer_reporter_voice: string;
+      race_announcer_instructions: string;
+      broadcast_settings: unknown;
+    } & VoiceMemberRow
   >(
-    `SELECT announcer_lead_voice, announcer_color_voice, race_announcer_instructions, broadcast_settings, ${VOICE_MEMBER_COLUMNS}
+    `SELECT announcer_lead_voice, announcer_color_voice, announcer_reporter_voice, race_announcer_instructions, broadcast_settings, ${VOICE_MEMBER_COLUMNS}
        FROM racingcoach."Users" WHERE id = $1`,
     [userId]
   );
-  const { announcer_lead_voice: lead, announcer_color_voice: color, race_announcer_instructions: instructions, broadcast_settings: broadcast } =
-    rows[0] ?? {};
+  const {
+    announcer_lead_voice: lead,
+    announcer_color_voice: color,
+    announcer_reporter_voice: reporter,
+    race_announcer_instructions: instructions,
+    broadcast_settings: broadcast,
+  } = rows[0] ?? {};
   const { language, member } = voiceMemberOf(rows[0] ?? {});
   return {
     leadVoice: allowedVoice(isCoachVoice(lead) ? lead : ELEVENLABS_COACH_VOICE, language, member),
     colorVoice: allowedVoice(isCoachVoice(color) ? color : ELEVENLABS_COACH_VOICE, language, member),
+    reporterVoice: allowedVoice(isCoachVoice(reporter) ? reporter : ELEVENLABS_COACH_VOICE, language, member),
     instructions: instructions ?? '',
     broadcast: parseBroadcastSettings(broadcast),
   };
@@ -85,7 +103,7 @@ export async function getRaceAnnouncerSettings(userId: number): Promise<RaceAnno
 
 export async function setAnnouncerVoice(userId: number, announcer: Announcer, voice: CoachVoice): Promise<void> {
   await ensureUserSchema();
-  const column = announcer === 'lead' ? 'announcer_lead_voice' : 'announcer_color_voice';
+  const column = ANNOUNCER_COLUMNS[announcer];
   await query(`UPDATE racingcoach."Users" SET ${column} = $1 WHERE id = $2`, [voice, userId]);
 }
 
@@ -141,6 +159,8 @@ export type NameFor = (name: string) => string;
 export function describeEvent(event: RaceEvent, driver: string, name: NameFor, carsByDriver: Record<string, string>): string {
   const inCar = (n: string) => (carsByDriver[n] ? `${name(n)} (${spokenCarName(carsByDriver[n])})` : name(n));
   switch (event.type) {
+    case 'report':
+      return describeReport(event, inCar);
     case 'lapComplete':
       return (
         `${driver} completed ${event.lap ? `lap ${event.lap}` : 'a lap'} in ${formatSeconds(event.lapTime)}` +
@@ -287,6 +307,20 @@ export type LinePlan = { speaker: Speaker; intensity: number; maxSeconds: number
 export function linePlans(decision: Decision): LinePlan[] {
   const lead = (job: string): LinePlan => ({ speaker: 'lead', intensity: decision.intensity, maxSeconds: decision.maxSeconds.lead, job });
   const color = (job: string): LinePlan => ({ speaker: 'color', intensity: decision.colorIntensity, maxSeconds: decision.maxSeconds.color, job });
+  // the reporter is a level calmer than the call, and never above 4: a journalist, not a play-by-play voice
+  const reporter = (job: string): LinePlan => ({
+    speaker: 'reporter',
+    intensity: Math.max(1, Math.min(decision.colorIntensity, 4)),
+    maxSeconds: decision.maxSeconds.reporter,
+    job,
+  });
+  const report = decision.selected.event.type === 'report';
+  const reportJob =
+    'Give the report in event.report: what is happening, why it matters and what may happen next, with the evidence, ' +
+    'hedged as its confidence says; for a story, introduce it, develop it from story.previously, or conclude it, as its stage says.';
+  const joinJob =
+    'Add the pit lane or strategy angle on this moment that the Lead did not give, from the facts (a stop time against ' +
+    'the usual, where it leaves them, the conditions, what to watch next); hedge anything inferred.';
   const analysis =
     'Add one measured fact the Lead did not say (a gap, a place, laps left, a pace or pit figure from the request) and what it means for the race; or qualify the Lead politely when the data supports it.';
   // the followed driver in the pits is called first and clearly, with the stop's own numbers
@@ -309,6 +343,18 @@ export function linePlans(decision: Decision): LinePlan[] {
       lead('Set the scene: where the race stands.'),
       color(analysis),
       lead('Bring it back to the action with one new detail from the facts, briefly; do not sum up what was said.'),
+    ],
+    reporter: [reporter(report ? reportJob : joinJob)],
+    leadReporter: report
+      ? [lead('Hand over to the Trackside Reporter in one short sentence that names the story, without giving the report.'), reporter(reportJob)]
+      : [lead(pit ? pitJob : 'Commentate this moment as play-by-play, briefly, naming the drivers in it.'), reporter(joinJob)],
+    reporterColor: report
+      ? [reporter(reportJob), color('Respond to the Trackside Reporter: your own view of what it means, or a question the facts answer; never repeat the report.')]
+      : [reporter(joinJob), color(analysis)],
+    leadReporterColor: [
+      lead(pit ? pitJob : 'Commentate this moment as play-by-play, briefly, naming the drivers in it.'),
+      reporter(joinJob),
+      color('Close it with your analysis of what the Lead and the Trackside Reporter said, adding one new measured fact.'),
     ],
   };
   return plans[decision.selected.priority === 0 && decision.format === 'leadColorLead' ? 'leadColor' : decision.format];
@@ -445,27 +491,55 @@ export async function raceAnnouncerLines(input: {
   signal?: AbortSignal;
   // A model other than AI Model Control's (the Broadcast Intelligence Testing Lab's choice)
   model?: AiModel;
-}): Promise<{ lines: AnnouncerLine[]; dropped: DroppedLine[] }> {
+  // When a line is the Trackside Reporter's: its settings, the library phrases it's offered and how it's named. The
+  // segment is written with the raceReporter feature's model (or the reporter's own choice, then its fallback once)
+  reporter?: { settings: ReporterSettings; vocabulary: string[]; name: string };
+}): Promise<{ lines: AnnouncerLine[]; dropped: DroppedLine[]; model?: string }> {
   if (input.plans.length === 0) return { lines: [], dropped: [] };
-  const agent = createAgent({
-    model: await chatModel(input.feature ?? 'raceAnnouncer', 0.9, input.model),
-    tools: [],
-    systemPrompt: announcerPrompt() + instructionsRule(input.instructions) + aiLanguageRule(input.language),
-    responseFormat: linesSchema,
-  });
+  const reporter = input.reporter && input.plans.some((p) => p.speaker === 'reporter') ? input.reporter : null;
+  const systemPrompt =
+    announcerPrompt() + (reporter ? reporterPrompt(reporter.settings, reporter.vocabulary, reporter.name) : '') + instructionsRule(input.instructions) + aiLanguageRule(input.language);
   const request = {
     ...input.request,
     lines: input.plans.map((p) => ({
-      speaker: p.speaker === 'lead' ? 'Lead Announcer' : 'Color Announcer',
+      speaker: SPEAKER_LABELS[p.speaker],
       job: p.job,
       intensity: p.intensity,
       maxWords: Math.floor(p.maxSeconds * 2.8),
     })),
   };
-  const result = await agent.invoke({ messages: [{ role: 'user', content: JSON.stringify(request) }] }, { signal: input.signal });
-  const written = result.structuredResponse.lines as z.infer<typeof linesSchema>['lines'];
-  return validateLines({ written, plans: input.plans, facts: input.facts, request: input.request, language: input.language });
+  const write = async (model: AiModel | undefined) => {
+    const agent = createAgent({
+      model: reporter
+        ? await chatModel('raceReporter', reporter.settings.temperature, model ?? (reporter.settings.model as AiModel | null) ?? undefined)
+        : await chatModel(input.feature ?? 'raceAnnouncer', 0.9, model),
+      tools: [],
+      systemPrompt,
+      responseFormat: linesSchema,
+    });
+    const result = await agent.invoke({ messages: [{ role: 'user', content: JSON.stringify(request) }] }, { signal: input.signal });
+    return result.structuredResponse.lines as z.infer<typeof linesSchema>['lines'];
+  };
+  let written: z.infer<typeof linesSchema>['lines'];
+  let used = input.model ?? (reporter?.settings.model as AiModel | null) ?? undefined;
+  try {
+    written = await write(input.model);
+  } catch (error) {
+    // the reporter's fallback model, once, unless the wait is already over
+    const fallback = reporter?.settings.fallbackModel as AiModel | null | undefined;
+    if (!fallback || input.signal?.aborted || fallback === used) throw error;
+    console.warn('Trackside Reporter model failed, trying its fallback:', error instanceof Error ? error.message : error);
+    used = fallback;
+    written = await write(fallback);
+  }
+  const checked = await validateLines({ written, plans: input.plans, facts: input.facts, request: input.request, language: input.language });
+  // the model AI Model Control picked, when nothing chose one, for the activity log's cost estimate
+  if (!used && reporter) used = await getAiModel('raceReporter').catch(() => undefined);
+  return { ...checked, model: used };
 }
+
+// How the request names each voice
+const SPEAKER_LABELS: Record<Announcer, string> = { lead: 'Lead Announcer', color: 'Color Announcer', reporter: 'Trackside Reporter' };
 
 export type WrittenLine = { speaker: Announcer; text: string; spoken?: string; claims?: string[] };
 

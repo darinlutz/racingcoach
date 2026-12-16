@@ -11,7 +11,7 @@ import { newStorylineBook } from './storylines.ts';
 export type Statement = {
   id: number;
   at: number;
-  speaker: 'lead' | 'color';
+  speaker: 'lead' | 'color' | 'reporter';
   text: string;
   shape: string;
   drivers: string[];

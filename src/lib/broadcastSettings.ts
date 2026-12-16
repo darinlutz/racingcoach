@@ -27,6 +27,8 @@ export type BroadcastSettings = {
   masterVolume: number;
   leadVolume: number;
   colorVolume: number;
+  // The Trackside & Pit Lane Reporter's (src/lib/reporter/)
+  reporterVolume: number;
   // Off, other drivers are called by car number or position (the user is still named)
   announceNames: boolean;
   statistics: boolean;
@@ -50,6 +52,7 @@ export const DEFAULT_BROADCAST_SETTINGS: BroadcastSettings = {
   masterVolume: 100,
   leadVolume: 100,
   colorVolume: 100,
+  reporterVolume: 100,
   announceNames: true,
   statistics: true,
   strategy: true,
@@ -63,7 +66,7 @@ export const DEFAULT_BROADCAST_SETTINGS: BroadcastSettings = {
 };
 
 const BOOLEAN_KEYS = ['announceNames', 'statistics', 'strategy', 'preRace', 'postRace', 'engineEnabled'] as const;
-const VOLUME_KEYS = ['masterVolume', 'leadVolume', 'colorVolume', 'engineVolume'] as const;
+const VOLUME_KEYS = ['masterVolume', 'leadVolume', 'colorVolume', 'reporterVolume', 'engineVolume'] as const;
 const FADE_KEYS = ['engineFadeInMs', 'engineFadeOutMs'] as const;
 export const MAX_ENGINE_FADE_MS = 2000;
 
@@ -128,7 +131,7 @@ export function parseBroadcastSettings(stored: unknown): BroadcastSettings {
 }
 
 // How loud a line of this announcer plays, 0-1
-export function lineVolume(settings: BroadcastSettings, speaker: 'lead' | 'color'): number {
-  const voice = speaker === 'lead' ? settings.leadVolume : settings.colorVolume;
+export function lineVolume(settings: BroadcastSettings, speaker: 'lead' | 'color' | 'reporter'): number {
+  const voice = speaker === 'lead' ? settings.leadVolume : speaker === 'color' ? settings.colorVolume : settings.reporterVolume;
   return Math.round(settings.masterVolume * voice) / 10_000;
 }

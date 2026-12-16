@@ -25,6 +25,7 @@
     </Window.Resources>
 
     <!-- See-through so the sim shows through, drag anywhere to move it. In the Overlay Color Scheme's colors (OverlayTheme) -->
+    <Grid>
     <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
             BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
@@ -36,9 +37,13 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="reload" Click="Reload_Click"
                         local:Loc.ToolTip="reloadTip" Padding="10,0" Margin="0,0,8,0" />
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
-                <CheckBox x:Name="ShowThrottleCheck" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0"
-                          Foreground="{DynamicResource Ov.Text}" FontSize="12" local:Loc.Key="target.showThrottle"
-                          local:Loc.ToolTip="target.showThrottleTip" Click="ShowThrottle_Click" />
+                <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <CheckBox x:Name="ShowThrottleCheck" Foreground="{DynamicResource Ov.Text}" FontSize="12" local:Loc.Key="target.showThrottle"
+                              local:Loc.ToolTip="target.showThrottleTip" Click="ShowThrottle_Click" />
+                    <CheckBox x:Name="IncidentFlashCheck" Foreground="{DynamicResource Ov.Text}" FontSize="12" Margin="0,4,0,0"
+                              local:Loc.Key="target.incidentFlash" local:Loc.ToolTip="target.incidentFlashTip" Click="IncidentFlash_Click" />
+                </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center">
                     <TextBlock x:Name="BrakeReadout" HorizontalAlignment="Right" FontSize="26" FontWeight="Bold" FontFamily="Consolas"
                                Foreground="{DynamicResource Ov.Brake}" Text="—" />
@@ -98,4 +103,8 @@
             </DockPanel>
         </DockPanel>
     </Border>
+    <!-- Incident Flash: light red over the whole window, shown only while it flashes (IncidentFlash in the code) -->
+    <Border x:Name="IncidentFlashLayer" Background="#FFFF8A8A" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0"
+            IsHitTestVisible="False" />
+    </Grid>
 </Window>

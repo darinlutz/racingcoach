@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     if (limit.response) return limit.response;
     const { spanishAccent } = await getCoachVoice(user.id);
     const words = getDictionary(user.preferredLanguage).raceAnnouncers;
-    const sample = announcer === 'lead' ? words.sampleLead : words.sampleColor;
+    const sample = announcer === 'lead' ? words.sampleLead : announcer === 'color' ? words.sampleColor : words.sampleReporter;
     const audio = await synthesizeSpeech(sample, voice, user.preferredLanguage, spanishAccent, ANNOUNCER_ROLES[announcer]);
     return new NextResponse(new Uint8Array(audio), {
       headers: {

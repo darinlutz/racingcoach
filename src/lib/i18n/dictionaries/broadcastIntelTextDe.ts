@@ -15,6 +15,7 @@ export const broadcastIntelDe: BroadcastIntelText = {
     repetition: 'Wiederholungssteuerung',
     monitor: 'Live-Monitor',
     lab: 'Testlabor',
+    reporter: 'Streckenreporter',
   },
   common: {
     save: 'Speichern',

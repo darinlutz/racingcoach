@@ -217,6 +217,8 @@ export function ensureUserSchema(): Promise<void> {
       // Race Announcer Instructions, which the RaceAnnouncer agent follows on the Live Racing page (src/lib/raceAnnouncer.ts)
       await client.query(`ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS announcer_lead_voice TEXT NOT NULL DEFAULT ''`);
       await client.query(`ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS announcer_color_voice TEXT NOT NULL DEFAULT ''`);
+      // The Trackside & Pit Lane Reporter's voice (src/lib/reporter/), empty for its ElevenLabs voice
+      await client.query(`ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS announcer_reporter_voice TEXT NOT NULL DEFAULT ''`);
       await client.query(
         `ALTER TABLE racingcoach."Users" ADD COLUMN IF NOT EXISTS race_announcer_instructions TEXT NOT NULL DEFAULT ''`
       );

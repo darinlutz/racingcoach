@@ -12,6 +12,7 @@ import { withReturnTo } from '@/lib/returnTo';
 import { canUseVoiceAi } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
+import { reporterNameFor } from '@/lib/reporter/store';
 
 // The nav bar's Live Racing page: the drivers running the telemetry collector right now whom the user may watch
 // (src/lib/liveRacing.ts), as dots going round each track's map, and who may watch the user. Signed-in users only.
@@ -19,7 +20,7 @@ import { getEnableAiFeatures } from '@/lib/siteSettings';
 export default async function LiveRacingPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/live-racing'));
-  const [language, enableAiFeatures, engine] = await Promise.all([getLanguage(user), getEnableAiFeatures(), readEngineBedConfig(user.id)]);
+  const [language, enableAiFeatures, engine, reporterName] = await Promise.all([getLanguage(user), getEnableAiFeatures(), readEngineBedConfig(user.id), reporterNameFor(user)]);
   const dictionary = getDictionary(language);
 
   return (
@@ -38,7 +39,7 @@ export default async function LiveRacingPage() {
             </Link>
           </p>
         </div>
-        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
+        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} reporter={reporterName} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
         <LiveRacingWatchers />
       </div>
     </section>

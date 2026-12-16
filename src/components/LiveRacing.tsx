@@ -59,7 +59,7 @@ const POLL_MS = 1000;
 const IDLE_POLL_MS = 3000;
 const ERROR_POLL_MS = 5000;
 const SIGNED_OUT_POLL_MS = 30_000;
-const ANNOUNCER_KEYS = { lead: 'liveRacing.leadAnnouncer', color: 'liveRacing.colorAnnouncer' } as const;
+const ANNOUNCER_KEYS = { lead: 'liveRacing.leadAnnouncer', color: 'liveRacing.colorAnnouncer', reporter: 'liveRacing.reporter' } as const;
 const RADIO_KEY = 'liveRacing.playRadio';
 // The satellite imagery's opacity under the maps (0-100), kept in the browser
 const IMAGERY_KEY = 'liveRacing.satelliteOpacity';
@@ -250,6 +250,7 @@ function driversInSession(group: Received[], session: SessionField): Map<number,
 // why in place of the announcer checkboxes, and Hold to Talk is hidden
 export default function LiveRacing({
   announcers: showAnnouncers,
+  reporter: reporterName = null,
   announcersMembersOnly = false,
   engine,
   ptzCamera = false,
@@ -257,6 +258,8 @@ export default function LiveRacing({
   onCameraCue,
 }: {
   announcers: boolean;
+  // The Trackside & Pit Lane Reporter's name when the Admin's rollout gives it to this user, else null (no checkbox)
+  reporter?: string | null;
   announcersMembersOnly?: boolean;
   engine: EngineBedConfig;
   // Admins: the PTZ camera's Sim / Driver / Wheel / Auto buttons over the OBS video (docs/lighting/PTZ_CAMERA.md)
@@ -285,7 +288,7 @@ export default function LiveRacing({
   // page started watching them); one request at a time, its lines queued (CommentaryQueue: one at a time, a more
   // important commentary replacing less important lines still waiting, lines past their moment dropped) and played
   // while the next is asked for
-  const [announcers, setAnnouncers] = useState<Record<Announcer, boolean>>({ lead: true, color: true });
+  const [announcers, setAnnouncers] = useState<Record<Announcer, boolean>>({ lead: true, color: true, reporter: true });
   const [announcerError, setAnnouncerError] = useState('');
   const commentated = useRef<{ driver: number; seq: number } | null>(null);
   const commentating = useRef(false);
@@ -323,6 +326,7 @@ export default function LiveRacing({
       setAnnouncers({
         lead: window.localStorage.getItem(ANNOUNCER_KEYS.lead) !== '0',
         color: window.localStorage.getItem(ANNOUNCER_KEYS.color) !== '0',
+        reporter: window.localStorage.getItem(ANNOUNCER_KEYS.reporter) !== '0',
       });
       setPlayRadio(window.localStorage.getItem(RADIO_KEY) !== '0');
       const opacity = Number(window.localStorage.getItem(IMAGERY_KEY) ?? NaN);
@@ -544,7 +548,8 @@ export default function LiveRacing({
       commentary.current.clear();
       return;
     }
-    const on = showAnnouncers && (announcers.lead || announcers.color) && Date.now() >= announcersPausedUntil.current;
+    const withReporter = !!reporterName && announcers.reporter;
+    const on = showAnnouncers && (announcers.lead || announcers.color || withReporter) && Date.now() >= announcersPausedUntil.current;
     if (!on || focused.offline) {
       seen.seq = focused.eventSeq;
       if (!on) commentary.current.clear();
@@ -559,7 +564,7 @@ export default function LiveRacing({
         const response = await fetch('/api/live/announcer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ driverId: driver, after: seen.seq, lead: announcers.lead, color: announcers.color }),
+          body: JSON.stringify({ driverId: driver, after: seen.seq, lead: announcers.lead, color: announcers.color, reporter: withReporter }),
         });
         const data = await response.json().catch(() => ({}));
         if (commentated.current?.driver === driver) {
@@ -589,7 +594,7 @@ export default function LiveRacing({
         commentating.current = false;
       }
     })();
-  }, [focused, announcers, showAnnouncers, t, playCommentary]);
+  }, [focused, announcers, showAnnouncers, reporterName, t, playCommentary]);
 
   // Driver Radio: each of the focused driver's new radio messages, said in the Driver Radio voice
   useEffect(() => {
@@ -1052,7 +1057,7 @@ export default function LiveRacing({
                       <div className="px-4 py-3">
                         <p className="text-sm font-semibold text-foreground">{t.raceAnnouncers.title}</p>
                         <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
-                          {(['lead', 'color'] as const).map((announcer) => (
+                          {(reporterName ? (['lead', 'color', 'reporter'] as const) : (['lead', 'color'] as const)).map((announcer) => (
                             <label key={announcer} className="inline-flex items-center gap-2 text-sm text-foreground cursor-pointer">
                               <input
                                 type="checkbox"

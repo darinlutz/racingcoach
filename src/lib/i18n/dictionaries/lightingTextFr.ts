@@ -48,6 +48,7 @@ export const lightingFr: LightingText = {
     duration: 'Dure au plus (s, 0 = tant que dure l’événement)',
     unsupported: 'Pas encore envoyé par le collecteur',
     alternates: 'Alterne ses couleurs par segment toutes les {seconds} s',
+    alternatesParts: 'Alterne ses couleurs en {parts} parts égales de chaque segment toutes les {seconds} s',
     onlyInScenes: 'Seulement dans : {scenes}',
     testedBy: 'Aussi essayé avec le bouton de test {event}',
     staleTelemetry: 'Télémétrie périmée après (s)',

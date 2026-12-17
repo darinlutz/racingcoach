@@ -9,8 +9,8 @@ import { DEFAULT_LOOK, type LightingConfig, type Rule, type RuleEvent, type Zone
 //   2. MANUAL mode: the baseline only, events ignored
 //   3. event rules in force (red flag 30, meatball 25, yellow flag 20, pit limiter 10 by default): AUTOMATIC mode
 //      follows live events while the telemetry is fresh, and test events; TEST mode follows test events only. A rule
-//      can apply in some scenes only (the meatball in Race Mode) and alternate two colors by segment (the meatball's
-//      orange and white, swapping every second; nextChangeAt says when)
+//      can apply in some scenes only (the meatball in Race Mode) and alternate two colors by segment, or by equal parts
+//      of each segment (the meatball's white and orange quarters, swapping every second; nextChangeAt says when)
 //   4. the baseline: the scene, with the manual changes made since it was picked
 // Protected zones (pedals, the engineer's light) are changed only by what names them: a scene or rule listing them,
 // or a command to that zone. A disabled zone is never sent anything. Every look is capped by the zone's
@@ -43,7 +43,14 @@ export type Decision = {
   reason: 'zoneDisabled' | 'modeDisabled' | 'allOff' | 'protected' | 'baseline' | `rule:${string}`;
 };
 
-const merge = (...looks: (Partial<ZoneLook> | undefined)[]): ZoneLook => Object.assign({}, DEFAULT_LOOK, ...looks.filter(Boolean));
+// A look's pattern belongs to the look that set it: a later look giving a color without one shows that color whole
+const merge = (...looks: (Partial<ZoneLook> | undefined)[]): ZoneLook =>
+  looks.reduce<ZoneLook>((acc, l) => {
+    if (!l) return acc;
+    const next: ZoneLook = { ...acc, ...l };
+    if (l.color && !l.pattern) delete next.pattern;
+    return next;
+  }, { ...DEFAULT_LOOK });
 
 function finish(look: ZoneLook, zone: Zone, config: LightingConfig): ZoneLook {
   const brightness = Math.round(Math.min(look.brightness, zone.maxBrightness) * config.settings.masterBrightness);
@@ -96,7 +103,11 @@ const phaseOf = (rule: Rule, event: ActiveEvent, now: number) => (rule.alternate
 // A rule's look for one zone: an alternating rule's color by the zone's segment and the swaps so far
 function ruleLook(rule: Rule, event: ActiveEvent, zone: Zone, now: number): Partial<ZoneLook> {
   if (!rule.alternate) return rule.look;
-  return { ...rule.look, color: rule.alternate.colors[(zone.segmentId + phaseOf(rule, event, now)) % 2] };
+  const { colors, parts } = rule.alternate;
+  const phase = phaseOf(rule, event, now);
+  if (!parts) return { ...rule.look, color: colors[(zone.segmentId + phase) % 2] };
+  const pattern = Array.from({ length: parts }, (_, i) => colors[(i + phase) % 2]);
+  return { ...rule.look, color: pattern[0], pattern };
 }
 
 // When an alternating rule in force next swaps its colors (the runtime sets a timer for it), or null
@@ -129,4 +140,5 @@ export function decide(config: LightingConfig, inputs: Inputs): Decision[] {
 }
 
 export const sameLook = (a: ZoneLook | null | undefined, b: ZoneLook | null | undefined) =>
-  !!a && !!b && a.on === b.on && a.brightness === b.brightness && a.effect === b.effect && a.color.every((c, i) => c === b.color[i]);
+  !!a && !!b && a.on === b.on && a.brightness === b.brightness && a.effect === b.effect && a.color.every((c, i) => c === b.color[i]) &&
+  (a.pattern?.length ?? 0) === (b.pattern?.length ?? 0) && (a.pattern ?? []).every((p, i) => p.every((c, j) => c === b.pattern?.[i][j]));

@@ -19,20 +19,31 @@ const RETRY_DELAYS_MS = [150, 450];
 export type WledSegmentState = { id: number; on?: boolean; bri?: number; col?: number[][]; fx?: number; transition?: number };
 
 // The /json/state body for these commands
-export function wledStateBody(commands: SegmentCommand[]): Record<string, unknown> {
+//
+// A look with a pattern sets the segment's LEDs in equal parts with WLED's individual LED control ("i": start, stop,
+// color, ..., relative to the segment), which freezes the segment; every other look unfreezes it ("frz": false) so its
+// solid color fills it again. The parts need the segment's length (lengths, from /json/state); without it the first
+// part's color fills the segment
+export function wledStateBody(commands: SegmentCommand[], lengths: ReadonlyMap<number, number> = new Map()): Record<string, unknown> {
   const anyOn = commands.some((c) => c.look.on);
   const transition = Math.round(Math.max(0, ...commands.map((c) => c.look.transitionMs)) / 100);
   return {
     ...(anyOn ? { on: true } : {}),
     transition,
-    seg: commands.map((c) => ({
-      id: c.segmentId,
-      on: c.look.on,
-      bri: c.look.brightness,
-      col: [c.look.color.slice(0, 4)],
-      fx: c.look.effect,
-    })),
+    seg: commands.map((c) => {
+      const seg: Record<string, unknown> = { id: c.segmentId, on: c.look.on, bri: c.look.brightness, col: [c.look.color.slice(0, 4)], fx: c.look.effect };
+      const length = lengths.get(c.segmentId) ?? 0;
+      const pattern = c.look.pattern;
+      if (pattern?.length && length >= pattern.length) seg.i = patternRanges(pattern, length);
+      else seg.frz = false;
+      return seg;
+    }),
   };
+}
+
+// WLED's "i" ranges splitting a segment of length LEDs into the pattern's equal parts (stops exclusive)
+export function patternRanges(pattern: number[][], length: number): (number | number[])[] {
+  return pattern.flatMap((color, k) => [Math.round((k * length) / pattern.length), Math.round(((k + 1) * length) / pattern.length), color.slice(0, 4)]);
 }
 
 export function parseWledInfo(info: unknown, state?: unknown): ControllerInfo {
@@ -66,6 +77,8 @@ export class WledProvider implements LightingProvider {
   private readonly log: ProviderLog;
   private readonly fetchImpl: typeof fetch;
   private busy = false;
+  // Each segment's length in LEDs, from the controller's /json/state (for patterns)
+  readonly segmentLengths = new Map<number, number>();
   private pending: Pending | null = null;
 
   constructor(controller: Controller, log: ProviderLog, fetchImpl: typeof fetch = fetch) {
@@ -94,8 +107,24 @@ export class WledProvider implements LightingProvider {
     const [info, state] = await Promise.all([this.request('/json/info'), this.request('/json/state')]);
     const parsed = parseWledInfo(info, state);
     this.firmware = parsed.firmware;
+    this.rememberLengths(parsed.segments);
     this.online = true;
     return parsed;
+  }
+
+  private rememberLengths(segments: { id: number; start: number; stop: number }[]): void {
+    this.segmentLengths.clear();
+    for (const seg of segments) if (seg.stop > seg.start) this.segmentLengths.set(seg.id, seg.stop - seg.start);
+  }
+
+  // The segments' lengths, read once when a pattern needs one not known yet
+  private async lengthsFor(commands: SegmentCommand[]): Promise<void> {
+    if (!commands.some((c) => c.look.pattern?.length && !this.segmentLengths.has(c.segmentId))) return;
+    try {
+      this.rememberLengths(parseWledInfo({}, await this.request('/json/state')).segments);
+    } catch (e) {
+      this.log({ controllerId: this.controller.id, kind: 'error', detail: { reading: 'segment lengths', error: e instanceof Error ? e.message : String(e) } });
+    }
   }
 
   // The segments' looks, merged with any not sent yet; resolves when the controller acknowledged them, or gave up
@@ -123,7 +152,8 @@ export class WledProvider implements LightingProvider {
   private async send(commands: SegmentCommand[]): Promise<ApplyResult> {
     const started = Date.now();
     if (!this.controller.host) return { ok: false, latencyMs: 0, attempts: 0, error: 'No address set for this controller' };
-    const body = wledStateBody(commands);
+    await this.lengthsFor(commands);
+    const body = wledStateBody(commands, this.segmentLengths);
     let error = '';
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       this.log({ controllerId: this.controller.id, kind: 'request', detail: { attempt, segments: commands.map((c) => c.segmentId), body } });

@@ -12,6 +12,9 @@ export type ZoneLook = {
   brightness: number;
   effect: number;
   transitionMs: number;
+  // The segment split into equal parts, in order from its first LED, each in its own color (the meatball's quarters);
+  // color is then the first part's. None: the whole segment in color
+  pattern?: Rgbw[];
 };
 
 export type Controller = {
@@ -53,10 +56,11 @@ export const RULE_EVENTS = ['pitLimiter', 'meatballFlag', 'greenFlag', 'yellowFl
 export type RuleEvent = (typeof RULE_EVENTS)[number];
 export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag'];
 
-// A rule's look that swaps two colors back and forth: a zone on an even WLED segment starts in the first color, one on
-// an odd segment in the second, and every everyMs each zone takes the other (the meatball: orange, white, orange,
-// white, then white, orange, white, orange)
-export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number };
+// A rule's look that swaps two colors back and forth every everyMs. With parts, each zone's segment is split into that
+// many equal parts, the first in the first color, the next in the second and so on, and every everyMs each part takes
+// the other (the meatball on its one strand: white, orange, white, orange, then orange, white, orange, white). Without
+// parts, a zone on an even WLED segment starts in the first color and one on an odd segment in the second
+export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number; parts?: number };
 
 export type Rule = {
   id: string;
@@ -111,9 +115,13 @@ export const BLUE: Rgbw = [0, 0, 255, 0];
 export const RED: Rgbw = [255, 0, 0, 0];
 export const ORANGE: Rgbw = [255, 80, 0, 0];
 
-// The meatball rule (the owner's design): in Race Mode, segments 0-3 orange, white, orange, white, swapping every
-// second while the flag is out; the Yellow Flag Test button tries it. Segment 3's zone is protected by default, so the
-// rule names the zones rather than taking the automatic ones
+// The most parts an alternating rule splits a segment into
+export const MAX_PATTERN_PARTS = 16;
+
+// The meatball rule (the owner's design): in Race Mode, the strand in quarters, white, orange, white, orange, swapping
+// every second while the flag is out; the Yellow Flag Test button tries it. Each of segments 0-3 is split in quarters
+// (the owner's strand is segment 0; the others are the controller's other outputs). Segment 3's zone is protected by
+// default, so the rule names the zones rather than taking the automatic ones
 export function meatballRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule {
   const controllerId = zones.find((z) => z.segmentId === 0)?.controllerId ?? zones[0]?.controllerId;
   const named = zones.filter((z) => z.controllerId === controllerId && z.segmentId >= 0 && z.segmentId <= 3).map((z) => z.id);
@@ -124,10 +132,10 @@ export function meatballRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerI
     enabled: true,
     priority: 25,
     zones: named.length ? named : 'automatic',
-    look: { on: true, color: ORANGE, brightness: 200, effect: 0, transitionMs: 0 },
+    look: { on: true, color: WHITE, brightness: 200, effect: 0, transitionMs: 0 },
     durationSeconds: 0,
     scenes: ['race'],
-    alternate: { colors: [ORANGE, WHITE], everyMs: 1000 },
+    alternate: { colors: [WHITE, ORANGE], everyMs: 1000, parts: 4 },
     testEvent: 'yellowFlag',
   };
 }
@@ -268,6 +276,9 @@ export function configProblems(config: LightingConfig): string[] {
     if (r.alternate) {
       if (!r.alternate.colors.every(isRgbw)) problems.push(`rule ${r.id}.alternate.colors must be two [r,g,b,w] 0-255`);
       if (!(Number.isInteger(r.alternate.everyMs) && r.alternate.everyMs >= 250 && r.alternate.everyMs <= 60_000)) problems.push(`rule ${r.id}.alternate.everyMs 250-60000`);
+      if (r.alternate.parts !== undefined && !(Number.isInteger(r.alternate.parts) && r.alternate.parts >= 2 && r.alternate.parts <= MAX_PATTERN_PARTS)) {
+        problems.push(`rule ${r.id}.alternate.parts 2-${MAX_PATTERN_PARTS}`);
+      }
     }
     if (r.testEvent !== undefined && !(RULE_EVENTS as readonly string[]).includes(r.testEvent)) problems.push(`rule ${r.id}: unknown test event ${r.testEvent}`);
   }
@@ -299,6 +310,7 @@ export function parseRuleOptions(x: Record<string, unknown>): Pick<Rule, 'scenes
   const alt = obj(x.alternate);
   if (alt && Array.isArray(alt.colors) && alt.colors.length === 2) {
     options.alternate = { colors: [alt.colors[0] as Rgbw, alt.colors[1] as Rgbw], everyMs: int(alt.everyMs, 1000) };
+    if (alt.parts !== undefined) options.alternate.parts = int(alt.parts, 0);
   }
   if (typeof x.testEvent === 'string') options.testEvent = str(x.testEvent, 40) as RuleEvent;
   return options;

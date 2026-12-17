@@ -327,7 +327,9 @@ export default function LightingConfigEditor() {
               {(rule.alternate || rule.scenes?.length || rule.testEvent) && (
                 <p className="text-xs text-muted-foreground">
                   {[
-                    rule.alternate ? c.alternates.replace('{seconds}', String(rule.alternate.everyMs / 1000)) : null,
+                    rule.alternate
+                      ? (rule.alternate.parts ? c.alternatesParts.replace('{parts}', String(rule.alternate.parts)) : c.alternates).replace('{seconds}', String(rule.alternate.everyMs / 1000))
+                      : null,
                     rule.scenes?.length
                       ? c.onlyInScenes.replace('{scenes}', rule.scenes.map((id) => config.scenes.find((sc) => sc.id === id)?.name ?? id).join(', '))
                       : null,

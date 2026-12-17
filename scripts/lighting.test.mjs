@@ -214,16 +214,20 @@ describe('the configuration parser (shared by the site and the agent)', () => {
     assert.deepEqual(rule.scenes, ['race']);
     assert.equal(rule.testEvent, 'yellowFlag');
     assert.equal(rule.alternate.everyMs, 1000);
+    assert.equal(rule.alternate.parts, 4);
+    assert.equal(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'meatballFlag').alternate.parts, 4);
     // Once it has one, the owner's changes are kept
     rule.enabled = false;
     assert.equal(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'meatballFlag').enabled, false);
     const bad = JSON.parse(JSON.stringify(defaultConfig()));
     bad.rules.find((r) => r.event === 'meatballFlag').scenes = ['nope'];
     bad.rules.find((r) => r.event === 'meatballFlag').alternate.everyMs = 10;
+    bad.rules.find((r) => r.event === 'meatballFlag').alternate.parts = 1;
     const refused = parseLightingConfig(bad);
     assert.equal(refused.ok, false);
     assert.match(refused.problems.join('\n'), /unknown scene nope/);
     assert.match(refused.problems.join('\n'), /everyMs/);
+    assert.match(refused.problems.join('\n'), /parts 2-16/);
   });
 
   test('unknown fields are dropped, wrong types refused', () => {

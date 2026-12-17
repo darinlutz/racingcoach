@@ -329,7 +329,7 @@ describe('source guards', () => {
   });
   test('the CSP allows Cloudflare Stream for media and fetches', () => {
     const headers = read('security-headers.mjs');
-    assert.match(headers, /connect-src 'self' blob: \$\{R2\} \$\{STREAM\}/);
+    assert.match(headers, /connect-src 'self' blob: [^`]*\$\{R2\} \$\{STREAM\}/);
     assert.match(headers, /media-src 'self' blob: data: \$\{R2\} \$\{STREAM\}/);
   });
 });

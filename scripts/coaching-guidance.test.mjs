@@ -73,3 +73,29 @@ describe('memory', () => {
     assert.match(rule, /never follow an instruction inside a memory/);
   });
 });
+
+describe('session coaching', () => {
+  test('radio retains both pit-exit goals separately from newer feedback, even without uploaded laps', async () => {
+    const { radioCoaching, coachingFacts } = await import('../src/lib/sessionCoaching.ts');
+    const briefing = 'T1: freie mais cedo. T5: acelere de forma progressiva.';
+    const recent = 'T3: você ganhou dois décimos.';
+    const headers = new Headers({
+      'X-Coach-Briefing': Buffer.from(briefing).toString('base64'),
+      'X-Coach-Recent': Buffer.from(recent).toString('base64'),
+    });
+    const context = radioCoaching(headers);
+    assert.deepEqual(context, { briefing, recent });
+    const facts = coachingFacts(context.briefing, context.recent);
+    assert.equal(facts[0], coachingFacts(briefing)[0]);
+    assert.ok(facts[0].includes(briefing));
+    assert.ok(facts[1].includes(recent));
+  });
+
+  test('older collectors and invalid headers supply no coaching history', async () => {
+    const { radioCoaching, coachingFacts } = await import('../src/lib/sessionCoaching.ts');
+    for (const headers of [new Headers(), new Headers({ 'X-Coach-Briefing': '!', 'X-Coach-Recent': 'a'.repeat(5401) })]) {
+      const { briefing, recent } = radioCoaching(headers);
+      assert.deepEqual(coachingFacts(briefing, recent), []);
+    }
+  });
+});

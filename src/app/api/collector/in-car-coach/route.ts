@@ -95,6 +95,7 @@ export async function GET(request: Request) {
 
 const bodySchema = z.object({
   clientLapIds: z.array(z.uuid()).min(1).max(30),
+  briefing: z.string().max(8000).catch(''),
   recentCallouts: z.array(z.string().max(300)).max(10).default([]),
 });
 
@@ -142,6 +143,7 @@ export async function POST(request: Request) {
         laps: measured.laps,
         session: measured.session,
         carRpmLimit: measured.carRpmLimit,
+        briefing: parsed.data.briefing,
         recentCallouts: parsed.data.recentCallouts,
         language: user.language,
         units: user.units,

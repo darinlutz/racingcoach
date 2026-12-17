@@ -11,6 +11,8 @@ namespace RacingCoach.Collector;
 internal sealed record SessionInfo(string Track, string Car, string Driver, int SessionId, int SubSessionId,
     string Simulator = IRacingAdapter.Id, string? AdapterVersion = null, string? CarKey = null, string? TrackKey = null);
 
+internal sealed record CoachRadioContext(Guid[] Laps, string Briefing, string[] Recent);
+
 internal enum UploadOutcome
 {
     /// <summary>RacingCoach.app has the lap (just now, or from an earlier attempt).</summary>
@@ -387,11 +389,11 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     /// clientLapId, oldest first) and what it said recently; often nothing. Error is why there's no answer. Throws
     /// CoachNotAvailableException when the account isn't a Silver or Gold member.</summary>
     public async Task<(IReadOnlyList<CoachCallout> Callouts, string? Error)> GetCoachCalloutsAsync(
-        IEnumerable<Guid> clientLapIds, IEnumerable<string> recentCallouts, CancellationToken ct)
+        IEnumerable<Guid> clientLapIds, IEnumerable<string> recentCallouts, string briefing, CancellationToken ct)
     {
         try
         {
-            using var response = await _http.PostAsJsonAsync("api/collector/in-car-coach", new { clientLapIds, recentCallouts }, JsonOptions, ct);
+            using var response = await _http.PostAsJsonAsync("api/collector/in-car-coach", new { clientLapIds, recentCallouts, briefing }, JsonOptions, ct);
             if (response.StatusCode == HttpStatusCode.Forbidden)
                 throw new CoachNotAvailableException(await ErrorMessageAsync(response, ct));
             if (!response.IsSuccessStatusCode)
@@ -428,11 +430,20 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     /// when it has nothing to say, with why in Engineer). Throws UnauthorizedAccessException if the key isn't
     /// accepted, HttpRequestException (with the site's message, e.g. a rate limit or Driver Radio turned off) or
     /// TaskCanceledException.</summary>
-    public async Task<RadioAnswer> SendRadioAsync(byte[] wav, IReadOnlyCollection<Guid> sessionLaps, CancellationToken ct)
+    public async Task<RadioAnswer> SendRadioAsync(byte[] wav, CoachRadioContext context, CancellationToken ct)
     {
         using var content = new ByteArrayContent(wav);
         content.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
-        var laps = string.Join(",", sessionLaps.TakeLast(30).Select(id => id.ToString("D")));
+        // Keep spoken text out of the URL and access logs. The audio body stays compatible with older servers.
+        var notes = string.Join(" ", context.Recent);
+        var briefing = context.Briefing;
+        if (Encoding.UTF8.GetByteCount(briefing) > 3600) briefing = briefing[..Math.Min(900, briefing.Length)];
+        if (Encoding.UTF8.GetByteCount(briefing + notes) > 4000) notes = "";
+        if (briefing.Length > 0)
+            content.Headers.Add("X-Coach-Briefing", Convert.ToBase64String(Encoding.UTF8.GetBytes(briefing)));
+        if (notes.Length > 0)
+            content.Headers.Add("X-Coach-Recent", Convert.ToBase64String(Encoding.UTF8.GetBytes(notes)));
+        var laps = string.Join(",", context.Laps.TakeLast(30).Select(id => id.ToString("D")));
         using var response = await _http.PostAsync($"api/collector/radio?engineer=1&laps={laps}", content, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("RacingCoach.app doesn't accept the upload key");

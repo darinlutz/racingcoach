@@ -1,3 +1,4 @@
+import { coachingFacts, RADIO_RECALL } from './sessionCoaching';
 import { createAgent } from 'langchain';
 import { z } from 'zod';
 import { chatModel } from './aiModels';
@@ -302,6 +303,7 @@ export function engineerFacts(snapshot: EngineerSnapshot | null, units: Units): 
 export async function raceEngineerReply(input: {
   // What the driver just said
   said: string;
+  coaching?: { briefing: string; recent: string };
   snapshot: EngineerSnapshot | null;
   // The session's uploaded laps, measured; null without any
   measured: CollectorSession | null;
@@ -362,6 +364,7 @@ export async function raceEngineerReply(input: {
         'You said this to the driver on the radio in the last few minutes. When they ask the same thing again, give the ' +
           'new number or what has changed, in new words.'
       ) +
+      (input.coaching?.briefing || input.coaching?.recent ? RADIO_RECALL : '') +
       driverInstructionsRule(input.instructions) +
       memoryRule(input.memory ?? '') +
       aiLanguageRule(input.language ?? DEFAULT_LANGUAGE),
@@ -387,6 +390,7 @@ export async function raceEngineerReply(input: {
           : ' This track has no focus areas in Track Data, so no corner is measured.')
       : 'No laps uploaded this session yet, so there is no focus area analysis.',
     ...(measured?.tires?.cold && input.snapshot?.update.onTrack ? [tireWarmupFact(measured.tires, units)] : []),
+    ...coachingFacts(input.coaching?.briefing, input.coaching?.recent),
     radio.length
       ? `Said on the radio in the last few minutes, oldest first:\n${radio.map((r) => `${r.from === 'driver' ? 'Driver' : 'You'}: "${r.text}"`).join('\n')}`
       : '',

@@ -1,3 +1,4 @@
+import { coachingFacts, LAP_FOLLOWUP } from './sessionCoaching';
 import { createHash } from 'node:crypto';
 import { createAgent } from 'langchain';
 import { z } from 'zod';
@@ -323,6 +324,7 @@ export async function inCarCoachCallouts(input: {
   session: DebriefSession | null;
   // The car's rev limit from the user's Car Data, for get_shifting_points
   carRpmLimit?: number | null;
+  briefing?: string;
   recentCallouts: string[];
   language?: Language;
   units?: Units;
@@ -361,6 +363,7 @@ export async function inCarCoachCallouts(input: {
     LIVE_COACHING_METHOD +
     (hasAreas ? ENGINEERING_KNOWLEDGE_RULE : '') +
     (expert ? EXPERT_REFERENCE_CALLOUT_RULE : '') +
+    (input.briefing ? LAP_FOLLOWUP : '') +
     driverInstructionsRule(input.instructions) +
     aiLanguageRule(input.language ?? DEFAULT_LANGUAGE);
 
@@ -379,11 +382,12 @@ export async function inCarCoachCallouts(input: {
       : 'This track has no focus areas in my Track Data, so only the lap times are available.',
     ...(input.tires?.cold ? [tireWarmupFact(input.tires, units)] : []),
     ...wetCalloutFacts(input.weather, units),
+    ...coachingFacts(input.briefing),
     input.recentCallouts.length > 0
       ? 'Already said recently, and I am working on it, so tell me how my newest lap went on it or move on to ' +
         'something else, rather than saying it the same way again: ' +
         input.recentCallouts.map((c) => `"${c}"`).join(' ')
-      : 'You have not said anything yet this session.',
+      : 'No recent automatic lap feedback.',
     'What are your 2 callouts for my next lap?',
   ].join('\n');
 

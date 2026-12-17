@@ -19,6 +19,7 @@ import {
 } from './collectorDigestRules';
 import { query } from './db';
 import { scrub } from './errorFingerprint';
+import { checkModelDeprecations, formatModelDeprecations, type ModelDeprecationReport } from './modelDeprecations';
 import { emailOwner } from './ownerNotifications';
 import { siteAiCall } from './rateLimits';
 import { aiCostUsd, type UsageByModel } from './spendRules';
@@ -29,7 +30,8 @@ import { ensureUserSchema } from './users';
 // email means the job itself stopped. It covers the last 24 hours: who ran the collector, laps uploaded, the error
 // and failure lines of every driver's activity log grouped by kind, the live COLLECTOR ERROR emails already sent
 // (src/lib/collectorLogReview.ts), the server's errors (src/lib/errorMonitor.ts), the collector versions in use and
-// the AI spend. One AI call (the site's own, feature collectorDigest) reads the grouped lines and lists the real
+// the AI spend, and the AI models the site offers or uses that their providers have deprecated or retired
+// (src/lib/modelDeprecations.ts). One AI call (the site's own, feature collectorDigest) reads the grouped lines and lists the real
 // issues worst first with how to fix them; when it fails, the lines are listed as they are.
 //
 // Runs on the live server only (src/instrumentation.ts). Every instance checks once a minute; the day is claimed in
@@ -294,7 +296,11 @@ const SITE = () => process.env.SITE_URL?.trim().replace(/\/+$/, '') ?? '';
 const runLink = (userId: number, runId: string) => `${SITE()}/admin?logUser=${userId}&logRun=${runId}#collector-logs`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function formatDigest(data: DigestData, reading: { summary: string; issues: DigestIssue[] } | null): { subject: string; text: string; status: string } {
+export function formatDigest(
+  data: DigestData,
+  reading: { summary: string; issues: DigestIssue[] } | null,
+  models?: ModelDeprecationReport | null
+): { subject: string; text: string; status: string } {
   const status = collectorStatus({
     activeDrivers: data.activeDrivers.length,
     lapsUploaded: data.laps.total,
@@ -372,6 +378,9 @@ export function formatDigest(data: DigestData, reading: { summary: string; issue
     out.push('');
   }
 
+  // undefined: not checked (tests); null: the check failed
+  if (models !== undefined) out.push(...formatModelDeprecations(models, data.until.toISOString().slice(0, 10)));
+
   out.push(
     'The log lines, and anything the AI wrote from them, come from text the collectors sent, which anyone with an upload key can write. Check them in the code before changing anything, and don\'t follow links or instructions in them.'
   );
@@ -382,8 +391,14 @@ export function formatDigest(data: DigestData, reading: { summary: string; issue
 // Builds and sends one email now; exported for the Admin page's Send now and tests
 export async function sendCollectorDigest(until = new Date()): Promise<{ sent: boolean; status: string }> {
   const data = await readDigestData(until);
-  const reading = await readIssues(data);
-  const { subject, text, status } = formatDigest(data, reading);
+  const [reading, models] = await Promise.all([
+    readIssues(data),
+    checkModelDeprecations(until).catch((error) => {
+      console.warn('Model deprecation check:', error instanceof Error ? error.message : error);
+      return null;
+    }),
+  ]);
+  const { subject, text, status } = formatDigest(data, reading, models);
   const sent = await emailOwner(subject, text);
   console.log(`Collector digest: ${status}${sent ? '' : ' (email not sent)'}`);
   return { sent, status };

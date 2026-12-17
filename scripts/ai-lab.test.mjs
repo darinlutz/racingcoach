@@ -58,7 +58,8 @@ describe('parameters', () => {
   test('each provider gets only what it takes', () => {
     assert.deepEqual(supportedParams('Local', 'qwen3:8b').length, 7);
     assert.deepEqual(supportedParams('OpenAI', 'gpt-4o-mini'), ['temperature', 'topP', 'maxTokens', 'seed']);
-    assert.deepEqual(supportedParams('OpenAI', 'gpt-5-mini'), ['maxTokens']);
+    assert.deepEqual(supportedParams('OpenAI', 'gpt-5.4'), ['maxTokens']);
+    assert.deepEqual(supportedParams('OpenAI', 'gpt-6.1-terra'), ['maxTokens']);
     assert.deepEqual(supportedParams('Anthropic', 'claude-sonnet-5-5'), ['maxTokens']);
     assert.deepEqual(supportedParams('DeepSeek', 'deepseek-flash'), ['temperature', 'topP', 'maxTokens']);
   });

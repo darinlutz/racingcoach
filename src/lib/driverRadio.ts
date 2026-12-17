@@ -31,7 +31,7 @@ export async function radioVoiceId(
 }
 
 const TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions';
-const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
+export const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
 const TIMEOUT_MS = 20_000;
 
 // The collector's recordings: 16 kHz 16-bit mono WAVs of at most 30 s (about 1 MB), with room to spare

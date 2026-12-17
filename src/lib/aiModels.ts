@@ -7,6 +7,7 @@ import {
   AI_FEATURES,
   AI_MODEL_CATEGORIES,
   categoryDefault,
+  currentAiModel,
   defaultAiModel,
   type AiFeature,
   type AiModel,
@@ -17,6 +18,8 @@ import {
   isAiModelFor,
   isClaudeModel,
   isDeepSeekModel,
+  isOpenAIReasoningModel,
+  RETIRED_AI_MODELS,
   SYSTEM_AI_MODEL_CATEGORY,
 } from '@/lib/aiModelList';
 import { currentAiModelCategory, tokenUsageCallbacks } from '@/lib/aiTokenUsage';
@@ -40,20 +43,42 @@ const settingKey = (category: AiModelCategory, feature: AiFeature) => `ai_model:
 
 export type AiModelsByCategory = Record<AiModelCategory, Record<AiFeature, AiModel>>;
 
+// Rewrites saved choices of retired models (RETIRED_AI_MODELS) to their replacements, once per server start, so the
+// Admin page shows what is really used. Reads map them too, so a failed rewrite changes nothing for the features.
+let retiredReplaced: Promise<void> | null = null;
+
+function replaceRetiredModels(): Promise<void> {
+  retiredReplaced ??= (async () => {
+    const retired = Object.keys(RETIRED_AI_MODELS);
+    const rows = await query<{ key: string; value: string }>(
+      `UPDATE racingcoach."SiteSettings" SET value = ($2::jsonb ->> value), updated_at = now()
+       WHERE key LIKE 'ai_model:%' AND value = ANY($1) RETURNING key, value`,
+      [retired, JSON.stringify(RETIRED_AI_MODELS)]
+    );
+    if (rows.length > 0) console.log(`AI models: replaced ${rows.length} saved choices of retired models`);
+  })().catch((error) => {
+    retiredReplaced = null;
+    console.warn('AI models: replacing retired models failed:', error instanceof Error ? error.message : error);
+  });
+  return retiredReplaced;
+}
+
 // Every category's model for every feature, saved or default
 export async function getAiModels(): Promise<AiModelsByCategory> {
   await ensureUserSchema();
+  await replaceRetiredModels();
   const rows = await query<{ key: string; value: string }>(
     `SELECT key, value FROM racingcoach."SiteSettings" WHERE key LIKE 'ai_model:%'`
   );
   const shared = { ...AI_FEATURES } as Record<AiFeature, AiModel>;
   const saved: Partial<Record<AiModelCategory, Partial<Record<AiFeature, AiModel>>>> = {};
   for (const row of rows) {
-    if (!isAiModel(row.value)) continue;
+    const value = currentAiModel(row.value);
+    if (!isAiModel(value)) continue;
     const parts = row.key.split(':');
-    if (parts.length === 2 && isAiFeature(parts[1]) && isAiModelFor(parts[1], row.value)) shared[parts[1]] = row.value;
-    if (parts.length === 3 && isAiModelCategory(parts[1]) && isAiFeature(parts[2]) && isAiModelFor(parts[2], row.value)) {
-      (saved[parts[1]] ??= {})[parts[2]] = row.value;
+    if (parts.length === 2 && isAiFeature(parts[1]) && isAiModelFor(parts[1], value)) shared[parts[1]] = value;
+    if (parts.length === 3 && isAiModelCategory(parts[1]) && isAiFeature(parts[2]) && isAiModelFor(parts[2], value)) {
+      (saved[parts[1]] ??= {})[parts[2]] = value;
     }
   }
   return Object.fromEntries(
@@ -88,8 +113,9 @@ export async function getAiModel(feature: AiFeature): Promise<AiModel> {
       'SELECT key, value FROM racingcoach."SiteSettings" WHERE key = ANY($1)',
       [[settingKey(category, feature), `ai_model:${feature}`]]
     );
-    const own = rows.find((row) => row.key === settingKey(category, feature))?.value;
-    const shared = rows.find((row) => row.key === `ai_model:${feature}`)?.value;
+    void replaceRetiredModels();
+    const own = currentAiModel(rows.find((row) => row.key === settingKey(category, feature))?.value);
+    const shared = currentAiModel(rows.find((row) => row.key === `ai_model:${feature}`)?.value);
     if (isAiModelFor(feature, own)) return usableModel(own, fallback);
     const ownDefault = categoryDefault(category, feature);
     if (ownDefault) return ownDefault;
@@ -127,8 +153,8 @@ export function structured<T>(result: { structuredResponse?: T }): T {
   return result.structuredResponse;
 }
 
-// gpt-5 and later are reasoning models: OpenAI refuses any temperature but the default for them
-const isReasoningModel = (model: string) => model.startsWith('gpt-5');
+// gpt-5 and later (gpt-6-luna, ...) are reasoning models: OpenAI refuses any temperature but the default for them
+const isReasoningModel = isOpenAIReasoningModel;
 
 // LangChain's profiles say Claude models have no native structured output, so createAgent would force a tool call
 // for responseFormat, which current Claude models refuse (400). They do support it (output_config.format), so say so
@@ -141,7 +167,7 @@ class ClaudeChatModel extends ChatAnthropic {
 
 // LangChain only has profiles for the OpenAI models it knew when it was released, and without one createAgent falls
 // back to a forced tool call for responseFormat, which leaves structuredResponse empty (seen with OpenAI's newer mini models).
-// Every gpt-5 model supports JSON-schema output, so say so.
+// Every gpt-5 and gpt-6 model supports JSON-schema output, so say so.
 class OpenAIReasoningChatModel extends ChatOpenAI {
   get profile() {
     return { ...super.profile, toolCalling: true, structuredOutput: true };

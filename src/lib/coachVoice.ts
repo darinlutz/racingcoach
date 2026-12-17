@@ -91,7 +91,7 @@ function chirpLocale(language: Language, spanishAccent: SpanishAccent) {
 }
 
 // The fallback: OpenAI's most natural male voice
-const OPENAI_SPEECH_MODEL = 'gpt-4o-mini-tts';
+export const OPENAI_SPEECH_MODEL = 'gpt-4o-mini-tts';
 const OPENAI_VOICE = 'cedar';
 // All three answer raw PCM: 24 kHz, 16-bit, mono, little-endian
 const SAMPLE_RATE = 24000;

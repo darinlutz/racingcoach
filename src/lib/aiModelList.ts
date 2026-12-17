@@ -39,12 +39,12 @@ export const AI_MODELS = [
   'gpt-4o',
   'gpt-4.1-mini',
   'gpt-4.1',
-  'gpt-5-nano',
-  'gpt-5-mini',
-  'gpt-5',
   'gpt-5.1',
   'gpt-5.2',
   'gpt-5.4',
+  'gpt-6-luna',
+  'gpt-6.1-terra',
+  'gpt-6.2-sol',
   'claude-sonnet-5-5',
   'claude-opus-5-5',
   'deepseek-flash',
@@ -52,6 +52,24 @@ export const AI_MODELS = [
 ] as const;
 
 export type AiModel = (typeof AI_MODELS)[number];
+
+// Models the providers have retired (OpenAI shut gpt-5, gpt-5-mini and gpt-5-nano down on 2026-12-11), each with the
+// model that takes its place wherever it was picked: a saved choice is read as its replacement, and aiModels.ts
+// rewrites the saved rows once per server start. gpt-5-nano's picks became deepseek-flash rather than OpenAI's own
+// replacement, gpt-6-luna, which is still offered.
+export const RETIRED_AI_MODELS: Readonly<Record<string, AiModel>> = {
+  'gpt-5-nano': 'deepseek-flash',
+  'gpt-5-mini': 'gpt-6.1-terra',
+  'gpt-5': 'gpt-6.2-sol',
+};
+
+// A saved model name as an offered model: itself, its replacement when retired, else unchanged (and not offered)
+export const currentAiModel = (value: unknown): unknown =>
+  typeof value === 'string' && Object.hasOwn(RETIRED_AI_MODELS, value) ? RETIRED_AI_MODELS[value] : value;
+
+// OpenAI's reasoning models, gpt-5 and later (gpt-6-luna, gpt-6.1-terra, ...): they refuse any temperature but the
+// default, and take a reasoning effort instead
+export const isOpenAIReasoningModel = (model: string) => /^gpt-([5-9]|\d{2,})(\.|-|$)/.test(model);
 
 export const isClaudeModel = (model: string) => model.startsWith('claude-');
 export const isDeepSeekModel = (model: string) => model.startsWith('deepseek-');

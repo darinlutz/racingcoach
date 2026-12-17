@@ -79,13 +79,13 @@ export const PARAM_RANGES: Record<LabParam, { min: number; max: number; step: nu
 
 export type LabProvider = 'Local' | 'OpenAI' | 'Anthropic' | 'DeepSeek';
 
-// What each provider takes. Ollama: everything. OpenAI's gpt-5 models are reasoning models that refuse any
+// What each provider takes. Ollama: everything. OpenAI's gpt-5 and later models are reasoning models that refuse any
 // temperature or top_p; the others take temperature, top_p and a seed. Current Claude models refuse a temperature
 // (see aiModels.ts), so only the output cap. DeepSeek (OpenAI-compatible, thinking off): temperature and top_p.
 // Context length is the provider's own for every cloud model, so it's local only; so are top_k and repeat penalty.
 export function supportedParams(provider: LabProvider, model: string): LabParam[] {
   if (provider === 'Local') return [...LAB_PARAMS];
-  if (provider === 'OpenAI') return model.startsWith('gpt-5') ? ['maxTokens'] : ['temperature', 'topP', 'maxTokens', 'seed'];
+  if (provider === 'OpenAI') return /^gpt-([5-9]|\d{2,})(\.|-|$)/.test(model) ? ['maxTokens'] : ['temperature', 'topP', 'maxTokens', 'seed'];
   if (provider === 'DeepSeek') return ['temperature', 'topP', 'maxTokens'];
   return ['maxTokens'];
 }

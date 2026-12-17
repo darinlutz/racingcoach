@@ -1,30 +1,30 @@
 // The AI features and the OpenAI, Anthropic and DeepSeek models the Admin page's AI Model Control section offers. No
 // imports, so the section's client component can use it; src/lib/aiModels.ts reads and saves the choices.
 
-// Each feature's default model: the cheaper gpt-4o-mini where the job is short or structured, gpt-4o where it
-// reasons over many tool results
+// Each feature's default model: gpt-6-luna, OpenAI's cheapest current model (gpt-4o and gpt-4o-mini, the earlier
+// defaults, shut down on 2027-01-14)
 export const AI_FEATURES = {
-  debriefCoach: 'gpt-4o',
-  inCarCoachPlan: 'gpt-4o-mini',
-  inCarCoachCallouts: 'gpt-4o-mini',
-  lapSummary: 'gpt-4o-mini',
-  multiLapSummary: 'gpt-4o-mini',
-  stintSummary: 'gpt-4o-mini',
-  raceTrends: 'gpt-4o',
-  raceCoaching: 'gpt-4o',
-  collectorLogReview: 'gpt-4o',
+  debriefCoach: 'gpt-6-luna',
+  inCarCoachPlan: 'gpt-6-luna',
+  inCarCoachCallouts: 'gpt-6-luna',
+  lapSummary: 'gpt-6-luna',
+  multiLapSummary: 'gpt-6-luna',
+  stintSummary: 'gpt-6-luna',
+  raceTrends: 'gpt-6-luna',
+  raceCoaching: 'gpt-6-luna',
+  collectorLogReview: 'gpt-6-luna',
   // The daily Collector Status email (src/lib/collectorDigest.ts): one call a day
-  collectorDigest: 'gpt-4o',
-  racecarAnalysis: 'gpt-4o-mini',
-  raceAnnouncer: 'gpt-4o-mini',
+  collectorDigest: 'gpt-6-luna',
+  racecarAnalysis: 'gpt-6-luna',
+  raceAnnouncer: 'gpt-6-luna',
   // The Race Announcers' less important moments (P2-P4, src/lib/broadcastDirector.ts): short lines
-  raceAnnouncerRoutine: 'gpt-4o-mini',
+  raceAnnouncerRoutine: 'gpt-6-luna',
   // The Trackside & Pit Lane Reporter's segments (src/lib/reporter/); its own settings may pick another model
-  raceReporter: 'gpt-4o-mini',
-  raceEngineer: 'gpt-4o-mini',
-  setupEngineer: 'gpt-4o-mini',
+  raceReporter: 'gpt-6-luna',
+  raceEngineer: 'gpt-6-luna',
+  setupEngineer: 'gpt-6-luna',
   // Driver Radio's Race Strategist (src/lib/raceStrategist.ts): pit strategy and fuel, the Setup Engineer's default
-  raceStrategist: 'gpt-4o-mini',
+  raceStrategist: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;
@@ -35,10 +35,6 @@ export const AI_FEATURE_VALUES = Object.keys(AI_FEATURES) as AiFeature[];
 // Not claude-haiku-5-5: given tools and a response format together, it often answers without calling the tools.
 // deepseek-v4-pro is DeepSeek-V4-Pro and deepseek-flash DeepSeek-V4.1-Flash, DeepSeek's latest.
 export const AI_MODELS = [
-  'gpt-4o-mini',
-  'gpt-4o',
-  'gpt-4.1-mini',
-  'gpt-4.1',
   'gpt-5.1',
   'gpt-5.2',
   'gpt-5.4',
@@ -53,14 +49,19 @@ export const AI_MODELS = [
 
 export type AiModel = (typeof AI_MODELS)[number];
 
-// Models the providers have retired (OpenAI shut gpt-5, gpt-5-mini and gpt-5-nano down on 2026-12-11), each with the
-// model that takes its place wherever it was picked: a saved choice is read as its replacement, and aiModels.ts
-// rewrites the saved rows once per server start. gpt-5-nano's picks became deepseek-flash rather than OpenAI's own
-// replacement, gpt-6-luna, which is still offered.
+// Models the providers have retired or are about to (OpenAI shut gpt-5, gpt-5-mini and gpt-5-nano down on 2026-12-11,
+// and shuts gpt-4o, gpt-4o-mini, gpt-4.1 and gpt-4.1-mini down on 2027-01-14), each with the model that takes its
+// place wherever it was picked: a saved choice is read as its replacement, and aiModels.ts rewrites the saved rows
+// once per server start. gpt-5-nano's picks became deepseek-flash rather than OpenAI's own replacement, gpt-6-luna,
+// which is still offered.
 export const RETIRED_AI_MODELS: Readonly<Record<string, AiModel>> = {
   'gpt-5-nano': 'deepseek-flash',
   'gpt-5-mini': 'gpt-6.1-terra',
   'gpt-5': 'gpt-6.2-sol',
+  'gpt-4o-mini': 'gpt-6-luna',
+  'gpt-4o': 'gpt-6-luna',
+  'gpt-4.1-mini': 'gpt-6-luna',
+  'gpt-4.1': 'gpt-6-luna',
 };
 
 // A saved model name as an offered model: itself, its replacement when retired, else unchanged (and not offered)
@@ -98,12 +99,10 @@ export function isAiModelFor(feature: AiFeature, value: unknown): value is AiMod
 export const AI_MODEL_CATEGORIES = ['Admin', 'Gold', 'Silver', 'Bronze'] as const;
 export type AiModelCategory = (typeof AI_MODEL_CATEGORIES)[number];
 
-// A category's own defaults, ahead of AI_FEATURES and of a feature's model from before models were set per category:
-// Bronze (and visitors) get the cheaper gpt-4o-mini for the Debrief Coach. Its other features are gpt-4o-mini already,
-// or Silver and above only
-const CATEGORY_DEFAULTS: Partial<Record<AiModelCategory, Partial<Record<AiFeature, AiModel>>>> = {
-  Bronze: { debriefCoach: 'gpt-4o-mini' },
-};
+// A category's own defaults, ahead of AI_FEATURES and of a feature's model from before models were set per category.
+// None now that every feature defaults to gpt-6-luna (Bronze, visitors included, had the cheaper gpt-4o-mini for the
+// Debrief Coach)
+const CATEGORY_DEFAULTS: Partial<Record<AiModelCategory, Partial<Record<AiFeature, AiModel>>>> = {};
 
 export const categoryDefault = (category: AiModelCategory, feature: AiFeature): AiModel | undefined =>
   CATEGORY_DEFAULTS[category]?.[feature];

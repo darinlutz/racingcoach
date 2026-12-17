@@ -8,6 +8,7 @@ import { expertReferenceTool, type EngineerExpertReference } from './expertRefer
 import { assessWeather, weatherFacts, type WeatherContext } from './engineering/weatherContext';
 import { brakesLaterOnColdTires, tireWarmupFact, type TireWarmup } from './tireWarmup';
 import { hasTrackPosition, withKmh } from './trackPositions';
+import { roundedBrakeFigures } from './brakeFigures';
 import { DEFAULT_UNITS, DISTANCE_NAME, DISTANCE_UNIT, SPEED_UNIT, type Units } from './units';
 import { languageCheck, type LanguageCheck } from './answerChecks';
 import { englishWords, hasEnglish } from './i18n/englishWords';
@@ -249,7 +250,7 @@ const calloutPrompt = (units: Units) =>
   'laps so far in this session are analysed, and you decide what, if anything, to tell them before the next ' +
   'lap. Every lap you give exactly 2 callouts, most important first: the driver hears only the first, once per ' +
   'lap, and the second is a spare. They are at speed: each callout is one short sentence they can take in while driving, with at most one ' +
-  `number, and points at one focus area and one change (for example "Turn 1: brake about ${units === 'metric' ? 6 : 20} ` +
+  `number, and points at one focus area and one change (for example "Turn 1: brake ${units === 'metric' ? 6 : 20} ` +
   `${DISTANCE_UNIT[units]} later"). When the ` +
   'Debrief Coach tools are available, start with get_session_overview, then dig into ' +
   'the focus areas that lose the most time with get_area_detail and the braking, throttle and steering tools, and get_shifting_points for the upshifts; any ' +
@@ -420,7 +421,8 @@ export async function inCarCoachCallouts(input: {
         !repeatsAny(c.text, input.recentCallouts)
     )
     .slice(0, MAX_CALLOUTS)
-    .map((c) => ({ text: withKmh(c.text.trim()), sound: c.sound ?? null }));
+    // brake figures unhedged and rounded: 60% pressure, 10 ft or 3 m later (brakeFigures.ts)
+    .map((c) => ({ text: roundedBrakeFigures(withKmh(c.text.trim())), sound: c.sound ?? null }));
   const toolNames = new Set(tools.map((t) => t.name));
   const steps = result.messages.flatMap((message) =>
     'tool_calls' in message && Array.isArray(message.tool_calls)

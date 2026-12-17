@@ -83,11 +83,11 @@ describe('settings', () => {
     for (const c of REPORT_CATEGORIES) assert.equal(settings.categories[c].enabled, true);
   });
   test('parse clamps, drops unknown models and keeps defaults for garbage', () => {
-    const s = parseReporterSettings({ rollout: 'nobody', temperature: 9, model: 'gpt-x', fallbackModel: 'gpt-4o-mini', categories: { fuel: { enabled: false, priority: 7, threshold: 99 } } }, ['gpt-4o-mini']);
+    const s = parseReporterSettings({ rollout: 'nobody', temperature: 9, model: 'gpt-x', fallbackModel: 'gpt-6-luna', categories: { fuel: { enabled: false, priority: 7, threshold: 99 } } }, ['gpt-6-luna']);
     assert.equal(s.rollout, 'admins');
     assert.equal(s.temperature, 1.2);
     assert.equal(s.model, null);
-    assert.equal(s.fallbackModel, 'gpt-4o-mini');
+    assert.equal(s.fallbackModel, 'gpt-6-luna');
     assert.equal(s.categories.fuel.enabled, false);
     assert.equal(s.categories.fuel.priority, settings.categories.fuel.priority);
     assert.equal(s.categories.fuel.threshold, 10);

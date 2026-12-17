@@ -636,7 +636,7 @@ export const de: Dictionary = {
     accentSaved: 'Spanischer Akzent gespeichert.',
     goldVoices: 'Die ElevenLabs-Stimmen für deinen Coach und die Rennkommentatoren in deiner Sprache sind Gold-Mitgliedern vorbehalten.',
     // What the Listen button says, in the chosen voice
-    sample: 'Kurve 1: Brems etwa {later} {units} später, bei rund {near} {units}. Schöne Runde, zwei Zehntel schneller.',
+    sample: 'Kurve 1: Brems {later} {units} später, bei rund {near} {units}. Schöne Runde, zwei Zehntel schneller.',
   },
 
   // The Account page's Setup Engineer and Race Strategist voices, between the Coach voice and the Race Announcers

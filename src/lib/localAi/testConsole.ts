@@ -14,7 +14,7 @@ import { listLocalAiServers } from './store';
 // it adds to AI Inference Monitoring, is a real model call: never a mock. It's the site's own AI call (siteAiCall):
 // its cloud tokens are logged in AiUsage and counted by the spend monitor, never against a user.
 
-export const TEST_CLOUD_MODEL: AiModel = 'gpt-4o-mini';
+export const TEST_CLOUD_MODEL: AiModel = 'gpt-6-luna';
 export const MAX_TEST_PROMPT = 4000;
 
 const SYSTEM =

@@ -15,7 +15,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env.local")
 prompt = ChatPromptTemplate.from_template("tell me a joke about {topic}")
 
 # Create a chat model
-model = ChatOpenAI(model="gpt-4o-mini")
+model = ChatOpenAI(model="gpt-6-luna")
 
 # Chain the prompt, model, and output parser
 chain = prompt | model | StrOutputParser()

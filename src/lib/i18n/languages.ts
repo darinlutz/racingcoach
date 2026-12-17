@@ -74,7 +74,7 @@ const AI_LAP_6: Record<Exclude<Language, 'en'>, string> = { pt: 'Volta 6', es: '
 
 // Added to the end of an AI feature's system prompt so it answers in the user's language. Names from the
 // data are kept as given, because the site matches them (e.g. a debrief fix's focus area) against Track Data.
-// The data and tool results are in English, often with phrases the answer must use (e.g. "brake about 10 m
+// The data and tool results are in English, often with phrases the answer must use (e.g. "brake 10 m
 // LATER than your fastest lap"), which a model copies word for word unless told to translate them.
 export function aiLanguageRule(language: Language): string {
   if (language === 'en') return '';

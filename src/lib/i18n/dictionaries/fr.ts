@@ -620,7 +620,7 @@ export const fr: Dictionary = {
     accents: { latinAmerica: 'Amérique latine', spain: 'Espagne' },
     accentSaved: 'Accent espagnol enregistré.',
     goldVoices: 'Les voix ElevenLabs de ton coach et des commentateurs de course dans ta langue sont réservées aux membres Gold.',
-    sample: 'Virage 1 : freine environ {later} {units} plus tard, vers {near} {units}. Joli tour, deux dixièmes plus rapide.',
+    sample: 'Virage 1 : freine {later} {units} plus tard, vers {near} {units}. Joli tour, deux dixièmes plus rapide.',
   },
 
   // The Account page's Setup Engineer and Race Strategist voices, between the Coach voice and the Race Announcers

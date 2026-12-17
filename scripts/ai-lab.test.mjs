@@ -57,7 +57,7 @@ describe('names', () => {
 describe('parameters', () => {
   test('each provider gets only what it takes', () => {
     assert.deepEqual(supportedParams('Local', 'qwen3:8b').length, 7);
-    assert.deepEqual(supportedParams('OpenAI', 'gpt-4o-mini'), ['temperature', 'topP', 'maxTokens', 'seed']);
+    assert.deepEqual(supportedParams('OpenAI', 'gpt-4.1-nano'), ['temperature', 'topP', 'maxTokens', 'seed']);
     assert.deepEqual(supportedParams('OpenAI', 'gpt-5.4'), ['maxTokens']);
     assert.deepEqual(supportedParams('OpenAI', 'gpt-6.1-terra'), ['maxTokens']);
     assert.deepEqual(supportedParams('Anthropic', 'claude-sonnet-5-5'), ['maxTokens']);
@@ -65,7 +65,7 @@ describe('parameters', () => {
   });
 
   test('unsupported, invalid and out-of-range values are dropped or clamped', () => {
-    assert.deepEqual(cleanParams({ temperature: 5, topK: 40, seed: 1.6, maxTokens: 'x', bogus: 1 }, supportedParams('OpenAI', 'gpt-4o')), { temperature: 2, seed: 2 });
+    assert.deepEqual(cleanParams({ temperature: 5, topK: 40, seed: 1.6, maxTokens: 'x', bogus: 1 }, supportedParams('OpenAI', 'gpt-4.1-nano')), { temperature: 2, seed: 2 });
     assert.deepEqual(cleanParams({ numCtx: 10_000_000, repeatPenalty: 0 }, supportedParams('Local', 'x')), { numCtx: 131_072, repeatPenalty: 0.5 });
     assert.deepEqual(cleanParams(null, supportedParams('Local', 'x')), {});
     assert.deepEqual(cleanParams({ temperature: '' }, supportedParams('Local', 'x')), {});

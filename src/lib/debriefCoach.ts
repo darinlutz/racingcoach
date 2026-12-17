@@ -13,6 +13,7 @@ import { ENGINEERING_KNOWLEDGE_RULE, LAP_ANALYSIS_METHOD, memoryRule, varietyRul
 import { describeAreaTurns, findFocusArea } from './focusAreaTurns';
 import { formatSeconds } from './stintExport';
 import { hasTrackPosition, removeTrackPositions, trackPositionFeedback, withKmh } from './trackPositions';
+import { withRoundedBrakeFigures } from './brakeFigures';
 import {
   DEFAULT_UNITS,
   DISTANCE_NAME,
@@ -424,7 +425,7 @@ export function createTools(session: DebriefSession, units: Units = DEFAULT_UNIT
       lines.push(
         brake
           ? `Brakepoint verdict: your fastest runs braked ${brakeDiffText(brake, u)} ${brake.direction.toUpperCase()} than your ` +
-              `slowest. Any brakepoint fix for this area must say brake about ${brakeDiffText(brake, u)} ` +
+              `slowest. Any brakepoint fix for this area must say brake ${brakeDiffText(brake, u)} ` +
               `${brake.direction.toUpperCase()}, never where on the track to brake.`
           : `Brakepoint verdict: your fast and slow runs brake within ${u.feet(BRAKE_DIFF_FEET).toFixed(0)}${u.unit} of each other here, so the ` +
               'brakepoint does not explain the time. Do not give a brakepoint fix for this area.'
@@ -1093,17 +1094,22 @@ export function brakeChangeRule(units: Units = DEFAULT_UNITS): string {
   const unit = DISTANCE_UNIT[units];
   return (
     `Tell the driver how much to change the brakepoint in ${DISTANCE_NAME[units]}, relative to a braking reference ` +
-    `point you name, e.g. "brake about ${small} ${unit} later than your fastest lap" or "brake ${smaller} ${unit} earlier ` +
+    `point you name, e.g. "brake ${small} ${unit} later than your fastest lap" or "brake ${smaller} ${unit} earlier ` +
     'than the Target Lap", and never where on the track to brake: never write a brakepoint as a distance from the ' +
     `start/finish line (not "brake at ${far} ${unit}" or "near ${near} ${unit}"). The same goes for every other ` +
     'distance, including where the brake is released, where the throttle goes back on, where to shift and what the ' +
     `driver already does well: say how much later or earlier than a reference (e.g. "release the brake ${smaller} ` +
-    `${unit} later than your fastest lap"), never a distance from the start/finish line or a share of the lap.` +
+    `${unit} later than your fastest lap"), never a distance from the start/finish line or a share of the lap. ` +
+    'Give brake figures plainly, never hedged: no "about", "around", "roughly", "approximately" or "~" (or the same ' +
+    'words in the answer\'s language) before a brakepoint change or a brake pressure. Round every brake pressure to ' +
+    'the nearest 5%, so it ends in 5 or 0 (62% is "brake at 60% pressure", 74% is "brake at 75% pressure"); brake ' +
+    'bias is the exception, given as measured.' +
     (units === 'metric'
-      ? ' Write every speed in km/h, never "kph".'
+      ? ' Give every brakepoint change in whole meters, with no decimals ("brake 3 m later", "brake 8 m earlier"), and ' +
+        'write every speed in km/h, never "kph".'
       : ' Round every brakepoint change to the nearest 5 feet, so it ends in 5 or 0 (22 feet earlier is "20 feet ' +
-        'earlier", 48 feet later is "50 feet later"), and give driving line moves in whole feet with no decimals ' +
-        '(not "2.1 ft to the left" but "2 ft to the left").')
+        'earlier", 48 feet later is "50 feet later", e.g. "brake 10 ft later" or "brake 25 ft earlier"), and give ' +
+        'driving line moves in whole feet with no decimals (not "2.1 ft to the left" but "2 ft to the left").')
   );
 }
 
@@ -1116,8 +1122,8 @@ const systemPrompt = (units: Units) =>
   'the same way as a brakepoint fix. A driving line fix must use the line verdict from get_driving_line: the place in the ' +
   `area and the ${DISTANCE_NAME[units]} to move to the left or right (never inside or outside), and never one where the verdict says the line does not ` +
   'explain the time. Choose 1 to 3 fixes, ordered by time available, each one a single concrete change the driver can ' +
-  `make in the car with a number to aim for (for example "brake about ${units === 'metric' ? 9 : 30} ${DISTANCE_UNIT[units]} later" or "build to ` +
-  'about 90% peak pressure"). Base the number to aim for on what your fastest runs did; the targets are only a ' +
+  `make in the car with a number to aim for (for example "brake ${units === 'metric' ? 9 : 30} ${DISTANCE_UNIT[units]} later" or "build to ` +
+  '90% peak pressure"). Base the number to aim for on what your fastest runs did; the targets are only a ' +
   'reference, so when your fastest runs beat the area while missing a target, tell the driver to copy the ' +
   'fastest runs, and never give a fix that contradicts its own evidence. get_area_detail gives a brakepoint ' +
   'verdict for each area: any brakepoint fix must use exactly that direction (later or earlier) and number, and ' +
@@ -1371,8 +1377,8 @@ export async function runDebriefCoach(
     optimalLap: optimalLap ? removeTrackPositions(response.optimalLap) : '',
   };
   return {
-    // every text in it with km/h, never kph
-    debrief: JSON.parse(withKmh(JSON.stringify(debrief))) as Debrief,
+    // every text in it with km/h, never kph, and its brake figures unhedged and rounded (brakeFigures.ts)
+    debrief: withRoundedBrakeFigures(JSON.parse(withKmh(JSON.stringify(debrief))) as Debrief),
     steps: toolSteps(result.messages).filter((step) => toolNames.has(step.slice(0, step.indexOf('(')))),
     optimalLap,
   };

@@ -178,6 +178,16 @@ describe('Setups data', { skip }, () => {
       changes: [change('Chassis.FrontBrakes.ArbBlades', 4, '4'), change('Chassis.Rear.ArbBlades', 4, '4')],
     });
     assert.equal((await setups.readSetup(user, setupId)).revisionList.length, 1);
+    await q(`INSERT INTO racingcoach."CoachQuestions" (user_id, question, answer) VALUES ($1, 'Practice?', 'Try a short stint.')`, [user]);
+    const log = await q(`SELECT speaker, question, answer FROM racingcoach."CoachConversationLog"
+      WHERE email_address = (SELECT email_address FROM racingcoach."Users" WHERE id = $1) ORDER BY speaker`, [user]);
+    assert.deepEqual(log.map(row => row.speaker), ['raceCoach', 'setupEngineer']);
+    assert.equal(log[0].answer, 'Try a short stint.');
+    assert.equal(log[1].question, proposal.question);
+    assert.equal(log[1].answer.changes.length, 2);
+    const { coachHistory } = await import('../src/lib/aiCoach.ts');
+    assert.equal((await coachHistory(user))[0].question, 'Practice?');
+    assert.deepEqual(await coachHistory(await makeUser()), []);
     const decided = await setups.decideProposal(user, proposal.id, ['Chassis.FrontBrakes.ArbBlades']);
     const revision = await setups.readRevision(user, decided.revisionId);
     assert.equal(revision.kind, 'engineer');
@@ -234,6 +244,11 @@ describe('Setups data', { skip }, () => {
     assert.equal(linked.bestSeconds, 106.2);
     await q(`UPDATE racingcoach."CollectorLaps" SET expires_at = now() - interval '1 minute' WHERE user_id = $1 AND lap_number = 3`, [user]);
     assert.equal((await setups.readLinkedLaps(user, revisionId)).laps, 1);
+    const { coachContext } = await import('../src/lib/aiCoach.ts');
+    const { sessions } = await coachContext(user);
+    assert.equal(sessions.length, 2);
+    assert.equal(sessions.reduce((sum, row) => sum + Number(row.laps), 0), 3);
+    assert.deepEqual((await coachContext(await makeUser())).sessions, []);
   });
 
   test('history, the overview, erasure and Delete Account', async () => {

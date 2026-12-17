@@ -1,12 +1,13 @@
 'use client';
 
-import { AlertTriangle, BrainCircuit, Check, FlaskConical, Lightbulb, ListChecks, Lock, Send, X } from 'lucide-react';
+import { AlertTriangle, BrainCircuit, Check, FlaskConical, Lightbulb, ListChecks, Lock, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import MembershipRequiredDialog from '@/components/MembershipRequiredDialog';
 import { Notice, Panel } from '@/components/SetupBadges';
 import SetupRevisionPicker, { type RevisionChoice } from '@/components/SetupRevisionPicker';
-import ThinkingProgress from '@/components/ThinkingProgress';
+import CoachQuestion from './CoachQuestion';
+import CoachPlayback from './CoachPlayback';
 import { jsonInit, setupsRequest, type ProposalSummary, type SetupDetailResponse, type SetupSummary } from '@/lib/setupClient';
 import { keyLabel } from '@/lib/setupYaml';
 
@@ -89,35 +90,7 @@ export default function SetupEngineerChat({
           <SetupRevisionPicker label={e.setup} setups={setups} value={value} onChange={onChange} />
           <SetupRevisionPicker label={e.compareWith} setups={setups} value={compare} onChange={setCompare} noneLabel={e.noCompare} />
         </div>
-        <label className="mt-4 block text-sm">
-          <span className="font-semibold text-foreground">{e.question}</span>
-          <textarea
-            value={question}
-            onChange={(ev) => setQuestion(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) void ask();
-            }}
-            maxLength={1000}
-            placeholder={e.placeholder}
-            className="mt-1 min-h-24 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
-          />
-        </label>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={asking || !value}
-            onClick={() => void ask()}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-strong disabled:opacity-60"
-          >
-            <Send className="size-4" aria-hidden />
-            {asking ? e.asking : e.ask}
-          </button>
-        </div>
-        {asking && (
-          <div className="mt-4">
-            <ThinkingProgress active={asking} expectedMs={15000} />
-          </div>
-        )}
+        <CoachQuestion engineer question={question} setQuestion={setQuestion} ask={ask} asking={asking} disabled={!value} canSpeak={canUse} />
         {error && (
           <div className="mt-3">
             <Notice tone="error">{error}</Notice>
@@ -193,6 +166,7 @@ export function ProposalCard({ proposal, defaultOpen, onDecided }: { proposal: P
             <div className="mb-1 text-sm font-bold text-foreground">{e.summary}</div>
             <p className="text-sm text-foreground">{a.summary}</p>
           </div>
+          <CoachPlayback id={proposal.id} engineer />
           <div className="grid gap-4 md:grid-cols-3">
             {section(e.findings, FlaskConical, a.findings, 'text-good-text')}
             {section(e.hypotheses, Lightbulb, a.hypotheses, 'text-info-text')}

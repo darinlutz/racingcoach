@@ -1211,6 +1211,21 @@ function toolSteps(messages: unknown[]) {
   );
 }
 
+// What the coach is told when it answers with no fixes
+const NO_FIXES_FEEDBACK =
+  'You gave no fixes. Every session has time to find: give 1 to 3 fixes, the focus areas with the most average time ' +
+  'lost to their best run first, each a single concrete change with a number to aim for taken from the fastest runs. ' +
+  'Rewrite the whole debrief.';
+
+// Why a debrief failed after the coach answered: noFixes, it gave none even when asked again; fixesDropped, every fix
+// it gave broke the checks (brakepoint direction or a place on the track). The route shows each its own message
+export class DebriefError extends Error {
+  constructor(readonly reason: 'noFixes' | 'fixesDropped', message: string) {
+    super(message);
+    this.name = 'DebriefError';
+  }
+}
+
 // A debrief normally takes 13-40 s; the picked model gets 60 s before the default model gets the rest of 120 s
 // (withFallbackModel), rather than leaving the page waiting minutes on a slow or overloaded model
 const DEBRIEF_TIMES = { pickedMs: 60_000, totalMs: 120_000 };
@@ -1314,6 +1329,23 @@ export async function runDebriefCoach(
       response = structured(result);
       problems = check(response);
     }
+    // The schema can't require a fix, and a model sometimes answers with none: ask once more before giving up
+    if (response.fixes.length === 0) {
+      console.warn(`Debrief coach gave no fixes on ${model} (${session.track}, ${session.car}, ${session.laps.length} laps, ${session.areas.length} areas); asking again`);
+      result = await agent.invoke(
+        { messages: [...result.messages, { role: 'user', content: NO_FIXES_FEEDBACK }] },
+        { recursionLimit: 40, signal }
+      );
+      response = structured(result);
+      problems = check(response);
+      if (response.fixes.length === 0) {
+        console.error(
+          `Debrief coach gave no fixes again on ${model} (${session.track}, ${session.car}, ${session.laps.length} laps, ` +
+            `${session.areas.length} areas, ${session.areas.filter((a) => a.runs.length > 0).length} measured, ` +
+            `largest loss ${Math.max(0, ...areas.map(timeLost)).toFixed(3)} s)`
+        );
+      }
+    }
     return { result, response, problems };
   });
 
@@ -1322,8 +1354,9 @@ export async function runDebriefCoach(
   if (stillEnglish.length > 0) console.warn(`Debrief coach answer still has English words for a ${language} user: ${stillEnglish.join(', ')}`);
   const fixes = response.fixes.filter((fix) => !problems.some((p) => p.fix === fix));
   const keepDoing = response.keepDoing.filter((text) => !hasTrackPosition(text));
+  if (response.fixes.length === 0) throw new DebriefError('noFixes', 'The coach gave no fixes, even when asked again');
   if (fixes.length === 0) {
-    throw new Error('The coach gave brakepoint advice that contradicts the data or says where on the track to brake');
+    throw new DebriefError('fixesDropped', 'Every fix the coach gave contradicted the brakepoint data or said where on the track to brake');
   }
 
   if (practiceProblems(response).length) throw new Error('The coach could not produce valid practice advice for the two focus areas');

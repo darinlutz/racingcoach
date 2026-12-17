@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { aiErrorResponse } from '@/lib/aiErrors';
 import { carRpmLimit } from '@/lib/carData';
-import { debriefSessionSchema, runDebriefCoach } from '@/lib/debriefCoach';
+import { DebriefError, debriefSessionSchema, runDebriefCoach } from '@/lib/debriefCoach';
+import { hasTargetLapTargets } from '@/lib/lapData';
 import { readRecentDebriefAdvice, saveDebrief } from '@/lib/debriefHistory';
 import { recordBrowserEvent } from '@/lib/marketing/events';
 import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
@@ -55,6 +56,10 @@ export async function POST(request: Request) {
     }
     if (!parsed.data.areas.some((area) => area.runs.length > 0)) {
       return NextResponse.json({ error: t.nothingMeasured }, { status: 400 });
+    }
+    // The focus areas' targets come from the user's Target Lap of this track; the page asks for one first
+    if (!hasTargetLapTargets(parsed.data.areas)) {
+      return NextResponse.json({ error: t.debriefNoTargetLap, code: 'noTargetLap' }, { status: 409 });
     }
 
     if (!process.env.OPENAI_API_KEY) {
@@ -118,6 +123,9 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('Debrief coach error:', error);
     await limit?.refund();
+    if (error instanceof DebriefError) {
+      return NextResponse.json({ error: error.reason === 'noFixes' ? t.debriefNoFixes : t.debriefFixesDropped }, { status: 500 });
+    }
     return aiErrorResponse(error, t.failedDebrief, t.aiOutOfCredits);
   }
 }

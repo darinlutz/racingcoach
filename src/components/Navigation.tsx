@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useState, type MouseEvent } from 'react';
 import {
-  ArrowRight, BookOpen, Car, ChartLine, ClipboardList, Download, Flag, FlaskConical, GraduationCap, LayoutDashboard, LifeBuoy, LogIn,
+  ArrowRight, Bot, BookOpen, Car, ChartLine, ClipboardList, Download, Flag, FlaskConical, GraduationCap, LayoutDashboard, LifeBuoy, LogIn,
   LogOut, Menu, Radio, Settings, ShieldCheck, Tag, Timer, TrendingUp, UserPlus, Wrench, X, type LucideIcon,
 } from 'lucide-react';
 import Brand from '@/components/Brand';
@@ -34,6 +34,7 @@ const links = [
   { href: '/live-racing', key: 'liveRacing', icon: Radio },
   { href: '/cars-tracks', key: 'carsTracks', icon: Car },
   { href: '/setups', key: 'setups', icon: Wrench },
+  { href: '/ai-coach', key: 'aiCoach', icon: Bot },
   { href: '/expert-laps', key: 'expertLaps', icon: Timer },
   { href: '/prodrivinglesson', key: 'proDriverLesson', icon: GraduationCap },
   { href: '/learning', key: 'learning', icon: BookOpen },
@@ -60,6 +61,7 @@ export default function Navigation({ user, showPricing, showProDriverLesson, ena
   // Hidden when the Admin page turns Show Pricing off, and for Gold subscribers, who have nothing left to buy
   const hidePricing = !showPricing || (user !== null && !user.canUpgrade);
   const visibleLinks = links.filter(link => {
+    if (link.key === 'aiCoach') return user !== null && enableAiFeatures;
     if (link.key === 'support' || link.key === 'expertLaps') return user !== null;
     if (link.key === 'proDriverLesson') return showProDriverLesson;
     return true;

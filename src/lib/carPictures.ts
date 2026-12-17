@@ -294,6 +294,7 @@ export const IRACING_CARS: [string, string, ...string[]][] = [
   ['hyundaivelostern', 'hyundai-veloster-n-tcr', 'Hyundai Veloster N TCR'],
   ['indypropm18', 'indy-pro-2000', 'Indy Pro 2000 PM-18', 'Indy Pro 2000'],
   ['kiaoptima', 'kia-optima', 'Kia Optima'],
+  ['lamborghinitemerariogt3', 'lamborghini-temerario-gt3', 'Lamborghini Temerario GT3'],
   ['lamborghinievogt3', 'lamborghini-huracan-gt3-evo', 'Lamborghini Huracán GT3 EVO'],
   ['latemodel2023', 'late-model-stock', 'Late Model Stock'],
   ['legends ford34c', 'legends-ford-34-coupe', "Legends Ford '34 Coupe"],

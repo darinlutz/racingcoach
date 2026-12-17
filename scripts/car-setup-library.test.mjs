@@ -26,6 +26,7 @@ describe('car folders and Car Data', () => {
   // Folders a sim PC's iRacing setups folder has, and the Car Data car each is (resolveCarFolders matches the folder
   // to a car path in IRACING_CARS, then one of its names to Car Data's)
   const folders = {
+    lamborghinitemerariogt3: 'Lamborghini Temerario GT3',
     bmwm4gt3: 'BMW M4 GT3 EVO',
     'stockcars chevycamarozl12022': 'Next Gen NASCAR Cup Series Chevrolet Camaro ZL1',
     // Car Data's names differ from iRacing's official ones ("Mercedes-AMG W13 E Performance", "Porsche 919")

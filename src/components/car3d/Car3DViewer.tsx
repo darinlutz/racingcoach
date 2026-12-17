@@ -1,5 +1,6 @@
 'use client';
 
+import { IRACING_CARS } from '@/lib/carPictures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
@@ -349,7 +350,9 @@ export default function Car3DViewer({
     setView(next);
   };
   const toThreeMatrix = useMemo(() => new THREE.Matrix4().fromArray(CANONICAL_TO_THREE), []);
-  const label = model ? model.carName : m.generic;
+  const label = model
+    ? carName?.trim() || IRACING_CARS.find(([path]) => path === carKey?.trim().toLowerCase())?.[2] || model.carName
+    : m.generic;
   const buttonClass =
     'px-2 py-1 rounded text-xs font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
   const pressedClass = 'bg-primary/15 text-primary hover:text-primary';

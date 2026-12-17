@@ -67,6 +67,25 @@ describe('engineering car drawings in the database', { skip }, () => {
     await globalThis.pgPool?.end();
   });
 
+  test('a shared 3D model supplies drawings unless the inspected car has its own', async () => {
+    const admin = await makeAdmin();
+    const owner = await makeCar();
+    const inspected = await makeCar();
+    async function activate(car, key) {
+      const version = await store.createCarAssetDraft(draft(car, [key]), admin);
+      for (const action of ['submit', 'approve', 'activate']) await store.applyCarAssetAction(version.id, action, admin);
+      return version.id;
+    }
+    const original = await activate(owner, 'modelowner');
+    await q(`INSERT INTO racingcoach."CarModelAssets"
+      (car_id, version, status, active, car_keys, storage_key, bytes, sha256, raw_bounds, stats, normalization, wheel_anchors)
+      VALUES ($1, 1, 'approved', true, ARRAY['modelowner','sharedmodel'], $2, 1, repeat('a',64), '{}','{}','{}','{}')`,
+      [owner, randomUUID()]);
+    assert.equal((await store.readActiveCarAsset('sharedmodel')).id, original);
+    const own = await activate(inspected, 'sharedmodel');
+    assert.equal((await store.readActiveCarAsset('sharedmodel')).id, own);
+  });
+
   test('a draft is numbered per car and drivers see nothing until a version is active', async () => {
     const admin = await makeAdmin();
     const car = await makeCar();

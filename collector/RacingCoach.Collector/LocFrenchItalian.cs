@@ -806,6 +806,7 @@ internal static partial class Loc
             "RADIO PILOTA · REGISTRAZIONE"),
         ["radio.speakNow"] = ("Parle maintenant… {0} s",
             "Parla ora… {0} s"),
+        ["radio.coach"] = ("COACH IA EMBARQUÉ", "COACH IA DI BORDO"),
         ["radio.engineer"] = ("INGÉNIEUR DE COURSE",
             "INGEGNERE DI PISTA"),
         ["radio.you"] = ("Toi : « {0} »",

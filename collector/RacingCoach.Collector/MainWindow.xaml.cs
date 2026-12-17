@@ -572,6 +572,11 @@ public partial class MainWindow : Window
             RadioState.Problem => age < RadioProblemShownFor,
             _ => false,
         };
+        if (status.State is not (RadioState.Recording or RadioState.Sending) && Voice.Practice is { } practice)
+        {
+            status = practice;
+            show = true;
+        }
         if (show && !_closing)
         {
             if (_radioWindow is null)
@@ -587,6 +592,7 @@ public partial class MainWindow : Window
 
         RadioText.Text = status.State switch
         {
+            RadioState.Practice => status.Text,
             RadioState.Recording => T("main.radioRecording"),
             RadioState.Sending => T("main.radioSending"),
             RadioState.Said when status.Reply is not null => $"{T("main.radioYouSaid", status.Text)}\n{T("main.radioEngineer", status.Reply)}",

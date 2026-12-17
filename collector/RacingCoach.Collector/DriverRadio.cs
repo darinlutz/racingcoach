@@ -5,7 +5,7 @@ namespace RacingCoach.Collector;
 /// <summary>What Driver Radio is doing, for the Radio window: Recording while the button is held, Sending while the
 /// site turns it into text (and the Race Engineer answers), then Said (the text, and the engineer's Reply when it
 /// answered) or Problem (why not) for a few seconds; Since is when it started.</summary>
-internal enum RadioState { Idle, Recording, Sending, Said, Problem }
+internal enum RadioState { Idle, Recording, Sending, Said, Problem, Practice }
 
 /// <summary>Driver Radio's state for the window. A problem of its own has a TextKey (a Loc key, with Text as its {0}),
 /// so the window shows it in the user's language while the log keeps it in English.</summary>

@@ -35,6 +35,7 @@ public partial class RadioWindow : Window
         var seconds = (int)(DateTime.UtcNow - status.Since).TotalSeconds;
         (Dot.Fill, HeadingText.Text, BodyText.Text) = status.State switch
         {
+            RadioState.Practice => (Green, Loc.T(language, "radio.coach"), status.Text ?? ""),
             RadioState.Recording => (Red, Loc.T(language, "radio.recording"), Loc.T(language, "radio.speakNow", seconds)),
             RadioState.Sending => (Blue, Loc.T(language, "main.driverRadio"), Loc.T(language, "main.radioSending")),
             RadioState.Said when status.Reply is not null => (Green, Loc.T(language, "radio.engineer"),

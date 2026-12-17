@@ -356,6 +356,15 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         }
     }
 
+    public async Task<string[]> GetPracticeAsync(string track, string car, CancellationToken ct)
+    {
+        var path = $"api/collector/debrief-practice?track={Uri.EscapeDataString(track)}{TrackKeys.Param(track)}&car={Uri.EscapeDataString(car)}";
+        using var response = await _http.GetAsync(path, ct);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) return [];
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<string[]>(JsonOptions, ct) ?? [];
+    }
+
     /// <summary>The In-Car AI Coach's plan for a track: the user's In-Car AI Coach Instructions turned into rules
     /// to run on live telemetry, how to deliver lap feedback, and the track's focus areas. Throws
     /// UnauthorizedAccessException if the key isn't accepted, HttpRequestException (also for a server error,

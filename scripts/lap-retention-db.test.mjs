@@ -320,6 +320,24 @@ describe('lap retention in the database', { skip }, () => {
     assert.equal(keptDays(await lapRow(recent.id)), 30);
   });
 
+  test('pit exit uses only the latest unexpired practice for this driver, car and layout', async () => {
+    const user = await makeUser('Silver');
+    const other = await makeUser('Gold');
+    const save = (id, track, car, practice) =>
+      debriefs.saveDebrief(id, { track, car, laps: [{ lapTime: 90 }] }, { practice });
+    const latest = () => debriefs.readLatestPractice(user, 'Track', 'Car');
+    const items = [{ area: 'T1', text: 'Brake.' }, { area: 'T4', text: 'Turn.' }];
+    await save(user, 'Track', 'Car', items.slice(1));
+    await save(user, 'track', 'car', items);
+    await save(user, 'Track', 'Car', []);
+    await save(user, 'Track (Short)', 'Car', items.slice(1));
+    await save(user, 'Track', 'Other', items.slice(1));
+    await save(other, 'Track', 'Car', items.slice(1));
+    assert.deepEqual(await latest(), items);
+    await q('UPDATE racingcoach."DebriefSessions" SET expires_at = now() WHERE user_id = $1', [user]);
+    assert.deepEqual(await latest(), []);
+  });
+
   test('saved Debrief Coach runs expire like laps and follow level changes', async () => {
     const user = await makeUser('Silver');
     await debriefs.saveDebrief(user, { track: 't', car: 'c', laps: [{ lapTime: 90 }] }, { headline: 'h' });

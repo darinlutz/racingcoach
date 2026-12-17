@@ -20,7 +20,7 @@ internal static class Voice
     // Recording: a watcher's own voice message to fetch and play (Live Racing's Hold to Talk), with Text said instead
     // when it can't be had. Speaker: the Setup Engineer or Race Strategist, said in their own voice (null: the coach voice)
     private sealed record Item(string? Text, string? Phrase, string Fallback, long Generation, Func<Task<byte[]?>>? Recording = null,
-        string? Speaker = null);
+        string? Speaker = null, Func<bool>? PracticeCurrent = null);
 
     private const int CacheSize = 64;
     private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(30);
@@ -104,6 +104,13 @@ internal static class Voice
             Enqueue(new Item(text.Trim(), null, text.Trim(), 0, Speaker: speaker), interrupt);
     }
 
+    // Only the radio window reads this caption. Its lifetime follows actual playback, including announcer holds.
+    private static volatile RadioStatus? _practice;
+    public static RadioStatus? Practice => _practice;
+
+    public static void SayPractice(string text, Func<bool> current) =>
+        Enqueue(new Item(text, null, text, 0, PracticeCurrent: current), false);
+
     /// <summary>Plays a recording (a watcher's voice message from the Live Racing page) in turn with everything else,
     /// fetched when its turn comes; text is said in the coach voice when it can't be fetched.</summary>
     public static void PlayRecording(Func<Task<byte[]?>> recording, string text)
@@ -148,7 +155,7 @@ internal static class Voice
     private static bool Current(Item item)
     {
         lock (Lock)
-            return item.Generation == _generation;
+            return item.Generation == _generation && item.PracticeCurrent?.Invoke() != false;
     }
 
     private static async Task RunAsync()
@@ -164,6 +171,8 @@ internal static class Voice
                     await Task.Delay(100);
                 if (!Current(item))
                     continue;
+                if (item.PracticeCurrent is not null)
+                    _practice = new RadioStatus(RadioState.Practice, item.Text, DateTime.UtcNow);
                 if (wav is not null)
                 {
                     Play(wav);
@@ -184,10 +193,11 @@ internal static class Voice
             catch (Exception e)
             {
                 // anything else would end this loop, and the coach would never speak again until a restart
-                _log($"The coach couldn't say \"{item.Fallback}\" ({e.GetType().Name}: {e.Message}).");
+                _log($"The coach couldn't play speech ({e.GetType().Name}).");
             }
             finally
             {
+                _practice = null;
                 Interlocked.Decrement(ref _pending);
             }
         }

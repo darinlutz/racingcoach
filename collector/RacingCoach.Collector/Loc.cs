@@ -790,6 +790,7 @@ internal static partial class Loc
         // Radio window (and Driver Radio's problems)
         ["radio.recording"] = ("DRIVER RADIO · RECORDING", "RÁDIO DO PILOTO · GRAVANDO", "RADIO DEL PILOTO · GRABANDO", "FAHRERFUNK · AUFNAHME"),
         ["radio.speakNow"] = ("Speak now… {0} s", "Fale agora… {0} s", "Habla ahora… {0} s", "Sprich jetzt… {0} s"),
+        ["radio.coach"] = ("IN-CAR AI COACH", "COACH DE IA A BORDO", "ENTRENADOR DE IA A BORDO", "KI-COACH IM AUTO"),
         ["radio.engineer"] = ("RACE ENGINEER", "ENGENHEIRO DE CORRIDA", "INGENIERO DE CARRERA", "RENNINGENIEUR"),
         ["radio.you"] = ("You: “{0}”", "Você: “{0}”", "Tú: “{0}”", "Du: „{0}“"),
         ["radio.youSaid"] = ("DRIVER RADIO · YOU SAID", "RÁDIO DO PILOTO · VOCÊ DISSE", "RADIO DEL PILOTO · DIJISTE", "FAHRERFUNK · DU HAST GESAGT"),

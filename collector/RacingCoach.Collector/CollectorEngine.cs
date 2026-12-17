@@ -91,6 +91,7 @@ internal sealed class CollectorEngine
     private readonly OwnedIbtFiles _ownedIbt = new(OwnedIbtFiles.DefaultStorePath);
     private readonly SessionDebrief _debrief;
     private readonly InCarCoach _coach;
+    private readonly FirstPitExit _practiceExit = new();
     private readonly BrakeBeeps _brakeBeeps;
     private readonly RaceResultTracker? _races;
     // The car's setup for the Setups page (SetupCapture.cs); null for a played-back file, like race results
@@ -640,6 +641,7 @@ internal sealed class CollectorEngine
         Session = null;
         _canonicalSession = null;
         _canonicalStatus = "waiting for the start/finish line";
+        _practiceExit.Disconnect();
         Live.OnDisconnected();
         if (simulator == IRacingAdapter.Id)
         {
@@ -683,6 +685,7 @@ internal sealed class CollectorEngine
             lock (_sampleLock)
                 _hasLatest = false;
             Rotation.Clear();
+            _practiceExit.Disconnect();
             Live.OnDisconnected();
         }
     }
@@ -816,6 +819,7 @@ internal sealed class CollectorEngine
                 _writer.AddPositionsFromIbt(); // iRacing closed its .ibt file
                 _races?.SaveUnfinished(); // left a race before its result was official
                 _setups?.OnDisconnected();
+                _practiceExit.Disconnect();
                 Live.OnDisconnected();
             }
             return Task.CompletedTask;
@@ -979,12 +983,37 @@ internal sealed class CollectorEngine
         },
     };
 
+    private async Task RecallPracticeAsync(RacingCoachApi site, string track, string car, int generation)
+    {
+        bool Current() => site == Api && generation == _practiceExit.Generation;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var lines = await site.GetPracticeAsync(track, car, timeout.Token).ConfigureAwait(false);
+            foreach (var line in lines)
+                Voice.SayPractice(line, Current);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or
+            System.Text.Json.JsonException or ObjectDisposedException)
+        {
+            if (Current()) Log($"Could not load debrief practice ({e.GetType().Name}).");
+        }
+    }
+
     // Every live sample, iRacing's or ACC's (AccLiveTelemetry): the overlays, coach, brake beeps, Rotation Model, Live
     // Racing, Driver Radio and the window. On the thread reading telemetry.
     private void OnLiveSample(TelemetryData data)
     {
         Overlay?.OnSample(data, Session);
         _coach.OnSample(data);
+        if (!Playback && data.IsReplayPlaying != true && data.IsOnTrack == true &&
+            data.SessionNum is { } number && Session is { } session &&
+            _practiceExit.Observe(session.SessionId, session.SubSessionId, number, session.Track, session.Car, data.OnPitRoad)
+            && Api is { } site)
+        {
+            var track = _simulator == IRacingAdapter.Id ? _recorder.Session?.Track ?? session.Track : session.Track;
+            _ = RecallPracticeAsync(site, track, session.Car, _practiceExit.Generation);
+        }
         if (!Playback)
             _brakeBeeps.OnSample(data); // a played-back file can run far faster than real time
         Rotation.OnSample(data);

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { EventDraft } from '@/lib/lighting/events';
+import { FLAG_EVENTS, type EventDraft } from '@/lib/lighting/events';
 import { emitTestEvent } from '@/lib/lighting/hub';
 import { lightingAdmin, lightingError, overLightingAttempts } from '@/lib/lighting/routeHelpers';
 import { readJsonLimited } from '@/lib/requestBody';
@@ -14,6 +14,13 @@ const TEST_EVENTS: Record<string, EventDraft> = {
   meatballOff: { eventType: 'meatballFlag.changed', data: { active: false } },
   checkeredOn: { eventType: 'checkeredFlag.changed', data: { active: true } },
   checkeredOff: { eventType: 'checkeredFlag.changed', data: { active: false } },
+  ...Object.fromEntries(
+    FLAG_EVENTS.flatMap((flag) => [
+      [`${flag}On`, { eventType: 'flag.changed', data: { flag, active: true } }],
+      [`${flag}Off`, { eventType: 'flag.changed', data: { flag, active: false } }],
+    ])
+  ),
+  fastestLap: { eventType: 'fastestLap.set', data: { lapTime: 0 } },
   sessionStart: { eventType: 'session.changed', data: { onTrack: true } },
   sessionEnd: { eventType: 'session.ended', data: { reason: 'test' } },
 };

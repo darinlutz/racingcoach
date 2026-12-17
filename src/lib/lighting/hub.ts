@@ -112,6 +112,7 @@ export function emitTestEvent(userId: number, draft: EventDraft, now = Date.now(
   if (draft.eventType === 'pitLimiter.changed') entry.test = { ...base, pitLimiterActive: draft.data.active === true };
   else if (draft.eventType === 'meatballFlag.changed') entry.test = { ...base, meatballFlag: draft.data.active === true };
   else if (draft.eventType === 'checkeredFlag.changed') entry.test = { ...base, checkeredFlag: draft.data.active === true };
+  else if (draft.eventType === 'flag.changed') entry.test = { ...base, flags: { ...base.flags, [String(draft.data.flag)]: draft.data.active === true } };
   else if (draft.eventType === 'session.ended') entry.test = null;
   else entry.test = base;
   emit(userId, [draft], 'test', entry.test ?? base, now);

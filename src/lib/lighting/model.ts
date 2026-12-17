@@ -53,19 +53,40 @@ export type Scene = {
 };
 
 // The racing events rules answer. The pit limiter, the meatball (iRacing's repair flag, the driver's own black flag
-// with the orange disc) and the checkered flag (iRacing's session flag) have verified sources; the others are ready for when one is (docs/lighting/README.md, Event
-// rules)
-export const RULE_EVENTS = ['pitLimiter', 'meatballFlag', 'greenFlag', 'yellowFlag', 'redFlag', 'checkeredFlag', 'lowFuel', 'personalBest', 'positionChange'] as const;
+// with the orange disc), iRacing's session flags (checkered, green, white, debris) and the driver's own black and blue
+// flags, and the driver setting the session's fastest lap have verified sources; the others are ready for when one is
+// (docs/lighting/README.md, Event rules)
+export const RULE_EVENTS = [
+  'pitLimiter',
+  'meatballFlag',
+  'greenFlag',
+  'yellowFlag',
+  'redFlag',
+  'checkeredFlag',
+  'debrisFlag',
+  'whiteFlag',
+  'blackFlag',
+  'blueFlag',
+  'fastestLap',
+  'lowFuel',
+  'personalBest',
+  'positionChange',
+] as const;
 export type RuleEvent = (typeof RULE_EVENTS)[number];
-export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag', 'checkeredFlag'];
+export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag', 'checkeredFlag', 'greenFlag', 'debrisFlag', 'whiteFlag', 'blackFlag', 'blueFlag', 'fastestLap'];
+// Events that happen at a moment rather than stay on (the session's fastest lap): each one starts the rule's look
+// again, for this long
+export const MOMENTARY_EVENTS: readonly RuleEvent[] = ['fastestLap'];
+export const MOMENTARY_EVENT_MS = 4000;
 
-// A rule's look that swaps two colors back and forth every everyMs. With parts, each zone's segment is split into that
-// many equal parts, the first in the first color, the next in the second and so on, and every everyMs each part takes
-// the other (the meatball on its one strand: white, orange, white, orange, then orange, white, orange, white). Without
-// parts, a zone on an even WLED segment starts in the first color and one on an odd segment in the second
-// With everyLed, every LED takes the other color from the one beside it (the checkered flag: white, off, white, off,
-// then off, white, off, white)
-export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number; parts?: number; everyLed?: boolean };
+// A rule's look that cycles its colors (2 to MAX_ALTERNATE_COLORS) every everyMs: each place takes the next color in
+// the list, the last going back to the first. With parts, each zone's segment is split into that many equal parts,
+// the first in the first color, the next in the second and so on (the meatball on its one strand: white, orange,
+// white, orange, then orange, white, orange, white). With everyLed, every LED takes the color after the one before it
+// (the checkered flag: white, off, white, off; the black flag: red, off, white, red, off, white, then off, white, red,
+// ...). Without either, a zone takes the color of its WLED segment's number. still: the colors never move (the white
+// flag's white, off, white, off)
+export type Alternate = { colors: Rgbw[]; everyMs: number; parts?: number; everyLed?: boolean; still?: boolean };
 
 export type Rule = {
   id: string;
@@ -119,6 +140,13 @@ export const WHITE: Rgbw = [0, 0, 0, 255];
 export const BLUE: Rgbw = [0, 0, 255, 0];
 export const RED: Rgbw = [255, 0, 0, 0];
 export const ORANGE: Rgbw = [255, 80, 0, 0];
+export const DARK_GREEN: Rgbw = [0, 70, 0, 0];
+export const LIGHT_GREEN: Rgbw = [90, 255, 40, 0];
+export const YELLOW: Rgbw = [255, 170, 0, 0];
+export const PURPLE: Rgbw = [128, 0, 255, 0];
+
+// The most colors an alternating rule cycles through
+export const MAX_ALTERNATE_COLORS = 4;
 
 // The most parts an alternating rule splits a segment into
 export const MAX_PATTERN_PARTS = 16;
@@ -170,10 +198,54 @@ export function checkeredRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controller
   };
 }
 
+// The owner's LED by LED flag designs, all in Race Mode on the strand, every LED a step along the colors from the one
+// before it, moving one step every second (the white flag's never move), each tried by its own Stream Deck key
+// (src/lib/lighting/streamDeckLayout.ts). The fastest lap's shows for MOMENTARY_EVENT_MS after the driver sets the
+// session's fastest lap
+function ledRule(id: string, name: string, event: RuleEvent, priority: number, colors: Rgbw[], extra: Partial<Rule> = {}) {
+  return (zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule => {
+    const named = strandZones(zones);
+    return {
+      id,
+      name,
+      event,
+      enabled: true,
+      priority,
+      zones: named.length ? named : 'automatic',
+      look: { on: true, color: colors[0], brightness: 200, effect: 0, transitionMs: 0 },
+      durationSeconds: 0,
+      scenes: ['race'],
+      alternate: { colors, everyMs: 1000, everyLed: true },
+      ...extra,
+    };
+  };
+}
+
+export const greenFlagRule = ledRule('green-flag', 'Green flag', 'greenFlag', 15, [DARK_GREEN, LIGHT_GREEN]);
+export const debrisFlagRule = ledRule('debris-flag', 'Debris flag', 'debrisFlag', 18, [RED, YELLOW]);
+export const blueFlagRule = ledRule('blue-flag', 'Blue flag', 'blueFlag', 22, [BLUE, BLUE, ORANGE]);
+export const whiteFlagRule = (zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule => {
+  const rule = ledRule('white-flag', 'White flag', 'whiteFlag', 24, [WHITE, OFF])(zones);
+  return { ...rule, alternate: { ...rule.alternate!, still: true } };
+};
+export const blackFlagRule = ledRule('black-flag', 'Black flag', 'blackFlag', 28, [RED, OFF, WHITE]);
+export const fastestLapRule = ledRule('fastest-lap', 'Session fastest lap', 'fastestLap', 40, [PURPLE, OFF], { durationSeconds: MOMENTARY_EVENT_MS / 1000 });
+
+const BUILT_IN_RULES = [
+  ['meatballFlag', meatballRule],
+  ['checkeredFlag', checkeredRule],
+  ['greenFlag', greenFlagRule],
+  ['debrisFlag', debrisFlagRule],
+  ['whiteFlag', whiteFlagRule],
+  ['blackFlag', blackFlagRule],
+  ['blueFlag', blueFlagRule],
+  ['fastestLap', fastestLapRule],
+] as const;
+
 // A configuration from before a built-in rule gets it (once it has one, the owner's changes to it are kept)
 export function withBuiltInRules(config: LightingConfig): LightingConfig {
   let rules = config.rules;
-  for (const [event, make] of [['meatballFlag', meatballRule], ['checkeredFlag', checkeredRule]] as const) {
+  for (const [event, make] of BUILT_IN_RULES) {
     if (rules.some((r) => r.event === event) || rules.length >= CONFIG_LIMITS.rules) continue;
     rules = [...rules, make(config.zones)];
   }
@@ -308,7 +380,11 @@ export function configProblems(config: LightingConfig): string[] {
     problems.push(...lookProblems(r.look, `rule ${r.id}.look`));
     if (r.scenes) for (const sc of r.scenes) if (!scenes.has(sc)) problems.push(`rule ${r.id}: unknown scene ${sc}`);
     if (r.alternate) {
-      if (!r.alternate.colors.every(isRgbw)) problems.push(`rule ${r.id}.alternate.colors must be two [r,g,b,w] 0-255`);
+      const colors = r.alternate.colors;
+      if (!Array.isArray(colors) || colors.length < 2 || colors.length > MAX_ALTERNATE_COLORS || !colors.every(isRgbw)) {
+        problems.push(`rule ${r.id}.alternate.colors must be 2-${MAX_ALTERNATE_COLORS} [r,g,b,w] 0-255`);
+      }
+      if (r.alternate.still !== undefined && typeof r.alternate.still !== 'boolean') problems.push(`rule ${r.id}.alternate.still is true or false`);
       if (!(Number.isInteger(r.alternate.everyMs) && r.alternate.everyMs >= 250 && r.alternate.everyMs <= 60_000)) problems.push(`rule ${r.id}.alternate.everyMs 250-60000`);
       if (r.alternate.parts !== undefined && !(Number.isInteger(r.alternate.parts) && r.alternate.parts >= 2 && r.alternate.parts <= MAX_PATTERN_PARTS)) {
         problems.push(`rule ${r.id}.alternate.parts 2-${MAX_PATTERN_PARTS}`);
@@ -344,10 +420,11 @@ export function parseRuleOptions(x: Record<string, unknown>): Pick<Rule, 'scenes
   const options: Pick<Rule, 'scenes' | 'alternate' | 'testEvent'> = {};
   if (Array.isArray(x.scenes)) options.scenes = x.scenes.slice(0, CONFIG_LIMITS.scenes).map((sc) => str(sc, 40));
   const alt = obj(x.alternate);
-  if (alt && Array.isArray(alt.colors) && alt.colors.length === 2) {
-    options.alternate = { colors: [alt.colors[0] as Rgbw, alt.colors[1] as Rgbw], everyMs: int(alt.everyMs, 1000) };
+  if (alt && Array.isArray(alt.colors) && alt.colors.length >= 2) {
+    options.alternate = { colors: alt.colors.slice(0, MAX_ALTERNATE_COLORS + 1) as Rgbw[], everyMs: int(alt.everyMs, 1000) };
     if (alt.parts !== undefined) options.alternate.parts = int(alt.parts, 0);
     if (alt.everyLed !== undefined) options.alternate.everyLed = alt.everyLed === true;
+    if (alt.still !== undefined) options.alternate.still = alt.still === true;
   }
   if (typeof x.testEvent === 'string') options.testEvent = str(x.testEvent, 40) as RuleEvent;
   return options;

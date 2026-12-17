@@ -7,11 +7,13 @@ import { DEFAULT_LOOK, type LightingConfig, type Rule, type RuleEvent, type Zone
 // Precedence, highest first (rules' order among themselves is their configurable priority):
 //   1. DISABLED mode: the agent leaves every zone as it is; All Off: unprotected zones off
 //   2. MANUAL mode: the baseline only, events ignored
-//   3. event rules in force (checkered flag 35, red flag 30, meatball 25, yellow flag 20, pit limiter 10 by default): AUTOMATIC mode
+//   3. event rules in force (fastest lap 40, checkered flag 35, red flag 30, black flag 28, meatball 25, white flag 24,
+//      blue flag 22, yellow flag 20, debris flag 18, green flag 15, pit limiter 10 by default): AUTOMATIC mode
 //      follows live events while the telemetry is fresh, and test events; TEST mode follows test events only. A rule
-//      can apply in some scenes only (the meatball in Race Mode) and alternate two colors by segment, by equal parts
-//      of each segment (the meatball's white and orange quarters) or LED by LED (the checkered flag's white and off),
-//      swapping every second; nextChangeAt says when
+//      can apply in some scenes only (the meatball in Race Mode) and cycle two to four colors by segment, by equal
+//      parts of each segment (the meatball's white and orange quarters) or LED by LED (the checkered flag's white and
+//      off, the black flag's red, off and white), moving every second or never (the white flag); a rule with a
+//      duration (the fastest lap's 4 s) ends that long after its event; nextChangeAt says when
 //   4. the baseline: the scene, with the manual changes made since it was picked
 // Protected zones (pedals, the engineer's light) are changed only by what names them: a scene or rule listing them,
 // or a command to that zone. A disabled zone is never sent anything. Every look is capped by the zone's
@@ -102,19 +104,22 @@ export function winningRule(zone: Zone, config: LightingConfig, events: ActiveEv
 }
 
 // How many swaps an alternating rule has made since its event began
-const phaseOf = (rule: Rule, event: ActiveEvent, now: number) => (rule.alternate ? Math.max(0, Math.floor((now - event.since) / rule.alternate.everyMs)) : 0);
+const phaseOf = (rule: Rule, event: ActiveEvent, now: number) =>
+  rule.alternate && !rule.alternate.still ? Math.max(0, Math.floor((now - event.since) / rule.alternate.everyMs)) : 0;
 
-// A rule's look for one zone: an alternating rule's color by the zone's segment and the swaps so far
+// A rule's look for one zone: an alternating rule's colors, each place a step along them from the one before, moved
+// a step for every swap so far (place i shows colors[(i + phase) % n])
 function ruleLook(rule: Rule, event: ActiveEvent, zone: Zone, now: number): Partial<ZoneLook> {
   if (!rule.alternate) return rule.look;
   const { colors, parts, everyLed } = rule.alternate;
   const phase = phaseOf(rule, event, now);
+  const at = (i: number) => colors[(i + phase) % colors.length];
   if (everyLed) {
-    const pattern = [colors[phase % 2], colors[(phase + 1) % 2]];
+    const pattern = colors.map((_, i) => at(i));
     return { ...rule.look, color: pattern[0], pattern, repeat: true };
   }
-  if (!parts) return { ...rule.look, color: colors[(zone.segmentId + phase) % 2] };
-  const pattern = Array.from({ length: parts }, (_, i) => colors[(i + phase) % 2]);
+  if (!parts) return { ...rule.look, color: at(zone.segmentId) };
+  const pattern = Array.from({ length: parts }, (_, i) => at(i));
   return { ...rule.look, color: pattern[0], pattern };
 }
 
@@ -126,8 +131,12 @@ export function nextChangeAt(config: LightingConfig, inputs: Inputs): number | n
   for (const zone of config.zones) {
     if (!zone.enabled) continue;
     const win = winningRule(zone, config, events, inputs.now, inputs.sceneId);
-    if (!win?.rule.alternate) continue;
-    const at = win.event.since + (phaseOf(win.rule, win.event, inputs.now) + 1) * win.rule.alternate.everyMs;
+    if (!win) continue;
+    // A rule with a duration ends then (the session's fastest lap), and the zone goes back to what's under it
+    const ends = win.rule.durationSeconds > 0 ? win.event.since + win.rule.durationSeconds * 1000 + 1 : null;
+    const swaps = win.rule.alternate && !win.rule.alternate.still ? win.event.since + (phaseOf(win.rule, win.event, inputs.now) + 1) * win.rule.alternate.everyMs : null;
+    const at = swaps !== null && ends !== null ? Math.min(swaps, ends) : (swaps ?? ends);
+    if (at === null) continue;
     if (next === null || at < next) next = at;
   }
   return next;

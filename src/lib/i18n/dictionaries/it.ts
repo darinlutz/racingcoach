@@ -3371,7 +3371,7 @@ export const it: Dictionary = {
     emailButton: "Conferma indirizzo email",
     emailExpires: "Questo link scade tra 3 giorni e si può usare una sola volta.",
     emailIgnore: "Se non hai creato tu questo account, puoi ignorare questa email.",
-    notice: "Conferma il tuo indirizzo email per usare il coaching IA, il Collector della telemetria e gli abbonamenti. Abbiamo inviato un link a {email}.",
+    notice: "Conferma il tuo indirizzo email per usare il coaching IA, il Collector della telemetria e gli abbonamenti. Abbiamo inviato un link a {email}. Se non lo vedi, controlla la cartella Posta indesiderata o Spam.",
     resend: "Invia di nuovo il link",
     resending: "Invio…",
     sent: "Inviato. Controlla la posta in arrivo (e lo spam).",

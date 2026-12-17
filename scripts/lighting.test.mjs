@@ -75,11 +75,37 @@ describe('the event contract', () => {
     const racing = lightingStateOf(update({ sessionFlags: 0x4 }));
     assert.equal(racing.checkeredFlag, false);
     assert.equal(lightingChanges(null, racing).some((d) => d.eventType === 'checkeredFlag.changed'), false);
-    const out = lightingStateOf(update({ sessionFlags: 0x1 }));
+    const out = lightingStateOf(update({ sessionFlags: 0x4 | 0x1 }));
     assert.equal(out.checkeredFlag, true);
     assert.equal(out.meatballFlag, false);
     assert.deepEqual(lightingChanges(racing, out), [{ eventType: 'checkeredFlag.changed', data: { active: true } }]);
     assert.deepEqual(lightingChanges(out, racing), [{ eventType: 'checkeredFlag.changed', data: { active: false } }]);
+  });
+
+  test('the green, white and debris flags and the driver’s black and blue flags are told as flag.changed', () => {
+    const none = lightingStateOf(update({ sessionFlags: 0 }));
+    const green = lightingStateOf(update({ sessionFlags: 0x4 }));
+    assert.deepEqual(lightingChanges(none, green), [{ eventType: 'flag.changed', data: { flag: 'greenFlag', active: true } }]);
+    const all = lightingStateOf(update({ sessionFlags: 0x2 | 0x40 | 0x010000 | 0x20 }));
+    assert.deepEqual(
+      lightingChanges(none, all).map((d) => d.data.flag),
+      ['whiteFlag', 'debrisFlag', 'blackFlag', 'blueFlag']
+    );
+    assert.deepEqual(lightingChanges(green, none), [{ eventType: 'flag.changed', data: { flag: 'greenFlag', active: false } }]);
+    assert.equal(lightingChanges(null, none).some((d) => d.eventType === 'flag.changed'), false);
+  });
+
+  test('the driver setting the session’s fastest lap is a fastestLap.set event; someone else’s or a first look isn’t', () => {
+    const field = (mine, theirs) => ({ subSessionId: 5, myCarIdx: 1, cars: [{ idx: 1, bestLapTime: mine }, { idx: 2, bestLapTime: theirs }] });
+    const s0 = lightingStateOf(update({ field: field(null, 91.2) }));
+    const s1 = lightingStateOf(update({ field: field(90.8, 91.2) }));
+    assert.equal(lightingChanges(null, s1).some((d) => d.eventType === 'fastestLap.set'), false, 'where things stand');
+    assert.deepEqual(lightingChanges(s0, s1).filter((d) => d.eventType === 'fastestLap.set'), [{ eventType: 'fastestLap.set', data: { lapTime: 90.8 } }]);
+    assert.equal(lightingChanges(s1, s1).some((d) => d.eventType === 'fastestLap.set'), false);
+    const theirs = lightingStateOf(update({ field: field(90.8, 90.5) }));
+    assert.equal(lightingChanges(s1, theirs).some((d) => d.eventType === 'fastestLap.set'), false);
+    const back = lightingStateOf(update({ field: field(90.1, 90.5) }));
+    assert.equal(lightingChanges(theirs, back).some((d) => d.eventType === 'fastestLap.set'), true);
   });
 
   test('the collector closing ends the session', () => {

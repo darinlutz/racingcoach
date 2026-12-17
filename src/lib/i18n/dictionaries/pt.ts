@@ -3402,7 +3402,7 @@ export const pt: Dictionary = {
     emailButton: "Confirmar e-mail",
     emailExpires: "Este link expira em 3 dias e só pode ser usado uma vez.",
     emailIgnore: "Se você não criou esta conta, pode ignorar este e-mail.",
-    notice: "Confirme seu endereço de e-mail para usar o coaching com IA, o coletor de telemetria e os planos de assinatura. Enviamos um link para {email}.",
+    notice: "Confirme seu endereço de e-mail para usar o coaching com IA, o coletor de telemetria e os planos de assinatura. Enviamos um link para {email}. Se não o encontrar, verifique sua pasta de lixo eletrônico ou spam.",
     resend: "Reenviar link",
     resending: "Enviando…",
     sent: "Enviado. Verifique sua caixa de entrada (e o spam).",

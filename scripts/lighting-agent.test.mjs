@@ -14,7 +14,7 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
 process.env.RC_LIGHTING_HOME = home;
 
-const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF } = await import('../src/lib/lighting/model.ts');
+const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF, DARK_GREEN, LIGHT_GREEN, YELLOW, PURPLE } = await import('../src/lib/lighting/model.ts');
 const { decide, nextChangeAt } = await import('../lighting-agent/lib/stateMachine.ts');
 const { SseParser } = await import('../lighting-agent/lib/sse.ts');
 const { WledProvider, wledStateBody, parseWledInfo, patternRanges, repeatedColors } = await import('../lighting-agent/lib/wled.ts');
@@ -156,6 +156,56 @@ describe('the state machine', () => {
     assert.equal(at(1000, { sceneId: 'garage' }).cockpit.reason, 'baseline');
     // Over the meatball when both are out
     assert.equal(byZone(decide(config, inputs({ events: [flag, { event: 'meatballFlag', source: 'live', since: 0 }], now: 1000 }))).cockpit.reason, 'rule:checkered-flag');
+  });
+
+  test('the green, debris, white, black and blue flags and the fastest lap, LED by LED in Race Mode', () => {
+    const config = allZones();
+    const at = (event, now, since = 1000) => byZone(decide(config, inputs({ events: [{ event, source: 'live', since }], now }))).cockpit;
+    // Two colors, every other LED, swapping every second
+    assert.deepEqual(at('greenFlag', 1000).look.pattern, [DARK_GREEN, LIGHT_GREEN]);
+    assert.deepEqual(at('greenFlag', 2000).look.pattern, [LIGHT_GREEN, DARK_GREEN]);
+    assert.equal(at('greenFlag', 1000).look.repeat, true);
+    assert.deepEqual(at('debrisFlag', 1000).look.pattern, [RED, YELLOW]);
+    assert.deepEqual(at('debrisFlag', 2000).look.pattern, [YELLOW, RED]);
+    // The white flag never moves
+    assert.deepEqual(at('whiteFlag', 1000).look.pattern, [WHITE, OFF]);
+    assert.deepEqual(at('whiteFlag', 5000).look.pattern, [WHITE, OFF]);
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'whiteFlag', source: 'live', since: 1000 }], now: 1500 })), null);
+    // Black: LED n red, black, white; LED n+1 black, white, red; LED n+2 white, red, black
+    assert.deepEqual(at('blackFlag', 1000).look.pattern, [RED, OFF, WHITE]);
+    assert.deepEqual(at('blackFlag', 2000).look.pattern, [OFF, WHITE, RED]);
+    assert.deepEqual(at('blackFlag', 3000).look.pattern, [WHITE, RED, OFF]);
+    assert.deepEqual(at('blackFlag', 4000).look.pattern, [RED, OFF, WHITE]);
+    // Blue: blue, blue, orange; then blue, orange, blue; then orange, blue, blue
+    assert.deepEqual(at('blueFlag', 1000).look.pattern, [BLUE, BLUE, ORANGE]);
+    assert.deepEqual(at('blueFlag', 2000).look.pattern, [BLUE, ORANGE, BLUE]);
+    assert.deepEqual(at('blueFlag', 3000).look.pattern, [ORANGE, BLUE, BLUE]);
+    // The fastest lap: purple and off for 4 s, then what's under it
+    assert.deepEqual(at('fastestLap', 1000).look.pattern, [PURPLE, OFF]);
+    assert.deepEqual(at('fastestLap', 2000).look.pattern, [OFF, PURPLE]);
+    assert.equal(at('fastestLap', 5000).reason, 'rule:fastest-lap');
+    assert.equal(at('fastestLap', 5001).reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'fastestLap', source: 'live', since: 1000 }], now: 4500 })), 5000);
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'fastestLap', source: 'live', since: 1000 }], now: 5000 })), 5001);
+    // Race Mode only
+    for (const event of ['greenFlag', 'debrisFlag', 'whiteFlag', 'blackFlag', 'blueFlag', 'fastestLap']) {
+      assert.equal(byZone(decide(config, inputs({ events: [{ event, source: 'live', since: 1000 }], sceneId: 'garage' }))).cockpit.reason, 'baseline', event);
+    }
+  });
+
+  test('each new flag key’s test sets off its rule, and the fastest lap’s test starts over when pressed again', () => {
+    const config = allZones();
+    const runtime = new LightingRuntime(config, quiet, { save: false, state: {} });
+    for (const [name, event] of Object.entries(FLAG_TESTS)) {
+      if (!['green', 'debris', 'white', 'black', 'blue', 'fastest-lap'].includes(name)) continue;
+      assert.equal(runtime.testEvent(event, 'toggle'), true, name);
+      assert.equal(byZone(runtime.decisions()).cockpit.reason.startsWith('rule:'), true, name);
+      if (event !== 'fastestLap') assert.equal(runtime.testEvent(event, 'toggle'), false, name);
+    }
+    assert.equal(runtime.testEvent('fastestLap', 'toggle'), true, 'pressed again, it fires again');
+    assert.equal(byZone(runtime.decisions()).cockpit.reason, 'rule:fastest-lap');
+    assert.equal(byZone(runtime.decisions(Date.now() + 4100)).cockpit.reason, 'baseline', 'over after 4 s');
+    runtime.stop();
   });
 
   test('the Red Flag Test tries the checkered flag, even with the red flag rule on; a live red flag doesn’t', () => {
@@ -498,15 +548,25 @@ describe('the Stream Deck profile', () => {
 
   test('the plan’s keys are all there', () => {
     const commands = keys.map((k) => k.args.filter((x) => x !== '--notify').join(' '));
-    for (const want of ['mode automatic', 'mode manual', 'all-on', 'all-off', 'brightness increase', 'brightness decrease', 'scene race', 'scene garage', 'scene broadcast', 'scene night', 'test pit-limiter toggle', 'test flag yellow toggle', 'restore defaults', 'status', 'zone cockpit toggle', 'color 00FF00']) {
+    for (const want of ['mode automatic', 'mode manual', 'all-on', 'all-off', 'brightness increase', 'brightness decrease', 'scene race', 'scene garage', 'scene broadcast', 'scene night', 'test pit-limiter toggle', 'test flag yellow toggle', 'restore defaults', 'status', 'zone cockpit toggle', 'test flag green toggle', 'test flag debris toggle', 'test flag white toggle', 'test flag black toggle', 'test flag blue toggle', 'test flag fastest-lap toggle']) {
       assert.ok(commands.includes(want), want);
     }
   });
 
-  test('fewer zones leave the zone row filled; more are cut at six', () => {
+  test('fewer zones leave the zone row filled; more are cut at five', () => {
     assert.equal(streamDeckLayout([{ id: 'a', name: 'A' }]).length, 32);
     const many = Array.from({ length: 9 }, (_, i) => ({ id: `z${i}`, name: `Z${i}` }));
-    assert.equal(streamDeckLayout(many).filter((k) => k.args[0] === 'zone').length, 6);
+    assert.equal(streamDeckLayout(many).filter((k) => k.args[0] === 'zone').length, 5);
+  });
+
+  test('the Green, Amber, White, Display wall, Blue and Purple keys try the new flags, keeping their names', () => {
+    const byTitle = Object.fromEntries(keys.map((k) => [k.title, k.args.filter((x) => x !== '--notify').join(' ')]));
+    assert.equal(byTitle.Green, 'test flag green toggle');
+    assert.equal(byTitle.Amber, 'test flag debris toggle');
+    assert.equal(byTitle.White, 'test flag white toggle');
+    assert.equal(byTitle['Display wall'], 'test flag black toggle');
+    assert.equal(byTitle.Blue, 'test flag blue toggle');
+    assert.equal(byTitle.Purple, 'test flag fastest-lap toggle');
   });
 
   test('the button app’s script can’t be made to run anything else', () => {

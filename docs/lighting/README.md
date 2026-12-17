@@ -68,7 +68,10 @@ src/lib/lighting/events.ts. Events are never stored; each driver keeps the last 
 - `eventType`: `pitLimiter.changed` (`data.active` true, false or null), `meatballFlag.changed` (`data.active` true or
   false: iRacing's repair flag, `0x100000` of the live update's `sessionFlags`, told only when it changes),
   `checkeredFlag.changed` (`data.active` true or false: iRacing's checkered flag, `0x0001` of `sessionFlags`, told only
-  when it changes), `session.changed`, `session.ended`.
+  when it changes), `flag.changed` (`data.flag` and `data.active`: `greenFlag` `0x0004`, `whiteFlag` `0x0002`,
+  `debrisFlag` `0x0040`, and the driver's own `blackFlag` `0x010000` and `blueFlag` `0x0020`, `FLAG_BITS` in events.ts,
+  told only when one changes), `fastestLap.set` (`data.lapTime`: the field's fastest best lap became the driver's, a
+  moment rather than a state; never on the first update of a session), `session.changed`, `session.ended`.
 - `epoch` changes each time the server starts; `sequence` counts up per driver within it. The agent drops an event
   whose sequence it has seen (duplicates, late arrivals) and takes a new snapshot when the epoch changes.
 - `source`: `live` from the collector, `test` from the Admin page's Test Lab. Test events have their own state in the
@@ -97,13 +100,15 @@ inventory's Sign-in and devices). Lighting Control is for Admins only; `LIGHTING
 lighting-agent/ (TypeScript, no npm packages, Node 22.18+):
 
 - `lib/stateMachine.ts`: pure. Modes AUTOMATIC (live and test events), MANUAL (baseline only), TEST (test events only),
-  DISABLED (leaves the lights alone). Precedence: disabled / all off; manual mode; rules by priority (checkered
-  flag 35, red flag 30, meatball 25, yellow 20, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones
+  DISABLED (leaves the lights alone). Precedence: disabled / all off; manual mode; rules by priority (fastest lap
+  40, checkered flag 35, red flag 30, black flag 28, meatball 25, white flag 24, blue flag 22, yellow 20, debris 18,
+  green 15, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones
   (pedals, the engineer's light) change only when named. Every look is capped per zone and scaled by the master
   brightness. A rule can also have `scenes` (applies only while the baseline scene is one of them), `alternate`
-  (`{ colors: [a, b], everyMs, parts?, everyLed? }`: even segments start in `a`, odd ones in `b`; with `parts` (2-16)
-  each segment is split into that many equal parts, `a`, `b`, `a`, ... from its first LED; with `everyLed` every LED
-  takes the other color from its neighbour; they swap every `everyMs`, counted from the event's start. Parts and LEDs
+  (`{ colors: [a, b, ...], everyMs, parts?, everyLed?, still? }`, 2-4 colors: place `i` (the segment's number, a part
+  with `parts` (2-16) equal parts of each segment, or an LED with `everyLed`) shows `colors[(i + phase) % n]`, so each
+  place is a step along the colors from the one before; `phase` goes up every `everyMs`, counted from the event's
+  start, except with `still`. A rule with `durationSeconds` ends that long after its event. Parts and LEDs
   are sent with WLED's individual LED control (`"i"`, from the segment's length in `/json/state`), which freezes the
   segment, and every plain look after it sends `"frz": false`; `nextChangeAt` says when, and the runtime sets a timer for exactly then) and `testEvent` (a
   test of that event, never a live one, also sets the rule off).
@@ -116,6 +121,14 @@ lighting-agent/ (TypeScript, no npm packages, Node 22.18+):
   white, off, white, off, swapping every second while iRacing shows the checkered flag (priority 35, over the
   meatball). The Red Flag Test button (`racingcoach-lighting test flag red`) tries it, over the red flag rule when
   that's enabled; the Checkered Flag Test does too. Built in like the meatball.
+- **The other flags and the fastest lap** (`ledRule` in model.ts, the owner's designs, built in like the meatball, all
+  in Race Mode, LED by LED on segments 0-3, moving every second): green flag dark green, light green; debris flag red,
+  yellow; white flag white, off, never moving; black flag red, off, white (LED n red, off, white over three seconds,
+  LED n+1 off, white, red); blue flag blue, blue, orange (blue, orange, blue a second later, then orange, blue, blue);
+  the driver setting the session's fastest lap purple, off, for 4 s (`MOMENTARY_EVENT_MS`: each fastest lap starts it
+  again). iRacing shows the green flag at the start and restarts. Tried by the Stream Deck's Green, Amber, White,
+  Display wall, Blue and Purple keys (`racingcoach-lighting test flag green|debris|white|black|blue|fastest-lap`); the
+  fastest lap's test fires it each press.
 - `lib/runtime.ts`: the inputs, freshness (5 s), desired versus acknowledged looks, sending only differences, a full
   resend every minute and when a controller comes back, 250 ms minimum between changes of a zone, latency.
 - `lib/wled.ts`: WLED JSON API; touches only the named segments, never the controller's brightness; one request at a

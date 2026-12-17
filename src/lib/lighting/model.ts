@@ -15,6 +15,9 @@ export type ZoneLook = {
   // The segment split into equal parts, in order from its first LED, each in its own color (the meatball's quarters);
   // color is then the first part's. None: the whole segment in color
   pattern?: Rgbw[];
+  // The pattern's colors repeated along the segment one LED each (the checkered flag's white, off, white, off, ...),
+  // rather than as equal parts
+  repeat?: boolean;
 };
 
 export type Controller = {
@@ -49,18 +52,20 @@ export type Scene = {
   all?: Partial<ZoneLook>;
 };
 
-// The racing events rules answer. The pit limiter and the meatball (iRacing's repair flag, the driver's own black flag
-// with the orange disc) have verified sources; the others are ready for when one is (docs/lighting/README.md, Event
+// The racing events rules answer. The pit limiter, the meatball (iRacing's repair flag, the driver's own black flag
+// with the orange disc) and the checkered flag (iRacing's session flag) have verified sources; the others are ready for when one is (docs/lighting/README.md, Event
 // rules)
 export const RULE_EVENTS = ['pitLimiter', 'meatballFlag', 'greenFlag', 'yellowFlag', 'redFlag', 'checkeredFlag', 'lowFuel', 'personalBest', 'positionChange'] as const;
 export type RuleEvent = (typeof RULE_EVENTS)[number];
-export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag'];
+export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag', 'checkeredFlag'];
 
 // A rule's look that swaps two colors back and forth every everyMs. With parts, each zone's segment is split into that
 // many equal parts, the first in the first color, the next in the second and so on, and every everyMs each part takes
 // the other (the meatball on its one strand: white, orange, white, orange, then orange, white, orange, white). Without
 // parts, a zone on an even WLED segment starts in the first color and one on an odd segment in the second
-export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number; parts?: number };
+// With everyLed, every LED takes the other color from the one beside it (the checkered flag: white, off, white, off,
+// then off, white, off, white)
+export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number; parts?: number; everyLed?: boolean };
 
 export type Rule = {
   id: string;
@@ -123,8 +128,7 @@ export const MAX_PATTERN_PARTS = 16;
 // (the owner's strand is segment 0; the others are the controller's other outputs). Segment 3's zone is protected by
 // default, so the rule names the zones rather than taking the automatic ones
 export function meatballRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule {
-  const controllerId = zones.find((z) => z.segmentId === 0)?.controllerId ?? zones[0]?.controllerId;
-  const named = zones.filter((z) => z.controllerId === controllerId && z.segmentId >= 0 && z.segmentId <= 3).map((z) => z.id);
+  const named = strandZones(zones);
   return {
     id: 'meatball-flag',
     name: 'Meatball flag',
@@ -140,10 +144,40 @@ export function meatballRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerI
   };
 }
 
-// A configuration from before the meatball rule gets it (once it has one, the owner's changes to it are kept)
+// The zones on segments 0-3 of segment 0's controller (the owner's strand and the controller's other outputs)
+function strandZones(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): string[] {
+  const controllerId = zones.find((z) => z.segmentId === 0)?.controllerId ?? zones[0]?.controllerId;
+  return zones.filter((z) => z.controllerId === controllerId && z.segmentId >= 0 && z.segmentId <= 3).map((z) => z.id);
+}
+
+// The checkered flag rule (the owner's design): in Race Mode, every LED white, off, white, off, ..., swapping every
+// second while iRacing shows the checkered flag; the Red Flag Test button tries it. Above the red flag's priority, so
+// the Red Flag Test shows it even with the red flag rule on
+export function checkeredRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule {
+  const named = strandZones(zones);
+  return {
+    id: 'checkered-flag',
+    name: 'Checkered flag',
+    event: 'checkeredFlag',
+    enabled: true,
+    priority: 35,
+    zones: named.length ? named : 'automatic',
+    look: { on: true, color: WHITE, brightness: 200, effect: 0, transitionMs: 0 },
+    durationSeconds: 0,
+    scenes: ['race'],
+    alternate: { colors: [WHITE, OFF], everyMs: 1000, everyLed: true },
+    testEvent: 'redFlag',
+  };
+}
+
+// A configuration from before a built-in rule gets it (once it has one, the owner's changes to it are kept)
 export function withBuiltInRules(config: LightingConfig): LightingConfig {
-  if (config.rules.some((r) => r.event === 'meatballFlag') || config.rules.length >= CONFIG_LIMITS.rules) return config;
-  return { ...config, rules: [...config.rules, meatballRule(config.zones)] };
+  let rules = config.rules;
+  for (const [event, make] of [['meatballFlag', meatballRule], ['checkeredFlag', checkeredRule]] as const) {
+    if (rules.some((r) => r.event === event) || rules.length >= CONFIG_LIMITS.rules) continue;
+    rules = [...rules, make(config.zones)];
+  }
+  return rules === config.rules ? config : { ...config, rules };
 }
 
 export const DEFAULT_LOOK: ZoneLook = { on: true, color: WHITE, brightness: 128, effect: 0, transitionMs: 300 };
@@ -279,6 +313,8 @@ export function configProblems(config: LightingConfig): string[] {
       if (r.alternate.parts !== undefined && !(Number.isInteger(r.alternate.parts) && r.alternate.parts >= 2 && r.alternate.parts <= MAX_PATTERN_PARTS)) {
         problems.push(`rule ${r.id}.alternate.parts 2-${MAX_PATTERN_PARTS}`);
       }
+      if (r.alternate.everyLed !== undefined && typeof r.alternate.everyLed !== 'boolean') problems.push(`rule ${r.id}.alternate.everyLed is true or false`);
+      if (r.alternate.everyLed && r.alternate.parts !== undefined) problems.push(`rule ${r.id}.alternate: parts or everyLed, not both`);
     }
     if (r.testEvent !== undefined && !(RULE_EVENTS as readonly string[]).includes(r.testEvent)) problems.push(`rule ${r.id}: unknown test event ${r.testEvent}`);
   }
@@ -311,6 +347,7 @@ export function parseRuleOptions(x: Record<string, unknown>): Pick<Rule, 'scenes
   if (alt && Array.isArray(alt.colors) && alt.colors.length === 2) {
     options.alternate = { colors: [alt.colors[0] as Rgbw, alt.colors[1] as Rgbw], everyMs: int(alt.everyMs, 1000) };
     if (alt.parts !== undefined) options.alternate.parts = int(alt.parts, 0);
+    if (alt.everyLed !== undefined) options.alternate.everyLed = alt.everyLed === true;
   }
   if (typeof x.testEvent === 'string') options.testEvent = str(x.testEvent, 40) as RuleEvent;
   return options;

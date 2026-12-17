@@ -49,6 +49,7 @@ export const lightingPt: LightingText = {
     unsupported: 'Ainda não enviado pelo coletor',
     alternates: 'Alterna as cores por segmento a cada {seconds} s',
     alternatesParts: 'Alterna as cores em {parts} partes iguais de cada segmento a cada {seconds} s',
+    alternatesLeds: 'Alterna as cores LED a LED a cada {seconds} s',
     onlyInScenes: 'Só em: {scenes}',
     testedBy: 'Também testada pelo botão de teste {event}',
     staleTelemetry: 'Telemetria desatualizada após (s)',

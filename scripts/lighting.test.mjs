@@ -71,6 +71,17 @@ describe('the event contract', () => {
     assert.equal(lightingStateOf(update({ sessionFlags: null })).meatballFlag, false);
   });
 
+  test('the checkered flag (iRacing’s session flag) is told when it comes out and goes in', () => {
+    const racing = lightingStateOf(update({ sessionFlags: 0x4 }));
+    assert.equal(racing.checkeredFlag, false);
+    assert.equal(lightingChanges(null, racing).some((d) => d.eventType === 'checkeredFlag.changed'), false);
+    const out = lightingStateOf(update({ sessionFlags: 0x1 }));
+    assert.equal(out.checkeredFlag, true);
+    assert.equal(out.meatballFlag, false);
+    assert.deepEqual(lightingChanges(racing, out), [{ eventType: 'checkeredFlag.changed', data: { active: true } }]);
+    assert.deepEqual(lightingChanges(out, racing), [{ eventType: 'checkeredFlag.changed', data: { active: false } }]);
+  });
+
   test('the collector closing ends the session', () => {
     assert.deepEqual(lightingChanges(lightingStateOf(update()), null), [{ eventType: 'session.ended', data: { reason: 'collectorClosed' } }]);
     assert.deepEqual(lightingChanges(null, null), []);
@@ -228,6 +239,14 @@ describe('the configuration parser (shared by the site and the agent)', () => {
     assert.match(refused.problems.join('\n'), /unknown scene nope/);
     assert.match(refused.problems.join('\n'), /everyMs/);
     assert.match(refused.problems.join('\n'), /parts 2-16/);
+    const checkered = parsed.config.rules.find((r) => r.event === 'checkeredFlag');
+    assert.deepEqual(checkered.zones, ['cockpit', 'monitor', 'perimeter', 'engineer']);
+    assert.deepEqual(checkered.alternate, { colors: [[0, 0, 0, 255], [0, 0, 0, 0]], everyMs: 1000, everyLed: true });
+    assert.equal(checkered.testEvent, 'redFlag');
+    assert.deepEqual(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'checkeredFlag').alternate, checkered.alternate);
+    const both = JSON.parse(JSON.stringify(defaultConfig()));
+    both.rules.find((r) => r.event === 'checkeredFlag').alternate.parts = 4;
+    assert.match(parseLightingConfig(both).problems.join('\n'), /parts or everyLed/);
   });
 
   test('unknown fields are dropped, wrong types refused', () => {

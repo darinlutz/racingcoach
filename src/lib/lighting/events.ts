@@ -20,6 +20,8 @@ export type LightingEventType =
   // iRacing's repair flag, the meatball (the driver's black flag with the orange disc), came out or was taken in:
   // data is { active }
   | 'meatballFlag.changed'
+  // iRacing's checkered flag came out for the session or was taken in: data is { active }
+  | 'checkeredFlag.changed'
   // The driver's session started or changed (a new subsession, session or track)
   | 'session.changed'
   // The collector closed, iRacing closed, or the driver's live updates stopped: overrides end
@@ -39,6 +41,8 @@ export type LightingState = {
   pitLimiterActive: boolean | null;
   // The meatball is out for the driver (false when the simulator doesn't say)
   meatballFlag: boolean;
+  // The session's checkered flag is out (false when the simulator doesn't say)
+  checkeredFlag: boolean;
   onTrack: boolean;
 };
 
@@ -81,6 +85,8 @@ export function lightingSessionId(update: LightingUpdate): string {
 
 // iRacing's irsdk_repair flag (src/lib/raceFlags.ts): the meatball
 export const REPAIR_FLAG = 0x100000;
+// iRacing's irsdk_checkered flag
+export const CHECKERED_FLAG = 0x0001;
 
 export function lightingStateOf(update: LightingUpdate): LightingState {
   const flags = update.sessionFlags;
@@ -89,6 +95,7 @@ export function lightingStateOf(update: LightingUpdate): LightingState {
     sessionId: lightingSessionId(update),
     pitLimiterActive: update.pitLimiterActive ?? null,
     meatballFlag: typeof flags === 'number' && flags >= 0 && (flags & REPAIR_FLAG) !== 0,
+    checkeredFlag: typeof flags === 'number' && flags >= 0 && (flags & CHECKERED_FLAG) !== 0,
     onTrack: update.onTrack,
   };
 }
@@ -109,6 +116,9 @@ export function lightingChanges(before: LightingState | null, after: LightingSta
   // Told when it differs from before (no flag before a first state), so a session without one sends nothing new
   if ((before?.meatballFlag ?? false) !== after.meatballFlag) {
     drafts.push({ eventType: 'meatballFlag.changed', data: { active: after.meatballFlag } });
+  }
+  if ((before?.checkeredFlag ?? false) !== after.checkeredFlag) {
+    drafts.push({ eventType: 'checkeredFlag.changed', data: { active: after.checkeredFlag } });
   }
   return drafts;
 }

@@ -49,6 +49,7 @@ export const lightingEs: LightingText = {
     unsupported: 'El colector todavía no lo envía',
     alternates: 'Alterna sus colores por segmento cada {seconds} s',
     alternatesParts: 'Alterna sus colores en {parts} partes iguales de cada segmento cada {seconds} s',
+    alternatesLeds: 'Alterna sus colores LED a LED cada {seconds} s',
     onlyInScenes: 'Solo en: {scenes}',
     testedBy: 'También se prueba con el botón de prueba {event}',
     staleTelemetry: 'Telemetría desactualizada tras (s)',

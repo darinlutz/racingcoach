@@ -67,7 +67,8 @@ src/lib/lighting/events.ts. Events are never stored; each driver keeps the last 
 
 - `eventType`: `pitLimiter.changed` (`data.active` true, false or null), `meatballFlag.changed` (`data.active` true or
   false: iRacing's repair flag, `0x100000` of the live update's `sessionFlags`, told only when it changes),
-  `session.changed`, `session.ended`.
+  `checkeredFlag.changed` (`data.active` true or false: iRacing's checkered flag, `0x0001` of `sessionFlags`, told only
+  when it changes), `session.changed`, `session.ended`.
 - `epoch` changes each time the server starts; `sequence` counts up per driver within it. The agent drops an event
   whose sequence it has seen (duplicates, late arrivals) and takes a new snapshot when the epoch changes.
 - `source`: `live` from the collector, `test` from the Admin page's Test Lab. Test events have their own state in the
@@ -96,18 +97,25 @@ inventory's Sign-in and devices). Lighting Control is for Admins only; `LIGHTING
 lighting-agent/ (TypeScript, no npm packages, Node 22.18+):
 
 - `lib/stateMachine.ts`: pure. Modes AUTOMATIC (live and test events), MANUAL (baseline only), TEST (test events only),
-  DISABLED (leaves the lights alone). Precedence: disabled / all off; manual mode; rules by priority (red flag 30,
-  meatball 25, yellow 20, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones
+  DISABLED (leaves the lights alone). Precedence: disabled / all off; manual mode; rules by priority (checkered
+  flag 35, red flag 30, meatball 25, yellow 20, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones
   (pedals, the engineer's light) change only when named. Every look is capped per zone and scaled by the master
   brightness. A rule can also have `scenes` (applies only while the baseline scene is one of them), `alternate`
-  (`{ colors: [a, b], everyMs }`: even segments start in `a`, odd ones in `b`, and they swap every `everyMs`, counted
-  from the event's start; `nextChangeAt` says when, and the runtime sets a timer for exactly then) and `testEvent` (a
+  (`{ colors: [a, b], everyMs, parts?, everyLed? }`: even segments start in `a`, odd ones in `b`; with `parts` (2-16)
+  each segment is split into that many equal parts, `a`, `b`, `a`, ... from its first LED; with `everyLed` every LED
+  takes the other color from its neighbour; they swap every `everyMs`, counted from the event's start. Parts and LEDs
+  are sent with WLED's individual LED control (`"i"`, from the segment's length in `/json/state`), which freezes the
+  segment, and every plain look after it sends `"frz": false`; `nextChangeAt` says when, and the runtime sets a timer for exactly then) and `testEvent` (a
   test of that event, never a live one, also sets the rule off).
-- **The meatball** (`meatballRule` in model.ts, the owner's design): in Race Mode, segments 0-3 (the zones on them,
-  named, so the protected engineer's zone on segment 3 takes part) orange, white, orange, white, swapping every second
-  while the flag is out. The Yellow Flag Test button (Stream Deck, `racingcoach-lighting test flag yellow`) tries it,
+- **The meatball** (`meatballRule` in model.ts, the owner's design): in Race Mode, each of segments 0-3 (the zones on
+  them, named, so the protected engineer's zone on segment 3 takes part; the owner's strand is segment 0, one WLED
+  output) in quarters, white, orange, white, orange, swapping every second while the flag is out. The Yellow Flag Test button (Stream Deck, `racingcoach-lighting test flag yellow`) tries it,
   in Race Mode. A configuration without a meatball rule gets one when read or parsed (`withBuiltInRules`), so deleting
   it brings it back; disable it instead. Zones on segments 1-3 must be enabled to light.
+- **The checkered flag** (`checkeredRule` in model.ts, the owner's design): in Race Mode, every LED of segments 0-3
+  white, off, white, off, swapping every second while iRacing shows the checkered flag (priority 35, over the
+  meatball). The Red Flag Test button (`racingcoach-lighting test flag red`) tries it, over the red flag rule when
+  that's enabled; the Checkered Flag Test does too. Built in like the meatball.
 - `lib/runtime.ts`: the inputs, freshness (5 s), desired versus acknowledged looks, sending only differences, a full
   resend every minute and when a controller comes back, 250 ms minimum between changes of a zone, latency.
 - `lib/wled.ts`: WLED JSON API; touches only the named segments, never the controller's brightness; one request at a

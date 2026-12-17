@@ -14,10 +14,10 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
 process.env.RC_LIGHTING_HOME = home;
 
-const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE } = await import('../src/lib/lighting/model.ts');
+const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF } = await import('../src/lib/lighting/model.ts');
 const { decide, nextChangeAt } = await import('../lighting-agent/lib/stateMachine.ts');
 const { SseParser } = await import('../lighting-agent/lib/sse.ts');
-const { WledProvider, wledStateBody, parseWledInfo, patternRanges } = await import('../lighting-agent/lib/wled.ts');
+const { WledProvider, wledStateBody, parseWledInfo, patternRanges, repeatedColors } = await import('../lighting-agent/lib/wled.ts');
 const { MockProvider } = await import('../lighting-agent/lib/providers.ts');
 const { LightingRuntime } = await import('../lighting-agent/lib/runtime.ts');
 const { startLocalApi, hexColor } = await import('../lighting-agent/lib/localApi.ts');
@@ -143,6 +143,31 @@ describe('the state machine', () => {
     assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000, liveFresh: false }))).cockpit.reason, 'baseline');
   });
 
+  test('the checkered flag: in Race Mode, every LED white, off, white, off, swapping every second', () => {
+    const config = allZones();
+    const flag = { event: 'checkeredFlag', source: 'live', since: 1000 };
+    const at = (now, over = {}) => byZone(decide(config, inputs({ events: [flag], now, ...over })));
+    assert.equal(at(1000).cockpit.reason, 'rule:checkered-flag');
+    assert.deepEqual(at(1000).cockpit.look.pattern, [WHITE, OFF]);
+    assert.equal(at(1000).cockpit.look.repeat, true);
+    assert.deepEqual(at(2000).cockpit.look.pattern, [OFF, WHITE]);
+    assert.deepEqual(at(3000).engineer.look.pattern, [WHITE, OFF]);
+    assert.equal(nextChangeAt(config, inputs({ events: [flag], now: 1500 })), 2000);
+    assert.equal(at(1000, { sceneId: 'garage' }).cockpit.reason, 'baseline');
+    // Over the meatball when both are out
+    assert.equal(byZone(decide(config, inputs({ events: [flag, { event: 'meatballFlag', source: 'live', since: 0 }], now: 1000 }))).cockpit.reason, 'rule:checkered-flag');
+  });
+
+  test('the Red Flag Test tries the checkered flag, even with the red flag rule on; a live red flag doesn’t', () => {
+    const config = allZones();
+    config.rules.find((r) => r.event === 'redFlag').enabled = true;
+    const test = byZone(decide(config, inputs({ events: [{ event: 'redFlag', source: 'local', since: 1000 }] })));
+    assert.equal(test.cockpit.reason, 'rule:checkered-flag');
+    assert.deepEqual(test.cockpit.look.pattern, [WHITE, OFF]);
+    const live = byZone(decide(config, inputs({ events: [{ event: 'redFlag', source: 'live', since: 0 }] })));
+    assert.equal(live.cockpit.reason, 'rule:red-flag');
+  });
+
   test('the Yellow Flag Test tries the meatball; a live yellow flag doesn’t', () => {
     const config = allZones();
     const test = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'local', since: 1000 }] })));
@@ -197,6 +222,13 @@ describe('WLED', () => {
     const unknown = wledStateBody([{ segmentId: 0, look }]);
     assert.equal('i' in unknown.seg[0], false);
     assert.deepEqual(unknown.seg[0].col, [WHITE]);
+  });
+
+  test('a repeated pattern sets every LED in turn', () => {
+    const look = { on: true, color: WHITE, brightness: 200, effect: 0, transitionMs: 0, pattern: [WHITE, OFF], repeat: true };
+    const body = wledStateBody([{ segmentId: 0, look }], new Map([[0, 5]]));
+    assert.deepEqual(body.seg[0].i, [WHITE, OFF, WHITE, OFF, WHITE]);
+    assert.deepEqual(repeatedColors([OFF, WHITE], 3), [OFF, WHITE, OFF]);
   });
 
   test('info: version, pixel count (IC groups), RGBW and segments', () => {

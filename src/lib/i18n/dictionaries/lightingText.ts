@@ -51,6 +51,7 @@ export const lightingEn = {
     unsupported: 'Not sent by the collector yet',
     alternates: 'Alternates its colors by segment every {seconds} s',
     alternatesParts: 'Alternates its colors in {parts} equal parts of each segment every {seconds} s',
+    alternatesLeds: 'Alternates its colors LED by LED every {seconds} s',
     onlyInScenes: 'Only in: {scenes}',
     testedBy: 'Also tried by the {event} test button',
     staleTelemetry: 'Telemetry stale after (s)',

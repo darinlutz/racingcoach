@@ -53,7 +53,7 @@ export class LightingRuntime {
   private applying = false;
   private again = false;
   private timer: ReturnType<typeof setInterval> | null = null;
-  // The next swap of an alternating rule's colors (the meatball's), set after every send
+  // The next swap of an alternating rule's colors (the meatball's and checkered flag's), set after every send
   private animationTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFullSend = 0;
 
@@ -228,9 +228,11 @@ export class LightingRuntime {
       this.lastTelemetryAt = now - snapshot.live.telemetryAgeMs;
       if (snapshot.live.pitLimiterActive) this.setEvent('pitLimiter', 'live', true, now);
       if (snapshot.live.meatballFlag) this.setEvent('meatballFlag', 'live', true, now);
+      if (snapshot.live.checkeredFlag) this.setEvent('checkeredFlag', 'live', true, now);
     } else this.lastTelemetryAt = null;
     if (snapshot.test?.pitLimiterActive) this.setEvent('pitLimiter', 'test', true, now);
     if (snapshot.test?.meatballFlag) this.setEvent('meatballFlag', 'test', true, now);
+    if (snapshot.test?.checkeredFlag) this.setEvent('checkeredFlag', 'test', true, now);
     const camera = parseCameraState(snapshot.camera);
     if (camera) this.camera?.applyState(camera);
     this.note('snapshot', { epoch: snapshot.epoch, sequence: snapshot.sequence, live: snapshot.live, test: snapshot.test });
@@ -265,6 +267,7 @@ export class LightingRuntime {
     if (source === 'live') this.lastTelemetryAt = now;
     if (event.eventType === 'pitLimiter.changed') this.setEvent('pitLimiter', source, event.data.active === true, now);
     else if (event.eventType === 'meatballFlag.changed') this.setEvent('meatballFlag', source, event.data.active === true, now);
+    else if (event.eventType === 'checkeredFlag.changed') this.setEvent('checkeredFlag', source, event.data.active === true, now);
     else if (event.eventType === 'session.ended') this.clearEvents(source);
     this.lastEvent = { type: event.eventType, source: event.source, at: event.timestampUtc, sequence: event.sequence };
     this.note('event', { eventType: event.eventType, source: event.source, sequence: event.sequence, data: event.data });

@@ -12,6 +12,8 @@ const TEST_EVENTS: Record<string, EventDraft> = {
   pitLimiterOff: { eventType: 'pitLimiter.changed', data: { active: false } },
   meatballOn: { eventType: 'meatballFlag.changed', data: { active: true } },
   meatballOff: { eventType: 'meatballFlag.changed', data: { active: false } },
+  checkeredOn: { eventType: 'checkeredFlag.changed', data: { active: true } },
+  checkeredOff: { eventType: 'checkeredFlag.changed', data: { active: false } },
   sessionStart: { eventType: 'session.changed', data: { onTrack: true } },
   sessionEnd: { eventType: 'session.ended', data: { reason: 'test' } },
 };

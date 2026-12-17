@@ -20,7 +20,7 @@ export type WledSegmentState = { id: number; on?: boolean; bri?: number; col?: n
 
 // The /json/state body for these commands
 //
-// A look with a pattern sets the segment's LEDs in equal parts with WLED's individual LED control ("i": start, stop,
+// A look with a pattern sets the segment's LEDs in equal parts (or, repeated, one color per LED) with WLED's individual LED control ("i": start, stop,
 // color, ..., relative to the segment), which freezes the segment; every other look unfreezes it ("frz": false) so its
 // solid color fills it again. The parts need the segment's length (lengths, from /json/state); without it the first
 // part's color fills the segment
@@ -34,11 +34,16 @@ export function wledStateBody(commands: SegmentCommand[], lengths: ReadonlyMap<n
       const seg: Record<string, unknown> = { id: c.segmentId, on: c.look.on, bri: c.look.brightness, col: [c.look.color.slice(0, 4)], fx: c.look.effect };
       const length = lengths.get(c.segmentId) ?? 0;
       const pattern = c.look.pattern;
-      if (pattern?.length && length >= pattern.length) seg.i = patternRanges(pattern, length);
+      if (pattern?.length && length >= pattern.length) seg.i = c.look.repeat ? repeatedColors(pattern, length) : patternRanges(pattern, length);
       else seg.frz = false;
       return seg;
     }),
   };
+}
+
+// WLED's "i" colors for each LED of a segment of length LEDs, the pattern's colors in turn from its first LED
+export function repeatedColors(pattern: number[][], length: number): number[][] {
+  return Array.from({ length }, (_, n) => pattern[n % pattern.length].slice(0, 4));
 }
 
 // WLED's "i" ranges splitting a segment of length LEDs into the pattern's equal parts (stops exclusive)

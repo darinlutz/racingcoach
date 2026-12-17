@@ -1,5 +1,5 @@
 const routes = new Set(['/', '/pricing', '/signup', '/login', '/success', '/installing', '/racing', '/my-dashboard',
-  '/cars-tracks', '/expert-laps', '/live-racing', '/setups', '/support', '/learning', '/prodrivinglesson']);
+  '/cars-tracks', '/ai-coach', '/expert-laps', '/live-racing', '/setups', '/support', '/learning', '/prodrivinglesson']);
 
 export function visitFields(pathname: string, query: string, referral: string, marketing: boolean) {
   const path = routes.has(pathname) ? pathname : '/other';

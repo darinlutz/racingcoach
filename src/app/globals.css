@@ -119,21 +119,22 @@
   color-scheme: dark;
 }
 
-/* Light Mode: the Account page's Theme toggle puts data-theme="light" on <html> (Dark Mode is the default) */
+/* Light Mode: the Account page's Theme toggle puts data-theme="light" on <html> (Dark Mode is the default). A light
+   grey page with white cards on it, rather than white on white, and darker text and borders for contrast */
 :root[data-theme="light"] {
-  --background: oklch(0.975 0.003 260);
-  --foreground: oklch(0.2 0.006 260);
-  --card: oklch(1 0 0);
+  --background: oklch(0.925 0.004 260);
+  --foreground: oklch(0.16 0.006 260);
+  --card: oklch(0.995 0.001 260);
   --primary: oklch(0.56 0.215 25);
   --primary-strong: oklch(0.49 0.2 25);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.945 0.004 260);
-  --muted-foreground: oklch(0.49 0.01 260);
+  --secondary: oklch(0.895 0.005 260);
+  --muted-foreground: oklch(0.41 0.012 260);
   --accent: oklch(0.93 0.03 25);
-  --border: oklch(0.87 0.006 260);
+  --border: oklch(0.79 0.008 260);
   --positive: oklch(0.53 0.14 160);
   --deep-red: oklch(0.88 0.06 25);
-  --hero-shade: oklch(0.975 0.003 260);
+  --hero-shade: oklch(0.925 0.004 260);
   --shadow-panel: 0 20px 60px oklch(0.3 0 0 / 0.12);
   --hero-copy: oklch(0.35 0.006 260);
   --chart-grid: #e6e7ea;
@@ -179,6 +180,8 @@
   --tier-silver: oklch(0.55 0.015 250);
   --tier-gold: oklch(0.68 0.15 85);
   --tier-button-text: oklch(0.99 0 0);
+  /* Warnings and notices written in yellow or amber for dark backgrounds (below) */
+  --warn-text: oklch(0.47 0.12 58);
   /* The pale text colors made for dark backgrounds (messages, badges, chart labels), darkened to read on light ones */
   --color-red-300: oklch(50.5% 0.213 27.518);
   --color-yellow-200: oklch(47.6% 0.114 61.907);
@@ -188,6 +191,17 @@
   --color-sky-400: oklch(50% 0.134 242.749);
   --color-slate-300: oklch(55.4% 0.046 257.417);
   color-scheme: light;
+}
+
+/* Light Mode: yellow and amber text is made for dark backgrounds and can hardly be read on light ones (e.g. the
+   stint and lap history notices), so every light shade of it is a dark amber instead. Outside any layer, so it wins
+   over Tailwind's utilities; the TV forces Dark Mode, so it's never affected */
+:root[data-theme="light"] :is(
+  .text-yellow-100, .text-yellow-200, .text-yellow-300, .text-yellow-400, .text-yellow-500, .text-yellow-600,
+  .text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400, .text-amber-500, .text-amber-600,
+  .text-amber-200\/80, .text-amber-200\/90
+) {
+  color: var(--warn-text);
 }
 
 /* Small uppercase labels and numbers in Lap Compare's telemetry charts */

@@ -16,6 +16,12 @@ export type Area = {
   maxBrakeTarget: number | null;
   throttlePickupTarget: number | null;
 };
+// Whether any focus area has a target from the user's Target Lap: false without a Target Lap, or with one of another
+// track (targetLapTargets.ts gives every area null targets then). Debrief Coach asks for a Target Lap first
+export function hasTargetLapTargets(areas: readonly { brakepointTarget: number | null; maxBrakeTarget: number | null }[]): boolean {
+  return areas.some((area) => area.brakepointTarget !== null || area.maxBrakeTarget !== null);
+}
+
 // location and bounds: where the track is, for Lap Compare's satellite picture (TrackSatellite)
 export type Track = {
   name: string;

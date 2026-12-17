@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useLanguage } from '@/components/LanguageProvider';
+import NoTargetLapDialog from '@/components/NoTargetLapDialog';
 import PracticeItems from '@/components/PracticeItems';
 import ReadAloudButton from '@/components/ReadAloudButton';
 import RecordedLaps from '@/components/RecordedLaps';
@@ -15,6 +16,7 @@ import { buildDebriefSession, lapNames } from '@/lib/debriefSession';
 import {
   formatLapTime,
   formatSize,
+  hasTargetLapTargets,
   lapFileErrorText,
   parseLapFile,
   sameTrackName,
@@ -83,6 +85,9 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
   const [targetStep, setTargetStep] = useState<SetTargetLapStep>('confirm');
   const [targetError, setTargetError] = useState('');
   const closeSetTarget = useCallback(() => setTargetOpen(false), []);
+  // Run Debrief pressed without a Target Lap of this track
+  const [noTargetOpen, setNoTargetOpen] = useState(false);
+  const closeNoTarget = useCallback(() => setNoTargetOpen(false), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The download URL is let go when the lap is replaced or the tab closes
@@ -162,6 +167,11 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
 
   const runDebrief = async () => {
     if (!selectedTrack) return;
+    // The focus areas' targets come from the user's Target Lap of this track (Track Data, reloaded when it changes)
+    if (!hasTargetLapTargets(selectedTrack.areas)) {
+      setNoTargetOpen(true);
+      return;
+    }
     setRunning(true);
     setRunError('');
     setDebrief(null);
@@ -182,6 +192,12 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
       });
       const data = await res.json();
       reportRateLimit(res, data);
+      // The server checks for a Target Lap too, e.g. after it was removed in another tab
+      if (res.status === 409 && data.code === 'noTargetLap') {
+        setNoTargetOpen(true);
+        setTargetLapVersion((v) => v + 1);
+        return;
+      }
       if (!res.ok) throw new Error(data.error || t.debrief.failedRun);
       setDebrief(data.debrief);
       setSteps(data.steps);
@@ -218,6 +234,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
   return (
     <div className="bg-secondary rounded-xl border border-border p-8 space-y-6">
       <TargetLapCard version={targetLapVersion} onChange={() => setTargetLapVersion((v) => v + 1)} />
+      <NoTargetLapDialog open={noTargetOpen} onClose={closeNoTarget} />
 
       {/* The laps picked or dropped below set the track; nothing is shown until there are some */}
       {(allLaps.length > 0 || error) && (

@@ -44,7 +44,7 @@ export function reportOnlyCsp({ dev = false } = {}) {
     `img-src 'self' data: blob: https://cdn.discordapp.com ${MEASUREMENT}`,
     "font-src 'self' data:",
     // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch)
-    `connect-src 'self' blob: ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES} ${MEASUREMENT}${dev ? ' ws: wss:' : ''}`,
+    `connect-src 'self' blob: wss://api.elevenlabs.io ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES} ${MEASUREMENT}${dev ? ' ws: wss:' : ''}`,
     `media-src 'self' blob: data: ${R2} ${STREAM}`,
     "worker-src 'self' blob:",
     "frame-src 'self' https://www.googletagmanager.com https://td.doubleclick.net",

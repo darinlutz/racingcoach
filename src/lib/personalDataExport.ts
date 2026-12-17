@@ -189,6 +189,11 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await add('coaching/debrief_sessions.json', 'debriefs', json(debriefs), debriefs.length);
+      const questions = await query(
+        `SELECT id, question, answer, created_at FROM racingcoach."CoachQuestions" WHERE user_id = $1 ORDER BY created_at`,
+        [userId]
+      );
+      await add('coaching/ai_coach.json', 'debriefs', json(questions), questions.length);
       const summaries = await query(
         `SELECT id, kind, track, input, summary, created_at, expires_at
          FROM racingcoach."LapSummaries" WHERE user_id = $1 AND expires_at > now() ORDER BY created_at`,
@@ -558,6 +563,7 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
     `SELECT
        (SELECT count(*) FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND expires_at > now())::int AS laps,
        ((SELECT count(*) FROM racingcoach."DebriefSessions" WHERE user_id = $1 AND expires_at > now())
+        + (SELECT count(*) FROM racingcoach."CoachQuestions" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."LapSummaries" WHERE user_id = $1 AND expires_at > now()))::int AS debriefs,
        (SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result)::int AS "raceResults",
        ${targetLap}::int AS "targetLap",

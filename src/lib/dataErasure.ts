@@ -30,6 +30,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR uploaded_at <= $2)`,
   ],
   debriefs: [
+    `DELETE FROM racingcoach."CoachQuestions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."DebriefSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."LapSummaries" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
   ],

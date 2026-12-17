@@ -378,7 +378,7 @@ function AreaTable({
   const value = 'tele-num px-4 py-2 text-sm whitespace-nowrap';
 
   return (
-    <div className="flex w-fit max-w-full min-w-0 flex-col gap-2">
+    <div className="flex w-fit max-w-full min-w-0 shrink-0 flex-col gap-2">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="tele-label">{t.tableHeading}</p>
         <div className="tele-num flex items-center gap-2 text-xs text-muted-foreground" aria-hidden>
@@ -1152,10 +1152,11 @@ export default function LapCompare({
           ))}
         </div>
 
-        {/* The table, and beside it on large screens the whole track, as tall as the table, colored by each
-            focus area's time (below it on smaller screens) */}
+        {/* The table at its full width, and beside it the whole track, as tall as the table, colored by each focus
+            area's time. The map takes only the room left over, at most max-w-2xl, and moves below the table when
+            there isn't 18rem left, so it never squeezes the table */}
         {areaRows.length > 0 && (
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch">
+          <div className="flex flex-wrap items-stretch gap-4">
             <AreaTable
               rows={areaRows}
               selected={selectedTrace?.name ?? null}
@@ -1163,7 +1164,7 @@ export default function LapCompare({
               onSelect={selectArea}
             />
             <LapDeltaMap
-              className="h-96 lg:h-auto lg:min-w-[18rem] lg:flex-1"
+              className="min-h-96 min-w-[16rem] max-w-2xl flex-1 basis-[18rem]"
               outline={lapOutline}
               areas={deltaMapAreas}
               selectedArea={selectedTrace?.name ?? selectedArea}

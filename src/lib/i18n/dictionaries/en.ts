@@ -640,7 +640,7 @@ export const en = {
     // are for Gold members
     goldVoices: 'The ElevenLabs voices for your coach and Race Announcers in your language are for Gold members.',
     // What the Listen button says, in the chosen voice
-    sample: 'Turn 1: brake about {later} {units} later, near {near} {units}. Nice lap, two tenths quicker.',
+    sample: 'Turn 1: brake {later} {units} later, near {near} {units}. Nice lap, two tenths quicker.',
   },
 
   // The Account page's Setup Engineer and Race Strategist voices, between the Coach voice and the Race Announcers

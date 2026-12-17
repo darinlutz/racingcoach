@@ -43,7 +43,7 @@ class LLMModel:
         self.model_type = model_type
         if model_type == "openai":
             self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-            self.model_name = "gpt-4o-mini"
+            self.model_name = "gpt-6-luna"
         else:
             self.client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
             self.model_name = "llama3.2"
@@ -53,7 +53,8 @@ class LLMModel:
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=messages,
-                temperature=0.7,
+                # gpt-6-luna is a reasoning model and refuses a temperature; Ollama's models take one
+                **({} if self.model_type == "openai" else {"temperature": 0.7}),
             )
             return response.choices[0].message.content
         except Exception as e:

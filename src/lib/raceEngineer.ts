@@ -18,6 +18,7 @@ import { formatSeconds } from './stintExport';
 import { tireWarmupFact } from './tireWarmup';
 import { TRACK_POSITION_RULE } from './trackPositions';
 import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
+import { roundedBrakeFigures } from './brakeFigures';
 import { DEFAULT_UNITS, formatTemperature, type Units } from './units';
 
 // The Race Engineer: Driver Radio's other half. When the driver says something over the radio (src/lib/driverRadio.ts,
@@ -439,7 +440,8 @@ export async function raceEngineerReply(input: {
       },
       check
     );
-    return { reply: reply.slice(0, MAX_REPLY_CHARS), steps, setupQuestion: false, strategyQuestion: false };
+    // brake figures unhedged and rounded (brakeFigures.ts); brake bias is left as it is
+    return { reply: roundedBrakeFigures(reply).slice(0, MAX_REPLY_CHARS), steps, setupQuestion: false, strategyQuestion: false };
   } catch {
     // only said where on the track things happen: better silent
     return { reply: null, steps, setupQuestion: false, strategyQuestion: false };

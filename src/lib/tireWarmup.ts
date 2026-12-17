@@ -106,7 +106,7 @@ export function tireWarmupFact(warmup: TireWarmup | null, units: 'standard' | 'm
   return (
     `The tires and brakes are still cold: ${why}. Do not tell the driver to brake later, or anything else that needs ` +
     'more grip than cold tires give: on cold tires braking earlier is right. When the data says to brake later, ' +
-    'say it is for once the tires are warm, starting with that (e.g. "Once your tires are warm, brake about ' +
+    'say it is for once the tires are warm, starting with that (e.g. "Once your tires are warm, brake ' +
     `${units === 'metric' ? '6 m' : '20 ft'} later in Turn 1"), and coach anything else in the data.`
   );
 }

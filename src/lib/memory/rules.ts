@@ -3,6 +3,8 @@
 // hashing and candidate validation. No imports with side effects and no I/O, so Node's test runner, the server and
 // the browser all use the same rules.
 
+import { currentAiModel } from '../aiModelList.ts';
+
 // ---- Statuses ----
 
 export const MEMORY_STATUSES = ['Pending', 'Approved', 'Active', 'Archived', 'Superseded', 'Expired', 'Rejected', 'Deleted'] as const;
@@ -377,7 +379,7 @@ export const DEFAULT_PROVIDERS: ProviderSettings = {
   extractionModel: 'qwen3:8b',
   conflictModel: 'gpt-oss:20b',
   summarizationModel: 'qwen3:8b',
-  frontierModel: 'gpt-4o-mini',
+  frontierModel: 'gpt-6-luna',
   allowFrontierFallback: false,
   allowExternalPrivateContent: false,
   monthlyFrontierBudgetUsd: 5,
@@ -513,7 +515,8 @@ export function parseConfig(v: unknown): MemoryConfig {
       extractionModel: model(p.extractionModel, dp.extractionModel),
       conflictModel: model(p.conflictModel, dp.conflictModel),
       summarizationModel: model(p.summarizationModel, dp.summarizationModel),
-      frontierModel: model(p.frontierModel, dp.frontierModel),
+      // A retired model saved here is read as its replacement (gpt-4o-mini, the earlier default, as gpt-6-luna)
+      frontierModel: model(currentAiModel(p.frontierModel), dp.frontierModel),
       allowFrontierFallback: bool(p.allowFrontierFallback, dp.allowFrontierFallback),
       allowExternalPrivateContent: bool(p.allowExternalPrivateContent, dp.allowExternalPrivateContent),
       monthlyFrontierBudgetUsd: num(p.monthlyFrontierBudgetUsd, 0, 1000, dp.monthlyFrontierBudgetUsd),

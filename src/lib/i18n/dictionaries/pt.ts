@@ -622,7 +622,7 @@ export const pt: Dictionary = {
     accents: { latinAmerica: 'Latino-americano', spain: 'Espanha' },
     accentSaved: 'Sotaque salvo.',
     goldVoices: 'As vozes ElevenLabs do seu coach e dos narradores da corrida no seu idioma são para membros Gold.',
-    sample: 'Curva 1: freie uns {later} {units} mais tarde, perto de {near} {units}. Boa volta, dois décimos mais rápida.',
+    sample: 'Curva 1: freie {later} {units} mais tarde, perto de {near} {units}. Boa volta, dois décimos mais rápida.',
   },
 
   // The Account page's Setup Engineer and Race Strategist voices, between the Coach voice and the Race Announcers

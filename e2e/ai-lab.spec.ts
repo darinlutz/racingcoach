@@ -42,7 +42,7 @@ test('a User gets a 404 for the AI Lab and every one of its routes', async ({ br
   for (const path of ['status', 'models', 'saved']) {
     expect((await page.request.get(`/api/admin/ai-lab/${path}`)).status(), path).toBe(404);
   }
-  expect((await page.request.post('/api/admin/ai-lab/playground', { data: { target: { provider: 'Cloud', model: 'gpt-4o-mini' }, prompt: 'x' } })).status()).toBe(404);
+  expect((await page.request.post('/api/admin/ai-lab/playground', { data: { target: { provider: 'Cloud', model: 'gpt-6-luna' }, prompt: 'x' } })).status()).toBe(404);
   expect((await page.request.post('/api/admin/ai-lab/models', { data: { action: 'delete', name: 'qwen3:8b', confirm: 'qwen3:8b' } })).status()).toBe(404);
   expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'models.list' } })).status()).toBe(404);
   expect((await page.request.put('/api/admin/ai-lab/settings', { data: { dailyCloudBudgetUsd: 50 } })).status()).toBe(404);
@@ -80,10 +80,10 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
 
   // Playground: a cloud run with the budget at $0 is refused before any model is called
   await tabs.getByRole('tab', { name: 'Playground' }).click();
-  await page.getByLabel('Add a model').selectOption('Cloud|gpt-4o-mini');
+  await page.getByLabel('Add a model').selectOption('Cloud|deepseek-flash');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Top K').fill('40');
-  await expect(page.getByText(/Not offered: OpenAI doesn't take these for gpt-4o-mini: Top K/)).toBeVisible();
+  await expect(page.getByText(/Not offered: DeepSeek doesn't take these for deepseek-flash: Top K/)).toBeVisible();
   await page.getByLabel('User prompt').fill('When should I start braking for turn 1?');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(page.getByText('Cloud models are off in the AI Lab (daily budget $0).')).toBeVisible();

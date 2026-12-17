@@ -102,7 +102,7 @@ describe('AI Lab with a database', { skip }, () => {
   });
 
   test('saved prompts and benchmark results', async () => {
-    const id = await store.savePrompt({ name: 'Brake bias', system: 'Be brief', prompt: 'Rear or forward?', params: { temperature: 0.3 }, models: ['Local|qwen3:8b', 'Cloud|gpt-4o-mini'] });
+    const id = await store.savePrompt({ name: 'Brake bias', system: 'Be brief', prompt: 'Rear or forward?', params: { temperature: 0.3 }, models: ['Local|qwen3:8b', 'Cloud|gpt-6-luna'] });
     await store.savePrompt({ id, name: 'Brake bias v2', system: '', prompt: 'Rear or forward?', params: {}, models: [] });
     const prompts = await store.listPrompts();
     assert.equal(prompts.length, 1);
@@ -156,18 +156,18 @@ describe('AI Lab with a database', { skip }, () => {
       return out.at(-1);
     };
     await store.saveAiLabSettings({ ...(await store.getAiLabSettings()), dailyCloudBudgetUsd: 0 }, adminId);
-    assert.deepEqual([(await run('gpt-4o-mini')).error], ['cloudOff']);
+    assert.deepEqual([(await run('gpt-6-luna')).error], ['cloudOff']);
 
-    // $0.05 of lab cloud spend today; a budget of $0.05 leaves nothing for a gpt-4o run
+    // $0.05 of lab cloud spend today; a budget of $0.05 leaves nothing for a gpt-5.4 run
     await q(
       `INSERT INTO racingcoach."AiInferenceEvents" (id, logical_request_id, attempt, feature, source, provider, requested_model, status, route_reason, latency_ms, cost_usd, started_at)
-       VALUES ($1, $2, 1, 'aiLabPlayground', 'aiLab', 'OpenAI', 'gpt-4o', 'completed', 'aiLab', 100, 0.05, now()),
-              ($3, $4, 1, 'lapSummary', 'app', 'OpenAI', 'gpt-4o', 'completed', 'cloudOnlyMode', 100, 9, now())`,
+       VALUES ($1, $2, 1, 'aiLabPlayground', 'aiLab', 'OpenAI', 'gpt-5.4', 'completed', 'aiLab', 100, 0.05, now()),
+              ($3, $4, 1, 'lapSummary', 'app', 'OpenAI', 'gpt-5.4', 'completed', 'cloudOnlyMode', 100, 9, now())`,
       [randomUUID(), randomUUID(), randomUUID(), randomUUID()]
     );
     assert.ok(Math.abs((await store.labCloudSpendTodayUsd()) - 0.05) < 1e-9, 'only the lab cloud rows count');
     await store.saveAiLabSettings({ ...(await store.getAiLabSettings()), dailyCloudBudgetUsd: 0.05 }, adminId);
-    const refused = await run('gpt-4o');
+    const refused = await run('gpt-5.4');
     assert.equal(refused.error, 'budget');
     // Refusals before a model is called aren't inferences
     assert.equal((await q(`SELECT count(*)::int AS n FROM racingcoach."AiInferenceEvents" WHERE source = 'aiLab' AND status <> 'completed'`))[0].n, 0);

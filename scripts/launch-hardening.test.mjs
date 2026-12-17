@@ -431,16 +431,16 @@ describe('spend alerts and the automatic stop', () => {
 
   test('AI cost from recorded tokens, cached input at its own price', () => {
     const cost = rules.aiCostUsd([
-      { model: 'gpt-4o', inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 100_000 },
-      { model: 'gpt-4o-mini', inputTokens: 2_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 },
+      { model: 'gpt-5.4', inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 100_000 },
+      { model: 'gpt-6-luna', inputTokens: 2_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 },
     ]);
-    // gpt-4o: 2.50 + 1.00; mini: 1M uncached × 0.15 + 1M cached × 0.075
-    assert.ok(Math.abs(cost - (3.5 + 0.225)) < 1e-9, String(cost));
+    // gpt-5.4: 2.50 + 1.50; luna: 1M uncached × 0.10 + 1M cached × 0.01
+    assert.ok(Math.abs(cost - (4 + 0.11)) < 1e-9, String(cost));
   });
 
   test('an unknown model counts at the dearest price, never for free', () => {
     const unknown = rules.aiCostUsd([{ model: 'some-new-model', inputTokens: 0, cachedInputTokens: 0, outputTokens: 1_000_000 }]);
-    const mini = rules.aiCostUsd([{ model: 'gpt-4o-mini', inputTokens: 0, cachedInputTokens: 0, outputTokens: 1_000_000 }]);
+    const mini = rules.aiCostUsd([{ model: 'gpt-6-luna', inputTokens: 0, cachedInputTokens: 0, outputTokens: 1_000_000 }]);
     assert.ok(unknown > mini);
   });
 
@@ -598,25 +598,25 @@ describe('a model its provider retired (src/lib/aiModelHealth.ts)', () => {
     for (const other of [new Error('timed out'), { status: 429 }, { status: 500 }, { status: 400 }, { status: 401 }, null, 'x']) {
       assert.equal(health.isModelGone(other), false);
     }
-    assert.equal(health.noteModelError('gpt-4o', { status: 429 }, 0), false);
-    assert.equal(health.usableModel('gpt-4o', 'gpt-4o-mini', 1), 'gpt-4o');
+    assert.equal(health.noteModelError('gpt-5.4', { status: 429 }, 0), false);
+    assert.equal(health.usableModel('gpt-5.4', 'gpt-6-luna', 1), 'gpt-5.4');
   });
 
   test('after its first failure the default stands in, and the model is tried again later', () => {
-    assert.equal(health.usableModel('gpt-old', 'gpt-4o-mini', 0), 'gpt-old');
+    assert.equal(health.usableModel('gpt-old', 'gpt-6-luna', 0), 'gpt-old');
     assert.equal(health.noteModelError('gpt-old', retired, 0), true, 'reported once');
     assert.equal(health.noteModelError('gpt-old', retired, 5), false);
-    assert.equal(health.usableModel('gpt-old', 'gpt-4o-mini', 10), 'gpt-4o-mini');
-    assert.equal(health.usableModel('gpt-4o', 'gpt-4o-mini', 10), 'gpt-4o', 'other models are untouched');
-    assert.equal(health.usableModel('gpt-old', 'gpt-4o-mini', 5 + health.RETRY_MS), 'gpt-old');
+    assert.equal(health.usableModel('gpt-old', 'gpt-6-luna', 10), 'gpt-6-luna');
+    assert.equal(health.usableModel('gpt-5.4', 'gpt-6-luna', 10), 'gpt-5.4', 'other models are untouched');
+    assert.equal(health.usableModel('gpt-old', 'gpt-6-luna', 5 + health.RETRY_MS), 'gpt-old');
     assert.equal(health.noteModelError('gpt-old', retired, 6 + health.RETRY_MS), true, 'reported again when it still fails');
   });
 
   test('nothing stands in for the default itself, or when the default is gone too', () => {
-    health.noteModelError('gpt-4o-mini', retired, 0);
-    assert.equal(health.usableModel('gpt-4o-mini', 'gpt-4o-mini', 1), 'gpt-4o-mini');
+    health.noteModelError('gpt-6-luna', retired, 0);
+    assert.equal(health.usableModel('gpt-6-luna', 'gpt-6-luna', 1), 'gpt-6-luna');
     health.noteModelError('gpt-old', retired, 0);
-    assert.equal(health.usableModel('gpt-old', 'gpt-4o-mini', 1), 'gpt-old');
+    assert.equal(health.usableModel('gpt-old', 'gpt-6-luna', 1), 'gpt-old');
   });
 
   test('every cloud model is watched, and the picked model goes through the check', () => {

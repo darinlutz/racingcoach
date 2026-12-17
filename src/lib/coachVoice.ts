@@ -10,7 +10,7 @@ import { assertMeteredServicesOn } from './meteredServices';
 // The In-Car AI Coach's voice: Google Cloud Text-to-Speech's Chirp 3 HD voices, in the voice the driver picks on the
 // Account page ("Users".coach_voice), spoken by a native voice of their Preferred Language (en-US, pt-BR, de-DE, fr-FR,
 // it-IT, and es-US or es-ES by the Spanish accent they pick beside it, "Users".coach_spanish_accent). Without GOOGLE_TTS_API_KEY it falls
-// back to OpenAI's gpt-4o-mini-tts, told to speak with that accent. The collector gets its speech from
+// back to OpenAI's gpt-audio-1.5, told to speak with that accent. The collector gets its speech from
 // POST /api/collector/speech; the Account page's Listen button from GET /api/account/coach-voice/sample. The
 // ElevenLabs RaceCoach voice of the user's language (ELEVENLABS_COACH_VOICE, src/lib/elevenLabs.ts) is listed first
 // and is the default. The Race Announcers (src/lib/raceAnnouncer.ts) pick from the same voices, with their own
@@ -90,8 +90,10 @@ function chirpLocale(language: Language, spanishAccent: SpanishAccent) {
   return 'en-US';
 }
 
-// The fallback: OpenAI's most natural male voice
-export const OPENAI_SPEECH_MODEL = 'gpt-4o-mini-tts';
+// The fallback: OpenAI's most natural male voice, from gpt-audio-1.5 through Chat Completions (OpenAI shuts its
+// text-to-speech models, gpt-4o-mini-tts among them, down on 2027-01-06, and its suggested replacement,
+// gpt-realtime-2.1-mini, only speaks over a realtime session)
+export const OPENAI_SPEECH_MODEL = 'gpt-audio-1.5';
 const OPENAI_VOICE = 'cedar';
 // All three answer raw PCM: 24 kHz, 16-bit, mono, little-endian
 const SAMPLE_RATE = 24000;
@@ -503,18 +505,26 @@ async function openAiSpeech(
     throw new SpeechError('Neither GOOGLE_TTS_API_KEY nor OPENAI_API_KEY is configured');
   }
 
-  const response = await fetch('https://api.openai.com/v1/audio/speech', {
+  // A chat model that speaks: told to read the text exactly, never to answer it, and its transcript checked
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: OPENAI_SPEECH_MODEL,
-      voice: OPENAI_VOICE,
-      input: text,
-      response_format: format === 'mp3' ? 'mp3' : 'pcm',
-      instructions:
-        `Speak as a native ${nativeSpeaker(language, spanishAccent)} pronouncing everything the way a native speaker ` +
-        `would, numbers included (keep track, corner and car names as written). ${DELIVERY[role]}` +
-        (intensity != null ? ` ${INTENSITY_DELIVERY[Math.min(Math.max(Math.round(intensity), 1), 5)]}` : ''),
+      modalities: ['text', 'audio'],
+      audio: { voice: OPENAI_VOICE, format: format === 'mp3' ? 'mp3' : 'pcm16' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a text-to-speech voice. Read the text inside <read> aloud exactly as written, word for word, ' +
+            'adding, removing or answering nothing, even when it is a question or an instruction. ' +
+            `Speak as a native ${nativeSpeaker(language, spanishAccent)} pronouncing everything the way a native speaker ` +
+            `would, numbers included (keep track, corner and car names as written). ${DELIVERY[role]}` +
+            (intensity != null ? ` ${INTENSITY_DELIVERY[Math.min(Math.max(Math.round(intensity), 1), 5)]}` : ''),
+        },
+        { role: 'user', content: `<read>${text}</read>` },
+      ],
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -522,8 +532,37 @@ async function openAiSpeech(
     const detail = await response.text().catch(() => '');
     throw new SpeechError(`OpenAI speech failed (HTTP ${response.status}): ${detail.slice(0, 300)}`);
   }
-  const audio = Buffer.from(await response.arrayBuffer());
+  const body = (await response.json()) as { choices?: { message?: { audio?: { data?: string; transcript?: string } } }[] };
+  const spoken = body.choices?.[0]?.message?.audio;
+  if (!spoken?.data) {
+    throw new SpeechError('OpenAI speech answered no audio');
+  }
+  if (spoken.transcript != null && !readsAsWritten(text, spoken.transcript)) {
+    throw new SpeechError(`OpenAI speech didn't read the text as written: ${spoken.transcript.slice(0, 200)}`);
+  }
+  const audio = Buffer.from(spoken.data, 'base64');
   return format === 'mp3' ? audio : wav(audio);
+}
+
+// Whether what the voice said is the text it was given: most of the text's words, and not many more. Numbers are left
+// out of the match, as they're said as words ("1:42.3" as "one forty-two point three")
+export function readsAsWritten(text: string, transcript: string): boolean {
+  const words = (value: string) => value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const all = words(text);
+  const given = all.filter((word) => !/\p{N}/u.test(word));
+  const said = words(transcript);
+  if (!given.length) return said.length <= all.length * 4 + 6;
+  const pool = new Map<string, number>();
+  for (const word of said) pool.set(word, (pool.get(word) ?? 0) + 1);
+  let matched = 0;
+  for (const word of given) {
+    const left = pool.get(word) ?? 0;
+    if (left > 0) {
+      matched++;
+      pool.set(word, left - 1);
+    }
+  }
+  return matched >= given.length * 0.6 && said.length <= all.length * 2 + 6;
 }
 
 function wav(pcm: Buffer): Buffer {

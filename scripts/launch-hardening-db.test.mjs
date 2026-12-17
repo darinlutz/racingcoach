@@ -268,15 +268,15 @@ describe('error and spend monitoring (F-33, F-07)', { skip }, () => {
     await metered.setMeteredServices(true, null);
     await q(`DELETE FROM racingcoach."SiteSettings" WHERE key = 'spend_monitor_state'`);
     await q(`DELETE FROM racingcoach."AiUsage"`);
-    // $2.50 of gpt-4o input: past the warning, under the ceiling
-    await q(`INSERT INTO racingcoach."AiUsage" (feature, tier, weight, allowed, model, input_tokens) VALUES ('debriefCoach', 'Gold', 1, true, 'gpt-4o', 1000000)`);
+    // $2.50 of gpt-5.4 input: past the warning, under the ceiling
+    await q(`INSERT INTO racingcoach."AiUsage" (feature, tier, weight, allowed, model, input_tokens) VALUES ('debriefCoach', 'Gold', 1, true, 'gpt-5.4', 1000000)`);
     let result = await spend.checkSpend();
     assert.equal(result.action, 'warn');
     assert.ok(Math.abs(result.spend.aiUsd - 2.5) < 1e-6);
     assert.equal(await metered.meteredServicesOn(), true);
     assert.equal((await spend.checkSpend()).action, 'none', 'warned once');
     // Another $7.50: past the ceiling
-    await q(`INSERT INTO racingcoach."AiUsage" (feature, tier, weight, allowed, model, input_tokens) VALUES ('debriefCoach', 'Gold', 1, true, 'gpt-4o', 3000000)`);
+    await q(`INSERT INTO racingcoach."AiUsage" (feature, tier, weight, allowed, model, input_tokens) VALUES ('debriefCoach', 'Gold', 1, true, 'gpt-5.4', 3000000)`);
     result = await spend.checkSpend();
     assert.equal(result.action, 'stop');
     assert.equal(await metered.meteredServicesOn(), false, 'paid services switched off');

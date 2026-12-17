@@ -31,7 +31,7 @@ class FakeCloud extends BaseChatModel {
     this.calls += 1;
     const message = new AIMessage({
       content: 'Cloud answer',
-      response_metadata: { model_name: 'gpt-4o-mini-2024-07-18' },
+      response_metadata: { model_name: 'gpt-6-luna-2026-11-12' },
       usage_metadata: { input_tokens: 1000, output_tokens: 200, total_tokens: 1200 },
     });
     return { generations: [{ text: message.text, message }] };
@@ -154,7 +154,7 @@ describe('local AI with a database', { skip }, () => {
       context: { feature: 'lapSummary', category: 'Gold', source: 'app' },
       temperature: 0.3,
       cloud,
-      cloudModelName: 'gpt-4o-mini',
+      cloudModelName: 'gpt-6-luna',
       maxOutputTokens: 500,
       featureTimeoutMs: 10_000,
     });
@@ -227,7 +227,7 @@ describe('local AI with a database', { skip }, () => {
     assert.deepEqual([local.attempts, local.completed, local.failed], [2, 1, 1]);
     const cloud = byModel.find((row) => row.provider === 'OpenAI');
     assert.equal(cloud.completed, 3);
-    assert.deepEqual(cloud.actualModels, ['gpt-4o-mini-2024-07-18']);
+    assert.deepEqual(cloud.actualModels, ['gpt-6-luna-2026-11-12']);
     assert.equal(recent.length, 5);
     const onlyLocal = await report.readInferenceReport({ range: 'all', timeZone: 'UTC', provider: 'Local', model: null, feature: null });
     assert.equal(onlyLocal.totals.attempts, 2);

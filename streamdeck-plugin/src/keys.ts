@@ -66,6 +66,11 @@ export const TEST_KEYS: Record<string, [string, string]> = {
   redFlag: ['Red Flag Test', 'DC2626'],
   greenFlag: ['Green Flag Test', '16A34A'],
   checkeredFlag: ['Checkered Flag Test', 'E5E7EB'],
+  debrisFlag: ['Debris Flag Test', 'FFB400'],
+  whiteFlag: ['White Flag Test', 'FAFAF9'],
+  blackFlag: ['Black Flag Test', '111111'],
+  blueFlag: ['Blue Flag Test', '0000FF'],
+  fastestLap: ['Fastest Lap Test', '8000FF'],
 };
 const COLOR_NAMES: Record<string, string> = { '00FF00': 'Green', FFB400: 'Amber', '8000FF': 'Purple', '0000FF': 'Blue', FF0000: 'Red', FFFFFF: 'White' };
 // The scenes' colors when the agent hasn't said (the Mac button apps' icons)

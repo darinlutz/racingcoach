@@ -3440,7 +3440,7 @@ export const de: Dictionary = {
     emailButton: "E-Mail-Adresse bestätigen",
     emailExpires: "Dieser Link ist 3 Tage gültig und kann nur einmal verwendet werden.",
     emailIgnore: "Wenn du dieses Konto nicht erstellt hast, kannst du diese E-Mail ignorieren.",
-    notice: "Bestätige deine E-Mail-Adresse, um KI-Coaching, den Telemetrie-Collector und die Mitgliedschaften zu nutzen. Wir haben einen Link an {email} gesendet.",
+    notice: "Bestätige deine E-Mail-Adresse, um KI-Coaching, den Telemetrie-Collector und die Mitgliedschaften zu nutzen. Wir haben einen Link an {email} gesendet. Wenn du ihn nicht siehst, sieh in deinem Junk- oder Spam-Ordner nach.",
     resend: "Link erneut senden",
     resending: "Wird gesendet…",
     sent: "Gesendet. Sieh in deinem Posteingang (und im Spam-Ordner) nach.",

@@ -46,6 +46,14 @@ a Zone key of your own):
 | **3** | Cockpit | Monitor | Engineer | Pedals | Display Wall | Green | Amber | Purple |
 | **4** | All On | All Off | Dimmer | Brighter | Pit Limiter Test | Yellow Flag Test | Red Flag Test | Restore Baseline |
 
+Yellow Flag Test tries the meatball flag's look (in Race Mode: the strand in white and orange quarters, swapping every
+second; docs/lighting/README.md), as well as the yellow flag rule when that's enabled. Red Flag Test tries the
+checkered flag's look (in Race Mode: every LED white, off, white, off, swapping every second), shown over the red flag
+rule's. Green, Amber, White, Display Wall, Blue and Purple try the green flag (dark and light green), debris flag
+(red and yellow), white flag (white and off, still), black flag (red, off, white), blue flag (blue, blue, orange) and
+the session's fastest lap (purple and off, for 4 s), each LED by LED in Race Mode; they keep their names and icons, and
+the Display wall zone is reached with `racingcoach-lighting zone wall`.
+
 It's written in Stream Deck 7's own profile format (`folderProfileFiles` in `streamdeck-plugin/src/profile.ts`;
 `FOLDER_ROWS` is the layout). Any plugin key can take an icon in its settings (**Icon**).
 
@@ -78,7 +86,7 @@ paired decks and when each was last used; `racingcoach-lighting deck remove <id>
 | Color | a color | every unprotected zone is that color |
 | Brightness | brighter, dimmer, or a level; dial step | a set level is the brightness |
 | All On / Off | off, on or toggle | the lights are in that state |
-| Test Event | pit limiter, yellow, red, green or checkered flag | that test is on |
+| Test Event | pit limiter, yellow, red, green, checkered, debris, white, black or blue flag, or fastest lap | that test is on |
 | Restore | baseline or defaults | |
 | Status | | green: all well; amber: the site or a controller is out; red: the agent can't be reached |
 | Lighting Page | | |

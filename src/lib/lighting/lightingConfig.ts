@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { query, transaction } from '../db';
 import { ensureUserSchema } from '../users';
-import type { LightingConfig, Rgbw, Rule, RuleEvent, Scene, ZoneLook } from './model.ts';
+import { parseRuleOptions, withBuiltInRules, type LightingConfig, type Rgbw, type Rule, type RuleEvent, type Scene, type ZoneLook } from './model.ts';
 
 // The lighting installation's configuration in Postgres, the authoritative copy (docs/lighting/README.md, Phase 10):
 // lightingSchema.ts's LightingInstallations, LightingControllers, LightingZones, LightingScenes, LightingSceneZones and
@@ -46,6 +46,7 @@ type RuleRow = {
   zone_keys: string[] | null;
   look: Partial<ZoneLook>;
   duration_seconds: number;
+  options: Record<string, unknown> | null;
 };
 
 // The owner's configuration, or null when they have none yet (the agent then uploads its own once)
@@ -70,14 +71,15 @@ export async function readLightingConfig(userId: number): Promise<LightingConfig
       [userId]
     ),
     query<RuleRow>(
-      `SELECT key, name, event, enabled, priority, zone_keys, look, duration_seconds
+      `SELECT key, name, event, enabled, priority, zone_keys, look, duration_seconds, options
        FROM racingcoach."LightingEventRules" WHERE user_id = $1 ORDER BY sort_order, id`,
       [userId]
     ),
   ]);
   const controllerKey = new Map(controllers.map((c) => [c.id, c.key]));
   const zoneKey = new Map(zones.map((z) => [z.id, z.key]));
-  return {
+  // A configuration saved before the meatball rule gets it (model.ts), as the agent's copy does
+  return withBuiltInRules({
     version: installation[0].version,
     controllers: controllers.map((c) => ({ id: c.key, name: c.name, host: c.host, port: c.port })),
     zones: zones.map((z) => ({
@@ -108,12 +110,18 @@ export async function readLightingConfig(userId: number): Promise<LightingConfig
         zones: r.zone_keys ?? 'automatic',
         look: r.look,
         durationSeconds: r.duration_seconds,
+        ...(r.options ? parseRuleOptions(r.options) : {}),
       })
     ),
     settings: installation[0].settings,
     startScene: installation[0].start_scene,
-  };
+  });
 }
+
+const ruleOptions = (r: Rule) => {
+  const options = { ...(r.scenes ? { scenes: r.scenes } : {}), ...(r.alternate ? { alternate: r.alternate } : {}), ...(r.testEvent ? { testEvent: r.testEvent } : {}) };
+  return Object.keys(options).length ? JSON.stringify(options) : null;
+};
 
 const lookJson = (look: Partial<ZoneLook> | undefined) =>
   look ? JSON.stringify({ ...look, ...(look.color ? { color: look.color.slice(0, 4) as Rgbw } : {}) }) : null;
@@ -150,9 +158,9 @@ async function writeRows(client: PoolClient, userId: number, config: LightingCon
   }
   for (const [i, r] of config.rules.entries()) {
     await client.query(
-      `INSERT INTO racingcoach."LightingEventRules" (user_id, key, name, event, enabled, priority, zone_keys, look, duration_seconds, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [userId, r.id, r.name, r.event, r.enabled, r.priority, r.zones === 'automatic' ? null : r.zones, lookJson(r.look), r.durationSeconds, i]
+      `INSERT INTO racingcoach."LightingEventRules" (user_id, key, name, event, enabled, priority, zone_keys, look, duration_seconds, options, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [userId, r.id, r.name, r.event, r.enabled, r.priority, r.zones === 'automatic' ? null : r.zones, lookJson(r.look), r.durationSeconds, ruleOptions(r), i]
     );
   }
 }

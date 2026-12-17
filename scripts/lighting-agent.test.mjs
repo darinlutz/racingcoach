@@ -14,10 +14,10 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
 process.env.RC_LIGHTING_HOME = home;
 
-const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE } = await import('../src/lib/lighting/model.ts');
-const { decide } = await import('../lighting-agent/lib/stateMachine.ts');
+const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF, DARK_GREEN, LIGHT_GREEN, YELLOW, PURPLE } = await import('../src/lib/lighting/model.ts');
+const { decide, nextChangeAt } = await import('../lighting-agent/lib/stateMachine.ts');
 const { SseParser } = await import('../lighting-agent/lib/sse.ts');
-const { WledProvider, wledStateBody, parseWledInfo } = await import('../lighting-agent/lib/wled.ts');
+const { WledProvider, wledStateBody, parseWledInfo, patternRanges, repeatedColors } = await import('../lighting-agent/lib/wled.ts');
 const { MockProvider } = await import('../lighting-agent/lib/providers.ts');
 const { LightingRuntime } = await import('../lighting-agent/lib/runtime.ts');
 const { startLocalApi, hexColor } = await import('../lighting-agent/lib/localApi.ts');
@@ -117,6 +117,116 @@ describe('the state machine', () => {
     assert.equal(byZone(decide(config, inputs({ events: [pit()] }))).pedals.reason, 'rule:pit-limiter');
   });
 
+  test('the meatball: in Race Mode, each strand in quarters white, orange, white, orange, swapping every second', () => {
+    const config = allZones();
+    const meatball = { event: 'meatballFlag', source: 'live', since: 1000 };
+    const patterns = (now, over = {}) => {
+      const d = byZone(decide(config, inputs({ events: [meatball], now, ...over })));
+      return ['cockpit', 'monitor', 'perimeter', 'engineer'].map((id) => d[id].look.pattern);
+    };
+    const first = [WHITE, ORANGE, WHITE, ORANGE];
+    const second = [ORANGE, WHITE, ORANGE, WHITE];
+    assert.deepEqual(patterns(1000), [first, first, first, first]);
+    assert.deepEqual(patterns(1999), [first, first, first, first]);
+    assert.deepEqual(patterns(2000), [second, second, second, second]);
+    assert.deepEqual(patterns(3000), [first, first, first, first]);
+    assert.deepEqual(byZone(decide(config, inputs({ events: [meatball], now: 2000 }))).cockpit.look.color, ORANGE, 'the color is the first quarter’s');
+    // Segment 3 (the engineer's station) is protected, but the rule names it; segments past 3 aren't in it
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).engineer.reason, 'rule:meatball-flag');
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).pedals.reason, 'protected');
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).wall.reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [meatball], now: 1500 })), 2000);
+    // Only in Race Mode
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000, sceneId: 'garage' }))).cockpit.reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [meatball], now: 1500, sceneId: 'garage' })), null);
+    // Stale live telemetry ends it, like every live event
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000, liveFresh: false }))).cockpit.reason, 'baseline');
+  });
+
+  test('the checkered flag: in Race Mode, every LED white, off, white, off, swapping every second', () => {
+    const config = allZones();
+    const flag = { event: 'checkeredFlag', source: 'live', since: 1000 };
+    const at = (now, over = {}) => byZone(decide(config, inputs({ events: [flag], now, ...over })));
+    assert.equal(at(1000).cockpit.reason, 'rule:checkered-flag');
+    assert.deepEqual(at(1000).cockpit.look.pattern, [WHITE, OFF]);
+    assert.equal(at(1000).cockpit.look.repeat, true);
+    assert.deepEqual(at(2000).cockpit.look.pattern, [OFF, WHITE]);
+    assert.deepEqual(at(3000).engineer.look.pattern, [WHITE, OFF]);
+    assert.equal(nextChangeAt(config, inputs({ events: [flag], now: 1500 })), 2000);
+    assert.equal(at(1000, { sceneId: 'garage' }).cockpit.reason, 'baseline');
+    // Over the meatball when both are out
+    assert.equal(byZone(decide(config, inputs({ events: [flag, { event: 'meatballFlag', source: 'live', since: 0 }], now: 1000 }))).cockpit.reason, 'rule:checkered-flag');
+  });
+
+  test('the green, debris, white, black and blue flags and the fastest lap, LED by LED in Race Mode', () => {
+    const config = allZones();
+    const at = (event, now, since = 1000) => byZone(decide(config, inputs({ events: [{ event, source: 'live', since }], now }))).cockpit;
+    // Two colors, every other LED, swapping every second
+    assert.deepEqual(at('greenFlag', 1000).look.pattern, [DARK_GREEN, LIGHT_GREEN]);
+    assert.deepEqual(at('greenFlag', 2000).look.pattern, [LIGHT_GREEN, DARK_GREEN]);
+    assert.equal(at('greenFlag', 1000).look.repeat, true);
+    assert.deepEqual(at('debrisFlag', 1000).look.pattern, [RED, YELLOW]);
+    assert.deepEqual(at('debrisFlag', 2000).look.pattern, [YELLOW, RED]);
+    // The white flag never moves
+    assert.deepEqual(at('whiteFlag', 1000).look.pattern, [WHITE, OFF]);
+    assert.deepEqual(at('whiteFlag', 5000).look.pattern, [WHITE, OFF]);
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'whiteFlag', source: 'live', since: 1000 }], now: 1500 })), null);
+    // Black: LED n red, black, white; LED n+1 black, white, red; LED n+2 white, red, black
+    assert.deepEqual(at('blackFlag', 1000).look.pattern, [RED, OFF, WHITE]);
+    assert.deepEqual(at('blackFlag', 2000).look.pattern, [OFF, WHITE, RED]);
+    assert.deepEqual(at('blackFlag', 3000).look.pattern, [WHITE, RED, OFF]);
+    assert.deepEqual(at('blackFlag', 4000).look.pattern, [RED, OFF, WHITE]);
+    // Blue: blue, blue, orange; then blue, orange, blue; then orange, blue, blue
+    assert.deepEqual(at('blueFlag', 1000).look.pattern, [BLUE, BLUE, ORANGE]);
+    assert.deepEqual(at('blueFlag', 2000).look.pattern, [BLUE, ORANGE, BLUE]);
+    assert.deepEqual(at('blueFlag', 3000).look.pattern, [ORANGE, BLUE, BLUE]);
+    // The fastest lap: purple and off for 4 s, then what's under it
+    assert.deepEqual(at('fastestLap', 1000).look.pattern, [PURPLE, OFF]);
+    assert.deepEqual(at('fastestLap', 2000).look.pattern, [OFF, PURPLE]);
+    assert.equal(at('fastestLap', 5000).reason, 'rule:fastest-lap');
+    assert.equal(at('fastestLap', 5001).reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'fastestLap', source: 'live', since: 1000 }], now: 4500 })), 5000);
+    assert.equal(nextChangeAt(config, inputs({ events: [{ event: 'fastestLap', source: 'live', since: 1000 }], now: 5000 })), 5001);
+    // Race Mode only
+    for (const event of ['greenFlag', 'debrisFlag', 'whiteFlag', 'blackFlag', 'blueFlag', 'fastestLap']) {
+      assert.equal(byZone(decide(config, inputs({ events: [{ event, source: 'live', since: 1000 }], sceneId: 'garage' }))).cockpit.reason, 'baseline', event);
+    }
+  });
+
+  test('each new flag key’s test sets off its rule, and the fastest lap’s test starts over when pressed again', () => {
+    const config = allZones();
+    const runtime = new LightingRuntime(config, quiet, { save: false, state: {} });
+    for (const [name, event] of Object.entries(FLAG_TESTS)) {
+      if (!['green', 'debris', 'white', 'black', 'blue', 'fastest-lap'].includes(name)) continue;
+      assert.equal(runtime.testEvent(event, 'toggle'), true, name);
+      assert.equal(byZone(runtime.decisions()).cockpit.reason.startsWith('rule:'), true, name);
+      if (event !== 'fastestLap') assert.equal(runtime.testEvent(event, 'toggle'), false, name);
+    }
+    assert.equal(runtime.testEvent('fastestLap', 'toggle'), true, 'pressed again, it fires again');
+    assert.equal(byZone(runtime.decisions()).cockpit.reason, 'rule:fastest-lap');
+    assert.equal(byZone(runtime.decisions(Date.now() + 4100)).cockpit.reason, 'baseline', 'over after 4 s');
+    runtime.stop();
+  });
+
+  test('the Red Flag Test tries the checkered flag, even with the red flag rule on; a live red flag doesn’t', () => {
+    const config = allZones();
+    config.rules.find((r) => r.event === 'redFlag').enabled = true;
+    const test = byZone(decide(config, inputs({ events: [{ event: 'redFlag', source: 'local', since: 1000 }] })));
+    assert.equal(test.cockpit.reason, 'rule:checkered-flag');
+    assert.deepEqual(test.cockpit.look.pattern, [WHITE, OFF]);
+    const live = byZone(decide(config, inputs({ events: [{ event: 'redFlag', source: 'live', since: 0 }] })));
+    assert.equal(live.cockpit.reason, 'rule:red-flag');
+  });
+
+  test('the Yellow Flag Test tries the meatball; a live yellow flag doesn’t', () => {
+    const config = allZones();
+    const test = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'local', since: 1000 }] })));
+    assert.equal(test.cockpit.reason, 'rule:meatball-flag');
+    assert.deepEqual(test.cockpit.look.pattern, [WHITE, ORANGE, WHITE, ORANGE]);
+    const live = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'live', since: 0 }] })));
+    assert.equal(live.cockpit.reason, 'baseline');
+  });
+
   test('disabled zones are never sent anything', () => {
     assert.equal(byZone(decide(defaultConfig(), inputs())).monitor.reason, 'zoneDisabled');
   });
@@ -146,10 +256,29 @@ describe('the event stream parser', () => {
 describe('WLED', () => {
   test('the body touches only the named segments, RGBW, without the controller’s brightness', () => {
     const body = wledStateBody([{ segmentId: 0, look: { on: true, color: BLUE, brightness: 128, effect: 0, transitionMs: 150 } }]);
-    assert.deepEqual(body, { on: true, transition: 2, seg: [{ id: 0, on: true, bri: 128, col: [[0, 0, 255, 0]], fx: 0 }] });
+    assert.deepEqual(body, { on: true, transition: 2, seg: [{ id: 0, on: true, bri: 128, col: [[0, 0, 255, 0]], fx: 0, frz: false }] });
     assert.equal('bri' in body, false);
     const off = wledStateBody([{ segmentId: 2, look: { on: false, color: BLUE, brightness: 0, effect: 0, transitionMs: 0 } }]);
     assert.equal('on' in off, false, 'never turns the controller off');
+  });
+
+  test('a pattern sets the segment’s LEDs in equal parts; the next plain look unfreezes it', () => {
+    const look = { on: true, color: WHITE, brightness: 200, effect: 0, transitionMs: 0, pattern: [WHITE, ORANGE, WHITE, ORANGE] };
+    const body = wledStateBody([{ segmentId: 0, look }], new Map([[0, 42]]));
+    assert.deepEqual(body.seg[0].i, [0, 11, WHITE, 11, 21, ORANGE, 21, 32, WHITE, 32, 42, ORANGE]);
+    assert.equal('frz' in body.seg[0], false);
+    assert.deepEqual(patternRanges([WHITE, ORANGE, WHITE, ORANGE], 30), [0, 8, WHITE, 8, 15, ORANGE, 15, 23, WHITE, 23, 30, ORANGE]);
+    // Without the segment's length, the first part's color fills it
+    const unknown = wledStateBody([{ segmentId: 0, look }]);
+    assert.equal('i' in unknown.seg[0], false);
+    assert.deepEqual(unknown.seg[0].col, [WHITE]);
+  });
+
+  test('a repeated pattern sets every LED in turn', () => {
+    const look = { on: true, color: WHITE, brightness: 200, effect: 0, transitionMs: 0, pattern: [WHITE, OFF], repeat: true };
+    const body = wledStateBody([{ segmentId: 0, look }], new Map([[0, 5]]));
+    assert.deepEqual(body.seg[0].i, [WHITE, OFF, WHITE, OFF, WHITE]);
+    assert.deepEqual(repeatedColors([OFF, WHITE], 3), [OFF, WHITE, OFF]);
   });
 
   test('info: version, pixel count (IC groups), RGBW and segments', () => {
@@ -174,7 +303,7 @@ describe('WLED', () => {
           return;
         }
         if (req.url === '/json/info') return res.end(JSON.stringify({ ver: '0.15.1', leds: { count: 42 } }));
-        if (req.url === '/json/state' && req.method === 'GET') return res.end(JSON.stringify({ seg: [] }));
+        if (req.url === '/json/state' && req.method === 'GET') return res.end(JSON.stringify({ seg: [{ id: 0, start: 0, stop: 42, on: true }] }));
         received.push(JSON.parse(body));
         res.end(JSON.stringify({ success: true }));
       });
@@ -193,6 +322,15 @@ describe('WLED', () => {
       assert.equal(p.online, true);
       assert.equal(received.length, 1);
       assert.equal((await p.info()).firmware, '0.15.1');
+    });
+
+    test('a pattern reads the segment’s length once, then sets its quarters', async () => {
+      received.length = 0;
+      const p = provider();
+      const pattern = [WHITE, ORANGE, WHITE, ORANGE];
+      assert.equal((await p.apply([{ segmentId: 0, look: { ...look(WHITE), pattern } }])).ok, true);
+      assert.deepEqual(received[0].seg[0].i, [0, 11, WHITE, 11, 21, ORANGE, 21, 32, WHITE, 32, 42, ORANGE]);
+      assert.equal(p.segmentLengths.get(0), 42);
     });
 
     test('one request at a time; commands meanwhile merge, the newest per segment', async () => {
@@ -335,7 +473,10 @@ describe('the runtime, end to end', () => {
     assert.equal(runtime.testEvent('pitLimiter', 'toggle'), false);
     await settle();
     assert.notDeepEqual(cockpit().color, BLUE);
-    // The yellow flag rule is off by default: the test is in force but changes nothing
+    // The yellow flag rule is off by default and the Yellow Flag Test tries the meatball: with the meatball off too, the
+    // test is in force but changes nothing
+    assert.equal(runtime.ruleFollows('yellowFlag'), true);
+    runtime.config.rules.find((r) => r.event === 'meatballFlag').enabled = false;
     assert.equal(runtime.ruleFollows('yellowFlag'), false);
     runtime.testEvent('yellowFlag', true);
     await settle();
@@ -344,6 +485,25 @@ describe('the runtime, end to end', () => {
     runtime.testEvent('yellowFlag', true);
     await runtime.apply();
     assert.deepEqual(cockpit().color, [255, 180, 0, 0]);
+  });
+
+  test('the meatball from the stream swaps on the second and ends when the flag goes in', async () => {
+    const config = allZones();
+    config.settings.minChangeIntervalMs = 0;
+    const runtime = new LightingRuntime(config, quiet, { save: false, state: {} });
+    const mock = new MockProvider(config.controllers[0]);
+    runtime.providers.set('main', mock);
+    runtime.onSnapshot({ schemaVersion: 1, epoch: 'ep1', sequence: seq, serverTimeUtc: new Date().toISOString(), live: { simulator: 'iracing', sessionId: 's', pitLimiterActive: false, meatballFlag: false, onTrack: true, telemetryAgeMs: 0, fresh: true }, test: null });
+    runtime.onEvent(event('meatballFlag.changed', { active: true }));
+    await settle();
+    assert.deepEqual(mock.segments.get(0).pattern, [WHITE, ORANGE, WHITE, ORANGE]);
+    await new Promise((r) => setTimeout(r, 1050));
+    assert.deepEqual(mock.segments.get(0).pattern, [ORANGE, WHITE, ORANGE, WHITE]);
+    runtime.onEvent(event('meatballFlag.changed', { active: false }));
+    await settle();
+    assert.deepEqual(mock.segments.get(0).color, WHITE, 'Race Mode’s own look is back');
+    assert.equal(mock.segments.get(0).pattern, undefined, 'the whole strand again');
+    runtime.stop();
   });
 
   test('a color key colors every enabled, unprotected zone and leaves protected ones', async () => {
@@ -388,15 +548,25 @@ describe('the Stream Deck profile', () => {
 
   test('the plan’s keys are all there', () => {
     const commands = keys.map((k) => k.args.filter((x) => x !== '--notify').join(' '));
-    for (const want of ['mode automatic', 'mode manual', 'all-on', 'all-off', 'brightness increase', 'brightness decrease', 'scene race', 'scene garage', 'scene broadcast', 'scene night', 'test pit-limiter toggle', 'test flag yellow toggle', 'restore defaults', 'status', 'zone cockpit toggle', 'color 00FF00']) {
+    for (const want of ['mode automatic', 'mode manual', 'all-on', 'all-off', 'brightness increase', 'brightness decrease', 'scene race', 'scene garage', 'scene broadcast', 'scene night', 'test pit-limiter toggle', 'test flag yellow toggle', 'restore defaults', 'status', 'zone cockpit toggle', 'test flag green toggle', 'test flag debris toggle', 'test flag white toggle', 'test flag black toggle', 'test flag blue toggle', 'test flag fastest-lap toggle']) {
       assert.ok(commands.includes(want), want);
     }
   });
 
-  test('fewer zones leave the zone row filled; more are cut at six', () => {
+  test('fewer zones leave the zone row filled; more are cut at five', () => {
     assert.equal(streamDeckLayout([{ id: 'a', name: 'A' }]).length, 32);
     const many = Array.from({ length: 9 }, (_, i) => ({ id: `z${i}`, name: `Z${i}` }));
-    assert.equal(streamDeckLayout(many).filter((k) => k.args[0] === 'zone').length, 6);
+    assert.equal(streamDeckLayout(many).filter((k) => k.args[0] === 'zone').length, 5);
+  });
+
+  test('the Green, Amber, White, Display wall, Blue and Purple keys try the new flags, keeping their names', () => {
+    const byTitle = Object.fromEntries(keys.map((k) => [k.title, k.args.filter((x) => x !== '--notify').join(' ')]));
+    assert.equal(byTitle.Green, 'test flag green toggle');
+    assert.equal(byTitle.Amber, 'test flag debris toggle');
+    assert.equal(byTitle.White, 'test flag white toggle');
+    assert.equal(byTitle['Display wall'], 'test flag black toggle');
+    assert.equal(byTitle.Blue, 'test flag blue toggle');
+    assert.equal(byTitle.Purple, 'test flag fastest-lap toggle');
   });
 
   test('the button app’s script can’t be made to run anything else', () => {
@@ -456,7 +626,7 @@ describe('the local API', () => {
     assert.equal((await call('/mode', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'manual' }) })).status, 200);
     assert.equal((await call('/mode', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'party' }) })).status, 400);
     const flag = await call('/test/event', { method: 'POST', headers: auth, body: JSON.stringify({ event: 'yellowFlag', toggle: true }) });
-    assert.deepEqual(await flag.json(), { ok: true, event: 'yellowFlag', active: true, ruleEnabled: false });
+    assert.deepEqual(await flag.json(), { ok: true, event: 'yellowFlag', active: true, ruleEnabled: true });
     assert.equal((await call('/test/event', { method: 'POST', headers: auth, body: JSON.stringify({ event: 'party' }) })).status, 400);
     const pit = await call('/test/pit-limiter', { method: 'POST', headers: auth, body: JSON.stringify({ toggle: true }) });
     assert.deepEqual(await pit.json(), { ok: true, active: true, ruleEnabled: true });

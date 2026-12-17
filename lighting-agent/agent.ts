@@ -328,7 +328,7 @@ async function main() {
       await local('POST', '/mode', { mode: args[0] });
       return print(`Mode ${String(args[0]).toUpperCase()}`);
     case 'test': {
-      const usage = 'test pit-limiter on|off|toggle, or test flag yellow|red|green|checkered [on|off|toggle]';
+      const usage = `test pit-limiter on|off|toggle, or test flag ${Object.keys(FLAG_TESTS).join('|')} [on|off|toggle]`;
       if (args[0] === 'pit-limiter' && ['on', 'off', 'toggle'].includes(args[1])) {
         const answer = (await local('POST', '/test/pit-limiter', onOffToggle(args[1]))) as { active: boolean; ruleEnabled: boolean };
         return print(testAnswer('pit limiter', answer, 'Pit limiter'));
@@ -336,7 +336,8 @@ async function main() {
       const flag = args[0] === 'flag' ? FLAG_TESTS[args[1] as keyof typeof FLAG_TESTS] : undefined;
       if (!flag || (args[2] !== undefined && !['on', 'off', 'toggle'].includes(args[2]))) throw new Error(usage);
       const answer = (await local('POST', '/test/event', { event: flag, ...onOffToggle(args[2]) })) as { active: boolean; ruleEnabled: boolean };
-      return print(testAnswer(`${args[1]} flag`, answer, `${args[1][0].toUpperCase()}${args[1].slice(1)} flag`));
+      const name = args[1] === 'fastest-lap' ? 'fastest lap' : `${args[1]} flag`;
+      return print(testAnswer(name, answer, `${name[0].toUpperCase()}${name.slice(1)}`));
     }
     case 'streamdeck': {
       const dir = args[1] ?? BUTTONS_DIR;

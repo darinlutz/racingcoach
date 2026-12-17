@@ -3452,7 +3452,7 @@ export const en = {
     emailButton: "Confirm Email Address",
     emailExpires: "This link expires in 3 days and can only be used once.",
     emailIgnore: "If you didn't create this account, you can ignore this email.",
-    notice: "Confirm your email address to use AI coaching, the telemetry collector and membership plans. We sent a link to {email}.",
+    notice: "Confirm your email address to use AI coaching, the telemetry collector and membership plans. We sent a link to {email}. If you don't see it, check your Junk or Spam folder.",
     resend: "Resend Link",
     resending: "Sending…",
     sent: "Sent. Check your inbox (and spam folder).",

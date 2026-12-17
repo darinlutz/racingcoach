@@ -19,16 +19,30 @@ export type StreamDeckKey = {
 export const STREAM_DECK_ROWS = 4;
 export const STREAM_DECK_COLS = 8;
 // Row 3 has room for this many zones; the rest of a bigger installation is reached with zone <id> commands
-export const STREAM_DECK_ZONE_KEYS = 6;
+export const STREAM_DECK_ZONE_KEYS = 5;
 
-export const FLAG_TESTS = { yellow: 'yellowFlag', red: 'redFlag', green: 'greenFlag', checkered: 'checkeredFlag' } as const;
+// test flag <name>: the rule event each tries
+export const FLAG_TESTS = {
+  yellow: 'yellowFlag',
+  red: 'redFlag',
+  green: 'greenFlag',
+  checkered: 'checkeredFlag',
+  debris: 'debrisFlag',
+  white: 'whiteFlag',
+  black: 'blackFlag',
+  blue: 'blueFlag',
+  'fastest-lap': 'fastestLap',
+} as const;
 
 type KeyDef = Omit<StreamDeckKey, 'row' | 'col'>;
 
 const MODE = '1F2937';
 const k = (title: string, args: string[], icon: string): KeyDef => ({ title, args, icon });
+const flagTest = (title: string, flag: keyof typeof FLAG_TESTS, icon: string) => k(title, ['test', 'flag', flag, 'toggle', '--notify'], icon);
 
-// Every zone of the configuration gets a key, enabled or not yet (a zone is enabled once it's wired), the first six
+// The first five zones of the configuration get a key, enabled or not yet (a zone is enabled once it's wired). The
+// owner's Green, Amber, White, Display wall, Blue and Purple keys (once two colors, two scenes and the sixth zone) try
+// the green, debris, white, black and blue flags and the session's fastest lap; they keep their names and icons
 export function streamDeckLayout(zones: Pick<Zone, 'id' | 'name'>[]): StreamDeckKey[] {
   const zoneKeys = zones
     .slice(0, STREAM_DECK_ZONE_KEYS)
@@ -51,17 +65,17 @@ export function streamDeckLayout(zones: Pick<Zone, 'id' | 'name'>[]): StreamDeck
       k('Garage', ['scene', 'garage'], 'FFFFFF'),
       k('Broadcast', ['scene', 'broadcast'], '1D4ED8'),
       k('Night', ['scene', 'night'], 'C2410C'),
-      k('White', ['scene', 'white'], 'FAFAF9'),
-      k('Blue', ['scene', 'blue'], '0000FF'),
+      flagTest('White', 'white', 'FAFAF9'),
+      flagTest('Blue', 'blue', '0000FF'),
       k('Red', ['scene', 'red'], 'FF0000'),
       k('Scene Off', ['scene', 'off'], '111111'),
     ],
-    [...zoneKeys, k('Green', ['color', '00FF00'], '00FF00'), k('Amber', ['color', 'FFB400'], 'FFB400')],
+    [...zoneKeys, flagTest('Display wall', 'black', '111111'), flagTest('Green', 'green', '00FF00'), flagTest('Amber', 'debris', 'FFB400')],
     [
       k('Pit Limiter Test', ['test', 'pit-limiter', 'toggle', '--notify'], '0050FF'),
       k('Yellow Flag Test', ['test', 'flag', 'yellow', 'toggle', '--notify'], 'FFD000'),
       k('Red Flag Test', ['test', 'flag', 'red', 'toggle', '--notify'], 'DC2626'),
-      k('Purple', ['color', '8000FF'], '8000FF'),
+      flagTest('Purple', 'fastest-lap', '8000FF'),
       k('Restore Baseline', ['restore', 'baseline'], '0F766E'),
       k('Restore Defaults', ['restore', 'defaults', '--notify'], '134E4A'),
       k('Status', ['status', '--notify'], MODE),

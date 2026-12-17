@@ -60,6 +60,54 @@ describe('the event contract', () => {
     assert.equal(lightingStateOf(update()).simulator, 'iracing');
   });
 
+  test('the meatball (iRacing’s repair flag) is told when it comes out and goes in, not before', () => {
+    const none = lightingStateOf(update({ sessionFlags: 0x4 }));
+    assert.equal(none.meatballFlag, false);
+    assert.equal(lightingChanges(null, none).some((d) => d.eventType === 'meatballFlag.changed'), false);
+    const out = lightingStateOf(update({ sessionFlags: 0x4 | 0x100000 }));
+    assert.equal(out.meatballFlag, true);
+    assert.deepEqual(lightingChanges(none, out), [{ eventType: 'meatballFlag.changed', data: { active: true } }]);
+    assert.deepEqual(lightingChanges(out, none), [{ eventType: 'meatballFlag.changed', data: { active: false } }]);
+    assert.equal(lightingStateOf(update({ sessionFlags: null })).meatballFlag, false);
+  });
+
+  test('the checkered flag (iRacing’s session flag) is told when it comes out and goes in', () => {
+    const racing = lightingStateOf(update({ sessionFlags: 0x4 }));
+    assert.equal(racing.checkeredFlag, false);
+    assert.equal(lightingChanges(null, racing).some((d) => d.eventType === 'checkeredFlag.changed'), false);
+    const out = lightingStateOf(update({ sessionFlags: 0x4 | 0x1 }));
+    assert.equal(out.checkeredFlag, true);
+    assert.equal(out.meatballFlag, false);
+    assert.deepEqual(lightingChanges(racing, out), [{ eventType: 'checkeredFlag.changed', data: { active: true } }]);
+    assert.deepEqual(lightingChanges(out, racing), [{ eventType: 'checkeredFlag.changed', data: { active: false } }]);
+  });
+
+  test('the green, white and debris flags and the driver’s black and blue flags are told as flag.changed', () => {
+    const none = lightingStateOf(update({ sessionFlags: 0 }));
+    const green = lightingStateOf(update({ sessionFlags: 0x4 }));
+    assert.deepEqual(lightingChanges(none, green), [{ eventType: 'flag.changed', data: { flag: 'greenFlag', active: true } }]);
+    const all = lightingStateOf(update({ sessionFlags: 0x2 | 0x40 | 0x010000 | 0x20 }));
+    assert.deepEqual(
+      lightingChanges(none, all).map((d) => d.data.flag),
+      ['whiteFlag', 'debrisFlag', 'blackFlag', 'blueFlag']
+    );
+    assert.deepEqual(lightingChanges(green, none), [{ eventType: 'flag.changed', data: { flag: 'greenFlag', active: false } }]);
+    assert.equal(lightingChanges(null, none).some((d) => d.eventType === 'flag.changed'), false);
+  });
+
+  test('the driver setting the session’s fastest lap is a fastestLap.set event; someone else’s or a first look isn’t', () => {
+    const field = (mine, theirs) => ({ subSessionId: 5, myCarIdx: 1, cars: [{ idx: 1, bestLapTime: mine }, { idx: 2, bestLapTime: theirs }] });
+    const s0 = lightingStateOf(update({ field: field(null, 91.2) }));
+    const s1 = lightingStateOf(update({ field: field(90.8, 91.2) }));
+    assert.equal(lightingChanges(null, s1).some((d) => d.eventType === 'fastestLap.set'), false, 'where things stand');
+    assert.deepEqual(lightingChanges(s0, s1).filter((d) => d.eventType === 'fastestLap.set'), [{ eventType: 'fastestLap.set', data: { lapTime: 90.8 } }]);
+    assert.equal(lightingChanges(s1, s1).some((d) => d.eventType === 'fastestLap.set'), false);
+    const theirs = lightingStateOf(update({ field: field(90.8, 90.5) }));
+    assert.equal(lightingChanges(s1, theirs).some((d) => d.eventType === 'fastestLap.set'), false);
+    const back = lightingStateOf(update({ field: field(90.1, 90.5) }));
+    assert.equal(lightingChanges(theirs, back).some((d) => d.eventType === 'fastestLap.set'), true);
+  });
+
   test('the collector closing ends the session', () => {
     assert.deepEqual(lightingChanges(lightingStateOf(update()), null), [{ eventType: 'session.ended', data: { reason: 'collectorClosed' } }]);
     assert.deepEqual(lightingChanges(null, null), []);
@@ -191,6 +239,40 @@ describe('the configuration parser (shared by the site and the agent)', () => {
     const parsed = parseLightingConfig(JSON.parse(JSON.stringify(defaultConfig())));
     assert.equal(parsed.ok, true, JSON.stringify(parsed.problems));
     assert.deepEqual(parsed.config, defaultConfig());
+  });
+
+  test('a configuration from before the meatball gets its rule, naming the zones on segments 0-3; its options round-trip', () => {
+    const old = JSON.parse(JSON.stringify(defaultConfig()));
+    old.rules = old.rules.filter((r) => r.event !== 'meatballFlag');
+    const parsed = parseLightingConfig(old);
+    assert.equal(parsed.ok, true, JSON.stringify(parsed.problems));
+    const rule = parsed.config.rules.find((r) => r.event === 'meatballFlag');
+    assert.deepEqual(rule.zones, ['cockpit', 'monitor', 'perimeter', 'engineer']);
+    assert.deepEqual(rule.scenes, ['race']);
+    assert.equal(rule.testEvent, 'yellowFlag');
+    assert.equal(rule.alternate.everyMs, 1000);
+    assert.equal(rule.alternate.parts, 4);
+    assert.equal(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'meatballFlag').alternate.parts, 4);
+    // Once it has one, the owner's changes are kept
+    rule.enabled = false;
+    assert.equal(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'meatballFlag').enabled, false);
+    const bad = JSON.parse(JSON.stringify(defaultConfig()));
+    bad.rules.find((r) => r.event === 'meatballFlag').scenes = ['nope'];
+    bad.rules.find((r) => r.event === 'meatballFlag').alternate.everyMs = 10;
+    bad.rules.find((r) => r.event === 'meatballFlag').alternate.parts = 1;
+    const refused = parseLightingConfig(bad);
+    assert.equal(refused.ok, false);
+    assert.match(refused.problems.join('\n'), /unknown scene nope/);
+    assert.match(refused.problems.join('\n'), /everyMs/);
+    assert.match(refused.problems.join('\n'), /parts 2-16/);
+    const checkered = parsed.config.rules.find((r) => r.event === 'checkeredFlag');
+    assert.deepEqual(checkered.zones, ['cockpit', 'monitor', 'perimeter', 'engineer']);
+    assert.deepEqual(checkered.alternate, { colors: [[0, 0, 0, 255], [0, 0, 0, 0]], everyMs: 1000, everyLed: true });
+    assert.equal(checkered.testEvent, 'redFlag');
+    assert.deepEqual(parseLightingConfig(parsed.config).config.rules.find((r) => r.event === 'checkeredFlag').alternate, checkered.alternate);
+    const both = JSON.parse(JSON.stringify(defaultConfig()));
+    both.rules.find((r) => r.event === 'checkeredFlag').alternate.parts = 4;
+    assert.match(parseLightingConfig(both).problems.join('\n'), /parts or everyLed/);
   });
 
   test('unknown fields are dropped, wrong types refused', () => {

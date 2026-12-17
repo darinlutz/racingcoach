@@ -1,13 +1,13 @@
 import { join } from 'node:path';
-import type { LightingEvent } from '../../src/lib/lighting/events.ts';
+import { FLAG_EVENTS, type FlagEvent, type LightingEvent } from '../../src/lib/lighting/events.ts';
 import type { LightingSnapshot } from '../../src/lib/lighting/hub.ts';
-import { defaultConfig, parseLightingConfig, type LightingConfig, type Rgbw, type ZoneLook } from '../../src/lib/lighting/model.ts';
+import { defaultConfig, MOMENTARY_EVENT_MS, MOMENTARY_EVENTS, parseLightingConfig, type LightingConfig, type Rgbw, type ZoneLook } from '../../src/lib/lighting/model.ts';
 import { homeDir, readJson, writePrivate, type Logger } from './platform.ts';
 import { parseCameraCommand, parseCameraState } from '../../src/lib/ptz/cameraModel.ts';
 import type { PtzController } from './ptz.ts';
 import type { LightingProvider, SegmentCommand } from './providers.ts';
 import type { StreamHeartbeat, SiteStatus } from './site.ts';
-import { decide, MODES, sameLook, type ActiveEvent, type Decision, type EventSource, type Mode } from './stateMachine.ts';
+import { decide, MODES, nextChangeAt, sameLook, type ActiveEvent, type Decision, type EventSource, type Mode } from './stateMachine.ts';
 
 // The agent's authoritative lighting state (docs/lighting/README.md, State machine): the inputs the state machine
 // reads (mode, scene, manual changes, events in force, the telemetry's freshness), the looks the controllers last
@@ -53,6 +53,8 @@ export class LightingRuntime {
   private applying = false;
   private again = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  // The next swap of an alternating rule's colors (the meatball's and checkered flag's), set after every send
+  private animationTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFullSend = 0;
 
   constructor(config: LightingConfig, log: Logger, options: { save?: boolean; state?: Partial<SavedState> } = {}) {
@@ -92,6 +94,11 @@ export class LightingRuntime {
         this.events.set(key, { event, source, since: now, until });
       }
     } else this.events.delete(key);
+  }
+
+  // A momentary event (the session's fastest lap): starts again from now each time, and ends by itself
+  private pulseEvent(event: ActiveEvent['event'], source: EventSource, now: number) {
+    this.events.set(`${source}:${event}`, { event, source, since: now, until: now + MOMENTARY_EVENT_MS });
   }
 
   private clearEvents(source?: EventSource) {
@@ -167,16 +174,19 @@ export class LightingRuntime {
   // The CLI's and Test Lab's simulated events (the pit limiter, flags): never touch the live state. 'toggle' turns
   // this source's event on when it's off and off when it's on; answers whether it's on now
   testEvent(event: ActiveEvent['event'], active: boolean | 'toggle', source: Exclude<EventSource, 'live'> = 'local'): boolean {
-    const on = active === 'toggle' ? !this.events.has(`${source}:${event}`) : active;
-    this.setEvent(event, source, on, Date.now());
+    const momentary = MOMENTARY_EVENTS.includes(event);
+    // A momentary event's test always fires it (pressed again, it starts over)
+    const on = momentary ? active !== false : active === 'toggle' ? !this.events.has(`${source}:${event}`) : active;
+    if (momentary && on) this.pulseEvent(event, source, Date.now());
+    else this.setEvent(event, source, on, Date.now());
     this.note('testEvent', { event, active: on, source });
     this.changed();
     return on;
   }
 
-  // Whether any enabled rule follows this event (a test of an event no rule follows changes nothing)
+  // Whether any enabled rule follows this event, or is tested by it (a test of an event no rule follows changes nothing)
   ruleFollows(event: ActiveEvent['event']): boolean {
-    return this.config.rules.some((r) => r.enabled && r.event === event);
+    return this.config.rules.some((r) => r.enabled && (r.event === event || r.testEvent === event));
   }
 
   restoreBaseline() {
@@ -225,8 +235,14 @@ export class LightingRuntime {
     if (snapshot.live) {
       this.lastTelemetryAt = now - snapshot.live.telemetryAgeMs;
       if (snapshot.live.pitLimiterActive) this.setEvent('pitLimiter', 'live', true, now);
+      if (snapshot.live.meatballFlag) this.setEvent('meatballFlag', 'live', true, now);
+      if (snapshot.live.checkeredFlag) this.setEvent('checkeredFlag', 'live', true, now);
+      for (const flag of FLAG_EVENTS) if (snapshot.live.flags?.[flag]) this.setEvent(flag, 'live', true, now);
     } else this.lastTelemetryAt = null;
     if (snapshot.test?.pitLimiterActive) this.setEvent('pitLimiter', 'test', true, now);
+    if (snapshot.test?.meatballFlag) this.setEvent('meatballFlag', 'test', true, now);
+    if (snapshot.test?.checkeredFlag) this.setEvent('checkeredFlag', 'test', true, now);
+    for (const flag of FLAG_EVENTS) if (snapshot.test?.flags?.[flag]) this.setEvent(flag, 'test', true, now);
     const camera = parseCameraState(snapshot.camera);
     if (camera) this.camera?.applyState(camera);
     this.note('snapshot', { epoch: snapshot.epoch, sequence: snapshot.sequence, live: snapshot.live, test: snapshot.test });
@@ -260,6 +276,11 @@ export class LightingRuntime {
     const source: EventSource = event.source === 'test' ? 'test' : 'live';
     if (source === 'live') this.lastTelemetryAt = now;
     if (event.eventType === 'pitLimiter.changed') this.setEvent('pitLimiter', source, event.data.active === true, now);
+    else if (event.eventType === 'meatballFlag.changed') this.setEvent('meatballFlag', source, event.data.active === true, now);
+    else if (event.eventType === 'checkeredFlag.changed') this.setEvent('checkeredFlag', source, event.data.active === true, now);
+    else if (event.eventType === 'flag.changed' && FLAG_EVENTS.includes(event.data.flag as FlagEvent)) {
+      this.setEvent(event.data.flag as FlagEvent, source, event.data.active === true, now);
+    } else if (event.eventType === 'fastestLap.set') this.pulseEvent('fastestLap', source, now);
     else if (event.eventType === 'session.ended') this.clearEvents(source);
     this.lastEvent = { type: event.eventType, source: event.source, at: event.timestampUtc, sequence: event.sequence };
     this.note('event', { eventType: event.eventType, source: event.source, sequence: event.sequence, data: event.data });
@@ -285,12 +306,29 @@ export class LightingRuntime {
 
   // ---- Out to the controllers ----
 
-  decisions(now = Date.now()): Decision[] {
+  private inputs(now: number) {
     for (const [key, e] of this.events) if (e.until !== null && now > e.until) this.events.delete(key);
-    return decide(
-      { ...this.config, settings: { ...this.config.settings, masterBrightness: this.masterBrightness } },
-      { mode: this.mode, allOff: this.allOff, sceneId: this.sceneId, manual: this.manual, events: [...this.events.values()], liveFresh: this.liveFresh(now), now }
-    );
+    return { mode: this.mode, allOff: this.allOff, sceneId: this.sceneId, manual: this.manual, events: [...this.events.values()], liveFresh: this.liveFresh(now), now };
+  }
+
+  decisions(now = Date.now()): Decision[] {
+    return decide({ ...this.config, settings: { ...this.config.settings, masterBrightness: this.masterBrightness } }, this.inputs(now));
+  }
+
+  // Sends again exactly when an alternating rule's colors next swap (the meatball's every second), so the swaps keep
+  // time rather than waiting for the runtime's one-second clock
+  private scheduleAnimation() {
+    if (this.animationTimer) clearTimeout(this.animationTimer);
+    this.animationTimer = null;
+    const now = Date.now();
+    const at = nextChangeAt(this.config, this.inputs(now));
+    if (at === null) return;
+    this.animationTimer = setTimeout(() => {
+      this.animationTimer = null;
+      void this.changed();
+    }, Math.max(10, at - now + 5));
+    // Never what keeps the process alive (the runtime's clock does that while the agent runs)
+    this.animationTimer.unref?.();
   }
 
   private changed(): Promise<void> {
@@ -345,6 +383,7 @@ export class LightingRuntime {
       } while (this.again);
     } finally {
       this.applying = false;
+      this.scheduleAnimation();
     }
   }
 
@@ -375,6 +414,7 @@ export class LightingRuntime {
 
   stop() {
     if (this.timer) clearInterval(this.timer);
+    if (this.animationTimer) clearTimeout(this.animationTimer);
   }
 
   // ---- Reports ----

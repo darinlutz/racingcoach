@@ -14,8 +14,8 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
 process.env.RC_LIGHTING_HOME = home;
 
-const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE } = await import('../src/lib/lighting/model.ts');
-const { decide } = await import('../lighting-agent/lib/stateMachine.ts');
+const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE } = await import('../src/lib/lighting/model.ts');
+const { decide, nextChangeAt } = await import('../lighting-agent/lib/stateMachine.ts');
 const { SseParser } = await import('../lighting-agent/lib/sse.ts');
 const { WledProvider, wledStateBody, parseWledInfo } = await import('../lighting-agent/lib/wled.ts');
 const { MockProvider } = await import('../lighting-agent/lib/providers.ts');
@@ -115,6 +115,38 @@ describe('the state machine', () => {
     assert.equal(byZone(decide(config, inputs({ sceneId: 'garage' }))).cockpit.look.brightness, 25);
     config.rules[0].zones = ['pedals'];
     assert.equal(byZone(decide(config, inputs({ events: [pit()] }))).pedals.reason, 'rule:pit-limiter');
+  });
+
+  test('the meatball: in Race Mode, segments 0-3 orange, white, orange, white, swapping every second', () => {
+    const config = allZones();
+    const meatball = { event: 'meatballFlag', source: 'live', since: 1000 };
+    const colors = (now, over = {}) => {
+      const d = byZone(decide(config, inputs({ events: [meatball], now, ...over })));
+      return ['cockpit', 'monitor', 'perimeter', 'engineer'].map((id) => d[id].look.color);
+    };
+    assert.deepEqual(colors(1000), [ORANGE, WHITE, ORANGE, WHITE]);
+    assert.deepEqual(colors(1999), [ORANGE, WHITE, ORANGE, WHITE]);
+    assert.deepEqual(colors(2000), [WHITE, ORANGE, WHITE, ORANGE]);
+    assert.deepEqual(colors(3000), [ORANGE, WHITE, ORANGE, WHITE]);
+    // Segment 3 (the engineer's station) is protected, but the rule names it; segments past 3 aren't in it
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).engineer.reason, 'rule:meatball-flag');
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).pedals.reason, 'protected');
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000 }))).wall.reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [meatball], now: 1500 })), 2000);
+    // Only in Race Mode
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000, sceneId: 'garage' }))).cockpit.reason, 'baseline');
+    assert.equal(nextChangeAt(config, inputs({ events: [meatball], now: 1500, sceneId: 'garage' })), null);
+    // Stale live telemetry ends it, like every live event
+    assert.equal(byZone(decide(config, inputs({ events: [meatball], now: 1000, liveFresh: false }))).cockpit.reason, 'baseline');
+  });
+
+  test('the Yellow Flag Test tries the meatball; a live yellow flag doesn’t', () => {
+    const config = allZones();
+    const test = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'local', since: 1000 }] })));
+    assert.equal(test.cockpit.reason, 'rule:meatball-flag');
+    assert.deepEqual(test.cockpit.look.color, ORANGE);
+    const live = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'live', since: 0 }] })));
+    assert.equal(live.cockpit.reason, 'baseline');
   });
 
   test('disabled zones are never sent anything', () => {
@@ -335,7 +367,10 @@ describe('the runtime, end to end', () => {
     assert.equal(runtime.testEvent('pitLimiter', 'toggle'), false);
     await settle();
     assert.notDeepEqual(cockpit().color, BLUE);
-    // The yellow flag rule is off by default: the test is in force but changes nothing
+    // The yellow flag rule is off by default and the Yellow Flag Test tries the meatball: with the meatball off too, the
+    // test is in force but changes nothing
+    assert.equal(runtime.ruleFollows('yellowFlag'), true);
+    runtime.config.rules.find((r) => r.event === 'meatballFlag').enabled = false;
     assert.equal(runtime.ruleFollows('yellowFlag'), false);
     runtime.testEvent('yellowFlag', true);
     await settle();
@@ -344,6 +379,24 @@ describe('the runtime, end to end', () => {
     runtime.testEvent('yellowFlag', true);
     await runtime.apply();
     assert.deepEqual(cockpit().color, [255, 180, 0, 0]);
+  });
+
+  test('the meatball from the stream swaps on the second and ends when the flag goes in', async () => {
+    const config = allZones();
+    config.settings.minChangeIntervalMs = 0;
+    const runtime = new LightingRuntime(config, quiet, { save: false, state: {} });
+    const mock = new MockProvider(config.controllers[0]);
+    runtime.providers.set('main', mock);
+    runtime.onSnapshot({ schemaVersion: 1, epoch: 'ep1', sequence: seq, serverTimeUtc: new Date().toISOString(), live: { simulator: 'iracing', sessionId: 's', pitLimiterActive: false, meatballFlag: false, onTrack: true, telemetryAgeMs: 0, fresh: true }, test: null });
+    runtime.onEvent(event('meatballFlag.changed', { active: true }));
+    await settle();
+    assert.deepEqual([0, 1, 2, 3].map((s) => mock.segments.get(s).color), [ORANGE, WHITE, ORANGE, WHITE]);
+    await new Promise((r) => setTimeout(r, 1050));
+    assert.deepEqual([0, 1, 2, 3].map((s) => mock.segments.get(s).color), [WHITE, ORANGE, WHITE, ORANGE]);
+    runtime.onEvent(event('meatballFlag.changed', { active: false }));
+    await settle();
+    assert.deepEqual(mock.segments.get(0).color, WHITE, 'Race Mode’s own look is back');
+    runtime.stop();
   });
 
   test('a color key colors every enabled, unprotected zone and leaves protected ones', async () => {
@@ -456,7 +509,7 @@ describe('the local API', () => {
     assert.equal((await call('/mode', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'manual' }) })).status, 200);
     assert.equal((await call('/mode', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'party' }) })).status, 400);
     const flag = await call('/test/event', { method: 'POST', headers: auth, body: JSON.stringify({ event: 'yellowFlag', toggle: true }) });
-    assert.deepEqual(await flag.json(), { ok: true, event: 'yellowFlag', active: true, ruleEnabled: false });
+    assert.deepEqual(await flag.json(), { ok: true, event: 'yellowFlag', active: true, ruleEnabled: true });
     assert.equal((await call('/test/event', { method: 'POST', headers: auth, body: JSON.stringify({ event: 'party' }) })).status, 400);
     const pit = await call('/test/pit-limiter', { method: 'POST', headers: auth, body: JSON.stringify({ toggle: true }) });
     assert.deepEqual(await pit.json(), { ok: true, active: true, ruleEnabled: true });

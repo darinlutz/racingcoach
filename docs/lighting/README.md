@@ -65,7 +65,9 @@ src/lib/lighting/events.ts. Events are never stored; each driver keeps the last 
 }
 ```
 
-- `eventType`: `pitLimiter.changed` (`data.active` true, false or null), `session.changed`, `session.ended`.
+- `eventType`: `pitLimiter.changed` (`data.active` true, false or null), `meatballFlag.changed` (`data.active` true or
+  false: iRacing's repair flag, `0x100000` of the live update's `sessionFlags`, told only when it changes),
+  `session.changed`, `session.ended`.
 - `epoch` changes each time the server starts; `sequence` counts up per driver within it. The agent drops an event
   whose sequence it has seen (duplicates, late arrivals) and takes a new snapshot when the epoch changes.
 - `source`: `live` from the collector, `test` from the Admin page's Test Lab. Test events have their own state in the
@@ -95,8 +97,17 @@ lighting-agent/ (TypeScript, no npm packages, Node 22.18+):
 
 - `lib/stateMachine.ts`: pure. Modes AUTOMATIC (live and test events), MANUAL (baseline only), TEST (test events only),
   DISABLED (leaves the lights alone). Precedence: disabled / all off; manual mode; rules by priority (red flag 30,
-  yellow 20, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones (pedals, the
-  engineer's light) change only when named. Every look is capped per zone and scaled by the master brightness.
+  meatball 25, yellow 20, pit limiter 10, configurable); the baseline (scene plus manual changes). Protected zones
+  (pedals, the engineer's light) change only when named. Every look is capped per zone and scaled by the master
+  brightness. A rule can also have `scenes` (applies only while the baseline scene is one of them), `alternate`
+  (`{ colors: [a, b], everyMs }`: even segments start in `a`, odd ones in `b`, and they swap every `everyMs`, counted
+  from the event's start; `nextChangeAt` says when, and the runtime sets a timer for exactly then) and `testEvent` (a
+  test of that event, never a live one, also sets the rule off).
+- **The meatball** (`meatballRule` in model.ts, the owner's design): in Race Mode, segments 0-3 (the zones on them,
+  named, so the protected engineer's zone on segment 3 takes part) orange, white, orange, white, swapping every second
+  while the flag is out. The Yellow Flag Test button (Stream Deck, `racingcoach-lighting test flag yellow`) tries it,
+  in Race Mode. A configuration without a meatball rule gets one when read or parsed (`withBuiltInRules`), so deleting
+  it brings it back; disable it instead. Zones on segments 1-3 must be enabled to light.
 - `lib/runtime.ts`: the inputs, freshness (5 s), desired versus acknowledged looks, sending only differences, a full
   resend every minute and when a controller comes back, 250 ms minimum between changes of a zone, latency.
 - `lib/wled.ts`: WLED JSON API; touches only the named segments, never the controller's brightness; one request at a
@@ -142,7 +153,7 @@ lightingSchema.ts, all `ON DELETE CASCADE` from `"Users"`):
 | `LightingControllers` | key, name, home network address, port |
 | `LightingZones` | key, name, controller, WLED segment, enabled, max brightness, racing events, protected, order |
 | `LightingScenes`, `LightingSceneZones` | each scene's look for every unprotected zone, and per zone |
-| `LightingEventRules` | event, priority, zones (`zone_keys` NULL: every zone taking part in racing events), look, duration |
+| `LightingEventRules` | event, priority, zones (`zone_keys` NULL: every zone taking part in racing events), look, duration, `options` (JSONB: scenes, alternate, testEvent) |
 
 - **One format, one check.** Read and written whole in `LightingConfig`'s shape (src/lib/lighting/model.ts, shared
   with the agent); `parseLightingConfig` rebuilds a config from JSON (known fields only, sizes capped) and

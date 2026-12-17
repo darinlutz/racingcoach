@@ -47,6 +47,9 @@ export const lightingEs: LightingText = {
     allAutomatic: 'Toda zona que participa en los eventos de carrera',
     duration: 'Dura como máximo (s, 0 = mientras dure el evento)',
     unsupported: 'El colector todavía no lo envía',
+    alternates: 'Alterna sus colores por segmento cada {seconds} s',
+    onlyInScenes: 'Solo en: {scenes}',
+    testedBy: 'También se prueba con el botón de prueba {event}',
     staleTelemetry: 'Telemetría desactualizada tras (s)',
     masterBrightness: 'Brillo general (%)',
     minChange: 'Tiempo mínimo entre cambios de una zona (ms)',
@@ -54,6 +57,7 @@ export const lightingEs: LightingText = {
     startScene: 'Escena inicial',
     events: {
       pitLimiter: 'Limitador de boxes',
+      meatballFlag: 'Bandera meatball',
       greenFlag: 'Bandera verde',
       yellowFlag: 'Bandera amarilla',
       redFlag: 'Bandera roja',

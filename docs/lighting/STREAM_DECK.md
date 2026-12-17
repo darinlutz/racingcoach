@@ -46,6 +46,9 @@ a Zone key of your own):
 | **3** | Cockpit | Monitor | Engineer | Pedals | Display Wall | Green | Amber | Purple |
 | **4** | All On | All Off | Dimmer | Brighter | Pit Limiter Test | Yellow Flag Test | Red Flag Test | Restore Baseline |
 
+Yellow Flag Test tries the meatball flag's look (in Race Mode: segments 0-3 orange and white, swapping every second;
+docs/lighting/README.md), as well as the yellow flag rule when that's enabled.
+
 It's written in Stream Deck 7's own profile format (`folderProfileFiles` in `streamdeck-plugin/src/profile.ts`;
 `FOLDER_ROWS` is the layout). Any plugin key can take an icon in its settings (**Icon**).
 

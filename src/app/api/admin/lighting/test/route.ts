@@ -10,6 +10,8 @@ import { readJsonLimited } from '@/lib/requestBody';
 const TEST_EVENTS: Record<string, EventDraft> = {
   pitLimiterOn: { eventType: 'pitLimiter.changed', data: { active: true } },
   pitLimiterOff: { eventType: 'pitLimiter.changed', data: { active: false } },
+  meatballOn: { eventType: 'meatballFlag.changed', data: { active: true } },
+  meatballOff: { eventType: 'meatballFlag.changed', data: { active: false } },
   sessionStart: { eventType: 'session.changed', data: { onTrack: true } },
   sessionEnd: { eventType: 'session.ended', data: { reason: 'test' } },
 };

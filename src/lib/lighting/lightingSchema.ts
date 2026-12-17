@@ -93,4 +93,6 @@ export const LIGHTING_SCHEMA = [
     sort_order INTEGER NOT NULL DEFAULT 0,
     UNIQUE (user_id, key)
   )`,
+  // A rule's scenes, alternating colors and test event (model.ts's Rule; the meatball's), NULL for none
+  `ALTER TABLE racingcoach."LightingEventRules" ADD COLUMN IF NOT EXISTS options JSONB`,
 ];

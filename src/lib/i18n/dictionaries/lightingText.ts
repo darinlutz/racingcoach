@@ -49,6 +49,9 @@ export const lightingEn = {
     allAutomatic: 'Every zone taking part in racing events',
     duration: 'Lasts at most (s, 0 = while the event lasts)',
     unsupported: 'Not sent by the collector yet',
+    alternates: 'Alternates its colors by segment every {seconds} s',
+    onlyInScenes: 'Only in: {scenes}',
+    testedBy: 'Also tried by the {event} test button',
     staleTelemetry: 'Telemetry stale after (s)',
     masterBrightness: 'Master brightness (%)',
     minChange: 'Minimum time between changes of a zone (ms)',
@@ -56,6 +59,7 @@ export const lightingEn = {
     startScene: 'Start scene',
     events: {
       pitLimiter: 'Pit limiter',
+      meatballFlag: 'Meatball flag',
       greenFlag: 'Green flag',
       yellowFlag: 'Yellow flag',
       redFlag: 'Red flag',

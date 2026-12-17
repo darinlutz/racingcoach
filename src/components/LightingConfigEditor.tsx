@@ -324,6 +324,19 @@ export default function LightingConfigEditor() {
                 </button>
               </div>
               <LookEditor look={rule.look} onChange={(look) => set({ look })} />
+              {(rule.alternate || rule.scenes?.length || rule.testEvent) && (
+                <p className="text-xs text-muted-foreground">
+                  {[
+                    rule.alternate ? c.alternates.replace('{seconds}', String(rule.alternate.everyMs / 1000)) : null,
+                    rule.scenes?.length
+                      ? c.onlyInScenes.replace('{scenes}', rule.scenes.map((id) => config.scenes.find((sc) => sc.id === id)?.name ?? id).join(', '))
+                      : null,
+                    rule.testEvent ? c.testedBy.replace('{event}', c.events[rule.testEvent]) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
               <div className="flex flex-wrap gap-3 text-sm">
                 <span className={label}>{c.targets}</span>
                 <label className="flex items-center gap-1.5">

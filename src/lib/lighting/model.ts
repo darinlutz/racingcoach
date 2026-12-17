@@ -46,11 +46,17 @@ export type Scene = {
   all?: Partial<ZoneLook>;
 };
 
-// The racing events rules answer. Only the pit limiter has a verified source; the others are ready for when one is
-// (docs/lighting/README.md, Event rules)
-export const RULE_EVENTS = ['pitLimiter', 'greenFlag', 'yellowFlag', 'redFlag', 'checkeredFlag', 'lowFuel', 'personalBest', 'positionChange'] as const;
+// The racing events rules answer. The pit limiter and the meatball (iRacing's repair flag, the driver's own black flag
+// with the orange disc) have verified sources; the others are ready for when one is (docs/lighting/README.md, Event
+// rules)
+export const RULE_EVENTS = ['pitLimiter', 'meatballFlag', 'greenFlag', 'yellowFlag', 'redFlag', 'checkeredFlag', 'lowFuel', 'personalBest', 'positionChange'] as const;
 export type RuleEvent = (typeof RULE_EVENTS)[number];
-export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter'];
+export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag'];
+
+// A rule's look that swaps two colors back and forth: a zone on an even WLED segment starts in the first color, one on
+// an odd segment in the second, and every everyMs each zone takes the other (the meatball: orange, white, orange,
+// white, then white, orange, white, orange)
+export type Alternate = { colors: [Rgbw, Rgbw]; everyMs: number };
 
 export type Rule = {
   id: string;
@@ -64,6 +70,13 @@ export type Rule = {
   look: Partial<ZoneLook>;
   // Seconds an event's look lasts at most (0: while the event lasts)
   durationSeconds: number;
+  // Only while the baseline scene is one of these (e.g. Race Mode); none: whatever the scene
+  scenes?: string[];
+  // The look's color alternates between two (the look's other settings still apply)
+  alternate?: Alternate;
+  // A test of this event (the CLI's, a Stream Deck's or the Test Lab's, never a live one) also sets this rule off:
+  // the owner tests the meatball with the Yellow Flag Test button
+  testEvent?: RuleEvent;
 };
 
 export type Settings = {
@@ -96,6 +109,34 @@ export const OFF: Rgbw = [0, 0, 0, 0];
 export const WHITE: Rgbw = [0, 0, 0, 255];
 export const BLUE: Rgbw = [0, 0, 255, 0];
 export const RED: Rgbw = [255, 0, 0, 0];
+export const ORANGE: Rgbw = [255, 80, 0, 0];
+
+// The meatball rule (the owner's design): in Race Mode, segments 0-3 orange, white, orange, white, swapping every
+// second while the flag is out; the Yellow Flag Test button tries it. Segment 3's zone is protected by default, so the
+// rule names the zones rather than taking the automatic ones
+export function meatballRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule {
+  const controllerId = zones.find((z) => z.segmentId === 0)?.controllerId ?? zones[0]?.controllerId;
+  const named = zones.filter((z) => z.controllerId === controllerId && z.segmentId >= 0 && z.segmentId <= 3).map((z) => z.id);
+  return {
+    id: 'meatball-flag',
+    name: 'Meatball flag',
+    event: 'meatballFlag',
+    enabled: true,
+    priority: 25,
+    zones: named.length ? named : 'automatic',
+    look: { on: true, color: ORANGE, brightness: 200, effect: 0, transitionMs: 0 },
+    durationSeconds: 0,
+    scenes: ['race'],
+    alternate: { colors: [ORANGE, WHITE], everyMs: 1000 },
+    testEvent: 'yellowFlag',
+  };
+}
+
+// A configuration from before the meatball rule gets it (once it has one, the owner's changes to it are kept)
+export function withBuiltInRules(config: LightingConfig): LightingConfig {
+  if (config.rules.some((r) => r.event === 'meatballFlag') || config.rules.length >= CONFIG_LIMITS.rules) return config;
+  return { ...config, rules: [...config.rules, meatballRule(config.zones)] };
+}
 
 export const DEFAULT_LOOK: ZoneLook = { on: true, color: WHITE, brightness: 128, effect: 0, transitionMs: 300 };
 
@@ -112,7 +153,7 @@ const zone = (id: string, name: string, segmentId: number, extra: Partial<Zone> 
 });
 
 export function defaultConfig(): LightingConfig {
-  return {
+  return withBuiltInRules({
     // 0: not from the site; the site's saves count from 1
     version: 0,
     controllers: [{ id: 'main', name: 'Dig-Quad', host: '', port: 80 }],
@@ -151,7 +192,7 @@ export function defaultConfig(): LightingConfig {
     ],
     settings: { staleTelemetryMs: 5000, testEventMaxMs: 5 * 60_000, masterBrightness: 1, minChangeIntervalMs: 250, defaultTransitionMs: 300 },
     startScene: 'race',
-  };
+  });
 }
 
 // ---- Validation: a config from a file or the website is checked before it's used; a bad one is refused whole ----
@@ -223,6 +264,12 @@ export function configProblems(config: LightingConfig): string[] {
     if (r.zones !== 'automatic') for (const z of r.zones) if (!zones.has(z)) problems.push(`rule ${r.id}: unknown zone ${z}`);
     if (!Number.isInteger(r.priority) || r.priority < 1 || r.priority > 1000) problems.push(`rule ${r.id}: priority 1-1000`);
     problems.push(...lookProblems(r.look, `rule ${r.id}.look`));
+    if (r.scenes) for (const sc of r.scenes) if (!scenes.has(sc)) problems.push(`rule ${r.id}: unknown scene ${sc}`);
+    if (r.alternate) {
+      if (!r.alternate.colors.every(isRgbw)) problems.push(`rule ${r.id}.alternate.colors must be two [r,g,b,w] 0-255`);
+      if (!(Number.isInteger(r.alternate.everyMs) && r.alternate.everyMs >= 250 && r.alternate.everyMs <= 60_000)) problems.push(`rule ${r.id}.alternate.everyMs 250-60000`);
+    }
+    if (r.testEvent !== undefined && !(RULE_EVENTS as readonly string[]).includes(r.testEvent)) problems.push(`rule ${r.id}: unknown test event ${r.testEvent}`);
   }
   if (!scenes.has(config.startScene)) problems.push(`startScene ${config.startScene} isn't a scene`);
   const s = config.settings;
@@ -244,6 +291,18 @@ const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice
 const int = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isInteger(v) ? v : fallback);
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const bool = (v: unknown) => v === true;
+
+// A rule's optional scenes, alternate and testEvent (also stored together as LightingEventRules.options)
+export function parseRuleOptions(x: Record<string, unknown>): Pick<Rule, 'scenes' | 'alternate' | 'testEvent'> {
+  const options: Pick<Rule, 'scenes' | 'alternate' | 'testEvent'> = {};
+  if (Array.isArray(x.scenes)) options.scenes = x.scenes.slice(0, CONFIG_LIMITS.scenes).map((sc) => str(sc, 40));
+  const alt = obj(x.alternate);
+  if (alt && Array.isArray(alt.colors) && alt.colors.length === 2) {
+    options.alternate = { colors: [alt.colors[0] as Rgbw, alt.colors[1] as Rgbw], everyMs: int(alt.everyMs, 1000) };
+  }
+  if (typeof x.testEvent === 'string') options.testEvent = str(x.testEvent, 40) as RuleEvent;
+  return options;
+}
 
 function parseLook(v: unknown): Partial<ZoneLook> {
   const l = obj(v);
@@ -271,7 +330,7 @@ export function parseLightingConfig(value: unknown): Parsed {
   const problems: string[] = [];
   const s = obj(c.settings) ?? {};
   const defaults = defaultConfig().settings;
-  const config: LightingConfig = {
+  const config: LightingConfig = withBuiltInRules({
     version: Math.max(0, int(c.version, 0)),
     controllers: list(c.controllers, CONFIG_LIMITS.controllers, 'controllers', problems).map((x) => ({
       id: str(x.id, 40),
@@ -308,6 +367,7 @@ export function parseLightingConfig(value: unknown): Parsed {
       zones: x.zones === 'automatic' ? 'automatic' : Array.isArray(x.zones) ? x.zones.slice(0, CONFIG_LIMITS.zones).map((z) => str(z, 40)) : 'automatic',
       look: parseLook(x.look),
       durationSeconds: Math.max(0, Math.min(3600, int(x.durationSeconds, 0))),
+      ...parseRuleOptions(x),
     })),
     settings: {
       staleTelemetryMs: num(s.staleTelemetryMs, defaults.staleTelemetryMs),
@@ -317,7 +377,7 @@ export function parseLightingConfig(value: unknown): Parsed {
       defaultTransitionMs: Math.max(0, Math.min(60_000, num(s.defaultTransitionMs, defaults.defaultTransitionMs))),
     },
     startScene: str(c.startScene, 40),
-  };
+  });
   problems.push(...configProblems(config));
   return problems.length ? { ok: false, problems } : { ok: true, config };
 }

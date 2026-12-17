@@ -17,6 +17,9 @@ export type LightingEventSource = 'live' | 'test' | 'control';
 
 export type LightingEventType =
   | 'pitLimiter.changed'
+  // iRacing's repair flag, the meatball (the driver's black flag with the orange disc), came out or was taken in:
+  // data is { active }
+  | 'meatballFlag.changed'
   // The driver's session started or changed (a new subsession, session or track)
   | 'session.changed'
   // The collector closed, iRacing closed, or the driver's live updates stopped: overrides end
@@ -34,6 +37,8 @@ export type LightingState = {
   sessionId: string;
   // true on, false off, null when the simulator doesn't say
   pitLimiterActive: boolean | null;
+  // The meatball is out for the driver (false when the simulator doesn't say)
+  meatballFlag: boolean;
   onTrack: boolean;
 };
 
@@ -54,6 +59,8 @@ export type LightingEvent = {
 export type LightingUpdate = {
   simulator?: LightingSimulator | null;
   pitLimiterActive?: boolean | null;
+  // iRacing's SessionFlags bits (unsigned), from collectors from 1.54.0
+  sessionFlags?: number | null;
   onTrack: boolean;
   track: string;
   trackKey?: string | null;
@@ -72,11 +79,16 @@ export function lightingSessionId(update: LightingUpdate): string {
   ].join('|');
 }
 
+// iRacing's irsdk_repair flag (src/lib/raceFlags.ts): the meatball
+export const REPAIR_FLAG = 0x100000;
+
 export function lightingStateOf(update: LightingUpdate): LightingState {
+  const flags = update.sessionFlags;
   return {
     simulator: update.simulator ?? 'iracing',
     sessionId: lightingSessionId(update),
     pitLimiterActive: update.pitLimiterActive ?? null,
+    meatballFlag: typeof flags === 'number' && flags >= 0 && (flags & REPAIR_FLAG) !== 0,
     onTrack: update.onTrack,
   };
 }
@@ -93,6 +105,10 @@ export function lightingChanges(before: LightingState | null, after: LightingSta
   }
   if (!before || before.pitLimiterActive !== after.pitLimiterActive) {
     drafts.push({ eventType: 'pitLimiter.changed', data: { active: after.pitLimiterActive } });
+  }
+  // Told when it differs from before (no flag before a first state), so a session without one sends nothing new
+  if ((before?.meatballFlag ?? false) !== after.meatballFlag) {
+    drafts.push({ eventType: 'meatballFlag.changed', data: { active: after.meatballFlag } });
   }
   return drafts;
 }

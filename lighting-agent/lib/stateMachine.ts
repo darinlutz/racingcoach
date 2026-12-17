@@ -7,8 +7,10 @@ import { DEFAULT_LOOK, type LightingConfig, type Rule, type RuleEvent, type Zone
 // Precedence, highest first (rules' order among themselves is their configurable priority):
 //   1. DISABLED mode: the agent leaves every zone as it is; All Off: unprotected zones off
 //   2. MANUAL mode: the baseline only, events ignored
-//   3. event rules in force (red flag 30, yellow flag 20, pit limiter 10 by default): AUTOMATIC mode follows live
-//      events while the telemetry is fresh, and test events; TEST mode follows test events only
+//   3. event rules in force (red flag 30, meatball 25, yellow flag 20, pit limiter 10 by default): AUTOMATIC mode
+//      follows live events while the telemetry is fresh, and test events; TEST mode follows test events only. A rule
+//      can apply in some scenes only (the meatball in Race Mode) and alternate two colors by segment (the meatball's
+//      orange and white, swapping every second; nextChangeAt says when)
 //   4. the baseline: the scene, with the manual changes made since it was picked
 // Protected zones (pedals, the engineer's light) are changed only by what names them: a scene or rule listing them,
 // or a command to that zone. A disabled zone is never sent anything. Every look is capped by the zone's
@@ -68,17 +70,48 @@ export function eventsInForce(inputs: Inputs): ActiveEvent[] {
   return [];
 }
 
-// The rule in force for a zone, the highest priority one (the earlier in the list on a tie)
-export function winningRule(zone: Zone, config: LightingConfig, events: ActiveEvent[], now: number): Rule | null {
-  let best: Rule | null = null;
+// The event that sets a rule off: its own, or a test of its testEvent (the Yellow Flag Test button tries the meatball)
+export function ruleEvent(rule: Rule, events: ActiveEvent[]): ActiveEvent | undefined {
+  return events.find((e) => e.event === rule.event) ?? (rule.testEvent ? events.find((e) => e.event === rule.testEvent && e.source !== 'live') : undefined);
+}
+
+// The rule in force for a zone, the highest priority one (the earlier in the list on a tie), with the event behind it.
+// A rule with scenes applies only while the baseline scene is one of them
+export function winningRule(zone: Zone, config: LightingConfig, events: ActiveEvent[], now: number, sceneId?: string): { rule: Rule; event: ActiveEvent } | null {
+  let best: { rule: Rule; event: ActiveEvent } | null = null;
   for (const rule of config.rules) {
     if (!rule.enabled || !ruleTargets(rule, zone)) continue;
-    const event = events.find((e) => e.event === rule.event);
+    if (rule.scenes && rule.scenes.length && (sceneId === undefined || !rule.scenes.includes(sceneId))) continue;
+    const event = ruleEvent(rule, events);
     if (!event) continue;
     if (rule.durationSeconds > 0 && now - event.since > rule.durationSeconds * 1000) continue;
-    if (!best || rule.priority > best.priority) best = rule;
+    if (!best || rule.priority > best.rule.priority) best = { rule, event };
   }
   return best;
+}
+
+// How many swaps an alternating rule has made since its event began
+const phaseOf = (rule: Rule, event: ActiveEvent, now: number) => (rule.alternate ? Math.max(0, Math.floor((now - event.since) / rule.alternate.everyMs)) : 0);
+
+// A rule's look for one zone: an alternating rule's color by the zone's segment and the swaps so far
+function ruleLook(rule: Rule, event: ActiveEvent, zone: Zone, now: number): Partial<ZoneLook> {
+  if (!rule.alternate) return rule.look;
+  return { ...rule.look, color: rule.alternate.colors[(zone.segmentId + phaseOf(rule, event, now)) % 2] };
+}
+
+// When an alternating rule in force next swaps its colors (the runtime sets a timer for it), or null
+export function nextChangeAt(config: LightingConfig, inputs: Inputs): number | null {
+  if (inputs.mode === 'DISABLED' || inputs.mode === 'MANUAL' || inputs.allOff) return null;
+  const events = eventsInForce(inputs);
+  let next: number | null = null;
+  for (const zone of config.zones) {
+    if (!zone.enabled) continue;
+    const win = winningRule(zone, config, events, inputs.now, inputs.sceneId);
+    if (!win?.rule.alternate) continue;
+    const at = win.event.since + (phaseOf(win.rule, win.event, inputs.now) + 1) * win.rule.alternate.everyMs;
+    if (next === null || at < next) next = at;
+  }
+  return next;
 }
 
 export function decide(config: LightingConfig, inputs: Inputs): Decision[] {
@@ -88,8 +121,8 @@ export function decide(config: LightingConfig, inputs: Inputs): Decision[] {
     if (inputs.mode === 'DISABLED') return { zoneId: zone.id, look: null, reason: 'modeDisabled' };
     const base = baselineLook(zone, config, inputs);
     if (inputs.allOff && !zone.protected) return { zoneId: zone.id, look: finish({ ...(base ?? DEFAULT_LOOK), on: false }, zone, config), reason: 'allOff' };
-    const rule = inputs.allOff ? null : winningRule(zone, config, events, inputs.now);
-    if (rule) return { zoneId: zone.id, look: finish(merge(base ?? undefined, rule.look), zone, config), reason: `rule:${rule.id}` };
+    const win = inputs.allOff ? null : winningRule(zone, config, events, inputs.now, inputs.sceneId);
+    if (win) return { zoneId: zone.id, look: finish(merge(base ?? undefined, ruleLook(win.rule, win.event, zone, inputs.now)), zone, config), reason: `rule:${win.rule.id}` };
     if (!base) return { zoneId: zone.id, look: null, reason: 'protected' };
     return { zoneId: zone.id, look: finish(base, zone, config), reason: 'baseline' };
   });

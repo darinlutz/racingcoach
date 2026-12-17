@@ -48,7 +48,26 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
     private float? _lastPct;
     private bool? _lastOnPitRoad;
     private int? _lastIncidents;
-    private int? _sessionNum;
+    private (int Session, int SubSession, int Number, string Track, string Car)? _session;
+    private string _pitBriefing = "";
+    private int _generation;
+
+    private void ResetCoaching()
+    {
+        lock (_lock)
+        {
+            _generation++;
+            _pitBriefing = "";
+            _recent.Clear();
+            _held.Clear();
+            _sessionLaps.Clear();
+            _uploaded.Clear();
+            _requesting = false;
+            _pendingFolder = null;
+            _nextLap = null;
+            _saidOnLap = -1;
+        }
+    }
     private (float? Before, double At)? _awaitingLapTime;
     private double? _bestLap;
     private int _lap;
@@ -84,6 +103,22 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
         Refresh();
     }
 
+    // Use the same session identity as FirstPitExit, including weekends with the same session number.
+    public void ObserveSession(int session, int subSession, int number, string track, string car)
+    {
+        var key = (session, subSession, number, track, car);
+        if (_session == key) return;
+        _session = key;
+        _resetLive = true;
+        ResetCoaching();
+    }
+
+    public void RememberPractice(string[] lines, Func<bool> current)
+    {
+        lock (_lock)
+            if (current()) _pitBriefing = string.Join(" ", lines);
+    }
+
     /// <summary>Loads the plan again now, as for a new track: e.g. once ACC's track is found to be a Track Data one,
     /// which gives it focus areas under the same name.</summary>
     public void Reload()
@@ -108,6 +143,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
                 return;
             if (changed)
             {
+                if (site != _loadedWith || _plan?.Track != _track) ResetCoaching();
                 _plan = null;
                 _resetLive = true;
             }
@@ -223,11 +259,6 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
         }
         _livePct = pct;
 
-        if (data.SessionNum != _sessionNum)
-        {
-            _sessionNum = data.SessionNum;
-            _bestLap = null;
-        }
         var time = data.SessionTime ?? 0;
 
         if (data.OnPitRoad is { } onPitRoad)
@@ -375,10 +406,12 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
 
     /// <summary>The newest session's uploaded laps (by clientLapId, oldest first, not pit road laps), for the Race
     /// Engineer (DriverRadio).</summary>
-    public IReadOnlyCollection<Guid> SessionLaps()
+    public CoachRadioContext RadioContext(RacingCoachApi site)
     {
         lock (_lock)
-            return [.. _sessionLaps];
+            return site == _loadedWith
+                ? new([.. _sessionLaps], _pitBriefing, [.. _recent.TakeLast(3)])
+                : new([], "", []);
     }
 
     /// <summary>Called with each lap the uploader has finished with (error null = uploaded).</summary>
@@ -386,8 +419,10 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
     {
         if (error is not null || item.Earlier || item.WithPositions || item.Lap.PitRoad || item.Lap.ClientLapId is not { } id)
             return;
+        int generation;
         lock (_lock)
         {
+            generation = _generation;
             if (item.Folder != _sessionFolder)
             {
                 _sessionFolder = item.Folder;
@@ -403,6 +438,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
 
         lock (_lock)
         {
+            if (generation != _generation) return;
             var laps = _uploaded.TryGetValue(item.Folder, out var list) ? list : _uploaded[item.Folder] = [];
             if (laps.Contains(id))
                 return;
@@ -418,32 +454,37 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
             _requesting = true;
         }
         // Not on the uploader's task, so the next lap's upload doesn't wait for it
-        _ = Task.Run(() => FeedbackAsync(item.Folder));
+        _ = Task.Run(() => FeedbackAsync(item.Folder, generation));
     }
 
-    private async Task FeedbackAsync(string folder)
+    private async Task FeedbackAsync(string folder, int generation)
     {
         while (true)
         {
             List<Guid> laps;
             string[] recent;
+            string briefing;
+            RacingCoachApi? site;
             lock (_lock)
             {
+                if (generation != _generation) return;
+                site = _loadedWith;
                 laps = [.. _uploaded[folder].TakeLast(MaxLapsSent)];
                 recent = [.. _recent];
+                briefing = _pitBriefing;
             }
 
-            if (api() is { } site)
+            if (site is not null && site == api())
             {
                 try
                 {
-                    var (callouts, error) = await site.GetCoachCalloutsAsync(laps, recent, CancellationToken.None);
+                    var (callouts, error) = await site.GetCoachCalloutsAsync(laps, recent, briefing, CancellationToken.None);
                     if (error is not null)
                         log($"In-Car Coach had no feedback after {Plural(laps.Count, "lap")}: {error}.");
                     else if (callouts.Count == 0)
                         log($"In-Car Coach: nothing new to say after {Plural(laps.Count, "lap")}.");
                     if (callouts.Count > 0)
-                        Deliver(callouts[0]);
+                        Deliver(callouts[0], generation);
                 }
                 catch (CoachNotAvailableException e)
                 {
@@ -458,6 +499,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
 
             lock (_lock)
             {
+                if (generation != _generation) return;
                 if (_pendingFolder is null)
                 {
                     _requesting = false;
@@ -471,16 +513,14 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
 
     // Said straight away, unless a callout was already said on this lap: then it waits for the next lap to start,
     // replacing any older one waiting
-    private void Deliver(CoachCallout callout)
+    private void Deliver(CoachCallout callout, int generation)
     {
         if (string.IsNullOrWhiteSpace(callout.Text))
             return;
         var plan = _plan?.Plan ?? DefaultPlan;
         lock (_lock)
         {
-            _recent.Enqueue(callout.Text);
-            while (_recent.Count > RecentCalloutsKept)
-                _recent.Dequeue();
+            if (generation != _generation) return;
             if (_saidOnLap == _lapStarts)
             {
                 _nextLap = callout;
@@ -488,14 +528,16 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
             }
             _saidOnLap = _lapStarts;
         }
-        Say(plan, callout.Text, callout.Sound);
+        Say(plan, callout.Text, callout.Sound, generation);
     }
 
     private void NewLap(CoachPlan plan)
     {
         CoachCallout? next;
+        int generation;
         lock (_lock)
         {
+            generation = _generation;
             _lapStarts++;
             next = _nextLap;
             _nextLap = null;
@@ -503,11 +545,18 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
                 _saidOnLap = _lapStarts;
         }
         if (next is not null)
-            Say(plan, next.Text, next.Sound);
+            Say(plan, next.Text, next.Sound, generation);
     }
 
-    private void Say(CoachPlan plan, string text, string? sound)
+    private void Say(CoachPlan plan, string text, string? sound, int generation)
     {
+        lock (_lock)
+        {
+            if (generation != _generation) return;
+            _recent.Enqueue(text);
+            while (_recent.Count > RecentCalloutsKept)
+                _recent.Dequeue();
+        }
         if (sound is not null)
             CoachSounds.Play(sound);
         if (plan.Show)
@@ -518,6 +567,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
             return;
         lock (_lock)
         {
+            if (generation != _generation) return;
             if (plan.HoldInFocusAreas && _inArea)
             {
                 _held.Add(text); // said once the car is out of the focus area

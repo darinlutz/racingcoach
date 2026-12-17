@@ -9,15 +9,17 @@ import { carAssetSnapshot, loadCarAsset, NO_CAR, subscribeCarAssets, type CarAss
 // here, and every EngineeringCarView under them draws that car. There's no car picker of its own. The Admin page's
 // preview gives a version's drawings directly (`asset`) instead.
 
-type Selection = { carKey: string | null; asset?: ResolvedCarAsset | null };
+type Selection = { carKey: string | null; carName?: string | null; asset?: ResolvedCarAsset | null };
 const CarViewContext = createContext<Selection>({ carKey: null });
 
-export function CarViewProvider({ carKey, asset, children }: Selection & { children: ReactNode }) {
-  return <CarViewContext.Provider value={{ carKey: carKey ? carKey.toLowerCase() : null, asset }}>{children}</CarViewContext.Provider>;
+export function CarViewProvider({ carKey, carName, asset, children }: Selection & { children: ReactNode }) {
+  return <CarViewContext.Provider value={{ carKey: carKey ? carKey.toLowerCase() : null, carName, asset }}>{children}</CarViewContext.Provider>;
 }
 
 // The compared setups' iRacing car path, for what else shows that car: the Suspension tab's 3D model (docs/car-models.md)
 export const useSelectedCarKey = () => useContext(CarViewContext).carKey;
+
+export const useSelectedCarName = () => useContext(CarViewContext).carName;
 
 const PREVIEW = (asset: ResolvedCarAsset | null): CarAssetEntry => ({ state: 'ready', asset, at: 0 });
 const SERVER = () => NO_CAR;

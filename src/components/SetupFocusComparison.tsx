@@ -120,7 +120,7 @@ export default function SetupFocusComparison({
       ) : current.baseline.valueCount === 0 || current.comparison.valueCount === 0 ? (
         <Notice>{c.noValues}</Notice>
       ) : (
-        <CarViewProvider carKey={current.baseline.setup.carKey}>
+        <CarViewProvider carKey={current.baseline.setup.carKey} carName={current.baseline.setup.car}>
           {children(current.result.rows, engineer ? { onAsk: () => void ask(), asking } : undefined)}
           {asking && <ThinkingProgress active={asking} expectedMs={15000} />}
           {askError && <Notice tone="error">{askError}</Notice>}

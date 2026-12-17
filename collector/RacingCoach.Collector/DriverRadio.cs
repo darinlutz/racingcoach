@@ -43,7 +43,7 @@ internal sealed class DriverRadio : IDisposable
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(45);
 
     private readonly Func<RacingCoachApi?> _api;
-    private readonly Func<IReadOnlyCollection<Guid>> _sessionLaps;
+    private readonly Func<RacingCoachApi, CoachRadioContext> _radioContext;
     private readonly Action<string, bool> _log;
     // Told once a run that the Race Engineer is for Silver and Gold members
     private bool _toldMembersOnly;
@@ -59,10 +59,10 @@ internal sealed class DriverRadio : IDisposable
     private Action<WheelButton?>? _picked;
     private DateTime _pickUntil;
 
-    public DriverRadio(Func<RacingCoachApi?> api, Func<IReadOnlyCollection<Guid>> sessionLaps, Action<string, bool> log, WheelButton? button)
+    public DriverRadio(Func<RacingCoachApi?> api, Func<RacingCoachApi, CoachRadioContext> radioContext, Action<string, bool> log, WheelButton? button)
     {
         _api = api;
-        _sessionLaps = sessionLaps;
+        _radioContext = radioContext;
         _log = log;
         _button = button;
         new Thread(Run) { IsBackground = true, Name = "Driver Radio" }.Start();
@@ -255,7 +255,7 @@ internal sealed class DriverRadio : IDisposable
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 timeout.CancelAfter(RequestTimeout);
-                var answer = await client.SendRadioAsync(wav, _sessionLaps(), timeout.Token);
+                var answer = await client.SendRadioAsync(wav, _radioContext(client), timeout.Token);
                 if (string.IsNullOrWhiteSpace(answer.Text))
                 {
                     SetUnlessRecording(RadioState.Problem, null, textKey: "radio.didntCatch");

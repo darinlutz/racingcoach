@@ -4,7 +4,7 @@ import { Activity, ArrowDownUp, ArrowLeftRight, Box, BrainCircuit, Info, Layers,
 import { useEffect, useMemo, useState } from 'react';
 import AntiRollBarDiagram from '@/components/AntiRollBarDiagram';
 import Car3DViewerLazy from '@/components/car3d/Car3DViewerLazy';
-import { useSelectedCarKey } from '@/components/CarViewContext';
+import { useSelectedCarKey, useSelectedCarName } from '@/components/CarViewContext';
 import { Caveat, Legend, SegmentButton, Segmented, Section, Slider } from '@/components/engineeringUi';
 import { useLanguage } from '@/components/LanguageProvider';
 import RideHeightDiagram from '@/components/RideHeightDiagram';
@@ -101,6 +101,7 @@ export default function SuspensionEngineeringView({
   const [playing, setPlaying] = useState(false);
   const [drawing, setDrawing] = useDrawingMode();
   const carKey = useSelectedCarKey();
+  const carName = useSelectedCarName();
   const models = t.setups.carModels;
   const props: SuspensionDrawingProps = { comparison, mode, exaggeration, selected, onSelect: setSelected, component };
 
@@ -252,7 +253,7 @@ export default function SuspensionEngineeringView({
                   {fmt(models.suspension.selected, { corner: s.corners[selected] })}
                 </span>
               </div>
-              <Car3DViewerLazy carKey={carKey} selectedCorner={selected} onSelectCorner={setSelected} height={460} />
+              <Car3DViewerLazy carKey={carKey} carName={carName} selectedCorner={selected} onSelectCorner={setSelected} height={460} />
               <p className="text-xs text-muted-foreground">{models.suspension.exteriorOnly}</p>
             </div>
           ) : view === 'side' || view === 'front' || view === 'rear' ? (

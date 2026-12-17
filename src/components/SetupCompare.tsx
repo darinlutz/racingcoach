@@ -97,7 +97,7 @@ export default function SetupCompare({
       ) : (
         <>
           <LapsPanel baseline={current.laps.baseline} comparison={current.laps.comparison} names={[current.baseline.setup.name, current.comparison.setup.name]} />
-          <CarViewProvider carKey={current.baseline.setup.carKey}>
+          <CarViewProvider carKey={current.baseline.setup.carKey} carName={current.baseline.setup.car}>
             <VisualComparison rows={current.result.rows.filter((r) => r.kind === 'setting')} />
           </CarViewProvider>
           <Panel

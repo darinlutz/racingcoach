@@ -1,3 +1,4 @@
+import { radioCoaching } from '@/lib/sessionCoaching';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authenticateCollector } from '@/lib/collectorKeys';
@@ -126,6 +127,7 @@ async function engineerAnswer(request: Request, user: User, said: string, lapIds
     ]);
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
+        coaching: radioCoaching(request.headers),
         said,
         snapshot,
         measured,

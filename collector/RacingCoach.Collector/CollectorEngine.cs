@@ -204,7 +204,7 @@ internal sealed class CollectorEngine
         Live.ImpactDetected += hit => Log($"Impact: {ImpactDamage.Name(hit.Zone)}, severity {hit.Severity}/10 ({hit.PeakG:0.0} g)");
         Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
         MicRecorder.DeviceName = settings.Microphone;
-        Radio = new DriverRadio(() => Api, _coach.SessionLaps, Log, settings.RadioButton);
+        Radio = new DriverRadio(() => Api, _coach.RadioContext, Log, settings.RadioButton);
         Voice.UseSite(() => Api, () => Language, message => Log(message)); // speech in the user's coach voice
         _logs = new LogUploader(() => Api); // the activity log, to the user's account
         _carSetups = options.Playback && !options.Upload ? null : new CarSetupSync(() => Api, () => IsAdmin);
@@ -990,6 +990,7 @@ internal sealed class CollectorEngine
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var lines = await site.GetPracticeAsync(track, car, timeout.Token).ConfigureAwait(false);
+            _coach.RememberPractice(lines, Current);
             foreach (var line in lines)
                 Voice.SayPractice(line, Current);
         }
@@ -1005,15 +1006,18 @@ internal sealed class CollectorEngine
     private void OnLiveSample(TelemetryData data)
     {
         Overlay?.OnSample(data, Session);
-        _coach.OnSample(data);
         if (!Playback && data.IsReplayPlaying != true && data.IsOnTrack == true &&
-            data.SessionNum is { } number && Session is { } session &&
-            _practiceExit.Observe(session.SessionId, session.SubSessionId, number, session.Track, session.Car, data.OnPitRoad)
-            && Api is { } site)
+            data.SessionNum is { } number && Session is { } session)
         {
-            var track = _simulator == IRacingAdapter.Id ? _recorder.Session?.Track ?? session.Track : session.Track;
-            _ = RecallPracticeAsync(site, track, session.Car, _practiceExit.Generation);
+            var exiting = _practiceExit.Observe(session.SessionId, session.SubSessionId, number, session.Track, session.Car, data.OnPitRoad);
+            _coach.ObserveSession(session.SessionId, session.SubSessionId, number, session.Track, session.Car);
+            if (exiting && Api is { } site)
+            {
+                var track = _simulator == IRacingAdapter.Id ? _recorder.Session?.Track ?? session.Track : session.Track;
+                _ = RecallPracticeAsync(site, track, session.Car, _practiceExit.Generation);
+            }
         }
+        _coach.OnSample(data);
         if (!Playback)
             _brakeBeeps.OnSample(data); // a played-back file can run far faster than real time
         Rotation.OnSample(data);

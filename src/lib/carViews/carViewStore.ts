@@ -103,7 +103,11 @@ export async function readActiveCarAsset(carKey: string): Promise<ResolvedCarAss
   await ensureUserSchema();
   const [row] = await query<Row>(
     `SELECT ${COLUMNS} FROM racingcoach."CarEngineeringAssets" a JOIN racingcoach."Cars" c ON c.id = a.car_id
-     WHERE a.active AND $1 = ANY(a.car_keys) ORDER BY a.activated_at DESC NULLS LAST LIMIT 1`,
+     -- Prefer explicit drawings, then inherit the active 3D model owner's drawings.
+     LEFT JOIN racingcoach."CarModelAssets" m ON m.active AND $1 = ANY(m.car_keys)
+       AND (m.car_id = a.car_id OR m.car_id = ANY(a.shared_car_ids))
+     WHERE a.active AND ($1 = ANY(a.car_keys) OR m.id IS NOT NULL)
+     ORDER BY ($1 = ANY(a.car_keys)) DESC, (m.car_id = a.car_id) DESC, a.activated_at DESC NULLS LAST LIMIT 1`,
     [key]
   );
   const value = row ? toResolved(row) : null;

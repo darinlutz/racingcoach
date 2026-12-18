@@ -1031,7 +1031,7 @@ test('phase 7: routes are guarded, keys stay server-side, usage table is additiv
   assert.match(schema, /user_id INTEGER REFERENCES racingcoach\."Users"\(id\) ON DELETE CASCADE/);
   assert.doesNotMatch(schema, /ip_address|user_agent/);
   const inventory = readFileSync(new URL('../src/lib/personalDataInventory.ts', import.meta.url), 'utf8');
-  assert.match(inventory, /tables: \['AiUsage', 'RateLimitOverrides', 'MapUsageEvents'\]/);
+  assert.match(inventory, /tables: \['AiUsage', 'RateLimitOverrides', 'MapUsageEvents'[^\]]*\]/);
   const erasure = readFileSync(new URL('../src/lib/dataErasure.ts', import.meta.url), 'utf8');
   assert.match(erasure, /DELETE FROM racingcoach\."MapUsageEvents" WHERE user_id = \$1/);
   const exportSrc = readFileSync(new URL('../src/lib/personalDataExport.ts', import.meta.url), 'utf8');

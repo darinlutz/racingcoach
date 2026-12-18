@@ -5,6 +5,7 @@ import { CAR_VIEW_SCHEMA } from './carViews/carViewSchema';
 import { TRACK_MAP_SCHEMA } from './track3d/trackMapSchema';
 import { TRACK_CAMERA_SCHEMA } from './broadcastCameras/cameraSchema';
 import { MAP_USAGE_SCHEMA } from './track3d/mapUsageSchema';
+import { LIVE_RADIO_SCHEMA } from './liveRadioSchema';
 import { CAR_SETUP_LIBRARY_SCHEMA } from './carSetupLibrarySchema';
 import { TELEMETRY_STORAGE_SCHEMA } from './telemetryStorageSchema';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -763,6 +764,8 @@ export function ensureUserSchema(): Promise<void> {
       for (const statement of TRACK_CAMERA_SCHEMA) await client.query(statement);
       // 3D Map Services' usage records: map sessions and provider errors (track3d/mapUsageSchema.ts)
       for (const statement of MAP_USAGE_SCHEMA) await client.query(statement);
+      // RacingCoach Live Radio's connections to the Race Engineer agent: usage and latency, no words (liveRadioSchema.ts)
+      for (const statement of LIVE_RADIO_SCHEMA) await client.query(statement);
       // The iRacing Setups library: setups an Admin's collector imported, and each import (carSetupLibrarySchema.ts)
       for (const statement of CAR_SETUP_LIBRARY_SCHEMA) await client.query(statement);
       // The lighting agents and their pairing codes (lighting/lightingSchema.ts, docs/lighting/README.md)

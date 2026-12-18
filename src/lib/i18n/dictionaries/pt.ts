@@ -3,6 +3,7 @@ import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
 import { reporterAdminPt } from './reporterAdminTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
+import { liveRadioPt } from './liveRadioTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
 import { virtualCircuitPt } from './virtualCircuitTextPt.ts';
@@ -3009,6 +3010,7 @@ export const pt: Dictionary = {
       raceEngineer: 'Corridas ao vivo: engenheiro de corrida (respostas no rádio)',
       setupEngineer: 'Corridas ao vivo: engenheiro de acerto (dicas de acerto no rádio)',
       raceStrategist: 'Corridas ao vivo: estrategista de corrida (estratégia de pit e combustível no rádio)',
+      liveRadio: 'Corridas ao vivo: Rádio ao vivo (conexões com o engenheiro de corrida IA)',
       broadcastDirector: 'Transmissão na TV: falas dos clipes do diretor de transmissão (site)',
     } as Record<string, string>,
     rateLimits: {
@@ -4580,6 +4582,7 @@ export const pt: Dictionary = {
   setups: setupsPt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingPt,
+  liveRadio: liveRadioPt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraPt,
   // 3D Camera Manager (broadcastCamerasText.ts)

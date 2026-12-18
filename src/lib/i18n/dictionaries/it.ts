@@ -3,6 +3,7 @@ import { broadcastIntelIt } from './broadcastIntelTextIt.ts';
 import { reporterAdminIt } from './reporterAdminTextIt.ts';
 import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
+import { liveRadioIt } from './liveRadioTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
 import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
 import { virtualCircuitIt } from './virtualCircuitTextIt.ts';
@@ -2979,6 +2980,7 @@ export const it: Dictionary = {
       raceEngineer: 'Live Racing: ingegnere di pista (risposte via radio)',
       setupEngineer: 'Live Racing: ingegnere dell’assetto (consigli di assetto via radio)',
       raceStrategist: 'Live Racing: stratega di gara (strategia ai box e carburante via radio)',
+      liveRadio: 'Live Racing: Radio live (connessioni all’ingegnere di gara IA)',
       broadcastDirector: 'Trasmissione TV: frasi delle clip del Regista della trasmissione (sito)',
     } as Record<string, string>,
     rateLimits: {
@@ -4542,6 +4544,7 @@ export const it: Dictionary = {
   setups: setupsIt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingIt,
+  liveRadio: liveRadioIt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraIt,
   // 3D Camera Manager (broadcastCamerasText.ts)

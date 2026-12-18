@@ -6,6 +6,7 @@ import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { reporterAdminEn } from './reporterAdminText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
+import { liveRadioEn } from './liveRadioText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
 import { virtualCircuitEn } from './virtualCircuitText.ts';
@@ -3050,6 +3051,7 @@ export const en = {
       raceEngineer: 'Live Racing: Race Engineer (radio answers)',
       setupEngineer: 'Live Racing: Setup Engineer (setup advice on the radio)',
       raceStrategist: 'Live Racing: Race Strategist (pit strategy and fuel on the radio)',
+      liveRadio: 'Live Racing: Live Radio (AI Race Engineer connections)',
       broadcastDirector: 'TV Broadcast: Broadcast Director clip lines (site)',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
@@ -4649,6 +4651,8 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  // RacingCoach Live Radio, the Live Racing page's AI Race Engineer tab (liveRadioText.ts)
+  liveRadio: liveRadioEn,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraEn,
   // 3D Camera Manager (broadcastCamerasText.ts)

@@ -25,6 +25,7 @@ import { useEngineBed } from '@/components/useEngineBed';
 import { useRadarCycle } from '@/components/useRadarCycle';
 import WeatherRadar from '@/components/WeatherRadar';
 import { damageStatus, fittedTire, fuelStatus, isWetSession } from '@/lib/liveCarStatus';
+import { audioComms, AUDIO_PRIORITY } from '@/lib/audioComms';
 import { engineBed, linkSpeech } from '@/lib/engineBed';
 import { ELEVENLABS_PROVIDER, SPEECH_PROVIDER_HEADER, type EngineBedConfig } from '@/lib/engineBedConfig';
 import type { InputSample, LiveDriver, LiveField } from '@/lib/liveRacing';
@@ -121,9 +122,11 @@ function playWav(base64: string, volume = 1, engine?: { continuing: () => boolea
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
     const audio = new Audio(url);
-    audio.volume = Math.min(Math.max(volume, 0), 1);
+    // Ducked, or muted, while Live Radio's engineer or the driver's own transmission is on air (src/lib/audioComms.ts)
+    const unfollow = audioComms.follow(audio, AUDIO_PRIORITY.leadAnnouncer, Math.min(Math.max(volume, 0), 1));
     const unlink = engine ? linkSpeech(engineBed, audio, engine.continuing) : null;
     const done = () => {
+      unfollow();
       unlink?.();
       URL.revokeObjectURL(url);
       resolve();

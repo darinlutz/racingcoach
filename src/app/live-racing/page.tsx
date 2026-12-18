@@ -5,8 +5,11 @@ import { redirect } from 'next/navigation';
 import 'flag-icons/css/flag-icons.min.css';
 import LiveRacingWatchers from '@/components/LiveRacingWatchers';
 import LiveRacing from '@/components/LiveRacing';
+import LiveRacingTabs from '@/components/liveRadio/LiveRacingTabs';
 import { readEngineBedConfig } from '@/lib/engineAudioAssets';
 import { canUseLighting } from '@/lib/lighting/devices';
+import { liveRadioVisible } from '@/lib/liveRadio/rules';
+import { getLiveRadioSettings } from '@/lib/liveRadio/store';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { withReturnTo } from '@/lib/returnTo';
 import { canUseVoiceAi } from '@/lib/roles';
@@ -16,11 +19,19 @@ import { reporterNameFor } from '@/lib/reporter/store';
 
 // The nav bar's Live Racing page: the drivers running the telemetry collector right now whom the user may watch
 // (src/lib/liveRacing.ts), as dots going round each track's map, and who may watch the user. Signed-in users only.
-// Its 3D Virtual Circuit tab (docs/virtual-circuit.md) is beside it. Admins get the PTZ camera's buttons over the OBS video (docs/lighting/PTZ_CAMERA.md). Watch on a TV leads to the TV Link page, which pairs a TV for TV Broadcast Mode (src/app/tv/).
-export default async function LiveRacingPage() {
+// Its Live Radio tab (docs/live-radio.md), the voice link to the AI Race Engineer, is beside Live Timing for the accounts it's rolled out to. Admins get the PTZ camera's buttons over the OBS video (docs/lighting/PTZ_CAMERA.md). Watch on a TV leads to the TV Link page, which pairs a TV for TV Broadcast Mode (src/app/tv/).
+export default async function LiveRacingPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/live-racing'));
-  const [language, enableAiFeatures, engine, reporterName] = await Promise.all([getLanguage(user), getEnableAiFeatures(), readEngineBedConfig(user.id), reporterNameFor(user)]);
+  const [language, enableAiFeatures, engine, reporterName, radioSettings, { tab }] = await Promise.all([
+    getLanguage(user),
+    getEnableAiFeatures(),
+    readEngineBedConfig(user.id),
+    reporterNameFor(user),
+    getLiveRadioSettings(),
+    searchParams,
+  ]);
+  const radio = liveRadioVisible(user, radioSettings, enableAiFeatures);
   const dictionary = getDictionary(language);
 
   return (
@@ -39,7 +50,13 @@ export default async function LiveRacingPage() {
             </Link>
           </p>
         </div>
-        <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} reporter={reporterName} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
+        <LiveRacingTabs
+          radio={radio}
+          initialTab={tab === 'radio' ? 'radio' : 'timing'}
+          timing={
+            <LiveRacing announcers={enableAiFeatures && canUseVoiceAi(user)} reporter={reporterName} announcersMembersOnly={enableAiFeatures && !canUseVoiceAi(user)} engine={engine} ptzCamera={canUseLighting(user)} />
+          }
+        />
         <LiveRacingWatchers />
       </div>
     </section>

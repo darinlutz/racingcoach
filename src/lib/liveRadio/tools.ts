@@ -230,15 +230,42 @@ export function runRadioTool(tool: RadioTool, context: ToolContext): ToolAnswer 
   };
 }
 
+// The engineering team (src/lib/engineeringTeam.ts): the existing Race Engineer with the session's measured laps, the
+// Setup Engineer and the Race Strategist, for questions the live facts can't answer (where time is lost, technique,
+// reference laps, setup changes, strategy). The unified Race Engineer passes the driver's question on and says the
+// answer in its own voice, so the driver hears one engineer. Its one parameter is the question, never an ID: the
+// server still picks the driver from the sign-in (POST /api/voice/tools). Slower than the live tools (an AI call).
+export const CONSULT_TOOL = {
+  name: 'consult_engineering_team',
+  description:
+    'Ask RacingCoach’s engineering analysis for a detailed answer: where the driver is losing time and why (measured laps through each corner, braking, throttle, steering, reference lap), driving technique, consistency, car setup and handling changes (including brake bias), and pit and fuel strategy with where they would rejoin. Pass the driver’s question in their words. Say the answer in your own words as one engineer; never mention a team or another engineer. Takes a few seconds.',
+  maxQuestionLength: 300,
+  timeoutSeconds: 20,
+} as const;
+
 // The tools as the agent's configuration declares them: client tools that wait for the answer (scripts/liveRadioAgent.mjs
 // prints this for the ElevenLabs dashboard, or applies it with the owner's approval)
 export function agentToolConfig() {
-  return RADIO_TOOLS.map((t) => ({
-    type: 'client',
-    name: t.name,
-    description: t.description,
-    expects_response: true,
-    response_timeout_secs: 5,
-    parameters: { type: 'object', properties: {}, required: [] },
-  }));
+  return [
+    ...RADIO_TOOLS.map((t) => ({
+      type: 'client',
+      name: t.name,
+      description: t.description,
+      expects_response: true,
+      response_timeout_secs: 5,
+      parameters: { type: 'object', properties: {}, required: [] as string[] },
+    })),
+    {
+      type: 'client',
+      name: CONSULT_TOOL.name,
+      description: CONSULT_TOOL.description,
+      expects_response: true,
+      response_timeout_secs: CONSULT_TOOL.timeoutSeconds,
+      parameters: {
+        type: 'object',
+        properties: { question: { type: 'string', description: 'The driver’s question, in their words' } },
+        required: ['question'],
+      },
+    },
+  ];
 }

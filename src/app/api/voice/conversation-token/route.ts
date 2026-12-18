@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCoachVoice } from '@/lib/coachVoice';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { connectContext } from '@/lib/liveRadio/context';
 import { checkAgent, conversationToken, liveRadioConfigured, LiveRadioUnavailableError, raceEngineerAgentId } from '@/lib/liveRadio/elevenLabsAgent';
@@ -6,10 +7,13 @@ import { HEARTBEAT_SECONDS, radioEntitlement, radioTier } from '@/lib/liveRadio/
 import { RADIO_MODES, type RadioMode } from '@/lib/liveRadio/settings';
 import { readRadioSnapshot } from '@/lib/liveRadio/snapshot';
 import { abandonSession, attachConversation, getLiveRadioSettings, startSession, usedSecondsThisMonth } from '@/lib/liveRadio/store';
-import { RADIO_TOOL_NAMES } from '@/lib/liveRadio/tools';
+import { markRadioActive } from '@/lib/liveRadio/presence';
+import { CONSULT_TOOL, RADIO_TOOL_NAMES } from '@/lib/liveRadio/tools';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
+import { ownMemoriesForRadio } from '@/lib/memory/userMemory';
 import { getCurrentUser } from '@/lib/session';
+import { getInCarCoachInstructions } from '@/lib/users';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
 import { getUnits } from '@/lib/unitsServer';
 
@@ -75,10 +79,25 @@ export async function POST(request: Request) {
       maxSeconds: entitlement.sessionSeconds,
     });
     const units = await getUnits(user);
-    const [token, agent, { engineer }] = await Promise.all([conversationToken(sessionId), agentFacts(), readRadioSnapshot(user.id, units)]);
+    // The driver's own memories, coach instructions and pronunciations, by the session's user (never the request), so
+    // the engineer knows and respects them; none of them may fail the connection
+    const [token, agent, { engineer }, memories, instructions, pronunciations] = await Promise.all([
+      conversationToken(sessionId),
+      agentFacts(),
+      readRadioSnapshot(user.id, units),
+      ownMemoriesForRadio(user.id),
+      getInCarCoachInstructions(user.id).catch(() => ''),
+      getCoachVoice(user.id)
+        .then((voice) => voice.pronunciations)
+        .catch(() => []),
+    ]);
     const tools = agent.tools;
     await attachConversation(user.id, sessionId, token.conversationId);
     const toolsAvailable = RADIO_TOOL_NAMES.some((name) => tools.includes(name));
+    const consultAvailable = tools.includes(CONSULT_TOOL.name);
+    // From now the collector's own voices (the In-Car AI Coach, the in-session debrief, weather alerts and Driver
+    // Radio's engineer) hold while this radio is open, so the driver hears one engineer (src/lib/liveRadio/presence.ts)
+    markRadioActive(user.id);
     return NextResponse.json(
       {
         sessionId,
@@ -95,8 +114,20 @@ export async function POST(request: Request) {
         maxDurationOverride: settings.durationOverrideEnabled ? entitlement.sessionSeconds : null,
         agentMaxSeconds: agent.maxSeconds,
         toolsAvailable,
-        agentTools: tools.filter((name) => RADIO_TOOL_NAMES.includes(name)),
-        context: connectContext({ firstName: user.userName.split(/\s+/)[0] || user.userName, language, units, engineer, toolsAvailable }),
+        agentTools: tools.filter((name) => RADIO_TOOL_NAMES.includes(name) || name === CONSULT_TOOL.name),
+        consultAvailable,
+        context: connectContext({
+          firstName: user.userName.split(/\s+/)[0] || user.userName,
+          language,
+          units,
+          engineer,
+          toolsAvailable,
+          consultAvailable,
+          renewal: body?.renewal === true,
+          memories,
+          instructions: instructions ?? '',
+          pronunciations,
+        }),
       },
       { headers: NO_STORE }
     );

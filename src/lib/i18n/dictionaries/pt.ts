@@ -2335,6 +2335,7 @@ export const pt: Dictionary = {
         broadcastCameras: 'Gerenciador de Câmeras 3D',
         expertReferences: 'Referências de Especialistas',
         broadcastIntelligence: 'Inteligência de Transmissão',
+        liveRadio: 'Live Radio',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
         aiModels: 'Controle de modelos de IA',

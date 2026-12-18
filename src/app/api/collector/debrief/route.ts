@@ -8,6 +8,7 @@ import { getDictionary } from '@/lib/i18n/server';
 import { findTrackByKey, readTracks } from '@/lib/tracks';
 import { readJsonLimited } from '@/lib/requestBody';
 import { getUserById } from '@/lib/users';
+import { radioActive } from '@/lib/liveRadio/presence';
 
 const bodySchema = z.object({ clientLapIds: z.array(z.uuid()).min(1).max(20) });
 
@@ -26,6 +27,10 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ error: 'Expected { clientLapIds: [uuid, ...] }' }, { status: 400 });
     }
+
+    // While the driver's Live Radio is connected the unified Race Engineer is the only voice: no message, so the
+    // collector says nothing (it logs that the site sent none) (docs/live-radio.md, Unified Race Engineer)
+    if (radioActive(userId)) return NextResponse.json({ message: null, liveRadio: true });
 
     const laps = await readCollectorLapsByClientId(userId, parsed.data.clientLapIds);
     if (laps.length === 0) {

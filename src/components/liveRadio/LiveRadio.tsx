@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Mic, MicOff, PhoneOff, Radio, Repeat, Square, Volume2 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { clock, type RadioState } from '@/lib/liveRadio/radioClient';
+import RadioComms from './RadioComms';
 import RadioIntel from './RadioIntel';
+import RadioObjective from './RadioObjective';
+import RadioStats from './RadioStats';
 import RadioTranscript from './RadioTranscript';
 import RadioWaveform from './RadioWaveform';
 import { useLiveRadio } from './useLiveRadio';
@@ -28,6 +31,9 @@ const STATE_COLORS: Record<RadioState, string> = {
   muted: 'bg-zinc-400',
   reconnecting: 'bg-amber-500 animate-pulse',
   error: 'bg-red-700',
+  monitoring: 'bg-emerald-500',
+  analyzing: 'bg-violet-400 animate-pulse',
+  waitingOpportunity: 'bg-amber-300',
 };
 
 // Nearest-rank percentiles of the replies measured in this tab
@@ -59,10 +65,10 @@ export default function LiveRadio({ active }: { active: boolean }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!radio.onAirSince) return;
+    if (!radio.onAirSince && !radio.desk) return;
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [radio.onAirSince]);
+  }, [radio.onAirSince, radio.desk]);
 
   // Space bar: push to talk while the tab is shown and the driver isn't typing
   const { pressTalk, releaseTalk, mode } = radio;
@@ -321,7 +327,12 @@ export default function LiveRadio({ active }: { active: boolean }) {
           <RadioTranscript text={text} entries={radio.transcript} />
         </div>
 
-        <RadioIntel text={text} snapshot={radio.snapshot?.snapshot ?? null} driverName={radio.snapshot?.driverName ?? null} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <RadioComms text={text} status={radio.desk?.status ?? null} choice={radio.profileChoice} onChoose={(p) => void radio.chooseProfile(p)} saveFailed={radio.profileError} />
+          <RadioObjective text={text} objective={radio.desk?.objective ?? null} />
+          <RadioIntel text={text} snapshot={radio.snapshot?.snapshot ?? null} driverName={radio.snapshot?.driverName ?? null} />
+          <RadioStats text={text} stats={radio.desk?.stats ?? null} driverTurns={radio.driverTurns} averageLatency={stats?.mean ?? null} now={nowMs} />
+        </div>
       </div>
     </div>
   );

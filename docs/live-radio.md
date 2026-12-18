@@ -136,16 +136,28 @@ To change them before Phase 5's admin tab, run `setLiveRadioSettings(json, admin
 
 ## 4. ElevenLabs dashboard: manual steps (owner)
 
-Nothing below has been changed. The current agent was read with a GET only. `node --experimental-transform-types --no-warnings scripts/liveRadioAgent.mjs` shows what differs; `--apply` writes it, and should only be run with your approval.
+Steps 1, 2 and 5 were applied with your approval in Phase 1. The rest of this section has **not** been changed on the production agent. `npm run live-radio:agent` (a dry run) shows what differs. `npm run live-radio:agent -- --apply` writes exactly the fields under "Changes"; run it only with your approval. You can also make the changes by hand in the dashboard, as below.
 
-1. **Enable authentication** (Agent → Security → "Enable authentication"). Today `enable_auth` is **false**: the agent is public, so anyone with its ID can talk to it on your account. RacingCoach already uses signed tokens, so turning this on breaks nothing.
-2. **Privacy**: turn off "Record voice" (today on) and set a transcript retention period (today −1, forever). The script proposes 30 days.
-3. **Client tools**: add the 13 client tools (Agent → Tools → Add tool → Client). Each has `expects_response` on, a 5 s timeout and no parameters. The names and descriptions are printed by the script (`agentToolConfig()` in `src/lib/liveRadio/tools.ts`). Until they're added, the agent works from the contextual updates alone, and the context tells it so.
-4. **Prompt**: replace the prompt with `RECOMMENDED_PROMPT` in the script. The current prompt mentions tire degradation and brake temperatures, which RacingCoach doesn't receive.
-5. **Client events** (Advanced): add `vad_score` and `ping`, so the tab can show link quality.
-6. **Turn timeout** (Advanced → Turn): `turn_timeout` is 7 s, so the agent speaks up whenever the driver has been quiet that long ("Still standing by…" every few seconds in testing). Drivers are quiet for whole laps; raise it to the maximum the dashboard allows (or turn the timeout off if offered).
-7. **Optional**: raise "Max conversation duration" (600 s) to cut renewals. Allow the conversation duration override (Security → Overrides) if you want `durationOverrideEnabled`.
-8. **Optional**: lower latency by picking a faster LLM or turning off expressive mode. Measure with the tab's statistics before and after.
+1. **Authentication**: on (done).
+2. **Privacy**: Record voice off, 30-day transcript retention (done).
+3. **Client tools** (Agent → Tools → Add tool → Client). Add all 14:
+   - The 13 live tools. Each has `expects_response` on, a 5 s timeout and **no parameters**.
+   - `consult_engineering_team`. It has `expects_response` on, a **20 s** timeout and one **required string parameter, `question`**, described as "The driver's question, in their own words".
+   - The script prints each tool's name and description (`agentToolConfig()` in `src/lib/liveRadio/tools.ts`).
+   - Until `consult_engineering_team` is added, the connect context doesn't mention it. The engineer then works from the live tools only: no measured corner analysis, setup or strategy answers.
+4. **Prompt**: replace it with `RECOMMENDED_PROMPT` in the script.
+   - The prompt is the spec's unified Race Engineer and Driver Coach prompt, plus a "How RacingCoach works with you" section covering:
+     - the live-context header;
+     - the radio-call header, which marks a proactive call that isn't the driver speaking;
+     - the tools;
+     - never mentioning a team;
+     - corner names only;
+     - advise only.
+5. **Client events**: `vad_score` and `ping` (done).
+6. **Turn timeout** (Advanced → Turn → Turn timeout): **7 → 30 s**, the maximum. ElevenLabs allows 1–30 s and the timeout can't be turned off. At 7 s it was the main cause of the "speaks every 6–7 seconds" problem (§11.1). RacingCoach also sends `sendUserActivity` every 4 s while the radio is idle, so the timeout is never reached even at 7 s. 30 s is still recommended as a backstop for a tab that's been suspended.
+7. **Optional**:
+   - Raise "Max conversation duration" (600 s) to cut renewals.
+   - Pick a faster LLM. Measure with the tab's statistics before and after.
 
 ---
 
@@ -209,3 +221,197 @@ Nothing below has been changed. The current agent was read with a GET only. `nod
 | Quick radio (text) → first audible reply | 0.54 s (two runs, development, Chromium, current agent: `deepseek-v41-flash`, `eleven_v3_conversational`) |
 | Conversation token round trip in the route | 0.27 s |
 | Spoken turn → audible reply | Adds speech recognition and end-of-turn detection; measured live in the tab (median, P95, P99) and stored per session |
+
+---
+
+## 11. Unified Race Engineer and Intelligent Communications
+
+### 11.1 Root cause of the "speaks every 6–7 seconds" problem
+
+Two independent causes:
+
+1. **The ElevenLabs agent's turn timeout was 7 s.**
+   - When the user hasn't spoken for `turn_timeout` seconds, the agent takes a turn itself; that is the documented behavior.
+   - A driver is quiet for whole laps, so the agent re-engaged about every 7 s ("Still standing by…", "Radio check…").
+   - Nothing on RacingCoach's side asked it to speak.
+2. **Several RacingCoach voices spoke on their own, unaware of Live Radio.** In the collector:
+   - the In-Car AI Coach's rules and lap callouts;
+   - the in-session debrief;
+   - practice briefing lines;
+   - weather alerts, sent as live-update messages;
+   - Driver Radio's Race Engineer, Setup Engineer and Race Strategist replies.
+
+   With Live Radio connected, the driver heard two engineers talking over each other.
+
+**Fixes.**
+
+- **Turn timeout:**
+  - The tab sends `sendUserActivity` every 4 s while nothing is being said. This is documented as resetting the turn timeout and produces no speech.
+  - The recommended `turn_timeout` is 30 s (§4.6).
+- **One voice.** While a Live Radio conversation is connected, the server marks the driver as on the radio (`src/lib/liveRadio/presence.ts`, `radioActive`). It is renewed by the desk poll and the heartbeats and lapses 10 s after the last one. While it is set:
+  - `POST /api/collector/in-car-coach` answers `{ callouts: [], routedToLiveRadio: true }` with no AI call.
+  - `POST /api/collector/debrief` answers `{ message: null, liveRadio: true }`.
+  - Weather alerts aren't sent.
+  - Driver Radio (the wheel button) is passed to the unified engineer through the desk instead of answered by the legacy engineers (`engineer: 'liveRadio'`).
+  - Each live-update answer carries `liveRadio: true`. Collectors from **1.134.0** hold every coach line for 15 s after the last one (`Voice.SetLiveRadio`, `SayCoach`, `SayPractice`). This includes rule-based lines from the coach's plan, which run on the PC.
+  - Watcher messages, Race Announcers and the Trackside Reporter are unchanged. They are separate voices by design and are muted by the browser's audio priority (`src/lib/audioComms.ts`).
+
+### 11.2 One engineer
+
+The Race Engineer and the Driver Coach are one ElevenLabs agent with one voice and one personality, defined by the prompt in §4.4.
+
+- **Specialized analysis stays internal.** The agent reaches it through one client tool, `consult_engineering_team`, which sends `POST /api/voice/tools` with `{ question }`.
+  - That calls `engineerAnswer` in `src/lib/engineeringTeam.ts`. It is the same code Driver Radio used: the Race Engineer with the session's measured laps, which hands off to the Setup Engineer and the Race Strategist as before.
+  - The agent says the answer in its own words.
+  - The prompt and the connect context forbid mentioning a team or another engineer.
+- **The server picks the driver and the laps.** The user comes from the sign-in, and the open radio session must be theirs. The laps are the session's uploaded laps, which the desk keeps (`sessionLapIds`).
+- **What the model may pass.** The question is its only parameter, capped at 300 characters. No ID from the model is used.
+- The answer counts against the AI rate limit as the Race Engineer's does.
+
+**What the engineer knows about the driver.** The connect context (`connectContext` in `src/lib/liveRadio/context.ts`, sent by the conversation-token route) carries three things, always read for the signed-in user, never for an ID in the request:
+
+- **The driver's name, at most once a session.** The context says to use it at most once in the whole session, never to open replies and never in radio calls. A renewed or reconnected conversation (`renewal` in the token request) is told not to use it at all.
+- **My Memories.** When the driver turned AI Memory on, their own active memories (`ownMemoriesForRadio` in `src/lib/memory/userMemory.ts`, newest first, at most 6,000 characters) are listed as facts, not instructions. Ownership and consent are checked in SQL. The engineer answers questions about them directly: asked "What is my favorite color?", with the memory "My favorite color is blue", it says "Your favorite color is blue". It never reads them out unasked. A failure to read them connects without them.
+- **My In-Car AI Coach Instructions.** These come from `getInCarCoachInstructions`, capped at 4,000 characters, together with the coach's pronunciations. They are fenced between `<<<` and `>>>`, and the engineer follows them wherever they apply on the radio. They can't override the rules: no invented data, no places on the track, one voice. Instructions about sounds or on-screen messages are for the collector.
+
+Memories and instructions added or changed during a conversation reach the engineer at its next connection. The agent's prompt (§4.4) carries the same rules.
+
+### 11.3 Intelligent Radio Decision Engine
+
+Pure modules, all deterministic and tested by `npm run test:live-radio-comms`:
+
+| Module | What it does |
+|---|---|
+| `comms.ts` | Profiles, session defaults, category cooldowns and expiry, significance thresholds; `parseCommsSettings` falls back on any bad value |
+| `workload.ts` | Driver workload from the last 2 s of inputs (brake, steering, throttle, speed): low, moderate, high or critical |
+| `insights.ts` | Edge-triggered detectors over the live snapshot: flags, gaps (catching, being caught), fuel (critical, short, back to enough), pit window, weather, track temperature, personal best, incidents. Each proposes a fact only when it changes meaningfully, with hysteresis |
+| `coaching.ts` | Coaching objectives across laps (below) |
+| `radioEngine.ts` | `decide`: the one place that decides what is said unasked |
+
+**Priorities.** `COMM_PRIORITY`: critical 100, driver 95, strategy 80, coaching 60, feedback 40, routine 10.
+
+**Score (0–100).** Each insight is scored as follows.
+
+- The sum of five components:
+  - severity, 0–30;
+  - actionability, 0–25;
+  - novelty, 0–20, from word similarity to what was said in the duplicate window;
+  - confidence, 0–15;
+  - time sensitivity, 0–10.
+- Minus penalties:
+  - recently communicated in this category;
+  - low confidence;
+  - stale telemetry;
+  - over the profile's budget for 5 minutes;
+  - moderate workload;
+  - repeated advice;
+  - low value (routine information 40, feedback 5).
+
+It is said only if the score reaches the profile's threshold. Every decision keeps its breakdown.
+
+**Order of checks for each pending insight.**
+
+1. Expired: past its moment, or waited longer than `maxDeferSeconds`.
+2. Critical (P100). Bypasses cooldowns, workload and thresholds. It waits only while the driver is transmitting. It is repeated only when it gets worse (a higher `level`) or after `critical.reminderSeconds`. Lasting conditions such as low fuel are re-proposed by the detector only as each whole lap of fuel goes.
+3. Below the profile's minimum confidence, or on stale data: suppressed.
+4. Duplicate: the same key with unchanged facts, or the same words about the same corner within the duplicate window.
+5. Conversation: held while the driver talks, a reply is awaited, the engineer speaks, or for `conversationQuietSeconds` after.
+6. Workload: high or critical defers. Messages deferred too long expire.
+7. Profile cooldown, category cooldown, coaching messages per lap, and the threshold.
+
+The best eligible message goes out. Related ones found together are folded into one call (aggregation): the same corner, the same topic, or fuel with strategy. **At most one call per decision.**
+
+**Profiles** (Admin-editable). Automatic follows the session type: practice Active Coaching, qualifying Minimal, race Professional, garage On Demand. The driver's choice in the tab overrides it and is saved in `"Users".live_radio_profile`.
+
+| Profile | Routine cooldown | Threshold | Coaching / lap | Budget / 5 min |
+|---|---|---|---|---|
+| On Demand | — (critical only) | — | 0 | 0 |
+| Minimal | 90 s | 85 | 1 | 2 |
+| Professional | 45 s | 70 | 1 | 4 |
+| Active Coaching | 20 s | 55 | 2 | 8 |
+| Intensive Training | 10 s | 45 | 3 | 14 |
+
+**Coaching objectives** (`coaching.ts`) are built from the session's laps measured through the focus areas, using the same measurement as Debrief Coach (`measureCollectorSession`).
+
+- **Becoming an objective.** A loss must recur:
+  - in at least `coachingMinLaps` laps;
+  - by at least `coachingMinLossSeconds` against the session's best run there;
+  - with a measured cause: braking early or late, low minimum speed, late throttle, coasting, or overlapping pedals.
+
+  A single bad lap never qualifies. There is one objective at a time.
+- **Lifecycle:**
+  1. identified;
+  2. communicated (said once);
+  3. monitoring;
+  4. improving (acknowledged once);
+  5. achieved; or reassessment (no improvement after a few laps: refined advice once, then dropped).
+- Brake figures are said to the nearest 5 ft, never hedged. Places are corner names only.
+
+### 11.4 Desk and proactive calls
+
+- **The desk.** While connected, the tab posts `POST /api/voice/desk` `{ sessionId, conversation }` every 1.5 s. `src/lib/liveRadio/radioDesk.ts`:
+  - reads the live snapshot and the driver's inputs;
+  - runs the detectors, coaching and `decide`;
+  - logs the decisions;
+  - answers the snapshot, the context digest, and `desk`: calls, driver messages from the wheel button, the active profile, workload, the objective, the engineer state and statistics.
+
+  The desk is per user, in server memory (one instance, like Live Racing), and ends with the session. When the poll stops, `radioActive` lapses and the legacy voices come back.
+- **How a call is spoken.** ElevenLabs has **no documented API to make an agent say a given line**. The documented way to start a turn is `sendUserMessage`, so a proactive call is sent that way:
+  - The text is prefixed with `RADIO_CALL_HEADER` ("[RacingCoach radio call: not the driver speaking. …]").
+  - The prompt tells the agent to relay it to the driver in its own words, briefly, without answering it as a question.
+  - **Limitation**: the agent phrases the call itself, so the exact wording isn't guaranteed. The call also appears in ElevenLabs' transcript as a user turn.
+  - `sendContextualUpdate` adds context without speech and is used for the live facts. `sendUserActivity` is used only as the keep-alive.
+  - No undocumented events are used.
+- **Driver Radio while Live Radio is on.** The wheel button's transcript is passed to the tab as a driver message and sent with `sendUserMessage`, logged as the driver (source: collector).
+- **Engineer states shown in the tab:** standby, monitoring, analyzing (a tool or consult running), waiting for an opportunity (calls deferred), listening, speaking.
+
+### 11.5 Admin
+
+AI Management → Live Radio (`/admin/live-radio`, Admins only, 404 otherwise; `LiveRadioAdmin.tsx`):
+
+- **Communication Intelligence.**
+  - Settings: every profile's values, session defaults, category cooldowns and expiry, significance thresholds and engine values, with Save and Restore defaults.
+  - Stored in `"SiteSettings"` key `live_radio_comms`, through `GET`/`PUT /api/admin/live-radio/comms`.
+- **Communication Decision Log** (`GET /api/admin/live-radio/decisions`):
+  - every decision: when, driver, session, lap, profile, workload, insight, category, priority, score and breakdown, outcome, reason and message;
+  - filtered by driver, outcome, category and time;
+  - a summary of counts per outcome and category, transmitted per hour and suppression reasons.
+  - Rows are in `"LiveRadioDecisions"`, kept 30 days. They are in the privacy inventory's `aiUsage` category, the export (`logs/live_radio_decisions.csv`) and erasure.
+
+### 11.6 Simulated 20-minute race (Professional)
+
+From `npm run test:live-radio-comms`, which prints it. `RADIO_SIM_DEBUG=1` prints every decision.
+
+**Scenario:**
+- 12 laps of 100 s, ticked every 1.5 s like the tab;
+- a full workload cycle every 25 s (about 40% braking and cornering);
+- two driver questions;
+- a yellow from 9:00 to 9:40;
+- a car behind closing for five laps;
+- a recurring late-braking loss in T5 that the driver fixes after being told;
+- fuel slightly short of the finish, never pitting.
+
+**Results:**
+
+| Metric | Result |
+|---|---|
+| Unsolicited calls (non-critical) | 4: fuel short (0:11), car behind closing (6:51), T5 braking (8:33), green flag (9:45) |
+| Critical warnings | 4: yellow (9:00, delivered after 0 s), fuel critical at 2, 1 and under 1 lap of fuel |
+| Average time between calls | 158 s |
+| Duplicates transmitted / prevented | 0 / 1 |
+| Suppressed | 14: 12 low significance (lap times, personal bests, T5 praise under Professional's 70), 1 cooldown, 1 duplicate |
+| Deferred for workload | 5, each said on the next straight; none expired |
+| Coaching messages per lap | at most 1 |
+| Said during the driver's questions | nothing |
+| Latency added to driver-initiated turns | 0: they never pass through the engine |
+
+Professional's target is roughly 5–15 unsolicited messages in 20 minutes. It is a guide, not a quota, and nothing fills silence. This race had 4 unsolicited calls plus 4 critical ones, because it was a quiet race.
+
+### 11.7 Deployment notes
+
+- **Database.** New column `"Users".live_radio_profile` and new table `"LiveRadioDecisions"`. Both are created on first use (`liveRadioSchema.ts`) and are additive only.
+- **Collector 1.134.0** is needed for the coach's rule-based lines to fall silent.
+  - Older collectors still lose the callouts, the debrief, weather alerts and Driver Radio replies, because those are server-side.
+  - Their plan's rules (lap times, sounds) still speak.
+- **ElevenLabs changes (§4.3, §4.4, §4.6)** are needed for the consult tool, the unified prompt and the 30 s turn timeout. Until then the keep-alive alone stops the 7 s re-engagement.
+

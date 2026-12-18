@@ -108,14 +108,40 @@ internal static class Voice
     private static volatile RadioStatus? _practice;
     public static RadioStatus? Practice => _practice;
 
-    public static void SayPractice(string text, Func<bool> current) =>
-        Enqueue(new Item(text, null, text, 0, PracticeCurrent: current), false);
+    public static void SayPractice(string text, Func<bool> current)
+    {
+        if (!LiveRadio)
+            Enqueue(new Item(text, null, text, 0, PracticeCurrent: current), false);
+    }
 
     /// <summary>Plays a recording (a watcher's voice message from the Live Racing page) in turn with everything else,
     /// fetched when its turn comes; text is said in the coach voice when it can't be fetched.</summary>
     public static void PlayRecording(Func<Task<byte[]?>> recording, string text)
     {
         Enqueue(new Item(text.Trim(), null, text.Trim(), 0, recording), false);
+    }
+
+    // The driver's Live Radio (the website's AI Race Engineer) is connected: the site says so in each live update's answer
+    // (from 1.134.0), and it lasts LiveRadioWindow after the last answer that did, so a lost update doesn't let the coach
+    // speak over the engineer, and a closed radio gives the coach its voice back within seconds
+    private static readonly TimeSpan LiveRadioWindow = TimeSpan.FromSeconds(15);
+    private static long _liveRadioUntilTicks;
+
+    /// <summary>The site's answer to a live update: whether the driver's Live Radio is connected.</summary>
+    public static void SetLiveRadio(bool connected) =>
+        Interlocked.Exchange(ref _liveRadioUntilTicks, connected ? (DateTime.UtcNow + LiveRadioWindow).Ticks : 0);
+
+    /// <summary>The driver's Live Radio is connected: the unified Race Engineer is their one voice, so the In-Car AI
+    /// Coach, the in-session debrief and the practice briefing hold their own speech (docs/live-radio.md).</summary>
+    public static bool LiveRadio => DateTime.UtcNow.Ticks < Interlocked.Read(ref _liveRadioUntilTicks);
+
+    /// <summary>Says the In-Car AI Coach's own words, unless the driver's Live Radio is connected; false when held.</summary>
+    public static bool SayCoach(string text, bool interrupt = false)
+    {
+        if (LiveRadio)
+            return false;
+        Say(text, interrupt);
+        return true;
     }
 
     /// <summary>Something is being said, or waiting to be.</summary>

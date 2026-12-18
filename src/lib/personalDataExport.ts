@@ -260,7 +260,7 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
       const [settings] = await query(
         `SELECT in_car_coach_instructions, coach_pronunciations, coach_voice, coach_spanish_accent, announcer_lead_voice,
                 announcer_color_voice, announcer_reporter_voice, setup_engineer_voice, race_strategist_voice, race_announcer_instructions,
-                name_pronunciation, broadcast_settings
+                name_pronunciation, broadcast_settings, live_radio_profile
          FROM racingcoach."Users" WHERE id = $1`,
         [userId]
       );
@@ -373,6 +373,13 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       if (radio.length) await addCsv('logs/live_radio_sessions.csv', 'aiUsage', radio);
+      const decisions = await query(
+        `SELECT at, radio_session_id, lap, category, insight_key, message, priority, score, severity, confidence, novelty,
+                actionability, workload, profile, decision, reason
+         FROM racingcoach."LiveRadioDecisions" WHERE user_id = $1 ORDER BY at`,
+        [userId]
+      );
+      if (decisions.length) await addCsv('logs/live_radio_decisions.csv', 'aiUsage', decisions);
     }
 
     if (want('billing')) {
@@ -578,7 +585,7 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
        (SELECT count(*) FROM racingcoach."UserPictures" WHERE user_id = $1)::int AS "profilePicture",
        (SELECT (in_car_coach_instructions <> '' OR race_announcer_instructions <> '' OR coach_pronunciations <> '[]'::jsonb OR name_pronunciation <> ''
                 OR broadcast_settings <> '{}'::jsonb OR coach_voice <> '' OR announcer_lead_voice <> '' OR announcer_color_voice <> '' OR announcer_reporter_voice <> ''
-                OR setup_engineer_voice <> '' OR race_strategist_voice <> '')::int
+                OR setup_engineer_voice <> '' OR race_strategist_voice <> '' OR live_radio_profile <> '')::int
         FROM racingcoach."Users" WHERE id = $1) AS "coachSettings",
        ((SELECT count(*) FROM racingcoach."Friends" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."LiveRacingWatchers" WHERE user_id = $1 OR watcher_id = $1))::int AS friends,
@@ -591,7 +598,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
        (SELECT count(*) FROM racingcoach."ActivityLog" WHERE user_id = $1)::int AS "activityLog",
        ((SELECT count(*) FROM racingcoach."AiUsage" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."MapUsageEvents" WHERE user_id = $1)
-        + (SELECT count(*) FROM racingcoach."LiveRadioSessions" WHERE user_id = $1))::int AS "aiUsage"`,
+        + (SELECT count(*) FROM racingcoach."LiveRadioSessions" WHERE user_id = $1)
+        + (SELECT count(*) FROM racingcoach."LiveRadioDecisions" WHERE user_id = $1))::int AS "aiUsage"`,
     [userId]
   );
   return Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Number(value ?? 0)]));

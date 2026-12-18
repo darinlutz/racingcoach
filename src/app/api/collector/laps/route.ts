@@ -18,6 +18,7 @@ import { getCurrentUser } from '@/lib/session';
 import { readFormDataLimited } from '@/lib/requestBody';
 import { ABUSE_LIMITS, limitReached, recordAttempt } from '@/lib/abuseGuards';
 import { apiText } from '@/lib/i18n/server';
+import { radioLapUploaded } from '@/lib/liveRadio/radioDesk';
 
 const UNAUTHORIZED = { error: 'Missing or unknown upload key' };
 
@@ -126,7 +127,11 @@ export async function POST(request: Request) {
     const { csvBytes, hasPosition } = checkLapCsv(csvGzip, parsed.data.samples);
 
     const { id, duplicate, replaced } = await saveCollectorLap(userId, parsed.data, csvGzip, csvBytes, hasPosition);
-    if (!duplicate && !replaced) await milestone(userId, 'first_lap_uploaded', parsed.data.simulator ?? 'iracing');
+    if (!duplicate && !replaced) {
+      await milestone(userId, 'first_lap_uploaded', parsed.data.simulator ?? 'iracing');
+      // Live Radio's coaching patterns, while the driver's radio is connected (src/lib/liveRadio/radioDesk.ts)
+      radioLapUploaded(userId, parsed.data);
+    }
     return NextResponse.json({ success: true, id, duplicate, replaced }, { status: duplicate ? 200 : 201 });
   } catch (error) {
     if (error instanceof InvalidLapCsvError) {

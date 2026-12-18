@@ -20,8 +20,12 @@ describe('coach memory', () => {
     const debrief = source('src/app/api/debrief-coach/route.ts');
     assert.match(debrief, /coachMemory\(\s*user\.id,/);
     assert.match(debrief, /COACH_MEMORY_TIMEOUTS\.debrief/);
-    const radio = source('src/app/api/collector/radio/route.ts');
+    // The radio's engineering answer is shared by Driver Radio and Live Radio's consult tool (src/lib/engineeringTeam.ts);
+    // both callers hand it the user from the upload key or the session
+    const radio = source('src/lib/engineeringTeam.ts');
     assert.match(radio, /coachMemory\(user\.id,/);
+    assert.match(source('src/app/api/collector/radio/route.ts'), /authenticateCollector[\s\S]*engineerAnswer\(request, user,/);
+    assert.match(source('src/app/api/voice/tools/route.ts'), /getCurrentUser[\s\S]*engineerAnswer\(request, user,/);
     assert.match(radio, /COACH_MEMORY_TIMEOUTS\.live/, 'the radio gets the short limit');
     for (const s of [debrief, radio]) assert.doesNotMatch(s, /coachMemory\([^)]*body\./);
   });

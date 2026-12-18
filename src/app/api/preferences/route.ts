@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { isCountry } from '@/lib/countryCodes';
+import { isCommProfile } from '@/lib/liveRadio/comms';
+import { setProfileChoice } from '@/lib/liveRadio/commsStore';
+import { setDeskProfile } from '@/lib/liveRadio/radioDesk';
 import { MAX_NAME_PRONUNCIATION, setNamePronunciation } from '@/lib/raceAnnouncer';
 import { isLanguage } from '@/lib/i18n/languages';
 import { setLanguageCookie } from '@/lib/i18n/server';
@@ -10,7 +13,7 @@ import { isUnits } from '@/lib/units';
 import { setUnitsCookie } from '@/lib/unitsServer';
 import { setCountry, setPreferredLanguage, setTheme, setUnits } from '@/lib/users';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
-import { apiText } from '@/lib/i18n/server';
+import { apiText, getDictionary, getLanguage } from '@/lib/i18n/server';
 
 // Saves the Preferred Language, the Preferred Units (Standard / Metric) or the theme (Dark Mode / Light
 // Mode): in the signed-in user's account (racingcoach."Users".preferred_language / units / theme) and in a
@@ -36,6 +39,23 @@ export async function PUT(request: Request) {
     } catch (error) {
       console.error('Country error:', error);
       return NextResponse.json({ error: t.failedSaveCountry }, { status: 500 });
+    }
+  }
+
+  // Live Radio's communication profile ("Users".live_radio_profile; null is automatic, by the session type)
+  if (typeof body === 'object' && 'liveRadioProfile' in body) {
+    const profile = body.liveRadioProfile;
+    const user = await getCurrentUser().catch(() => null);
+    if (!user) return NextResponse.json({ error: t.logInProfile }, { status: 401 });
+    const failed = getDictionary(await getLanguage(user)).liveRadio.refusals.failed;
+    if (profile !== null && !isCommProfile(profile)) return NextResponse.json({ error: failed }, { status: 400 });
+    try {
+      await setProfileChoice(user.id, profile);
+      setDeskProfile(user.id, profile);
+      return NextResponse.json({ liveRadioProfile: profile });
+    } catch (error) {
+      console.error('Live Radio profile error:', error);
+      return NextResponse.json({ error: failed }, { status: 500 });
     }
   }
 

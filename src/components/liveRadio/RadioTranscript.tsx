@@ -79,10 +79,11 @@ export default function RadioTranscript({ text, entries }: { text: LiveRadioText
               <span className="font-bold text-foreground">{who(e)}</span>
               {e.lap !== null && <span>{t.lap.replace('{lap}', String(e.lap))}</span>}
               {e.corner && <span>{e.corner}</span>}
+              {e.speaker === 'driver' && e.source === 'collector' && <span>{t.sourceCollector}</span>}
               {e.latencyMs !== null && <span className="font-mono">{t.latency.replace('{ms}', String(e.latencyMs))}</span>}
               {e.speaker === 'engineer' && (
                 <span>
-                  {t.source}: {e.source === 'live' ? t.sourceLive : t.sourceContext}
+                  {t.source}: {e.source === 'proactive' ? t.sourceProactive : e.source === 'live' ? t.sourceLive : t.sourceContext}
                 </span>
               )}
             </div>

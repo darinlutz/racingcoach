@@ -347,7 +347,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
                     CoachSounds.Play(rule.Sound);
                     break;
                 case "say":
-                    Voice.Say(Fill(plan, rule.Text, area, speech: true));
+                    Voice.SayCoach(Fill(plan, rule.Text, area, speech: true));
                     break;
                 case "message":
                     Show(Fill(plan, rule.Text, area, speech: false));
@@ -401,7 +401,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
             _held.Clear();
         }
         foreach (var text in held)
-            Voice.Say(text);
+            Voice.SayCoach(text);
     }
 
     /// <summary>The newest session's uploaded laps (by clientLapId, oldest first, not pit road laps), for the Race
@@ -574,7 +574,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
                 return;
             }
         }
-        Voice.Say(text);
+        Voice.SayCoach(text);
     }
 }
 

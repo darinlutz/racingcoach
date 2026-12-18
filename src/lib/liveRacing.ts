@@ -15,6 +15,7 @@ import { ensureUserSchema, getUserById, type User } from './users';
 import { nextWeatherAlert, type WeatherAlertKind, type WeatherAlertState } from './engineering/weatherAlerts';
 import { weatherContextFromLive, type WeatherContext } from './engineering/weatherContext';
 import type { ReportEvent } from './reporter/desk';
+import { radioActive } from './liveRadio/presence';
 
 // Live Racing: where each driver running the telemetry collector is right now, for the Live Racing page
 // (src/app/live-racing/) and the collector's Live Racing tab. The collector posts the driver's live position and
@@ -421,8 +422,12 @@ export function recordLiveUpdate(
   needsField: boolean;
   messages: { from: string; text: string; audioId?: string }[];
   announcerSpeakingMs: number;
+  // The driver's Live Radio is connected: the collector holds its own voices (the In-Car AI Coach's rules and
+  // callouts, the in-session debrief) so the driver hears one engineer (collectors from 1.134.0)
+  liveRadio: boolean;
 } {
   const now = Date.now();
+  const radioOn = radioActive(user.id, now);
   expire(now);
   const previous = live.entries.get(user.id);
   const { outline, field, inputs: newInputs, ...rest } = update;
@@ -540,7 +545,8 @@ export function recordLiveUpdate(
       const weatherNow = weatherContextFromLive({ update: rest, field: liveField, weatherTrend: entryTrend(entry), receivedAt: now }, now);
       const { alert, state } = nextWeatherAlert(entry.weatherAlerts, weatherNow, now, update.onTrack);
       entry.weatherAlerts = state;
-      if (alert) {
+      // Live Radio's decision engine says weather changes through the engineer instead (src/lib/liveRadio/insights.ts)
+      if (alert && !radioOn) {
         messages.push({ from: WEATHER_ALERT_SENDER, text: weatherAlertTexts[alert] });
         console.log(`Weather alert for user ${user.id}: ${alert}`);
       }
@@ -554,6 +560,7 @@ export function recordLiveUpdate(
     needsField: !!field && fieldSubSession === null,
     messages,
     announcerSpeakingMs: Math.max(0, (previous?.announcingUntil ?? 0) - now),
+    liveRadio: radioOn,
   };
 }
 
@@ -822,6 +829,14 @@ export function readEngineerSnapshot(driverId: number): EngineerSnapshot | null 
     receivedAt: entry.receivedAt,
     ...strategyOf(entry),
   };
+}
+
+// The driver's last few seconds of inputs (oldest first) and how long ago they arrived, for Live Radio's workload
+// awareness (src/lib/liveRadio/workload.ts); null when the driver isn't live
+export function readDriverInputs(driverId: number): { samples: InputSample[]; ageMs: number } | null {
+  const entry = live.entries.get(driverId);
+  if (!entry) return null;
+  return { samples: entry.inputs, ageMs: Math.max(0, Date.now() - entry.receivedAt) };
 }
 
 // The collector stopped (closed, or iRacing closed)

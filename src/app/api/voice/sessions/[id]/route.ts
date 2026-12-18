@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
+import { markRadioActive } from '@/lib/liveRadio/presence';
+import { endDesk } from '@/lib/liveRadio/radioDesk';
 import { radioEntitlement } from '@/lib/liveRadio/rules';
 import { getLiveRadioSettings, reportSession, usedSecondsThisMonth, type SessionReport } from '@/lib/liveRadio/store';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
@@ -43,7 +45,12 @@ export async function POST(request: Request, { params }: Params) {
     const end = END_REASONS.find((r) => r === body?.end);
     const open = await reportSession(user.id, id, parseReport(body?.report), end ? { reason: end } : null);
     if (!open) return NextResponse.json({ error: text.api.invalidSession, stop: true }, { status: 404 });
-    if (end) return NextResponse.json({ ok: true });
+    if (end) {
+      // The collector's own voices speak again (src/lib/liveRadio/presence.ts)
+      endDesk(user.id);
+      return NextResponse.json({ ok: true });
+    }
+    markRadioActive(user.id);
     const [settings, aiOn, used] = await Promise.all([getLiveRadioSettings(), getEnableAiFeatures(), usedSecondsThisMonth(user.id)]);
     const entitlement = radioEntitlement(user, settings, aiOn, used);
     // An allowance that runs out mid-session still lets the session reach the minimum before it's stopped

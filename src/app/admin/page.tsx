@@ -61,7 +61,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
   'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
-  'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveVideo', 'userRoles',
+  'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveRadio', 'liveVideo', 'userRoles',
   'lapRetention', 'telemetryStorage', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
 // Address parameters that aren't the Activity Log's filters
@@ -264,6 +264,19 @@ export default async function AdminPage({
             </div>
             <Link href="/admin/broadcast-intelligence" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.broadcastIntel.open}
+            </Link>
+          </div>
+        </AdminSection>
+
+        {/* Live Radio's Intelligent Radio Decision Engine: settings and the decision log (docs/live-radio.md) */}
+        <AdminSection section="liveRadio">
+          <div className="bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.liveRadio.admin.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.liveRadio.admin.linkHint}</p>
+            </div>
+            <Link href="/admin/live-radio" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.liveRadio.admin.open}
             </Link>
           </div>
         </AdminSection>

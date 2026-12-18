@@ -14,6 +14,12 @@ export const RADIO_STATES = [
   'muted',
   'reconnecting',
   'error',
+  // Connected with nothing to say, while the driver's live session comes in
+  'monitoring',
+  // The session's laps are being measured for coaching
+  'analyzing',
+  // The decision engine has a message waiting for a moment the driver can take it
+  'waitingOpportunity',
 ] as const;
 export type RadioState = (typeof RADIO_STATES)[number];
 
@@ -33,6 +39,12 @@ export type RadioFlags = {
   retrieving: boolean;
   // Within a moment of the driver pressing Interrupt
   interrupted: boolean;
+  // The driver's live session is coming in
+  monitoring?: boolean;
+  // The radio desk is measuring laps for coaching
+  analyzing?: boolean;
+  // The radio desk holds a message for a suitable moment
+  waiting?: boolean;
 };
 
 // The one state the status light shows, most urgent first
@@ -47,7 +59,10 @@ export function radioState(f: RadioFlags): RadioState {
   if (f.retrieving) return 'retrieving';
   if (f.awaitingReply) return 'processing';
   if (f.muted) return 'muted';
-  return f.openMic ? 'listening' : 'standby';
+  if (f.waiting) return 'waitingOpportunity';
+  if (f.analyzing) return 'analyzing';
+  if (f.openMic) return 'listening';
+  return f.monitoring ? 'monitoring' : 'standby';
 }
 
 // Input and output levels (0-1, the SDK's getInputVolume/getOutputVolume) above these count as speech
@@ -112,7 +127,8 @@ export class LatencyMeter {
 export const hasWords = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
 
 export type TranscriptSpeaker = 'driver' | 'engineer' | 'system';
-export type TranscriptSource = 'voice' | 'quick' | 'live' | 'radio';
+// proactive: an engineer's call the radio desk decided on; collector: said on the wheel's radio button
+export type TranscriptSource = 'voice' | 'quick' | 'live' | 'radio' | 'proactive' | 'collector';
 
 export type TranscriptEntry = {
   id: number;

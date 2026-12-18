@@ -102,3 +102,37 @@ export async function purgeUserMemory(userId: number, actor: Actor): Promise<{ q
     return { queued: 0 };
   }
 }
+
+// Every memory the user keeps in their own space (My Memories, on the Account page), for Live Radio's Race Engineer,
+// which can't search memory mid-conversation: it gets them all at connect (src/app/api/voice/conversation-token).
+// The same ceilings as retrieveForUser (memory on, the user's consent, no Disabled mode), the same owner and consent
+// check in SQL, only retrievable memories (Active, active, not expired), newest first, at most `limit` and `maxChars`.
+// Shared (global) memories aren't the user's and aren't included. Never throws: an engineer without memory still works.
+export async function ownMemoriesForRadio(userId: number, limit = 100, maxChars = 6000): Promise<string[]> {
+  try {
+    const space = await ensureUserNamespace(userId, 'racingcoach');
+    if (!canRetrieve(await userMode(userId, space.mode))) return [];
+    const rows = await query<{ content: string }>(
+      `SELECT m.content FROM ai_memory."Memories" m
+         JOIN ai_memory."MemoryNamespaces" n ON n.id = m.namespace_id
+        WHERE m.namespace_id = $1 AND n.owner_user_id = $2
+          AND EXISTS (SELECT 1 FROM racingcoach."Users" u WHERE u.id = n.owner_user_id AND u.ai_memory_opt_in_at IS NOT NULL)
+          AND m.status = 'Active' AND m.is_active AND (m.expires_at IS NULL OR m.expires_at > now())
+        ORDER BY m.updated_at DESC
+        LIMIT $3`,
+      [space.id, userId, limit]
+    );
+    const out: string[] = [];
+    let used = 0;
+    for (const { content } of rows) {
+      const line = content.replace(/\s+/g, ' ').trim();
+      if (!line || used + line.length > maxChars) continue;
+      out.push(line);
+      used += line.length;
+    }
+    return out;
+  } catch (error) {
+    console.warn('Live Radio memory: could not read the driver’s memories; connecting without them:', error instanceof Error ? error.message : error);
+    return [];
+  }
+}

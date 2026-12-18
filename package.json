@@ -53,6 +53,7 @@
     "test:collector-digest": "node --experimental-transform-types --no-warnings --test scripts/collector-digest.test.mjs scripts/model-deprecations.test.mjs",
     "test:race-strategy": "node --experimental-transform-types --no-warnings --test scripts/race-strategy.test.mjs",
     "test:live-radio": "node --experimental-transform-types --no-warnings --test scripts/live-radio.test.mjs",
+    "test:live-radio-comms": "node --experimental-transform-types --no-warnings --test scripts/live-radio-comms.test.mjs",
     "live-radio:agent": "node --experimental-transform-types --no-warnings scripts/liveRadioAgent.mjs",
     "test:lighting": "node --experimental-transform-types --no-warnings --test scripts/lighting.test.mjs",
     "test:lighting-agent": "node --experimental-transform-types --no-warnings --test scripts/lighting-agent.test.mjs",

@@ -2376,6 +2376,7 @@ export const en = {
         broadcastCameras: '3D Camera Manager',
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
+        liveRadio: 'Live Radio',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
         aiModels: 'AI Model Control',

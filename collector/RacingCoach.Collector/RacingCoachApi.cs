@@ -771,9 +771,11 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
 /// <summary>POST /api/collector/live: how many others are watching the driver, whether the site wants the collector's
 /// approximate outline of the track, whether it has a saved one, watchers' messages to say to the driver, and how
 /// long the driver's own Race Announcers are speaking, to hold the coach for, and the other RacingCoach.app drivers'
-/// cars in the session with their colors on the driver's Live Racing page (sent by the site since collector 1.113.0).</summary>
+/// cars in the session with their colors on the driver's Live Racing page (sent by the site since collector 1.113.0),
+/// and whether the driver's Live Radio is connected, which holds the coach's own speech (Voice.SetLiveRadio).</summary>
 internal sealed record LiveAnswer(int Watchers, bool NeedsOutline, bool SavedOutline, bool NeedsField = false,
-    List<LiveMessage>? Messages = null, int AnnouncerSpeakingMs = 0, List<LiveCarColor>? RacingCoachCars = null);
+    List<LiveMessage>? Messages = null, int AnnouncerSpeakingMs = 0, List<LiveCarColor>? RacingCoachCars = null,
+    bool LiveRadio = false);
 
 /// <summary>Another RacingCoach.app driver's car in the session (iRacing's car index) and its color (hex).</summary>
 internal sealed record LiveCarColor(int Idx, string Color);

@@ -742,6 +742,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             Problem = null;
             Watchers = answer.Watchers;
             _clearedFor = null;
+            Voice.SetLiveRadio(answer.LiveRadio);
             if (answer.AnnouncerSpeakingMs > 0)
                 Voice.HoldFor(TimeSpan.FromMilliseconds(answer.AnnouncerSpeakingMs));
             foreach (var message in answer.Messages ?? [])

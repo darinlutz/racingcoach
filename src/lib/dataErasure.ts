@@ -47,7 +47,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `UPDATE racingcoach."Users" SET in_car_coach_instructions = '', race_announcer_instructions = '',
        coach_pronunciations = '[]'::jsonb, coach_voice = '', coach_spanish_accent = '', announcer_lead_voice = '',
        announcer_color_voice = '', announcer_reporter_voice = '', setup_engineer_voice = '', race_strategist_voice = '', name_pronunciation = '',
-       broadcast_settings = '{}'::jsonb
+       broadcast_settings = '{}'::jsonb, live_radio_profile = ''
      WHERE id = $1 AND $2::timestamptz IS NULL`,
   ],
   friends: [
@@ -84,6 +84,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."AiUsage" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR occurred_at <= $2)`,
     `DELETE FROM racingcoach."MapUsageEvents" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
     `DELETE FROM racingcoach."LiveRadioSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
+    `DELETE FROM racingcoach."LiveRadioDecisions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR at <= $2)`,
   ],
 };
 

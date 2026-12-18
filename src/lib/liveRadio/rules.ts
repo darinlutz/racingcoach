@@ -19,9 +19,17 @@ export type RadioEntitlement =
 
 // Whether the Live Racing page shows the Live Radio tab: rolled out to the account and AI features on. Whether it may
 // connect (minutes, plan, email) is radioEntitlement's, answered with a reason when it tries.
-export function liveRadioVisible(user: { role: string }, settings: Pick<LiveRadioSettings, 'rollout'>, aiFeaturesEnabled: boolean): boolean {
+// Shown to Admins, and with rollout everyone to members whose level has minutes (Silver and Gold by default); a level
+// with none (Bronze) doesn't see the tab at all rather than a refusal
+export function liveRadioVisible(
+  user: { role: string; membershipLevel?: string | null },
+  settings: Pick<LiveRadioSettings, 'rollout'> & Partial<Pick<LiveRadioSettings, 'monthlyMinutes'>>,
+  aiFeaturesEnabled: boolean
+): boolean {
   if (!aiFeaturesEnabled || settings.rollout === 'off') return false;
-  return settings.rollout === 'everyone' || user.role === 'Admin';
+  if (user.role === 'Admin') return true;
+  if (settings.rollout !== 'everyone') return false;
+  return !settings.monthlyMinutes || settings.monthlyMinutes[radioTier(user.membershipLevel)] !== 0;
 }
 
 // Under this many seconds left a new connection isn't worth starting (the engineer's opening line alone is a few)

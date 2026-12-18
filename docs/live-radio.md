@@ -123,7 +123,7 @@ Settings (Admin, `"SiteSettings"` key `live_radio`; there's no admin UI yet in P
 
 | Setting | Default |
 |---|---|
-| `rollout` | `admins` (`off`, `admins`, `everyone`) |
+| `rollout` | `everyone` since 2026-12-18 (`off`, `admins`, `everyone`). With `everyone` the tab shows to Admins and to members whose level has minutes (Silver and Gold); Bronze, with 0, doesn't see it |
 | `monthlyMinutes` | Bronze 0, Silver 60, Gold 300. Admins are unlimited. `null` means unlimited for a tier |
 | `maxSessionMinutes` | 60 |
 | `durationOverrideEnabled` | false (sends `overrides.conversation.maxDurationSeconds`; needs the agent's override allowed) |

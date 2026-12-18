@@ -3,7 +3,7 @@
 // live_radio, src/lib/liveRadio/store.ts); anything missing or invalid takes its default, so a bad save never breaks
 // the radio. Pure, no imports, so the Admin page, the Live Radio tab and Node's tests use it directly.
 
-// Who gets Live Radio: nobody, Admins only (the default while it's proven), or every member whose level has minutes
+// Who gets Live Radio: nobody, Admins only, or every member whose level has minutes (the default)
 export const LIVE_RADIO_ROLLOUTS = ['off', 'admins', 'everyone'] as const;
 export type LiveRadioRollout = (typeof LIVE_RADIO_ROLLOUTS)[number];
 
@@ -31,7 +31,8 @@ export type LiveRadioSettings = {
 };
 
 export const DEFAULT_LIVE_RADIO_SETTINGS: LiveRadioSettings = {
-  rollout: 'admins',
+  // Every member whose level has minutes: Silver and Gold (2026-12-18, the owner's decision); Bronze has none
+  rollout: 'everyone',
   // Nothing is sold with Live Radio yet: Silver and Gold get a trial allowance the Admin changes
   monthlyMinutes: { Bronze: 0, Silver: 60, Gold: 300 },
   maxSessionMinutes: 60,

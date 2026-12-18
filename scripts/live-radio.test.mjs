@@ -55,6 +55,13 @@ test('visibility: the tab shows only where it is rolled out and AI features are 
   assert.equal(rules.liveRadioVisible({ role: 'Admin' }, { rollout: 'admins' }, false), false);
   assert.equal(rules.liveRadioVisible({ role: 'User' }, { rollout: 'everyone' }, true), true);
   assert.equal(rules.liveRadioVisible({ role: 'Admin' }, { rollout: 'off' }, true), false);
+  // Silver and Gold see it by default; Bronze, with no minutes, doesn't
+  const d = settings.DEFAULT_LIVE_RADIO_SETTINGS;
+  assert.equal(d.rollout, 'everyone');
+  assert.equal(rules.liveRadioVisible({ role: 'User', membershipLevel: 'Silver' }, d, true), true);
+  assert.equal(rules.liveRadioVisible({ role: 'User', membershipLevel: 'Gold' }, d, true), true);
+  assert.equal(rules.liveRadioVisible({ role: 'User', membershipLevel: 'Bronze' }, d, true), false);
+  assert.equal(rules.liveRadioVisible({ role: 'Admin', membershipLevel: 'Bronze' }, d, true), true);
 });
 
 test('billing: the server clock or the provider, whichever is longer; month starts in UTC', () => {

@@ -3,6 +3,7 @@ import { broadcastIntelDe } from './broadcastIntelTextDe.ts';
 import { reporterAdminDe } from './reporterAdminTextDe.ts';
 import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
+import { liveRadioDe } from './liveRadioTextDe.ts';
 import { ptzCameraDe } from './ptzCameraTextDe.ts';
 import { broadcastCamerasDe } from './broadcastCamerasTextDe.ts';
 import { virtualCircuitDe } from './virtualCircuitTextDe.ts';
@@ -3038,6 +3039,7 @@ export const de: Dictionary = {
       raceEngineer: 'Live Racing: Renningenieur (Funkantworten)',
       setupEngineer: 'Live Racing: Setup-Ingenieur (Setup-Tipps per Funk)',
       raceStrategist: 'Live Racing: Rennstratege (Boxenstrategie und Benzin per Funk)',
+      liveRadio: 'Live Racing: Live-Funk (Verbindungen zum KI-Renningenieur)',
       broadcastDirector: 'TV-Übertragung: Clip-Sätze des Broadcast Directors (Website)',
     },
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
@@ -4632,6 +4634,7 @@ export const de: Dictionary = {
   setups: setupsDe,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingDe,
+  liveRadio: liveRadioDe,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraDe,
   // 3D Camera Manager (broadcastCamerasText.ts)

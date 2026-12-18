@@ -328,8 +328,8 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'aiUsage',
     title: 'AI and map usage records',
     description:
-      'Each AI call you made: the feature, time, IP address, tokens, model, and whether it was allowed or refused. Each 3D Track Analysis map session: when it opened and was last open, the map mode, track, graphics setting, the map tiles your browser reported loading, and any map provider errors.',
-    tables: ['AiUsage', 'RateLimitOverrides', 'MapUsageEvents'],
+      'Each AI call you made: the feature, time, IP address, tokens, model, and whether it was allowed or refused. Each 3D Track Analysis map session: when it opened and was last open, the map mode, track, graphics setting, the map tiles your browser reported loading, and any map provider errors. Each Live Radio connection to the AI Race Engineer: when it started and ended, how long it ran, the radio mode, how many turns and tool calls it had and the response times your browser measured (never the audio or the words).',
+    tables: ['AiUsage', 'RateLimitOverrides', 'MapUsageEvents', 'LiveRadioSessions'],
     purpose: 'Rate limiting, preventing abuse of AI and paid map features, and costs.',
     legalBasis: ['legitimateInterests'],
     source: 'Recorded when you use an AI feature.',

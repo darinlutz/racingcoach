@@ -366,6 +366,13 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       if (maps.length) await addCsv('logs/map_usage.csv', 'aiUsage', maps);
+      const radio = await query(
+        `SELECT started_at, last_seen_at, ended_at, end_reason, tier, mode, profile, max_seconds, connect_ms, turns,
+                interruptions, tool_calls, tool_errors, latency_ms, provider_seconds
+         FROM racingcoach."LiveRadioSessions" WHERE user_id = $1 ORDER BY started_at`,
+        [userId]
+      );
+      if (radio.length) await addCsv('logs/live_radio_sessions.csv', 'aiUsage', radio);
     }
 
     if (want('billing')) {
@@ -583,7 +590,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
        (SELECT count(*) FROM racingcoach."CollectorLogs" WHERE user_id = $1)::int AS "collectorLogs",
        (SELECT count(*) FROM racingcoach."ActivityLog" WHERE user_id = $1)::int AS "activityLog",
        ((SELECT count(*) FROM racingcoach."AiUsage" WHERE user_id = $1)
-        + (SELECT count(*) FROM racingcoach."MapUsageEvents" WHERE user_id = $1))::int AS "aiUsage"`,
+        + (SELECT count(*) FROM racingcoach."MapUsageEvents" WHERE user_id = $1)
+        + (SELECT count(*) FROM racingcoach."LiveRadioSessions" WHERE user_id = $1))::int AS "aiUsage"`,
     [userId]
   );
   return Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Number(value ?? 0)]));

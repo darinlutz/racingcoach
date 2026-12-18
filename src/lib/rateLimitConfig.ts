@@ -27,6 +27,9 @@ export const RATE_LIMITED_FEATURES = [
   'raceEngineer',
   'setupEngineer',
   'raceStrategist',
+  // RacingCoach Live Radio: one connection to the ElevenLabs Race Engineer agent (POST /api/voice/conversation-token);
+  // its minutes are limited apart, by the Live Radio settings (src/lib/liveRadio/settings.ts)
+  'liveRadio',
 ] as const;
 
 export type RateLimitedFeature = (typeof RATE_LIMITED_FEATURES)[number];
@@ -199,6 +202,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     setupEngineer: 1,
     // Driver Radio's Race Strategist: pit strategy and fuel the Race Engineer hands over to it
     raceStrategist: 1,
+    // A Live Radio connection (its conversation minutes have their own monthly allowance)
+    liveRadio: 1,
   },
   // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
   // voiceSample, against the level's limit); the

@@ -1,3 +1,4 @@
+import { targetGains } from './targetBriefing';
 import { practiceSchema } from './practiceItemsSchema';
 import { practiceRule, practiceProblem, checkedPractice, practiceAreasFor } from './practiceItems';
 import { AIMessage } from '@langchain/core/messages';
@@ -97,6 +98,7 @@ const runSchema = z.object({
 export const debriefSessionSchema = z.object({
   track: z.string().max(200),
   car: z.string().max(200),
+  targetLapSeconds: z.number().positive().optional(),
   rotationCalibrated: z.boolean().optional(),
   laps: z
     .array(z.object({ id: z.string().max(20), lapTime: z.number(), shifting: shiftingSchema.nullable().optional() }))
@@ -106,6 +108,7 @@ export const debriefSessionSchema = z.object({
     .array(
       z.object({
         name: z.string().max(100),
+        targetSeconds: z.number().positive().optional(),
         range: z.string().max(20),
         brakepointTarget: z.number().nullable(),
         maxBrakeTarget: z.number().nullable(),
@@ -1255,6 +1258,7 @@ export async function runDebriefCoach(
 
   const u = unitFormat(units);
   const { areas, cleanLaps } = cleanSession(session);
+  const gains = targetGains(language, session.targetLapSeconds, cleanLaps, areas);
   const practiceAreas = practiceAreasFor(areas.map(a => ({ name: a.name, secondsDiff: timeLost(a) })));
   const optimalLap = planOptimalLap(
     session,
@@ -1269,6 +1273,8 @@ export async function runDebriefCoach(
   const weatherNote = weather && (weather.condition !== 'unknown' || weather.tires.fitted.confidence !== 'none') ? debriefWeatherNote(weather, units) : '';
   const prompt =
     systemPrompt(units) +
+    (gains.keep.length || gains.headline ? ' These measured gains against the Target Lap are already displayed: ' +
+      JSON.stringify(gains) + ' In keepDoing, explain which measured techniques to repeat there. Never recommend slowing down to match the target.' : '') +
     LAP_ANALYSIS_METHOD +
     ENGINEERING_KNOWLEDGE_RULE +
     varietyRule(
@@ -1282,7 +1288,7 @@ export async function runDebriefCoach(
   const practiceProblems = (response: DebriefFixes) => {
     const shape = practiceProblem(response.practice, practiceAreas, language);
     const synthetic = { ...response, fixes: (response.practice ?? []).map(p => ({
-      area: p.area, focus: 'Braking' as const, timeGainSeconds: 0, problem: '', fix: p.text, evidence: '',
+      area: p.area, focus: 'Braking' as const, timeGainSeconds: 0, problem: '', fix: p.text, evidence: p.radio,
     })), keepDoing: [], optimalLap: '' };
     return [
       ...(shape ? [{ message: shape }] : []),
@@ -1298,7 +1304,7 @@ export async function runDebriefCoach(
   const englishIn = (response: DebriefFixes) =>
     langCheck
       ? englishWords(
-          [...response.fixes.flatMap((f) => [f.problem, f.fix, f.evidence]), ...response.keepDoing, response.optimalLap, ...(response.practice ?? []).map(p => p.text)].join('\n'),
+          [...response.fixes.flatMap((f) => [f.problem, f.fix, f.evidence]), ...response.keepDoing, response.optimalLap, ...(response.practice ?? []).flatMap(p => [p.text, p.radio])].join('\n'),
           language,
           langCheck.names
         )
@@ -1372,8 +1378,8 @@ export async function runDebriefCoach(
     ...response,
     practice,
     fixes,
-    keepDoing,
-    headline: `${fixes[0].area}: ${fixes[0].fix}`,
+    keepDoing: [...gains.keep, ...keepDoing],
+    headline: gains.headline + `${fixes[0].area}: ${fixes[0].fix}`,
     optimalLap: optimalLap ? removeTrackPositions(response.optimalLap) : '',
   };
   return {

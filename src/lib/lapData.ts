@@ -9,6 +9,7 @@ import type { TrackBounds } from './trackLocations';
 // feet; maxBrakeTarget is a percent. The targets come only from the user's Target Lap (targetLapTargets.ts);
 // each is null without one of this track, or when it has none in the area
 export type Area = {
+  targetSeconds?: number;
   name: string;
   start: number | null;
   end: number | null;
@@ -24,6 +25,7 @@ export function hasTargetLapTargets(areas: readonly { brakepointTarget: number |
 
 // location and bounds: where the track is, for Lap Compare's satellite picture (TrackSatellite)
 export type Track = {
+  targetLapSeconds?: number;
   name: string;
   fileName: string;
   lengthFeet: number | null;

@@ -44,8 +44,7 @@ export default function DriverMultiSelect({
     };
   }, [open]);
 
-  const name = (driver: LapOwner) =>
-    driver.userId === currentUserId ? fmt(t.you, { name: driver.userName }) : driver.userName;
+  const name = (driver: LapOwner) => driver.userName;
   const isPicked = (id: number) => value === 'all' || value.includes(id);
 
   const toggleAll = () => onChange(value === 'all' ? (currentUserId ? [currentUserId] : []) : 'all');

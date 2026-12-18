@@ -71,6 +71,7 @@ export function measureDebriefSession(track: Track, car: string, laps: MeasuredL
     return [
       {
         name: area.name,
+        targetSeconds: area.targetSeconds,
         range: `${(start * 100).toFixed(0)}%-${(end * 100).toFixed(0)}%`,
         brakepointTarget: area.brakepointTarget,
         maxBrakeTarget: area.maxBrakeTarget,
@@ -82,6 +83,7 @@ export function measureDebriefSession(track: Track, car: string, laps: MeasuredL
 
   return {
     track: track.fileName,
+    targetLapSeconds: track.targetLapSeconds,
     car,
     rotationCalibrated: Boolean(calibrationForCar(car)),
     laps: laps.map((lap) => ({ id: lap.id, lapTime: lap.lapSeconds, shifting: lapShifting(lap.samples, lap.lapSeconds, track.lengthFeet) })),

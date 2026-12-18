@@ -1,4 +1,4 @@
-export type PracticeItem = { area: string; text: string };
+export type PracticeItem = { area: string; text: string; radio?: string };
 
 // Time lost to the reference, not corner duration. With no losses, choose the smallest advantages.
 export function practiceAreasFor(areas: { name: string; secondsDiff: number }[]): string[] {
@@ -40,7 +40,7 @@ export function practiceProblem(items: PracticeItem[] | undefined, areas: string
   return '';
 }
 
-export function checkedPractice(items: PracticeItem[] | undefined, areas: string[], language = 'en'): PracticeItem[] {
+export function checkedPractice<T extends PracticeItem>(items: T[] | undefined, areas: string[], language = 'en') {
   if (practiceProblem(items, areas, language)) throw new Error('The coach could not produce two-sentence practice items for the requested areas');
-  return items!.map((item, i) => ({ area: areas[i], text: item.text.trim().replace(/\s+/g, ' ') }));
+  return items!.map((item, i) => ({ ...item, area: areas[i], text: item.text.trim().replace(/\s+/g, ' ') }));
 }

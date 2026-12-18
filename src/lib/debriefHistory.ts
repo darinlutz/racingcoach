@@ -37,7 +37,7 @@ export async function readRecentDebriefAdvice(userId: number, track: string, car
 // The exact practice cards shown to this driver, including runs saved before pit-exit reminders.
 export async function readLatestPractice(userId: number, track: string, car: string) {
   await ensureUserSchema();
-  const [row] = await query<{ practice: { area: string; text: string }[] }>(
+  const [row] = await query<{ practice: { area: string; text: string; radio?: string }[] }>(
     `SELECT debrief->'practice' AS practice FROM racingcoach."DebriefSessions"
      WHERE user_id = $1 AND lower(track) = lower($2) AND lower(car) = lower($3)
        AND expires_at > now() AND jsonb_typeof(debrief->'practice'->0) = 'object'

@@ -983,13 +983,13 @@ internal sealed class CollectorEngine
         },
     };
 
-    private async Task RecallPracticeAsync(RacingCoachApi site, string track, string car, int generation)
+    private async Task RecallPracticeAsync(RacingCoachApi site, string track, string car, int generation, TelemetryData data)
     {
         bool Current() => site == Api && generation == _practiceExit.Generation;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var lines = await site.GetPracticeAsync(track, car, timeout.Token).ConfigureAwait(false);
+            var lines = await site.GetPracticeAsync(track, car, data.AirTemp, data.RelativeHumidity, timeout.Token).ConfigureAwait(false);
             _coach.RememberPractice(lines, Current);
             foreach (var line in lines)
                 Voice.SayPractice(line, Current);
@@ -1014,7 +1014,7 @@ internal sealed class CollectorEngine
             if (exiting && Api is { } site)
             {
                 var track = _simulator == IRacingAdapter.Id ? _recorder.Session?.Track ?? session.Track : session.Track;
-                _ = RecallPracticeAsync(site, track, session.Car, _practiceExit.Generation);
+                _ = RecallPracticeAsync(site, track, session.Car, _practiceExit.Generation, data);
             }
         }
         _coach.OnSample(data);

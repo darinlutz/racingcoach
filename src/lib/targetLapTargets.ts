@@ -1,5 +1,5 @@
-import { areaSpan, areaStats, brakeFeet, lapSamplesFromText, sameTrackName, type Track } from './lapData';
-import { readTargetLap, targetLapTrackName } from './targetLap';
+import { areaSpan, areaStats, lapTimeToSeconds, brakeFeet, lapSamplesFromText, sameTrackName, type Track } from './lapData';
+import { lapFileNameParts, readTargetLap, targetLapTrackName } from './targetLap';
 import { lapCsvTrackLengthFeet } from './trackLengths';
 
 // The focus areas' targets (brakepoint, max brake pressure, throttle pickup) everywhere they're used: the overlay,
@@ -13,15 +13,19 @@ export type TargetLap = { fileName: string; csv: string };
 // for one it doesn't have, and all null without a lap. Feet need the track's length: iRacing's (Track Data's
 // lengthFeet) or the lap's own.
 export function withTargetLap(track: Track, lap: TargetLap | null): Track {
+  const parts = lap && lapFileNameParts(lap.fileName);
+  const targetLapSeconds = parts ? lapTimeToSeconds(parts.lapTime) : undefined;
   const samples = lap ? lapSamplesFromText(lap.csv) : null;
   const lengthFeet = lap ? (track.lengthFeet ?? lapCsvTrackLengthFeet(lap.csv)) : null;
   const feet = (pct: number | null | undefined) => (pct != null && lengthFeet ? brakeFeet(pct, lengthFeet) : null);
   return {
     ...track,
+    targetLapSeconds: targetLapSeconds || undefined,
     areas: track.areas.map((area) => {
-      const stats = samples && area.start !== null && area.end !== null ? areaStats(samples, 1, area.start, area.end) : null;
+      const stats = samples && area.start !== null && area.end !== null ? areaStats(samples, targetLapSeconds || 1, area.start, area.end) : null;
       return {
         ...area,
+        targetSeconds: targetLapSeconds && stats?.seconds ? stats.seconds : undefined,
         brakepointTarget: feet(stats?.brakePct),
         maxBrakeTarget: stats ? Math.round(stats.maxBrake * 100) : null,
         throttlePickupTarget: feet(stats?.throttlePct),

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using RacingCoach.Collector.Simulators;
 using Jint;
 using Jint.Native;
 using SVappsLAB.iRacingTelemetrySDK;
@@ -77,11 +78,11 @@ internal sealed partial class OverlayEngine
         "GetBrakepointDiffTarget", "GetBrakepointColorTarget",
         "GetBrakePressureTarget", "GetBrakePressureDiffTarget", "GetBrakePressureDiffTargetColor",
         "GetThrottlePickupDiffTarget", "GetThrottlePickupColorTarget",
-        "GetTimeArea", "GetSpeedArea", "GetCoastingDistance", "GetControlOverlapDistance",
+        "GetSpeedArea", "GetCoastingDistance", "GetControlOverlapDistance",
         "GetMaximumBrakePressure", "GetMinimumSpeed",
     ];
     // Functions the overlay calls when the script has them (a Documents\RacingCoach copy from before them may not)
-    private static readonly string[] OptionalFunctions = ["GetTimeAreaColor", "GetSpeedAreaColor"];
+    private static readonly string[] OptionalFunctions = ["GetSpeedAreaColor"];
     // The functions that only compare and format what the measuring ones recorded run every this many samples
     // (60 Hz / 6 = 10 times a second, as often as the window refreshes), since the script is slow enough that
     // running all of them for every area would take most of the time between samples
@@ -107,6 +108,7 @@ internal sealed partial class OverlayEngine
     private string? _scriptTrack;
 
     // One per Track Data focus area, however many the track has; replaced when the track changes
+    private readonly Dictionary<(string Track, int Index, double Start, double End), FocusTimer> _timers = [];
     private string?[] _areaNames = [];
     // Each area's start and end as fractions of a lap (LapDistPct), or null without both (telemetry thread only)
     private (double Start, double End)?[] _areaRanges = [];
@@ -215,6 +217,7 @@ internal sealed partial class OverlayEngine
             if (_session != sessionKey)
             {
                 _session = sessionKey;
+                _timers.Clear();
                 ResetValues();
             }
             ApplyPendingTrack(session);
@@ -279,9 +282,20 @@ internal sealed partial class OverlayEngine
                         var wheelTarget = inArea && upcoming == area - 1 && _steeringTargets[area - 1] is { } target
                             ? SteeringTargetText(target)
                             : "";
+                        var time = "";
+                        if (_areaRanges[area - 1] is { } range)
+                        {
+                            var key = (_scriptTrack, area, range.Start, range.End);
+                            if (!_timers.TryGetValue(key, out var timer))
+                                _timers[key] = timer = new FocusTimer();
+                            timer.Observe(onTrackPos, data.SessionTime, range.Start, range.End);
+                            time = timer.Display;
+                        }
                         results[area - 1] = AreaValues(area, withText ? null : previous[area - 1]) with
                         {
                             WheelDiff = wheelTarget,
+                            Time = Localize(time),
+                            TimeColor = time == "BEST" ? "#FFA855F7" : "",
                         };
                     }
                 }
@@ -345,7 +359,6 @@ internal sealed partial class OverlayEngine
                 Brake = keepText.Brake, BrakeColor = keepText.BrakeColor,
                 Force = keepText.Force, ForceColor = keepText.ForceColor, ForceTarget = keepText.ForceTarget,
                 Gas = keepText.Gas, GasColor = keepText.GasColor,
-                Time = keepText.Time, TimeColor = keepText.TimeColor,
             };
         }
         return measured with
@@ -360,8 +373,6 @@ internal sealed partial class OverlayEngine
                 : "",
             Gas = Localize(Text(Call("GetThrottlePickupDiffTarget", area))),
             GasColor = Text(Call("GetThrottlePickupColorTarget", area)),
-            Time = Localize(Text(Call("GetTimeArea", _trackName, area))),
-            TimeColor = CallOptional("GetTimeAreaColor", _trackName, area),
         };
     }
 

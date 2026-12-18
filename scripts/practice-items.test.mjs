@@ -42,3 +42,29 @@ test('rejects one or three sentences and incomplete final sentences, including a
     assert.ok(practiceProblem([{ area: 'T1', text }], ['T1']));
   }
 });
+
+import { weatherBriefing, targetGains } from '../src/lib/targetBriefing.ts';
+
+test('pit exit compares only significant known readings in the preferred units', () => {
+  const target = { airTempC: 20.556, humidityPct: 50 };
+  const compare = (params, metric = false) => weatherBriefing('en', metric, target, new URLSearchParams(params));
+  assert.deepEqual(compare('airC=22.778&humidityPct=65'), [
+    'Compared with your target lap: Air temperature 73 degrees, 4 degrees warmer. Humidity 15 percentage points higher.',
+  ]);
+  assert.deepEqual(compare('airC=21&humidityPct=59&wind=30'), []);
+  assert.deepEqual(compare(''), []);
+  assert.match(compare('airC=17', true)[0], /17 degrees, 4 degrees cooler/);
+  assert.match(compare('humidityPct=40')[0], /10 percentage points lower/);
+});
+
+test('debrief reports gains against the target independently for the lap and each area', () => {
+  const laps = [{ id: 'Lap 1', lapTime: 80 }, { id: 'Lap 2', lapTime: 79 }];
+  const runs = [{ lap: 'Lap 1', seconds: 6 }, { lap: 'Lap 2', seconds: 7 }];
+  const gains = targetGains('en', 81, laps, [
+    { name: 'T1', targetSeconds: 6.2, runs }, { name: 'T2', targetSeconds: 6, runs },
+  ]);
+  assert.match(gains.headline, /slower by 2.000 s \(Lap 2\)/);
+  assert.match(gains.keep[0], /T1 \(Lap 1, −0.200 s\)/);
+  assert.doesNotMatch(gains.keep[0], /T2/);
+  assert.deepEqual(targetGains('en', 78, laps, []), { headline: '', keep: [] });
+});

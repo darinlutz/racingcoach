@@ -358,9 +358,11 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         }
     }
 
-    public async Task<string[]> GetPracticeAsync(string track, string car, CancellationToken ct)
+    public async Task<string[]> GetPracticeAsync(string track, string car, double? air, double? humidity, CancellationToken ct)
     {
         var path = $"api/collector/debrief-practice?track={Uri.EscapeDataString(track)}{TrackKeys.Param(track)}&car={Uri.EscapeDataString(car)}";
+        if (air is not null) path += FormattableString.Invariant($"&airC={air:F3}");
+        if (humidity is >= 0 and <= 1) path += FormattableString.Invariant($"&humidityPct={humidity * 100:F2}");
         using var response = await _http.GetAsync(path, ct);
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) return [];
         response.EnsureSuccessStatusCode();

@@ -51,7 +51,14 @@ type Agent = {
 type Schedule = { id: number; agentId: string; cron: string; enabled: boolean; lastEnqueuedAt: string | null };
 type MemoryNote = { id: string; scope: string; key: string; body: string; confidence: number | null; provenance: string; approved: boolean; createdAt: string };
 
-const SCHEDULE_AGENTS = ['resource-probe', 'broadcast-director', 'announcer-evaluation', 'race-strategy', 'model-evaluation'] as const;
+const SCHEDULE_AGENTS = [
+  'resource-probe',
+  'broadcast-director',
+  'announcer-evaluation',
+  'race-strategy',
+  'model-evaluation',
+  'performance-optimization',
+] as const;
 
 export default function AiLabAgentManagement() {
   const { t, number } = useLanguage();
@@ -68,7 +75,7 @@ export default function AiLabAgentManagement() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const fail = (e: unknown) => setError(errorText(e, t.aiLab.errors, t.aiLab.common.failed));
+  const fail = useCallback((e: unknown) => setError(errorText(e, t.aiLab.errors, t.aiLab.common.failed)), [t]);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -77,7 +84,7 @@ export default function AiLabAgentManagement() {
     } catch (e) {
       fail(e);
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     const fromHash = () => {
@@ -90,6 +97,7 @@ export default function AiLabAgentManagement() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- first load plus a 5s poll while the tab is visible
     void loadOverview();
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') void loadOverview();
@@ -102,7 +110,7 @@ export default function AiLabAgentManagement() {
     labApi<{ agents: Agent[] }>('/api/admin/agent-platform/agents')
       .then((r) => setAgents(r.agents))
       .catch(fail);
-  }, [section]);
+  }, [section, fail]);
 
   useEffect(() => {
     const status = section === 'queue' ? 'queued' : section === 'active' ? 'active' : section === 'history' ? 'history' : null;
@@ -115,7 +123,8 @@ export default function AiLabAgentManagement() {
                 j.kind === 'broadcastDirector' ||
                 j.kind === 'announcerEvaluation' ||
                 j.kind === 'raceStrategy' ||
-                j.kind === 'modelEvaluation'
+                j.kind === 'modelEvaluation' ||
+                j.kind === 'performanceOptimization'
             )
           )
         )
@@ -144,7 +153,7 @@ export default function AiLabAgentManagement() {
     labApi<{ jobs: Job[] }>(`/api/admin/agent-platform/jobs?status=${status}`)
       .then((r) => setJobs(r.jobs))
       .catch(fail);
-  }, [section, data?.now]);
+  }, [section, data?.now, fail]);
 
   const go = (next: Section) => {
     setSection(next);

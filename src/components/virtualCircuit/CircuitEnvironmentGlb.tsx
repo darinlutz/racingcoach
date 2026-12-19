@@ -21,7 +21,9 @@ export default function CircuitEnvironmentGlb({
 }) {
   const [root, setRoot] = useState<Group | null>(null);
   const onStatusRef = useRef(onStatus);
-  onStatusRef.current = onStatus;
+  useEffect(() => {
+    onStatusRef.current = onStatus;
+  }, [onStatus]);
   useEffect(() => {
     let live = true;
     acquireModel(url)

@@ -117,7 +117,11 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const { config, outline, ready, build, broadcastCameras } = circuit;
   const environmentGlb = useCircuitEnvironment(settings.environment ? config.id : null, settings.quality);
   const [glbFailed, setGlbFailed] = useState(false);
-  useEffect(() => setGlbFailed(false), [environmentGlb.url]);
+  const [glbUrl, setGlbUrl] = useState(environmentGlb.url);
+  if (environmentGlb.url !== glbUrl) {
+    setGlbUrl(environmentGlb.url);
+    setGlbFailed(false);
+  }
   const onEnvironmentGlb = useCallback((ok: boolean) => setGlbFailed(!ok), []);
 
   // Live: the page's tracks. This circuit's when someone is on it, else another track's live session

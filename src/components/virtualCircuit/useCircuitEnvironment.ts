@@ -8,11 +8,9 @@ export type CircuitEnvironmentState = { url: string | null; draft: boolean };
 
 export function useCircuitEnvironment(circuitId: string | null, quality: GraphicsQuality): CircuitEnvironmentState {
   const [state, setState] = useState<CircuitEnvironmentState>({ url: null, draft: false });
+  const allowed = Boolean(circuitId && glbAllowedAtQuality(quality));
   useEffect(() => {
-    if (!circuitId || !glbAllowedAtQuality(quality)) {
-      setState({ url: null, draft: false });
-      return;
-    }
+    if (!allowed || !circuitId) return;
     const controller = new AbortController();
     fetch(`/api/live/virtual-circuit-environment?id=${encodeURIComponent(circuitId)}&quality=${encodeURIComponent(quality)}`, {
       signal: controller.signal,
@@ -28,6 +26,7 @@ export function useCircuitEnvironment(circuitId: string | null, quality: Graphic
         if (!controller.signal.aborted) setState({ url: null, draft: false });
       });
     return () => controller.abort();
-  }, [circuitId, quality]);
+  }, [allowed, circuitId, quality]);
+  if (!allowed) return { url: null, draft: false };
   return state;
 }

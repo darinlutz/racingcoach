@@ -56,7 +56,11 @@ export default function LiveVirtualCircuit({
   const circuit = useCircuitBuild({ base, quality: 'medium', endpoints: LIVE_CIRCUIT_ENDPOINTS });
   const environmentGlb = useCircuitEnvironment(base?.id ?? null, 'medium');
   const [glbFailed, setGlbFailed] = useState(false);
-  useEffect(() => setGlbFailed(false), [environmentGlb.url]);
+  const [glbUrl, setGlbUrl] = useState(environmentGlb.url);
+  if (environmentGlb.url !== glbUrl) {
+    setGlbUrl(environmentGlb.url);
+    setGlbFailed(false);
+  }
   const onEnvironmentGlb = useCallback((ok: boolean) => setGlbFailed(!ok), []);
   // No circuit for the track, or no exact outline to build it on: the page shows the track map
   const missing = !base || circuit?.outline.status === 'none';

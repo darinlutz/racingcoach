@@ -532,7 +532,9 @@ async function finish(
 function artifactsFrom(findings: Record<string, unknown>): { kind: string; path: string; sha256?: string; bytes?: number }[] {
   const run = findings.blenderRun as { job?: string; images?: string[]; sha256?: string; bytes?: number } | undefined;
   if (!run?.job) return [];
-  const items = [{ kind: 'blender-job', path: run.job, sha256: run.sha256, bytes: run.bytes }];
+  const items: { kind: string; path: string; sha256?: string; bytes?: number }[] = [
+    { kind: 'blender-job', path: run.job, sha256: run.sha256, bytes: run.bytes },
+  ];
   for (const name of run.images ?? []) items.push({ kind: 'preview', path: `${run.job}/${name}` });
   items.push({ kind: 'glb', path: `${run.job}/asset.glb`, sha256: run.sha256, bytes: run.bytes });
   return items;

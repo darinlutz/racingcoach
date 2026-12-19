@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       datasetKey: optionalString(meta.datasetKey),
       trackId: optionalInt(meta.trackId) ?? 0,
       carId: optionalInt(meta.carId) ?? 0,
-      simulator: optionalString(meta.simulator) ?? undefined,
+      simulator: optionalString(meta.simulator) ?? '',
       expertDriverName: optionalString(meta.expertDriverName) ?? '',
       lapTimeMs: typeof meta.lapTimeMs === 'number' ? meta.lapTimeMs : null,
       sourceUrl: optionalString(meta.sourceUrl),

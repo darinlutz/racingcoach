@@ -12,7 +12,6 @@ import { formatLapTime } from '@/lib/lapData';
 type Message = { ok: boolean; text: string };
 
 type Lap = ExpertLapInfo | PublishedLap;
-const simulatorOf = (lap: Lap) => 'simulator' in lap ? lap.simulator : DEFAULT_SIMULATOR;
 // Fixed when an Expert Reference's setup type is fixed; Open otherwise (Coach-uploaded CSVs carry no setup type)
 const setupOf = (lap: Lap): 'fixed' | 'open' => 'setupFixed' in lap && lap.setupFixed ? 'fixed' : 'open';
 const byTrackAndCar = (a: Lap, b: Lap) =>
@@ -35,7 +34,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
   const setupLabel = (lap: Lap) => setupOf(lap) === 'fixed' ? c.expertLapsSetupFixed : c.expertLapsSetupOpen;
   const library = t.expertReferences.library;
   const laps = readOnly ? [...initial, ...published].sort(byTrackAndCar) : expertLaps;
-  const simulatorLaps = laps.filter((lap) => !simulator || simulatorOf(lap) === simulator);
+  const simulatorLaps = laps.filter((lap) => !simulator || lap.simulator === simulator);
   const trackLaps = simulatorLaps.filter((lap) => !track || lap.track === track);
   const carLaps = trackLaps.filter((lap) => !car || lap.car === car);
   const shown = carLaps.filter((lap) => !setup || setupOf(lap) === setup);
@@ -68,6 +67,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
   const upload = async (file: File, replace: boolean): Promise<{ status: number; data: Record<string, unknown> }> => {
     const form = new FormData();
     form.append('file', file);
+    form.append('simulator', simulator);
     if (replace) form.append('replace', 'true');
     const res = await fetch('/api/coach/expert-laps', { method: 'POST', body: form });
     return { status: res.status, data: await res.json().catch(() => ({})) };
@@ -87,8 +87,9 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
         return { ok: false, text: `${file.name}: ${(data.error as string) || t.api.failedSaveExpertLap}` };
       }
       const saved = data.expertLap as ExpertLapInfo;
+      setSimulator(saved.simulator);
       setExpertLaps((laps) => [...laps.filter((lap) => lap.id !== saved.id), saved].sort(byTrackAndCar));
-      return { ok: true, text: fmt(replaced ? c.expertLapsReplaced : c.expertLapsSaved, names(saved)) };
+      return { ok: true, text: `[${findSimulator(saved.simulator)?.displayName}] ` + fmt(replaced ? c.expertLapsReplaced : c.expertLapsSaved, names(saved)) };
     } catch {
       return { ok: false, text: `${file.name}: ${t.api.failedSaveExpertLap}` };
     }
@@ -153,6 +154,12 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
       <p className="text-sm text-muted-foreground mb-4">{readOnly ? c.expertLapsViewIntro : c.expertLapsIntro}</p>
 
       {!readOnly && (
+      <>
+      <label className="mb-3 block text-sm">{library.simulator}
+        <select className={selectClass} disabled={busy} value={simulator} onChange={(e) => setSimulator(e.target.value)}>
+          {SIMULATORS.map((sim) => <option key={sim.id} value={sim.id}>{sim.displayName}</option>)}
+        </select>
+      </label>
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -192,6 +199,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
           }}
         />
       </div>
+      </>
       )}
 
       {messages.length > 0 && (
@@ -214,7 +222,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
               setSetup('');
             }}>
               <option value="">{library.all}</option>
-              {SIMULATORS.filter((sim) => sim.id === DEFAULT_SIMULATOR || laps.some((lap) => simulatorOf(lap) === sim.id)).map((sim) => (
+              {SIMULATORS.filter((sim) => sim.id === DEFAULT_SIMULATOR || laps.some((lap) => lap.simulator === sim.id)).map((sim) => (
                 <option key={sim.id} value={sim.id}>{sim.displayName}</option>
               ))}
             </select>
@@ -270,7 +278,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
                   <td className="px-3 py-2">{lap.track}</td>
                   <td className="px-3 py-2">{lap.car}</td>
                   <td className="px-3 py-2">{setupLabel(lap)}</td>
-                  {!simulator && <td className="px-3 py-2">{findSimulator(simulatorOf(lap))?.displayName}</td>}
+                  {!simulator && <td className="px-3 py-2">{findSimulator(lap.simulator)?.displayName}</td>}
                   {!readOnly && 'driver' in lap && <td className="px-3 py-2">{lap.driver}</td>}
                   <td className="px-3 py-2 font-semibold tabular-nums">{'lapTimeMs' in lap ? formatMilliseconds(lap.lapTimeMs) : formatLapTime(lap.lapTime)}</td>
                   {!readOnly && 'uploadedAt' in lap && <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
@@ -329,7 +337,7 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
           <>
             <p>{fmt(c.expertLapsExists, names(replacing.existing))}</p>
             <p className="mt-2 text-xs">
-              {replacing.existing.driver} • {formatLapTime(replacing.existing.lapTime)}
+              {findSimulator(replacing.existing.simulator)?.displayName} • {replacing.existing.driver} • {formatLapTime(replacing.existing.lapTime)}
             </p>
           </>
         )}

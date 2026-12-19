@@ -1,6 +1,7 @@
 // Shared helpers for reading Garage 61 lap CSVs and measuring focus areas
 // (used by the Multi-Lap Analysis and Lap Compare tabs).
 
+import { lapFileSimulator } from './simulators.ts';
 import { MAX_LAP_CSV_BYTES } from './lapSizeLimits.ts';
 import type { LapConditions } from './collectorLaps';
 import type { TrackBounds } from './trackLocations';
@@ -50,8 +51,8 @@ export type LapFile = {
   // files carry none); the Debrief Coach sends them so the coach knows a wet session (engineering/weatherContext.ts)
   conditions?: LapConditions | null;
   completedAt?: string;
-  // The simulator the lap is from (simulators/capabilities.json's id), for laps the collector uploaded; dropped files
-  // are Garage 61's, iRacing's. 3D Track Analysis picks the track's calibration by it
+  // Uploaded laps and tagged collector files carry the simulator ID for 3D track calibration.
+  // Older files and Garage 61 exports use the iRacing fallback.
   simulator?: string;
   // The Expert Reference this lap's CSV was made from (docs/expert-references.md), when Lap Compare loaded one as the
   // Target lap; Admins only
@@ -61,7 +62,7 @@ export type LapFile = {
 const MAX_CSV_BYTES = MAX_LAP_CSV_BYTES;
 
 // Garage 61 - {driverName} - {carName} - {trackName} - {lapTime} - {uniqueFileID}.csv
-const FILE_NAME_PATTERN = /^Garage 61 - (.+?) - (.+?) - (.+) - (\d+\.\d{2}\.\d{3}) - ([A-Za-z0-9]+)\.csv$/i;
+const FILE_NAME_PATTERN = /^(?:Garage 61|RacingCoach) - (.+?) - (.+?) - (.+) - (\d+\.\d{2}\.\d{3}) - ([A-Za-z0-9]+)\.csv$/i;
 
 // P2PActive is left out on purpose: some files don't have it, and it's ignored when present.
 const EXPECTED_COLUMNS = [
@@ -746,5 +747,5 @@ export async function parseLapFile(file: File): Promise<LapFile> {
   }
 
   const [, driverName, carName, trackName, lapTime, fileId] = match;
-  return { file, driverName, carName, trackName, lapTime, fileId };
+  return { file, driverName, carName, trackName, lapTime, fileId, simulator: lapFileSimulator(file.name) };
 }

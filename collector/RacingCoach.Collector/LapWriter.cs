@@ -193,7 +193,7 @@ internal sealed class LapWriter : IAsyncDisposable
         Directory.CreateDirectory(folder);
 
         var lapTime = FormatLapTime(lap.LapTimeSeconds);
-        var id = $"S{lap.SessionNum}L{lap.LapNumber:000}";
+        var id = $"Sim{session.Simulator}LapS{lap.SessionNum}L{lap.LapNumber:000}";
         var path = UniquePath(folder, SafeFileName($"RacingCoach - {session.Driver} - {session.Car} - {session.Track} - {lapTime} - {id}"));
 
         // Write to a temp file first so a crash never leaves a half-written CSV behind.
@@ -260,7 +260,7 @@ internal sealed class LapWriter : IAsyncDisposable
         if (lap.MissingSamples > 0) notes.Add($"{lap.MissingSamples} missing samples");
         var suffix = notes.Count > 0 ? $" [{string.Join(", ", notes)}]" : "";
         var t = TimeSpan.FromMilliseconds(Math.Round(lap.LapTimeSeconds * 1000));
-        _log($"Lap {lap.LapNumber} saved: {(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds:000} ({lap.Samples.Count:N0} samples){suffix}");
+        _log($"Lap {lap.LapNumber} saved: {(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds:000} ({lap.Samples.Count:N0} samples, simulator={session.Simulator}){suffix}");
 
         if (entry.UploadError is null)
             _uploader?.Enqueue(new UploadItem(folder, InfoOf(manifest), entry, Earlier: false));

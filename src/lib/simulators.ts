@@ -60,3 +60,10 @@ export function channelAvailable(simulatorId: string, channel: string): boolean 
   const support = findSimulator(simulatorId)?.channels[channel]?.support;
   return support === 'collected' || support === 'collectedAfterStint';
 }
+
+// Keep the final CSV identifier alphanumeric for existing lap readers. The collector
+// uses S…L… and Recorded Laps uses rc… after the simulator tag.
+export function lapFileSimulator(name: string): string | undefined {
+  const tag = /^RacingCoach - .* - Sim([a-z0-9]+)Lap(?:S\d+L\d+|rc[0-9a-f]{32})\.csv$/i.exec(name);
+  return tag ? findSimulator(tag[1].toLowerCase())?.id : undefined;
+}

@@ -24,7 +24,7 @@ reload the VRS and RacingCoach tabs.
    was already open before the extension was installed or reloaded, reload the page.
 2. Click the extension's icon. It shows the lap it saw the page load: the page, the page's own telemetry request (its
    sample count and stretch of the lap) and the lap's length when the page loaded the whole lap.
-3. Pick the resolution: Overview (10 m), Standard (5 m), Detailed (2 m), Precision (1 m, the default) or Ultra
+3. Choose **iRacing** or **Le Mans Ultimate** for this lap. Only iRacing uses the automatic car and track ID matches. Pick the resolution from Overview (10 m), Standard (5 m), Detailed (2 m), Precision (1 m, the default) or Ultra
    (0.5 m), or a custom sample count. Presets need the lap's length; until the page has loaded the whole lap, only a
    custom count is offered (4,000 is what has been tested with VRS). At most 20,000 samples.
 4. Press **Import to RacingCoach**. The extension asks VRS for the whole lap once, at that sample count, then for the

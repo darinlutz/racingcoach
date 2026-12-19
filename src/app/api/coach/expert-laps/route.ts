@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ExpertLapError, saveExpertLap } from '@/lib/expertLaps';
+import { findSimulator } from '@/lib/simulators';
 import { apiText } from '@/lib/i18n/server';
 import { canCoach } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
@@ -27,12 +28,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: t.expertLapErrors.tooLarge }, { status: 400 });
     }
 
+    const simulator = form?.get('simulator');
+    if (typeof simulator !== 'string' || !findSimulator(simulator)) {
+      return NextResponse.json({ error: t.failedSaveExpertLap }, { status: 400 });
+    }
     const replace = form?.get('replace') === 'true';
-    const result = await saveExpertLap(user.id, file.name, await file.text(), replace);
+    const result = await saveExpertLap(user.id, file.name, await file.text(), replace, simulator);
     if ('existing' in result) {
       return NextResponse.json({ existing: result.existing }, { status: 409 });
     }
-    console.log(`Expert Lap for ${result.saved.car} at ${result.saved.track} ${replace ? 'replaced' : 'added'} by user ${user.id}`);
+    console.log(`Expert Lap [${result.saved.simulator}] for ${result.saved.car} at ${result.saved.track} ${replace ? 'replaced' : 'added'} by user ${user.id}`);
     return NextResponse.json({ expertLap: result.saved });
   } catch (error) {
     if (error instanceof TargetLapError || error instanceof ExpertLapError) {

@@ -7,7 +7,7 @@
   "subSessionId": 222,
   "laps": [
     {
-      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - S0L001.csv",
+      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - SimiracingLapS0L001.csv",
       "clientLapId": "(random)",
       "lapNumber": 1,
       "sessionNum": 0,
@@ -33,7 +33,7 @@
       }
     },
     {
-      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - S0L002.csv",
+      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - SimiracingLapS0L002.csv",
       "clientLapId": "(random)",
       "lapNumber": 2,
       "sessionNum": 0,
@@ -59,7 +59,7 @@
       }
     },
     {
-      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - S0L003.csv",
+      "file": "RacingCoach - Test Driver - Test Car GT3 - Lime Rock Park (Grand Prix) - 00.20.000 - SimiracingLapS0L003.csv",
       "clientLapId": "(random)",
       "lapNumber": 3,
       "sessionNum": 0,

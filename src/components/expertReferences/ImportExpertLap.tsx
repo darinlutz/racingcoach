@@ -63,7 +63,7 @@ type Form = {
 const EMPTY_FORM: Form = {
   trackId: null,
   carId: null,
-  simulator: 'iracing',
+  simulator: '',
   // Defaults for every import (the owner's choice, 2026-12-14); each is still editable before Import
   expertDriverName: 'Expert 1',
   lapTime: '',
@@ -130,7 +130,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     setPreview(result.data);
   };
 
-  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: { conditions: ReferenceConditions; fromVrs: boolean; ids?: IRacingIds | null; setup?: VrsSetup | null }) => {
+  const choose = (chosen: File | undefined, from: Source = FILE_SOURCE, sourceUrl?: string, prefill?: { simulator: string; conditions: ReferenceConditions; fromVrs: boolean; ids?: IRacingIds | null; setup?: VrsSetup | null }) => {
     if (!chosen) return;
     if (chosen.size > MAX_FILE_BYTES) {
       setError(fmt(t.errors.tooLarge, { size: formatBytes(MAX_FILE_BYTES) }));
@@ -142,7 +142,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
     const resolved = resolveIds(ids);
     setVrsIds(ids);
     setVrsIdsMatched(resolved ? { car: resolved.carId !== null, track: resolved.trackId !== null } : null);
-    setForm((f) => ({ ...EMPTY_FORM, sourceUrl: sourceUrl ?? f.sourceUrl, carId: resolved?.carId ?? null, trackId: resolved?.trackId ?? null }));
+    setForm((f) => ({ ...EMPTY_FORM, simulator: prefill?.simulator ?? '', sourceUrl: sourceUrl ?? f.sourceUrl, carId: resolved?.carId ?? null, trackId: resolved?.trackId ?? null }));
     const setup = prefill?.setup ?? null;
     setConditions(prefill ? draftFromConditions(withVrsSetupType(prefill.conditions, setup), units) : {});
     setVrsConditions(from.method !== 'browserExtension' ? null : prefill?.fromVrs ? 'filled' : 'missing');
@@ -187,7 +187,8 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
         // The lap's conditions, from the session's laps VRS gave beside it; none when it didn't or they can't be read
         const lapId = typeof meta.lapId === 'string' ? meta.lapId : null;
         const fromVrs = typeof data.laps === 'string' && lapId ? conditionsFromVrsLaps(data.laps, lapId) : null;
-        const ids = vrsCarTrackIds(meta.carTrack);
+        const simulator = meta.simulator === 'iracing' || meta.simulator === 'lmu' ? meta.simulator : '';
+        const ids = simulator === 'iracing' ? vrsCarTrackIds(meta.carTrack) : null;
         // The lap's setup: the one its CarSetup key names (or the session's only one)
         const fromSetups = typeof data.setups === 'string' ? setupFromVrs(data.setups, fromVrs?.ok ? fromVrs.lap : null) : null;
         const setup = fromSetups?.ok ? fromSetups.setup : null;
@@ -196,7 +197,7 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
           { method: 'browserExtension', requestedSamples },
           isVrsAddress(meta.pageUrl) ? meta.pageUrl : undefined,
           // A VRS lap always gets VRS's 50 % track usage, even when its weather couldn't be read
-          fromVrs?.ok ? { conditions: fromVrs.conditions, fromVrs: true, ids, setup } : { conditions: vrsDefaultConditions(), fromVrs: false, ids, setup }
+          fromVrs?.ok ? { conditions: fromVrs.conditions, fromVrs: true, simulator, ids, setup } : { conditions: vrsDefaultConditions(), fromVrs: false, simulator, ids, setup }
         );
       }
     };
@@ -259,6 +260,11 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
 
   const submit = async () => {
     if (!file || !preview) return;
+    if (!form.simulator) {
+      setProblems(['simulator']);
+      setError(t.importer.simulator + ' — ' + t.errors.invalidInput);
+      return;
+    }
     const lapTimeMs = form.lapTime.trim() ? parseLapTime(form.lapTime) : null;
     if (form.lapTime.trim() && lapTimeMs === null) {
       setError(t.errors.invalidInput);
@@ -566,8 +572,17 @@ export default function ImportExpertLap({ catalog, onImported, onOpenReference }
               </label>
               <label className="text-sm">
                 <span className="text-foreground">{ti.simulator}</span>
-                <select value={form.simulator} onChange={(e) => setForm((f) => ({ ...f, simulator: e.target.value }))} className={`${inputClass} mt-1`}>
-                  {(catalog?.simulators ?? ['iracing']).map((s) => (
+                <select value={form.simulator} onChange={(e) => {
+                  const simulator = e.target.value;
+                  if (vrsIds && simulator !== 'iracing') {
+                    setVrsIds(null);
+                    setVrsIdsMatched(null);
+                    pickTrack(null);
+                    setForm((f) => ({ ...f, carId: null, simulator }));
+                  } else setForm((f) => ({ ...f, simulator }));
+                }} className={`${inputClass} mt-1`}>
+                  <option value="">—</option>
+                  {(catalog?.simulators ?? [form.simulator]).filter(Boolean).map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>

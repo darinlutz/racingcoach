@@ -96,6 +96,12 @@
   };
 
   $('import').addEventListener('click', async function () {
+    var simulator = $('simulator').value;
+    if (!simulator) {
+      show('Choose the simulator used for this lap.', 'bad');
+      $('simulator').focus();
+      return;
+    }
     var samples = chosenSamples();
     if (!samples) {
       show(ERRORS.badSamples, 'bad');
@@ -104,7 +110,7 @@
     $('import').disabled = true;
     show('Asking VRS for the whole lap at ' + number.format(samples) + ' samples, its session conditions and its setup…');
     try {
-      var result = await chrome.tabs.sendMessage(tabId, { type: 'import', samples: samples });
+      var result = await chrome.tabs.sendMessage(tabId, { type: 'import', samples: samples, simulator: simulator });
       if (result && result.ok && result.conditions) show('Done. RacingCoach opened in a new tab with the preview, the lap’s conditions' + (result.setup ? ' and its setup' : '') + '.', 'ok');
       else if (result && result.ok) show('Done. RacingCoach opened in a new tab with the preview. VRS didn’t give the session’s conditions, so enter them by hand.', 'ok');
       else {

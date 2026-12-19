@@ -68,6 +68,17 @@ describe('Expert Laps in object storage', { skip }, () => {
     await globalThis.pgPool?.end();
   });
 
+  test('simulator tags override manual selection and isolate replacements', async () => {
+    const legacy = await expert.saveExpertLap(userId, fileName(), csv(), false);
+    assert.equal(legacy.saved.simulator, 'iracing');
+    const name = fileName().replace('S0L005', 'SimlmuLapS0L005');
+    const lmu = await expert.saveExpertLap(userId, name, csv(), false, 'acc');
+    assert.equal(lmu.saved.simulator, 'lmu');
+    assert.equal((await expert.saveExpertLap(userId, fileName(), csv(), true, 'lmu')).saved.id, lmu.saved.id);
+    assert.equal((await expert.saveExpertLap(userId, fileName(), csv(), false)).existing.id, legacy.saved.id);
+    assert.equal((await expert.listExpertLaps()).length, 2);
+  });
+
   test('in r2 mode a new Expert Lap is an object, read back through its row', async () => {
     const { saved } = await expert.saveExpertLap(userId, fileName(), csv(), false);
     const stored = await row(saved.id);

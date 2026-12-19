@@ -1,4 +1,4 @@
-import { agentPlatformEn, type AgentPlatformText } from './agentPlatformText';
+import { agentPlatformEn, type AgentPlatformText } from './agentPlatformText.ts';
 
 export const agentPlatformEs: AgentPlatformText = {
   ...agentPlatformEn,

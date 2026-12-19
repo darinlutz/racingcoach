@@ -5,10 +5,11 @@ import { dropPending, moveError, storeLapObjectPending, type LapObjectMove } fro
 import { checkTargetLap, lapFileNameParts } from './targetLap';
 import { getLapObject, lapObjectExists, telemetryStorageMode, telemetryStore } from './telemetryStorage';
 import { expertLapObjectKey, sha256Hex, STORAGE_PROVIDERS } from './telemetryStorageRules';
+import { DEFAULT_SIMULATOR, lapFileSimulator } from './simulators';
 import { ensureUserSchema } from './users';
 
 // Expert Laps (racingcoach."ExpertLaps"): lap CSVs Coaches and Admins drop on the Coach page's Expert Laps
-// section (src/components/ExpertLapsManager.tsx, /api/coach/expert-laps), at most one per car and track
+// section (src/components/ExpertLapsManager.tsx, /api/coach/expert-laps), at most one per simulator, car and track
 // (matched ignoring case). Not tied to a driver: shared by every user. The car, track, driver and lap time come
 // from the Garage 61 / RacingCoach file name, as lap CSVs carry no car or track. CSVs are gzip-compressed and only
 // this file reads or writes them.
@@ -23,6 +24,7 @@ import { ensureUserSchema } from './users';
 
 export type ExpertLapInfo = {
   id: number;
+  simulator: string;
   car: string;
   track: string;
   driver: string;
@@ -49,7 +51,9 @@ const EXPERT_LAP_SCHEMA = [
      uploaded_by INTEGER REFERENCES racingcoach."Users"(id) ON DELETE SET NULL,
      uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
-  'CREATE UNIQUE INDEX IF NOT EXISTS "ExpertLaps_car_track" ON racingcoach."ExpertLaps" (lower(car), lower(track))',
+  `ALTER TABLE racingcoach."ExpertLaps" ADD COLUMN IF NOT EXISTS simulator TEXT NOT NULL DEFAULT 'iracing'`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS "ExpertLaps_sim_car_track" ON racingcoach."ExpertLaps" (simulator, lower(car), lower(track))',
+  'DROP INDEX IF EXISTS racingcoach."ExpertLaps_car_track"',
   // Where the CSV is: existing rows read as inline Postgres laps, which they are
   `ALTER TABLE racingcoach."ExpertLaps" ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'postgres'`,
   `ALTER TABLE racingcoach."ExpertLaps" ADD COLUMN IF NOT EXISTS storage_bucket TEXT`,
@@ -109,6 +113,7 @@ export function ensureExpertLapSchema(): Promise<void> {
 
 type ExpertLapRow = {
   id: number;
+  simulator: string;
   car: string;
   track: string;
   driver: string;
@@ -117,11 +122,12 @@ type ExpertLapRow = {
   uploaded_at: Date;
 };
 
-const INFO_COLUMNS = 'id, car, track, driver, lap_time, file_name, uploaded_at';
+const INFO_COLUMNS = 'id, simulator, car, track, driver, lap_time, file_name, uploaded_at';
 
 function toInfo(row: ExpertLapRow): ExpertLapInfo {
   return {
     id: row.id,
+    simulator: row.simulator,
     car: row.car,
     track: row.track,
     driver: row.driver,
@@ -139,10 +145,10 @@ export async function listExpertLaps(): Promise<ExpertLapInfo[]> {
   return rows.map(toInfo);
 }
 
-async function findExpertLap(car: string, track: string): Promise<ExpertLapInfo | null> {
+async function findExpertLap(car: string, track: string, simulator: string): Promise<ExpertLapInfo | null> {
   const [row] = await query<ExpertLapRow>(
-    `SELECT ${INFO_COLUMNS} FROM racingcoach."ExpertLaps" WHERE lower(car) = lower($1) AND lower(track) = lower($2)`,
-    [car, track]
+    `SELECT ${INFO_COLUMNS} FROM racingcoach."ExpertLaps" WHERE lower(car) = lower($1) AND lower(track) = lower($2) AND simulator = $3`,
+    [car, track, simulator]
   );
   return row ? toInfo(row) : null;
 }
@@ -157,15 +163,17 @@ export async function saveExpertLap(
   userId: number,
   fileName: string,
   csv: string,
-  replace: boolean
+  replace: boolean,
+  fallbackSimulator = DEFAULT_SIMULATOR
 ): Promise<{ saved: ExpertLapInfo } | { existing: ExpertLapInfo }> {
   checkTargetLap(fileName, csv);
+  const simulator = lapFileSimulator(fileName) ?? fallbackSimulator;
   const parts = lapFileNameParts(fileName);
   if (!parts) throw new ExpertLapError('badFileName');
   await ensureExpertLapSchema();
   if (!replace) {
     // Nothing is written to the bucket for a lap that won't be saved
-    const existing = await findExpertLap(parts.car, parts.track);
+    const existing = await findExpertLap(parts.car, parts.track, simulator);
     if (existing) return { existing };
   }
 
@@ -185,14 +193,15 @@ export async function saveExpertLap(
     stored?.key ?? null,
     stored?.storedBytes ?? null,
     sha256,
+    simulator,
   ];
   const row = await transaction(async (client) => {
     const { rows } = await client.query<ExpertLapRow>(
       `INSERT INTO racingcoach."ExpertLaps"
          (car, track, driver, lap_time, file_name, csv_gzip, uploaded_by,
-          storage_provider, storage_bucket, storage_key, stored_bytes, checksum_sha256, stored_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $10::text IS NULL THEN NULL ELSE now() END)
-       ON CONFLICT ((lower(car)), (lower(track))) ${
+          storage_provider, storage_bucket, storage_key, stored_bytes, checksum_sha256, stored_at, simulator)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $10::text IS NULL THEN NULL ELSE now() END, $13)
+       ON CONFLICT (simulator, (lower(car)), (lower(track))) ${
          replace
            ? `DO UPDATE SET car = EXCLUDED.car, track = EXCLUDED.track, driver = EXCLUDED.driver,
                 lap_time = EXCLUDED.lap_time, file_name = EXCLUDED.file_name, csv_gzip = EXCLUDED.csv_gzip,
@@ -209,9 +218,9 @@ export async function saveExpertLap(
     if (rows[0] && stored) await dropPending(client, stored);
     return rows[0];
   });
-  if (!row) return { existing: (await findExpertLap(parts.car, parts.track))! };
+  if (!row) return { existing: (await findExpertLap(parts.car, parts.track, simulator))! };
   // Its driving line teaches its track an outline, bounds or altitudes it's still missing (collectorLaps.ts)
-  await learnTrackShapeFromExpertLap(parts.track, csv);
+  if (simulator === DEFAULT_SIMULATOR) await learnTrackShapeFromExpertLap(parts.track, csv);
   return { saved: toInfo(row) };
 }
 

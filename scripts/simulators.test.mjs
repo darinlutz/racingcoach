@@ -11,6 +11,7 @@ import {
   DEFAULT_SIMULATOR,
   findSimulator,
   lapRefusal,
+  lapFileSimulator,
   SIMULATORS,
 } from '../src/lib/simulators.ts';
 
@@ -18,6 +19,17 @@ import { simulatorCatalog } from '../src/lib/simulatorCatalogs.ts';
 import { fillGaps, lapSamplesFromText } from '../src/lib/lapData.ts';
 
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('collector and downloaded filenames preserve the simulator without guessing from the car or track', () => {
+  const prefix = 'RacingCoach - Driver - Car - ACC - 01.50.486 - ';
+  for (const sim of ['iracing', 'acc', 'ac', 'lmu']) {
+    for (const id of ['S0L005', 'rc' + 'a'.repeat(32)]) {
+      assert.equal(lapFileSimulator(prefix + 'Sim' + sim + 'Lap' + id + '.csv'), sim);
+    }
+  }
+  assert.equal(lapFileSimulator(prefix + 'S0L005.csv'), undefined);
+  assert.equal(lapFileSimulator(prefix + 'SimunknownLapS0L005.csv'), undefined);
+});
 
 test('only iRacing, ACC and Assetto Corsa are claimed as supported', () => {
   assert.deepEqual(SIMULATORS.filter((s) => s.status === 'supported').map((s) => s.id), ['iracing', 'acc', 'ac']);

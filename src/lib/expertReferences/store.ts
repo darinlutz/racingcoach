@@ -449,7 +449,7 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
       sourceUrl = parsed.normalized;
       sourceIdentifiers = { route: parsed.route, tokens: parsed.tokens, params: parsed.params, mapped: false };
     }
-    if (input.iracingCarId || input.iracingTrackId) {
+    if (simulator === 'iracing' && (input.iracingCarId || input.iracingTrackId)) {
       sourceIdentifiers = { ...sourceIdentifiers, iracingCarId: input.iracingCarId ?? null, iracingTrackId: input.iracingTrackId ?? null };
     }
     const { conditions, problems } = parseConditions(input.conditions ?? {});
@@ -536,7 +536,7 @@ export async function importReference(viewer: Viewer, input: ImportInput): Promi
     importId = await finish({
       status: 'imported', referenceId: id, format: p.file.format, decoderVersion: p.provider.decoderVersion,
       returnedSamples: p.dataset.sampleCount, datasetsFound: p.file.datasetsFound, distinctDatasets: p.file.datasets.length,
-      diagnostics: diagnosticsOf(p, { storage: store.provider, storedBytes: stored.reduce((s, o) => s + o.bytes, 0), objects: stored.length, csvError: csvError.code }),
+      diagnostics: diagnosticsOf(p, { simulator, storage: store.provider, storedBytes: stored.reduce((s, o) => s + o.bytes, 0), objects: stored.length, csvError: csvError.code }),
     }).catch((error) => {
       console.error('Expert reference import log error:', error);
       return 0;

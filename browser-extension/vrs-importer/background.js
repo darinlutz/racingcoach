@@ -37,6 +37,7 @@ var stash = async function (message, sender) {
   if (!sender.tab || !rpc.isVrsPage(sender.url || '')) return { ok: false, error: 'notVrs' };
   if (typeof message.text !== 'string' || !rpc.checkResponse(message.text).ok) return { ok: false, error: 'notOk' };
   var meta = message.meta || {};
+  if (meta.simulator !== 'iracing' && meta.simulator !== 'lmu') return { ok: false, error: 'badSimulator' };
   // The session's laps (getLaps), for the lap's conditions: optional, and only a successful GWT answer of sane size
   var lapId = typeof meta.lapId === 'string' && /^[A-Za-z0-9$_]{1,12}$/.test(meta.lapId) ? meta.lapId : null;
   var laps = lapId && typeof message.laps === 'string' && message.laps.length <= rpc.MAX_LAPS_RESPONSE_CHARS && rpc.checkResponse(message.laps).ok ? message.laps : null;
@@ -47,12 +48,13 @@ var stash = async function (message, sender) {
     laps: laps,
     setups: setups,
     meta: {
+      simulator: meta.simulator,
       fileName: String(meta.fileName || 'vrs-telemetry.txt').slice(0, 200),
       pageUrl: rpc.isVrsPage(meta.pageUrl) ? String(meta.pageUrl).slice(0, 2048) : null,
       requestedSamples: Number.isInteger(meta.requestedSamples) ? meta.requestedSamples : null,
       lapId: laps ? lapId : null,
       // The lap key's CarTrack id (iRacing's car and track IDs), for filling in the car and track
-      carTrack: typeof meta.carTrack === 'string' && /^[A-Za-z0-9$_]{1,12}$/.test(meta.carTrack) ? meta.carTrack : null,
+      carTrack: meta.simulator === 'iracing' && typeof meta.carTrack === 'string' && /^[A-Za-z0-9$_]{1,12}$/.test(meta.carTrack) ? meta.carTrack : null,
     },
     at: Date.now(),
   };

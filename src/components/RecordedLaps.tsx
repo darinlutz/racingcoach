@@ -86,7 +86,7 @@ const lapTrackName = (tracks: Track[], lap: CollectorLapSummary) => lapTrack(tra
 
 // The lap's file name, for its LapFile and its download
 const lapFileName = (lap: CollectorLapSummary, trackName: string) =>
-  `RacingCoach - ${lap.driver} - ${lap.car} - ${trackName} - ${secondsToLapTime(lap.lapTimeSeconds)} - ${lapFileId(lap)}.csv`;
+  `RacingCoach - ${lap.driver} - ${lap.car} - ${trackName} - ${secondsToLapTime(lap.lapTimeSeconds)} - Sim${lap.simulator ?? 'iracing'}Lap${lapFileId(lap)}.csv`;
 
 function toLapFile(lap: CollectorLapSummary, trackName: string, csv: string): LapFile {
   const lapTime = secondsToLapTime(lap.lapTimeSeconds);

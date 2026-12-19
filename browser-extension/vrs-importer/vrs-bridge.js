@@ -71,7 +71,7 @@
     };
   };
 
-  var importLap = async function (samples) {
+  var importLap = async function (samples, simulator) {
     if (busy) return { ok: false, error: 'busy' };
     if (!latest || !latest.body) return { ok: false, error: 'noCapture' };
     var body = rpc.withSampling(latest.body, samples);
@@ -105,6 +105,7 @@
         laps: laps,
         setups: setups,
         meta: {
+          simulator: simulator,
           fileName: rpc.fileName(samples, new Date()),
           pageUrl: location.href,
           requestedSamples: samples,
@@ -128,7 +129,7 @@
       return false;
     }
     if (message.type === 'import') {
-      importLap(message.samples).then(sendResponse);
+      importLap(message.samples, message.simulator).then(sendResponse);
       return true;
     }
     return false;

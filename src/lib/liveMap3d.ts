@@ -7,6 +7,8 @@
 // LapDistPct, like the 2D map, and points along the outline there, pitched with the road. The road's heights are the
 // outline's altitudes (trackOutlines.ts' alts), above its lowest point; an outline without them is flat.
 
+import { fixTrackLineAtStartFinish } from './fixTrackLine.ts';
+
 export type LatLon = [number, number];
 export type Vec3 = [number, number, number];
 
@@ -38,12 +40,14 @@ export function outlineGeometry(points: LatLon[], alts?: number[] | null): Outli
     valid.reduce((sum, p) => sum + p[1], 0) / valid.length,
   ];
   const local = valid.map((p) => toLocal(origin, p));
+  const closed = fixTrackLineAtStartFinish(local, alts, 'meters');
+  const closedPoints = closed.points;
   let length = 0;
-  for (let i = 0; i < local.length; i++) {
-    const [a, b] = [local[i], local[(i + 1) % local.length]];
+  for (let i = 0; i < closedPoints.length; i++) {
+    const [a, b] = [closedPoints[i], closedPoints[(i + 1) % closedPoints.length]];
     length += Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
-  return { origin, points: local, length, heights: outlineHeights(alts, local.length) };
+  return { origin, points: closedPoints, length, heights: outlineHeights(closed.alts ?? alts, closedPoints.length) };
 }
 
 function outlineHeights(alts: number[] | null | undefined, count: number): number[] | null {

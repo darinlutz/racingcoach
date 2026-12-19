@@ -1,6 +1,9 @@
 import { query } from './db';
+import { closedTrackOutline } from './fixTrackLine.ts';
 import { lapSamplesFromText } from './lapData';
 import { altitudesPlausible, outlineLengthFeet } from './trackDataTrust';
+
+export { closedTrackOutline, fixTrackLineAtStartFinish, fix_track_line_at_start_finish } from './fixTrackLine.ts';
 
 // Each track's outline, for Live Racing's maps (the Live Racing page and the collector's Live Racing tab): where the
 // car is at every step around the lap, on its racingcoach."Tracks" row (track_outline, JSONB). Live telemetry has
@@ -74,11 +77,11 @@ export function lapCsvOutline(csv: string): TrackOutline | null {
   if (!points) return null;
   const rounded = points.map(([lat, lon]): [number, number] => [Math.round(lat * 1e7) / 1e7, Math.round(lon * 1e7) / 1e7]);
   const altitudes = altitudesFromSamples(pcts, lats, lons, alts);
-  return {
+  return closedTrackOutline({
     kind: 'latlon',
     points: rounded,
     ...(altitudes && altitudesPlausible(altitudes, outlineLengthFeet(rounded)) ? { alts: altitudes } : {}),
-  };
+  });
 }
 
 // Several laps' outlines as one, for tracks without a clean lap (src/lib/trackOutlineMedian.ts)
@@ -97,10 +100,11 @@ export async function trackNeedsOutline(trackKey: string | null): Promise<boolea
 // Saves a track's outline, unless it already has one (the first clean lap's is kept)
 export async function saveTrackOutline(trackKey: string, outline: TrackOutline | null): Promise<void> {
   if (!outline) return;
+  const closed = closedTrackOutline(outline);
   await query(
     `UPDATE racingcoach."Tracks" SET track_outline = $2, updated_at = now()
      WHERE lower(track_key) = lower($1) AND track_outline IS NULL`,
-    [trackKey, JSON.stringify(outline)]
+    [trackKey, JSON.stringify(closed)]
   );
 }
 
@@ -151,7 +155,7 @@ export async function readLiveTrack(trackKey: string): Promise<LiveTrack | null>
   return {
     name: track.track_name,
     lengthFeet: track.track_length_feet == null ? null : Math.round(Number(track.track_length_feet)),
-    outline: track.track_outline,
+    outline: track.track_outline ? closedTrackOutline(track.track_outline) : track.track_outline,
     areas: areas.map((a) => ({ name: a.name, start: Number(a.start_point), end: Number(a.end_point) })),
   };
 }
@@ -170,4 +174,25 @@ export async function hasSavedOutline(trackKey: string): Promise<boolean> {
   const saved = rows.length > 0;
   outlineKnown.set(key, { saved, until: Date.now() + 60_000 });
   return saved;
+}
+
+// Rewrites stored Track Data outlines so the start/finish seam is continuous. New outlines go through
+// saveTrackOutline / lapCsvOutline already; this is the one-shot pass for layouts recorded before that.
+export async function closeStoredTrackOutlines(): Promise<number> {
+  const rows = await query<{ id: number; track_outline: TrackOutline }>(
+    `SELECT id, track_outline FROM racingcoach."Tracks" WHERE track_outline IS NOT NULL`
+  );
+  let changed = 0;
+  for (const row of rows) {
+    const outline = row.track_outline;
+    if (!outline?.points?.length) continue;
+    const closed = closedTrackOutline(outline);
+    if (JSON.stringify(closed) === JSON.stringify(outline)) continue;
+    await query(`UPDATE racingcoach."Tracks" SET track_outline = $2, updated_at = now() WHERE id = $1`, [
+      row.id,
+      JSON.stringify(closed),
+    ]);
+    changed += 1;
+  }
+  return changed;
 }

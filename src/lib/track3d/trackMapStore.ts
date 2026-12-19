@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { query } from '@/lib/db';
+import { closedTrackOutline } from '@/lib/fixTrackLine';
 import { SIMULATORS } from '@/lib/simulators';
 import { ensureUserSchema } from '@/lib/users';
 import {
@@ -164,8 +165,10 @@ function toConfig(r: Row): TrackMapConfig {
 }
 
 const outlinePoints = (outline: unknown): LatLon[] => {
-  const o = outline as { kind?: string; points?: LatLon[] } | null;
-  return o?.kind === 'latlon' && Array.isArray(o.points) ? o.points : [];
+  const o = outline as { kind?: 'latlon' | 'meters'; points?: LatLon[] } | null;
+  if (o?.kind !== 'latlon' || !Array.isArray(o.points)) return [];
+  if (o.points.length < 10) return o.points;
+  return closedTrackOutline({ kind: 'latlon', points: o.points }).points;
 };
 
 export function statusOf(config: TrackMapConfig | null, outline: LatLon[]): TrackMapStatus {

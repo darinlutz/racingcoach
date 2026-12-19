@@ -11,6 +11,7 @@ import { sameTrackName } from './lapData';
 import { altitudesPlausible, boundsPlausible, outlineLengthFeet, outlinePlausible } from './trackDataTrust';
 import { lapCsvBounds, saveTrackBounds, saveTrackLocation, trackNeedsBounds, type TrackBounds } from './trackLocations';
 import {
+  closeStoredTrackOutlines,
   lapCsvOutline,
   medianOutline,
   MIN_MEDIAN_LAPS,
@@ -1075,6 +1076,7 @@ export function backfillTrackBounds(): Promise<void> {
   backfill ??= (async () => {
     try {
       await ensureUserSchema();
+      await closeStoredTrackOutlines();
       // Ids first, so the sort doesn't carry every lap's CSV
       const laps = await query<{ id: number; track_key: string; clean: boolean }>(
         `SELECT DISTINCT ON (lower(l.track_key)) l.id, l.track_key, NOT (l.pit_road OR l.off_track) AS clean

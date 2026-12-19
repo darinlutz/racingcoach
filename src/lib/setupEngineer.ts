@@ -357,7 +357,7 @@ export async function setupEngineerReply(input: {
 // saved setup's actual values instead of the radio's live update. It writes its analysis for reading rather than for
 // the radio, keeps what the data shows apart from what is only likely, and proposes changes as structured data that
 // checkProposals (setupChanges.ts) checks against the setup: only parameters it really has, by their exact path, in
-// their own units, in-car only in a fixed setup session. Nothing is changed until the driver accepts a proposal.
+// their own units, garage only in an open session. Nothing is changed until the driver accepts a proposal.
 
 const workbenchSchema = z.object({
   summary: z.string().describe('Two to four sentences answering the question'),
@@ -414,10 +414,10 @@ const workbenchPrompt = (fixed: boolean, known: boolean) =>
   'not a reading, and a number in that parameter\'s own unit; change one thing at a time when you can, the most ' +
   'effective first, and say what it trades off. A setup change never fixes a driving technique problem: when the ' +
   'facts point at driving, say so and propose no change. Left and right side values are usually set as a pair, so ' +
-  'propose both sides when you change one. ' +
+  'propose both sides when you change one. Keep cockpit adjustments in recommendations only. Only garage settings belong in changes. ' +
   (fixed
     ? 'This setup was seen in a FIXED setup session: only in-car adjustments (the in-car values in the list, such as ' +
-      'brake bias, ABS and traction control) can change; propose only those, and say so first. '
+      'brake bias, ABS and traction control) can change. Say so first and return an empty changes list. '
     : known
       ? 'It was seen in an open setup session, so garage changes are possible. '
       : 'It is not known whether the driver races it in a fixed setup session; if they might, say that in a fixed setup ' +

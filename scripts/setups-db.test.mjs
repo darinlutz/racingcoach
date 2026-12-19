@@ -142,6 +142,28 @@ describe('Setups data', { skip }, () => {
     assert.equal((await setups.readSetup(owner, setupId)).name, 'fixed');
   });
 
+  test('snapshots follow the loaded garage configuration while an edit is pending and after it loads', async () => {
+    const user = await makeUser();
+    const first = await setups.recordCapture(user, capture());
+    const cockpit = fixture.replace('51.00%', '52.00%').replace('3 (TC)', '5 (TC)');
+    const meta = { kind: 'manual', author: 'user', summary: '' };
+    await assert.rejects(setups.createRevisionFromChanges(user, first.revisionId,
+      [{ path: 'Chassis.InCarAdjustments.BrakePressureBias', value: 52 }], meta), /cockpit adjustment/);
+    const edit = await setups.createRevisionFromChanges(user, first.revisionId, [{ path: 'Chassis.Rear.WingAngle', value: 7 }], meta);
+    const pending = await setups.recordCapture(user, capture({ yaml: cockpit }));
+    assert.equal(pending.revisionId, first.revisionId);
+    const yaml = cockpit.replace('WingAngle: 6', 'WingAngle: 7');
+    const loaded = await setups.recordCapture(user, capture({ yaml, subSessionId: 21, observedAt: new Date() }));
+    assert.equal(loaded.revisionId, edit.revisionId);
+    assert.equal(loaded.newRevision, false);
+    assert.equal((await setups.readLatestCapture(user)).parameters.find((p) => p.key === 'BrakePressureBias').value, 52);
+    assert.equal(await setups.restoreRevision(user, edit.revisionId), edit.revisionId);
+    assert.equal((await setups.readSetup(user, first.setupId)).revisionList.length, 2);
+    const back = await setups.recordCapture(user, capture({ observedAt: new Date() }));
+    assert.equal(back.newRevision, true);
+    assert.deepEqual((await setups.readRevision(user, back.revisionId)).changed, [{ path: 'Chassis.Rear.WingAngle', from: '7 degrees', to: '6 degrees' }]);
+  });
+
   test('a change makes a new revision; loading it in iRacing marks it observed and links the inspection', async () => {
     const user = await makeUser();
     const { setupId, revisionId } = await setups.recordCapture(user, capture());

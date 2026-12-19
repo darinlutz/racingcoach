@@ -136,7 +136,14 @@ public partial class MainWindow : Window
         SimulatorCombo.IsEnabled = _engine.CanPickSimulator;
         ShowSteeringRange();
         Loaded += async (_, _) => await StartAsync();
-        SourceInitialized += (_, _) => UseDarkTitleBar();
+        SourceInitialized += (_, _) =>
+        {
+            UseDarkTitleBar();
+            RegisterEngineerHotKey();
+        };
+        RefreshEngineer();
+        // The shortcut can change it while the window is behind the sim
+        _engine.Radio.ConnectedChanged += () => Dispatcher.BeginInvoke(RefreshEngineer);
     }
 
     // Windows 10 (20H1+) and 11 draw the title bar dark when asked; older versions ignore this
@@ -593,13 +600,17 @@ public partial class MainWindow : Window
         RadioText.Text = status.State switch
         {
             RadioState.Practice => status.Text,
-            RadioState.Recording => T("main.radioRecording"),
+            RadioState.Recording => T(_engine.Radio.OpenMic ? "main.radioListening" : "main.radioRecording"),
             RadioState.Sending => T("main.radioSending"),
             RadioState.Said when status.Reply is not null => $"{T("main.radioYouSaid", status.Text)}\n{T("main.radioEngineer", status.Reply)}",
             RadioState.Said => T("main.radioYouSaid", status.Text),
             RadioState.Problem => RadioWindow.ProblemText(status, _language ?? Loc.English),
+            _ when !_engine.Radio.Connected => T("main.radioDisconnected", EngineerHotKeyText),
+            _ when _engine.Radio.OpenMic => T("main.radioOpenMic"),
             _ => T("main.radioIdle"),
         };
+        // The button in the window's language, and Open Mic when it turned itself off
+        RefreshEngineer();
         var button = _engine.Radio.Button;
         RadioButtonText.Text = _pickingRadioButton ? T("main.radioPicking")
             : button is null ? T("main.radioNoButton")
@@ -1324,6 +1335,7 @@ public partial class MainWindow : Window
             return;
         _closing = true;
         _overlays.CloseAll();
+        UnregisterEngineerHotKey();
         _brakePracticeWindow?.Close();
         _radioWindow?.Close();
         ClosingOverlay.Visibility = Visibility.Visible;

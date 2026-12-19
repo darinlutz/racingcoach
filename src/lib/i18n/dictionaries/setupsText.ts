@@ -383,7 +383,7 @@ export const setupsEn = {
   },
   revisionEditor: {
     title: 'Create a revision',
-    help: 'Change values of the latest revision. The original is kept; this makes a new revision.',
+    help: 'Only garage changes create a revision. Cockpit adjustments and snapshots update Live Setup.',
     summary: 'What you changed (optional)',
     create: 'Create revision',
     creating: 'Creating…',

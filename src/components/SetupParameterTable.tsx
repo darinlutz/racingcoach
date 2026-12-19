@@ -83,7 +83,7 @@ export default function SetupParameterTable({
                   </thead>
                   <tbody>
                     {rows.map((p) => {
-                      const editable = !!onEdit && p.kind === 'setting' && p.value != null;
+                      const editable = !!onEdit && !p.inCar && p.kind === 'setting' && p.value != null;
                       const number = p.raw.replace(/\s*\(.*\)\s*$/, '').replace(p.unit ?? '\u0000', '').trim();
                       return (
                         <tr key={p.path} className="border-t border-border" title={p.path}>

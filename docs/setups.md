@@ -70,8 +70,10 @@ small, and keeping them out of the telemetry bucket keeps them clear of lap rete
 parameter), `"SetupInspections"` and `"SetupProposals"`. Not touched by lap retention: kept until the user deletes them.
 In the privacy inventory (category `setups`), Download My Data and Request Data Deletion.
 
-A capture whose adjustable values equal the setup's latest capture only refreshes its readings; different values make
-a new revision (at most 100 captures per setup are kept, oldest first out). Limits: 300 setups per user, 400 revisions
+The first garage configuration establishes a baseline. Later snapshots refresh live readings, cockpit controls and
+session details. Only a change to garage settings creates another revision. A snapshot can match either the latest
+saved edit or the last configuration observed while that edit is pending. Restoring identical garage settings
+reuses the current revision. Inspection matching still checks all adjustable values. Capture retention is unchanged (at most 100 captures per setup are kept, oldest first out). Limits: 300 setups per user, 400 revisions
 per setup, 240 captures and 60 uploads an hour (`ABUSE_LIMITS`).
 
 **Linked laps** (`readLinkedLaps`): laps of the same account, car and iRacing subsession completed while a capture was
@@ -85,8 +87,8 @@ same rate limit, model control and knowledge base as the radio's). Silver and Go
 before any AI call. It gets the revision's values as `path | value | setting or reading | in-car or garage`, the
 comparison's differences, recent changes, linked laps, and the conditions when the driver is in that car right now.
 It answers findings, hypotheses and recommendations separately, and proposes changes that `checkProposals`
-(`src/lib/setupChanges.ts`) keeps only when they name a real setting by path with a number in its own unit, in-car only
-in a fixed setup session. iRacing doesn't share legal ranges, so every proposal says so. Proposals are pending until
+(`src/lib/setupChanges.ts`) keeps only when they name a real setting by path with a number in its own unit, excluding cockpit controls.
+In fixed sessions the engineer gives advice only. iRacing doesn't share legal ranges, so every proposal says so. Proposals are pending until
 the driver accepts or rejects each; the accepted ones make one new revision.
 
 ## Wheel Alignment Engineering Comparison

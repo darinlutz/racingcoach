@@ -89,6 +89,15 @@ public partial class TargetTelemetryWindow : Window
     private TargetLapTrace? _lap;
     private readonly TargetLapSource _target;
     private readonly OverlayFeed? _feed;
+    private static readonly SolidColorBrush EngineerConnectedBrush = Frozen(0x2E, 0xB8, 0x72);
+    private static readonly SolidColorBrush EngineerDisconnectedBrush = Frozen(0xE3, 0xA8, 0x2B);
+
+    private static SolidColorBrush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     // The user's Preferred Language the window is in
     private string _language = "";
@@ -176,6 +185,12 @@ public partial class TargetTelemetryWindow : Window
 
     private void RefreshOverlay(OverlayFeed? feed)
     {
+        var connected = _engine.Radio.Connected;
+        var statusLanguage = Loc.Normalize(_language);
+        EngineerStatusText.Text = Loc.T(statusLanguage, "target.engineerStatus",
+            Loc.T(statusLanguage, connected ? "target.engineerConnected" : "target.engineerDisconnected"));
+        EngineerStatusText.Foreground = connected ? EngineerConnectedBrush : EngineerDisconnectedBrush;
+
         var coach = _engine.Coach.LatestMessage;
         var showCoach = coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
         CoachText.Text = showCoach ? coach!.Text : "";

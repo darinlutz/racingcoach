@@ -382,7 +382,7 @@ export const setupsDe: SetupsText = {
   },
   revisionEditor: {
     title: 'Revision erstellen',
-    help: 'Ändere Werte der neuesten Revision. Das Original bleibt erhalten; so entsteht eine neue Revision.',
+    help: 'Nur Änderungen in der Garage erzeugen eine Revision. Cockpit-Einstellungen und Momentaufnahmen aktualisieren das Live-Setup.',
     summary: 'Was du geändert hast (optional)',
     create: 'Revision erstellen',
     creating: 'Wird erstellt…',

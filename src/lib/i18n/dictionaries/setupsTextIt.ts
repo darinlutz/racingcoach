@@ -382,7 +382,7 @@ export const setupsIt: SetupsText = {
   },
   revisionEditor: {
     title: 'Crea una revisione',
-    help: 'Cambia i valori dell’ultima revisione. L’originale viene conservato; così si crea una nuova revisione.',
+    help: 'Solo le modifiche in garage creano una revisione. Le regolazioni dall’abitacolo e le istantanee aggiornano il setup in tempo reale.',
     summary: 'Cosa hai cambiato (facoltativo)',
     create: 'Crea revisione',
     creating: 'Creazione…',

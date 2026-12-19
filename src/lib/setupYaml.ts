@@ -229,3 +229,15 @@ export function formatLike(parameter: Pick<SetupParameter, 'raw' | 'decimals' | 
   const spaced = !new RegExp(`\\d${parameter.unit.replace(/[.*+?^${}()|[\]\\/%]/g, '\\$&')}`).test(parameter.raw.replace(/\s+$/, ''));
   return spaced ? `${signed} ${parameter.unit}` : `${signed}${parameter.unit}`;
 }
+
+// Revision identity is narrower than the full settings hash used for tech inspection.
+export function garageSettings(parameters: SetupParameter[]): SetupParameter[] {
+  return parameters.filter((p) => p.kind === 'setting' && !p.inCar);
+}
+
+export function garageSignature(parameters: SetupParameter[]): string {
+  return garageSettings(parameters)
+    .map((p) => JSON.stringify([p.path, p.value ?? p.raw.trim().toLowerCase(), p.unit]))
+    .sort()
+    .join('\n');
+}

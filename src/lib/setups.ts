@@ -4,7 +4,7 @@ import { query, transaction } from './db';
 import { compareSetups } from './setupCompare';
 import { applyChanges, type AppliedChange, type SetupProposal } from './setupChanges';
 import { inspectionResult, type InspectionResult } from './setupInspection';
-import { parseCarSetupYaml, SETUP_YAML_PARSER_VERSION, type SetupParameter } from './setupYaml';
+import { garageSettings, garageSignature, parseCarSetupYaml, SETUP_YAML_PARSER_VERSION, type SetupParameter } from './setupYaml';
 import { readStoFile, type StoInfo } from './stoFile';
 import { ensureUserSchema } from './users';
 
@@ -13,10 +13,8 @@ import { ensureUserSchema } from './users';
 //
 // A setup is identified by its file name and car: the collector's capture of what iRacing loaded (DriverSetupName,
 // e.g. "fixed.sto") goes to the user's setup of that file name and car, so an uploaded .sto (whose values are
-// encrypted, stoFile.ts) gets its values once iRacing has loaded it. Each capture whose adjustable values differ from
-// the last makes a new revision; the same values seen again only refresh its readings (pressures after a run, tread)
-// and when it was last seen. Revisions are never changed otherwise, and nothing ever overwrites an original: changes
-// make new revisions.
+// encrypted, stoFile.ts) gets its values once iRacing has loaded it. Only garage settings define revisions.
+// The latest observation supplies live readings and cockpit values independently of the saved garage configuration.
 
 export const SETUP_LIMITS = {
   setupsPerUser: 300,
@@ -331,10 +329,12 @@ export async function readStoBytes(userId: number, setupId: number): Promise<{ f
 export async function readLatestCapture(userId: number): Promise<RevisionDetail | null> {
   await ensureUserSchema();
   const [row] = await query(
-    `SELECT id FROM racingcoach."SetupRevisions" WHERE user_id = $1 AND kind = 'capture' ORDER BY last_seen_at DESC NULLS LAST, id DESC LIMIT 1`,
+    `SELECT id, yaml FROM racingcoach."SetupRevisions" WHERE user_id = $1 AND captured_at IS NOT NULL ORDER BY last_seen_at DESC NULLS LAST, id DESC LIMIT 1`,
     [userId]
   );
-  return row ? readRevision(userId, Number(row.id)) : null;
+  if (!row) return null;
+  const revision = await readRevision(userId, Number(row.id));
+  return revision && row.yaml ? { ...revision, parameters: parseCarSetupYaml(row.yaml).parameters } : revision;
 }
 
 export type LinkedLaps = {
@@ -346,9 +346,8 @@ export type LinkedLaps = {
 };
 
 // The laps driven on a captured revision: the same account, car and iRacing subsession, completed while iRacing showed
-// that setup loaded (from its first capture to its last, plus two minutes for the lap in progress). Only a capture can
-// be linked so: another revision was never seen in iRacing until a capture shows its values (then that capture has
-// the laps). Expired laps are left out, like every lap read (Lap Telemetry Retention)
+// that setup loaded (from its first capture to its last, plus two minutes for the lap in progress). This includes authored revisions seen in the sim.
+// Expired laps are left out, like every lap read (Lap Telemetry Retention)
 export async function readLinkedLaps(userId: number, revisionId: number): Promise<LinkedLaps | null> {
   await ensureUserSchema();
   const [revision] = await query(
@@ -357,7 +356,7 @@ export async function readLinkedLaps(userId: number, revisionId: number): Promis
      WHERE r.user_id = $1 AND r.id = $2`,
     [userId, revisionId]
   );
-  if (!revision || revision.kind !== 'capture' || !revision.subsession_id || !revision.captured_at) return null;
+  if (!revision || !revision.subsession_id || !revision.captured_at) return null;
   const rows = await query(
     `SELECT client_lap_id, lap_time_seconds, pit_road, off_track, incidents FROM racingcoach."CollectorLaps"
      WHERE user_id = $1 AND expires_at > now() AND iracing_subsession_id = $2
@@ -401,9 +400,9 @@ export async function readOverview(userId: number): Promise<SetupOverview> {
     [userId]
   );
   const [capture] = await query(
-    `SELECT ${REVISION_COLUMNS}, s.name AS setup_name, s.car, s.track FROM racingcoach."SetupRevisions" r
+    `SELECT ${REVISION_COLUMNS}, r.yaml, s.name AS setup_name, s.car, s.track FROM racingcoach."SetupRevisions" r
      JOIN racingcoach."Setups" s ON s.id = r.setup_id
-     WHERE r.user_id = $1 AND r.kind = 'capture' ORDER BY r.last_seen_at DESC NULLS LAST, r.id DESC LIMIT 1`,
+     WHERE r.user_id = $1 AND r.captured_at IS NOT NULL ORDER BY r.last_seen_at DESC NULLS LAST, r.id DESC LIMIT 1`,
     [userId]
   );
   const recent = await query(
@@ -414,7 +413,7 @@ export async function readOverview(userId: number): Promise<SetupOverview> {
     [userId]
   );
   const inspections = await readInspections(userId, 1);
-  const parameters = capture ? await readParameters(query, Number(capture.id)) : [];
+  const parameters = capture?.yaml ? parseCarSetupYaml(capture.yaml).parameters : [];
   const glance = GLANCE_KEYS.flatMap((pattern) => parameters.filter((p) => p.kind === 'setting' && p.value != null && pattern.test(p.key))).filter(
     (p, i, all) => all.findIndex((q) => q.path === p.path) === i
   );
@@ -646,6 +645,7 @@ export async function createRevisionFromChanges(
     if (!rows[0]) throw new SetupError('notFound');
     const parameters = await readParameters(client, baseRevisionId);
     if (!parameters.length) throw new SetupError('noValues');
+    if (changes.some((c) => parameters.some((p) => p.path === c.path && p.inCar))) throw new SetupError('badChange', 'cockpit adjustment');
     const applied = applyChanges(parameters, changes);
     if ('error' in applied) throw new SetupError('badChange', `${applied.error}: ${applied.path}`);
     if (!applied.changed.length) throw new SetupError('badChange', 'nothing changed');
@@ -679,13 +679,14 @@ export async function restoreRevision(userId: number, revisionId: number): Promi
       [rows[0].setup_id]
     );
     const current = latest[0] ? await readParameters(client, Number(latest[0].id)) : [];
+    if (garageSignature(current) === garageSignature(parameters)) return Number(latest[0].id);
     const id = await insertRevision(client, userId, {
       setupId: Number(rows[0].setup_id),
       parentId: revisionId,
       kind: 'restore',
       author: 'user',
       summary: '',
-      changed: diffSettings(current, parameters),
+      changed: diffSettings(garageSettings(current), garageSettings(parameters)),
       parameters,
       yaml: rows[0].yaml,
     });
@@ -763,34 +764,50 @@ export async function recordCapture(userId: number, capture: CaptureInput): Prom
       setupId = Number(rows[0].id);
     }
 
-    // The revision: the latest capture again when its adjustable values are the same, else a new one
+    // A pending garage edit need not be loaded yet. Compare both the newest saved revision
+    // and the last one actually seen in iRacing, including captures from before this rule.
     let revisionId: number | null = null;
     let newRevision = false;
-    if (parsed.parameters.length) {
-      const hash = settingsHash(parsed.parameters);
-      const { rows: latest } = await client.query(
-        `SELECT id, kind, settings_sha256 FROM racingcoach."SetupRevisions" WHERE setup_id = $1 ORDER BY revision_number DESC LIMIT 1`,
+    const signature = garageSignature(parsed.parameters);
+    if (signature) {
+      const { rows: candidates } = await client.query(
+        `(SELECT id, kind FROM racingcoach."SetupRevisions" WHERE setup_id = $1 ORDER BY revision_number DESC LIMIT 1)
+         UNION ALL
+         (SELECT id, kind FROM racingcoach."SetupRevisions" WHERE setup_id = $1 AND captured_at IS NOT NULL
+          ORDER BY last_seen_at DESC, id DESC LIMIT 1)
+         ORDER BY id DESC`,
         [setupId]
       );
-      if (latest[0] && latest[0].kind === 'capture' && latest[0].settings_sha256 === hash) {
-        revisionId = Number(latest[0].id);
-        // The same setup: only iRacing's readings (pressures after a run, tread) and when it was seen are new
+      const latest = candidates[0];
+      const before = latest ? await readParameters(client, Number(latest.id)) : [];
+      const observed = candidates[1];
+      const match = garageSignature(before) === signature ? latest
+        : observed && observed.id !== latest.id && garageSignature(await readParameters(client, Number(observed.id))) === signature
+          ? observed : null;
+      if (match) {
+        revisionId = Number(match.id);
+        // Keep authored values intact. Live Setup reads the newest snapshot from YAML.
         await client.query(
           `UPDATE racingcoach."SetupRevisions" SET yaml = $2, update_count = $3, sim_modified = $4, fixed_session = $5,
-             sim_load_type = $6, last_seen_at = $7 WHERE id = $1`,
-          [revisionId, capture.yaml, parsed.updateCount, capture.modified, capture.fixedSession, capture.loadType, capture.observedAt]
+             sim_load_type = $6, last_seen_at = $7, sim_setup_name = $8, session_id = $9,
+             captured_at = CASE WHEN subsession_id IS DISTINCT FROM $10 THEN $7 ELSE COALESCE(captured_at, $7) END,
+             subsession_id = $10, settings_sha256 = CASE WHEN kind = 'capture' THEN $11 ELSE settings_sha256 END
+           WHERE id = $1`,
+          [revisionId, capture.yaml, parsed.updateCount, capture.modified, capture.fixedSession, capture.loadType,
+            capture.observedAt, fileName, capture.sessionId || null, capture.subSessionId || null, settingsHash(parsed.parameters)]
         );
-        await client.query(`DELETE FROM racingcoach."SetupValues" WHERE revision_id = $1`, [revisionId]);
-        await insertValues(client, userId, revisionId, parsed.parameters);
+        if (match.kind === 'capture') {
+          await client.query(`DELETE FROM racingcoach."SetupValues" WHERE revision_id = $1`, [revisionId]);
+          await insertValues(client, userId, revisionId, parsed.parameters);
+        }
       } else {
-        const before = latest[0] ? await readParameters(client, Number(latest[0].id)) : [];
         revisionId = await insertRevision(client, userId, {
           setupId,
-          parentId: latest[0] ? Number(latest[0].id) : null,
+          parentId: latest ? Number(latest.id) : null,
           kind: 'capture',
           author: 'collector',
           summary: '',
-          changed: latest[0] ? diffSettings(before, parsed.parameters) : [],
+          changed: latest ? diffSettings(garageSettings(before), garageSettings(parsed.parameters)) : [],
           parameters: parsed.parameters,
           yaml: capture.yaml,
           capture,

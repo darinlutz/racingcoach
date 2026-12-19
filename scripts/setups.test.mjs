@@ -7,7 +7,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { extractCarSetupSection, parseCarSetupYaml, readValue, formatLike, keyLabel, unquoteYamlScalar } from '../src/lib/setupYaml.ts';
+import { garageSignature, extractCarSetupSection, parseCarSetupYaml, readValue, formatLike, keyLabel, unquoteYamlScalar } from '../src/lib/setupYaml.ts';
 import { readStoFile, cleanStoFileName } from '../src/lib/stoFile.ts';
 import { compareSetups, formatDifference } from '../src/lib/setupCompare.ts';
 import { applyChanges, checkProposals, changeSheet } from '../src/lib/setupChanges.ts';
@@ -203,7 +203,7 @@ describe('changes and proposals', () => {
     assert.deepEqual(rejected.map((r) => r.why), ['duplicate', 'unknownParameter', 'reading', 'notNumeric', 'noChange']);
   });
 
-  test('a fixed setup session keeps in-car adjustments only', () => {
+  test('fixed sessions have no garage proposals', () => {
     const { kept, rejected } = checkProposals(
       [
         { path: 'Chassis.FrontBrakes.ArbBlades', proposedValue: 4, reason: 'r', expectedEffect: 'e', confidence: 'low' },
@@ -212,7 +212,8 @@ describe('changes and proposals', () => {
       parsed.parameters,
       { fixedSession: true }
     );
-    assert.deepEqual(kept.map((k) => [k.path, k.proposed]), [['Chassis.InCarAdjustments.BrakePressureBias', '50.12%']]);
+    assert.deepEqual(kept, []);
+    assert.equal(rejected[1].why, 'inCar');
     assert.equal(rejected[0].why, 'fixedSession');
   });
 
@@ -275,5 +276,21 @@ describe('quoted CarSetup values (2027 Season 1 session string)', () => {
     const pressure = parseCarSetupYaml(quoted).parameters.find((p) => p.key === 'StartingPressure');
     assert.equal(pressure?.value, 152);
     assert.equal(pressure?.unit, 'kPa');
+  });
+});
+
+describe('garage revision identity', () => {
+  const signature = (yaml) => garageSignature(parseCarSetupYaml(yaml).parameters);
+  test('ignores cockpit changes, readings, update counts, order and numeric formatting', () => {
+    const snapshot = fixture.replace('51.00%', '52.50%').replace('3 (ABS)', '4 (ABS)').replace('3 (TC)', '1 (TC)')
+      .replace('LastHotPressure: 159', 'LastHotPressure: 180').replace('UpdateCount: 5', 'UpdateCount: 12')
+      .replace('223 N/mm', '223.0 N/mm');
+    assert.equal(signature(snapshot), garageSignature([...parsed.parameters].reverse()));
+    assert.equal(garageSignature(parsed.parameters.filter((p) => p.inCar || p.kind === 'reading')), '');
+  });
+  test('detects numeric and text garage changes even alongside cockpit adjustments', () => {
+    for (const [from, to] of [['223 N/mm', '230 N/mm'], ['Dry', 'Wet'], ['WingAngle: 6', 'WingAngle: 7'], ['StartingPressure: 159', 'StartingPressure: 160']]) {
+      assert.notEqual(signature(fixture.replace(from, to).replace('51.00%', '52.00%')), signature(fixture));
+    }
   });
 });

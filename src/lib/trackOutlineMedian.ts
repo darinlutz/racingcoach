@@ -1,7 +1,9 @@
 // One Live Racing outline (src/lib/trackOutlines.ts) from several laps' outlines, for tracks whose laps all went off
 // the track somewhere, so none is clean enough to give the outline alone (at Suzuka nearly every lap puts a wheel
 // off). Each lap's excursion is at a different place, so at every point most laps are on the track, and each point's
-// median latitude and longitude follows them. No imports, so tests run it directly.
+// median latitude and longitude follows them.
+
+import { closedTrackOutline } from './fixTrackLine.ts';
 
 // How many laps it needs: with two, an excursion would pull the point halfway off the track
 export const MIN_MEDIAN_LAPS = 3;
@@ -26,7 +28,7 @@ export function medianOutline(outlines: Outline[]): { kind: 'latlon'; points: [n
     Math.round(median(laps.map((l) => l.points[i][1])) * 1e7) / 1e7,
   ]);
   const withAlts = laps.filter((l) => l.alts?.length === count);
-  if (withAlts.length < MIN_MEDIAN_LAPS) return { kind: 'latlon', points };
+  if (withAlts.length < MIN_MEDIAN_LAPS) return closedTrackOutline({ kind: 'latlon', points });
   const alts = Array.from({ length: count }, (_, i) => Math.round(median(withAlts.map((l) => l.alts![i])) * 100) / 100);
-  return { kind: 'latlon', points, alts };
+  return closedTrackOutline({ kind: 'latlon', points, alts });
 }

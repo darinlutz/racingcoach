@@ -324,6 +324,34 @@ test('track line: a closed loop of the right length, direction and sampling', ()
   assert.equal(sideSign(cw, 'inside'), -1);
 });
 
+test('track line: a start/finish lateral mismatch is closed so the 3D road meets', () => {
+  const { points, alts } = circle({ r: 300 });
+  const origin = [34, -83];
+  const local = points.map((p) => toLocal(origin, p));
+  const n = local.length;
+  const dx = local[n - 1][0] - local[n - 2][0];
+  const dy = local[n - 1][1] - local[n - 2][1];
+  const h = Math.hypot(dx, dy) || 1;
+  const nx = -dy / h;
+  const ny = dx / h;
+  const suffix = new Array(n).fill(0);
+  for (let i = n - 2; i >= 0; i--) suffix[i] = suffix[i + 1] + Math.hypot(local[i + 1][0] - local[i][0], local[i + 1][1] - local[i][1]);
+  const W = 80;
+  const latlon = local.map((p, i) => {
+    const d = suffix[i];
+    const w = d >= W ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / W));
+    const east = p[0] + nx * 10 * w;
+    const north = p[1] + ny * 10 * w;
+    return [origin[0] + north / 110_540, origin[1] + east / (111_320 * Math.cos((origin[0] * Math.PI) / 180))];
+  });
+  const closed = buildTrackLine(latlon, alts, { width: 12, spacing: 2, smoothing: 0 });
+  assert.ok(closed);
+  const samples = closed.samples;
+  const closedStep = closed.length / samples.length;
+  const closedGap = Math.hypot(samples[0].position[0] - samples.at(-1).position[0], samples[0].position[1] - samples.at(-1).position[1]);
+  near(closedGap, closedStep, closedStep * 0.15, 'closed 3D seam');
+});
+
 test('track line: invalid or missing outlines give null, never a partial circuit', () => {
   assert.equal(buildTrackLine([], null, { width: 12 }), null);
   assert.equal(buildTrackLine([[34, -83], [34, -83]], null, { width: 12 }), null);

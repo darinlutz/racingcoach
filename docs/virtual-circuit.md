@@ -1,5 +1,14 @@
 # 3D Virtual Circuit
 
+### Start/finish seam
+
+Recorded Track Data outlines often leave a small lateral gap at the start/finish line. `fixTrackLineAtStartFinish`
+(`src/lib/fixTrackLine.ts`, also exported as `fix_track_line_at_start_finish`) blends the last and first points over a
+short window so the closing chord is one typical step along the track. It runs when an outline is created
+(`lapCsvOutline`, `medianOutline`, `saveTrackOutline`), when 3D geometry is built (`outlineGeometry` / `buildTrackLine`),
+and once on existing `"Tracks".track_outline` rows (`closeStoredTrackOutlines`, from `backfillTrackBounds`). Already-closed
+loops are left alone.
+
 ### Automatic racing line
 
 `planRacingLine` runs once per circuit build, including Track Studio previews. It uses the same signed corner detection as the AI Track Builder, weights apex locations by curvature, and connects outside approach and exit points around the closed lap. Close opposite corners link directly from apex to apex. The planner narrows the usable corridor ahead of width changes, reserves 1.8 m from the road edge for the car center, and smooths across start/finish. No per-track points, model inference, downloads or database writes are needed. Without identifiable corners the original path is retained.
@@ -301,6 +310,13 @@ simulated cars, the viewer's cameras, daylight and a preview-only haze toggle; n
 
 Use the track type radio buttons and the Published and Unpublished checkboxes to filter the circuit list.
 A circuit with a published revision stays Published while a newer draft is being edited.
+
+Layouts that have an approved racing line (Track Map Manager verified, or custom 3D cameras) and an exact
+outline with altitudes, but no Virtual Circuit yet, appear in the circuit list as **No Track Yet**. **Build Track**
+runs once: it reuses a venue aerial that already covers the outline, or downloads Esri World Imagery and elevation
+and bakes `public/assets/circuits/<id>/v1`. It then places pit road, curbs, barriers, bridges and grandstands as a
+draft (`VirtualCircuitCatalog`). Validate and publish as usual. Circuit Bugatti shares Le Mans’ aerials when its
+outline sits inside that box.
 
 Save draft, or **Validate & save** to build all four presets on the server against the exact outline. Review in 3D,
 then **Publish** explicitly. Publishing rechecks the stored validated revision, not a client-supplied replacement.

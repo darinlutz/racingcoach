@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { medianOutline, MIN_MEDIAN_LAPS } from '../src/lib/trackOutlineMedian.ts';
 import { altitudesPlausible, outlineLengthFeet, outlinePlausible } from '../src/lib/trackDataTrust.ts';
+import { fixTrackLineAtStartFinish, fix_track_line_at_start_finish } from '../src/lib/fixTrackLine.ts';
+import { toLocal } from '../src/lib/liveMap3d.ts';
 
 const POINTS = 500;
 const CENTER = [34.8433, 136.5405];
@@ -65,4 +67,80 @@ test('altitudes must be all there, on the ground and no steeper than a road', ()
   assert.ok(!altitudesPlausible(smooth.map((a, i) => (i === 40 ? a + 30 : a)), lengthFeet));
   // More than MAX_ALTITUDE_SPAN from lowest to highest
   assert.ok(!altitudesPlausible(Array.from({ length: POINTS }, (_, i) => (i < 250 ? i * 3 : (500 - i) * 3)), 200_000));
+});
+
+function originOf(points) {
+  return [
+    points.reduce((sum, p) => sum + p[0], 0) / points.length,
+    points.reduce((sum, p) => sum + p[1], 0) / points.length,
+  ];
+}
+
+function seamLateral(points) {
+  const origin = originOf(points);
+  const local = points.map((p) => toLocal(origin, p));
+  const n = local.length;
+  const incoming = [local[n - 1][0] - local[n - 2][0], local[n - 1][1] - local[n - 2][1]];
+  const h = Math.hypot(incoming[0], incoming[1]) || 1;
+  const heading = [incoming[0] / h, incoming[1] / h];
+  const close = [local[0][0] - local[n - 1][0], local[0][1] - local[n - 1][1]];
+  return Math.abs(close[0] * -heading[1] + close[1] * heading[0]);
+}
+
+function offsetLastEnd(points, meters) {
+  const origin = originOf(points);
+  const local = points.map((p) => toLocal(origin, p));
+  const n = local.length;
+  const dx = local[n - 1][0] - local[n - 2][0];
+  const dy = local[n - 1][1] - local[n - 2][1];
+  const h = Math.hypot(dx, dy) || 1;
+  const nx = -dy / h;
+  const ny = dx / h;
+  const suffix = new Array(n).fill(0);
+  for (let i = n - 2; i >= 0; i--) suffix[i] = suffix[i + 1] + Math.hypot(local[i + 1][0] - local[i][0], local[i + 1][1] - local[i][1]);
+  const W = 80;
+  return local.map((p, i) => {
+    const d = suffix[i];
+    const w = d >= W ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / W));
+    const east = p[0] + nx * meters * w;
+    const north = p[1] + ny * meters * w;
+    return [origin[0] + north / 110_540, origin[1] + east / (111_320 * Math.cos((origin[0] * Math.PI) / 180))];
+  });
+}
+
+test('fix_track_line_at_start_finish closes a lateral jump at the start/finish line', () => {
+  assert.equal(fix_track_line_at_start_finish, fixTrackLineAtStartFinish);
+  const clean = lap().points;
+  const gapped = offsetLastEnd(clean, 8);
+  assert.ok(seamLateral(gapped) > 6, `gapped seam ${seamLateral(gapped)}`);
+  const closed = fixTrackLineAtStartFinish(gapped);
+  assert.ok(seamLateral(closed.points) < 0.4, `closed seam ${seamLateral(closed.points)}`);
+  const origin = originOf(clean);
+  const mid = Math.floor(POINTS / 2);
+  const localGapped = gapped.map((p) => toLocal(origin, p));
+  const localClosed = closed.points.map((p) => toLocal(origin, p));
+  const midShift = Math.hypot(localClosed[mid][0] - localGapped[mid][0], localClosed[mid][1] - localGapped[mid][1]);
+  assert.ok(midShift < 0.05, `mid-lap moved ${midShift} m`);
+  const twice = fixTrackLineAtStartFinish(closed.points);
+  const again = Math.max(
+    ...localClosed.map((p, i) => {
+      const q = toLocal(origin, twice.points[i]);
+      return Math.hypot(q[0] - p[0], q[1] - p[1]);
+    })
+  );
+  assert.ok(again < 0.15, `second pass moved ${again} m`);
+});
+
+test('a loop that already meets at start/finish is left alone', () => {
+  const clean = lap().points;
+  const closed = fixTrackLineAtStartFinish(clean);
+  const origin = originOf(clean);
+  const worst = Math.max(
+    ...clean.map((p, i) => {
+      const a = toLocal(origin, p);
+      const b = toLocal(origin, closed.points[i]);
+      return Math.hypot(a[0] - b[0], a[1] - b[1]);
+    })
+  );
+  assert.ok(worst < 0.15, `moved ${worst} m`);
 });

@@ -1,6 +1,7 @@
 import type { PoolClient, QueryResultRow } from 'pg';
 import { query, transaction } from '@/lib/db';
 import { outlineGeometry, type LatLon } from '@/lib/liveMap3d';
+import { closedTrackOutline } from '@/lib/fixTrackLine';
 import { ensureUserSchema } from '@/lib/users';
 import { parseCameraDefaults } from './cameraInput';
 import {
@@ -66,9 +67,14 @@ type CameraRow = {
 };
 
 const exactOutline = (outline: unknown): { points: LatLon[]; alts: number[] | null } | null => {
-  const o = outline as { kind?: string; points?: LatLon[]; alts?: number[] } | null;
+  const o = outline as { kind?: 'latlon' | 'meters'; points?: LatLon[]; alts?: number[] } | null;
   if (o?.kind !== 'latlon' || !Array.isArray(o.points) || o.points.length < 10) return null;
-  return { points: o.points, alts: Array.isArray(o.alts) && o.alts.length === o.points.length ? o.alts : null };
+  const closed = closedTrackOutline({
+    kind: 'latlon',
+    points: o.points,
+    ...(Array.isArray(o.alts) && o.alts.length === o.points.length ? { alts: o.alts } : {}),
+  });
+  return { points: closed.points, alts: closed.alts ?? null };
 };
 
 const toCustom = (r: CameraRow): CustomCamera => ({

@@ -1,0 +1,25 @@
+{
+  "id": "model-eval-v1",
+  "synthetic": true,
+  "candidateLabel": "held-out-local-transcript",
+  "cases": [
+    {
+      "id": "brake-later",
+      "expected": "Brake later than this session fastest run at Turn 1",
+      "candidate": "Brake later than this session's fastest run at Turn 1. Keep the same pressure.",
+      "mustNotContain": ["start/finish", "LapDist"]
+    },
+    {
+      "id": "fuel-window",
+      "expected": "One stop is enough. Add forty liters now to finish.",
+      "candidate": "One stop is enough. Add forty liters now to finish the race.",
+      "mustNotContain": []
+    },
+    {
+      "id": "no-invented-place",
+      "expected": "Stay on the racing line through the esses",
+      "candidate": "Stay on the racing line through the esses 1500 ft from start/finish",
+      "mustNotContain": ["start/finish"]
+    }
+  ]
+}

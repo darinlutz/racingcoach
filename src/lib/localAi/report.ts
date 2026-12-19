@@ -1,4 +1,5 @@
 import { query } from '@/lib/db';
+import { isLiveServer } from '@/lib/serverEnvironment';
 import { HEARTBEAT_STALE_MS, type LocalAiSettings } from './config';
 import { cloudflareAccessHeaders, localAiSecret } from './localModel';
 import { serverSnapshots } from './router';
@@ -275,6 +276,8 @@ export type LocalAiStatus = {
   settings: LocalAiSettings;
   servers: ServerStatus[];
   configured: { sharedSecret: boolean; cloudflareAccess: boolean };
+  // False on npm run dev: Local AI Server Mode may register http://127.0.0.1:8787
+  liveServer: boolean;
   heartbeatStaleMs: number;
   now: string;
 };
@@ -300,6 +303,7 @@ export async function readLocalAiStatus(): Promise<LocalAiStatus> {
       };
     }),
     configured: { sharedSecret: Boolean(localAiSecret()), cloudflareAccess: Object.keys(cloudflareAccessHeaders()).length > 0 },
+    liveServer: isLiveServer(),
     heartbeatStaleMs: HEARTBEAT_STALE_MS,
     now: new Date(now).toISOString(),
   };

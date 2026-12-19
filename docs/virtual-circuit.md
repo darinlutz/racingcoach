@@ -213,6 +213,11 @@ Track Data outline (GET /api/live/outline?key=)        VirtualCircuitConfig (dat
   (shots, and the 3D Camera Manager's four broadcast cameras via `resolveCameras`), `lighting.ts` (decorative sun by
   time of day), `proceduralTextures.ts` (asphalt, grass, gravel, curb, crowd and banner textures drawn in code),
   `generate.ts` (quality presets, `buildCircuit`), `registry.ts` (circuits by track key).
+- **Circuit Factory draft GLB** (Admin only, Phase 7): `GET /api/live/virtual-circuit-environment?id=` may point at a
+  Blender `asset.glb` from an `awaiting_approval` or Admin-approved (`completed`) agent job. The scene keeps Track Data
+  meshes and EnvironmentAssets; the GLB is an extra layer (its duplicated road meshes hidden). Graphics **Low** and TV
+  Broadcast Mode never load it. A missing file or load error leaves the procedural environment. Publishing is still Track
+  Studio (`VirtualCircuitVersions`).
 - **Circuits are data**: Road Atlanta is `circuits/roadAtlanta.ts`, a `VirtualCircuitConfig` (track keys, width,
   pit lane, extra barriers, objects by lap position and side, vegetation, lighting, sources). A new circuit is another
   config in `registry.ts`; no new component. Watkins Glen International (Boot, `circuits/watkinsGlenBoot.ts`), Lime

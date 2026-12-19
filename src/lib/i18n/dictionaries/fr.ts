@@ -3385,8 +3385,9 @@ export const fr: Dictionary = {
     sendFailed: "Nous n’avons pas pu envoyer l’e-mail. Réessaie dans quelques minutes.",
     tooMany: "Tu as déjà demandé plusieurs liens. Attends une heure.",
     verified: "Ton adresse e-mail est confirmée. Le coaching IA, le Collector de télémétrie et les abonnements sont prêts.",
-    invalidLink: "Ce lien de confirmation n’est pas valide, a déjà été utilisé ou a expiré. Connecte-toi et clique sur Renvoyer le lien pour en recevoir un nouveau.",
-    required: "Confirme d’abord ton adresse e-mail : ouvre le lien que nous t’avons envoyé, ou clique sur Renvoyer le lien en haut de la page.",
+    invalidLink: "Ce lien de confirmation n’est pas valide, a déjà été utilisé ou a expiré. Connecte-toi, ouvre Compte et clique sur Renvoyer le lien pour en recevoir un nouveau.",
+    required: "Confirme d’abord ton adresse e-mail : ouvre le lien que nous t’avons envoyé, ou clique sur Renvoyer le lien sur la page Compte.",
+    continue: "Continuer",
   },
   rateLimit: {
     servicesStopped: 'Les fonctions d’IA sont en pause pour maintenance. Réessaie plus tard.',

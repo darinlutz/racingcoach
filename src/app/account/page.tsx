@@ -82,9 +82,10 @@ export default async function AccountPage({
   const locale = LANGUAGE_LOCALES[user.preferredLanguage];
   const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale, { dateStyle: 'long' }) : '—');
 
-  const { discord: discordResult, emailVerified: emailVerifiedResult, billing: billingResult } = await searchParams;
+  const { discord: discordResult, emailVerified: emailVerifiedResult, billing: billingResult, verifyEmail } = await searchParams;
   // Arrived from the email's confirmation link (GET /api/auth/verify-email)
   const justVerified = emailVerifiedResult === '1' && user.emailVerified;
+  const needsEmailNotice = !user.emailVerified || justVerified || verifyEmail === '1';
   const reporterName = await reporterNameFor(user).catch(() => null);
   const discordText = typeof discordResult === 'string' ? t.account.discordMessages[discordResult] : undefined;
   const discordOk = typeof discordResult === 'string' && DISCORD_OK.has(discordResult);
@@ -118,7 +119,7 @@ export default async function AccountPage({
 
   return (
     <>
-    {justVerified && <EmailVerificationNotice email={user.emailAddress} verified />}
+    {needsEmailNotice && <EmailVerificationNotice email={user.emailAddress} verified={justVerified} />}
     <section className="py-12 px-4 bg-gradient-to-b from-background to-background flex justify-center">
       <div className="w-full max-w-2xl bg-secondary rounded-xl border border-border p-6 sm:p-8">
         <h1 className="text-3xl font-bold mb-2 bg-gradient-to-r from-primary-strong via-primary to-primary-strong bg-clip-text text-transparent">

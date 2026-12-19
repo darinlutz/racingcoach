@@ -1,0 +1,50 @@
+{
+  "id": "announcer-heldout-v1",
+  "language": "en",
+  "fieldDrivers": ["Hale", "Sato", "Berg"],
+  "vocabulary": ["down the inside", "from the lead"],
+  "lines": [
+    {
+      "at": 0,
+      "speaker": "lead",
+      "text": "Hale leads Sato by four tenths as they start the lap.",
+      "eventType": "leader",
+      "drivers": ["Hale", "Sato"],
+      "facts": ["pos:Hale:1", "gap:Hale>Sato:0.4"],
+      "intensity": 3,
+      "expectedIntensity": 3
+    },
+    {
+      "at": 8,
+      "speaker": "color",
+      "text": "Sato goes down the inside into the next braking zone.",
+      "eventType": "overtake",
+      "drivers": ["Sato"],
+      "facts": ["pass:Sato"],
+      "intensity": 4,
+      "expectedIntensity": 4
+    },
+    {
+      "at": 16,
+      "speaker": "lead",
+      "text": "Berg is now P2, that's the story of the hour.",
+      "eventType": "position",
+      "drivers": ["Berg"],
+      "facts": ["pos:Berg:2"],
+      "unsupported": true,
+      "intensity": 2,
+      "expectedIntensity": 3
+    },
+    {
+      "at": 90,
+      "speaker": "lead",
+      "text": "Hale still from the lead, nothing new to add.",
+      "eventType": "leader",
+      "drivers": ["Hale"],
+      "facts": ["pos:Hale:1"],
+      "stale": true,
+      "intensity": 2,
+      "expectedIntensity": 2
+    }
+  ]
+}

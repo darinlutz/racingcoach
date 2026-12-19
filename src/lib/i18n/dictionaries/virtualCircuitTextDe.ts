@@ -61,6 +61,8 @@ export const virtualCircuitDe: VirtualCircuitText = {
   retry: 'Erneut versuchen',
   genericCar: 'Generisches Auto',
   provisionalNote: 'Streckenverlauf und Höhe sind gemessen (Streckendaten). Breite, Randsteine, Auslaufzonen, Gebäude und Bäume sind vorläufig oder dekorativ.',
+  draftEnvironment: 'Circuit-Factory-Entwurfsumgebung — nicht veröffentlicht. Track Studio bleibt die Veröffentlichungsschranke.',
+  environmentFallback: 'Blender-Entwurf fehlt oder ließ sich nicht laden. Die prozedurale Umgebung wird gezeigt.',
   diag: {
     fps: 'Bilder pro Sekunde',
     frameMs: 'Bildzeit',

@@ -10,6 +10,18 @@ const nextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // Dev file watchers: Blender jobs and Python caches must not retrigger Fast Refresh.
+  webpack: (config, { dev }) => {
+    if (dev) {
+      const extra = ['**/.blender-jobs/**', '**/__pycache__/**'];
+      const previous = config.watchOptions?.ignored;
+      config.watchOptions = {
+        ...config.watchOptions,
+        ignored: [...(Array.isArray(previous) ? previous : previous ? [previous] : ['**/.git/**', '**/node_modules/**']), ...extra],
+      };
+    }
+    return config;
+  },
   // HSTS, nosniff, framing, referrer, permissions and the Content-Security-Policies on every response
   // (security-headers.mjs)
   async headers() {

@@ -1,0 +1,66 @@
+{
+  "id": "pilot-setup-v1",
+  "synthetic": true,
+  "fixedSession": false,
+  "parameters": [
+    {
+      "path": "Chassis.FrontARB",
+      "kind": "setting",
+      "value": 8,
+      "decimals": 0,
+      "inCar": false,
+      "unit": "clicks",
+      "raw": "8",
+      "category": "suspension"
+    },
+    {
+      "path": "Chassis.LeftFront.ColdPressure",
+      "kind": "setting",
+      "value": 27,
+      "decimals": 1,
+      "inCar": false,
+      "unit": "psi",
+      "raw": "27.0 psi",
+      "category": "tires"
+    },
+    {
+      "path": "Chassis.LeftFront.CornerWeight",
+      "kind": "reading",
+      "value": 350,
+      "decimals": 0,
+      "inCar": false,
+      "unit": "lb",
+      "raw": "350 lb",
+      "category": "suspension"
+    }
+  ],
+  "symptoms": [
+    {
+      "text": "Entry rotation below this session's fastest run on Turn 1",
+      "provenance": "measured"
+    }
+  ],
+  "rawProposals": [
+    {
+      "path": "Chassis.FrontARB",
+      "proposedValue": 6,
+      "reason": "Softer front bar for the measured entry rotation loss relative to this session's fastest run",
+      "expectedEffect": "More rotation on entry",
+      "confidence": "medium"
+    },
+    {
+      "path": "Chassis.LeftFront.CornerWeight",
+      "proposedValue": 340,
+      "reason": "Invented reading change",
+      "expectedEffect": "None",
+      "confidence": "high"
+    },
+    {
+      "path": "DoesNotExist",
+      "proposedValue": 1,
+      "reason": "Invented parameter",
+      "expectedEffect": "None",
+      "confidence": "high"
+    }
+  ]
+}

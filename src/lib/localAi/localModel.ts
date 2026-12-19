@@ -85,18 +85,25 @@ export async function gatewayHealth(gatewayUrl: string, timeoutMs = 5_000): Prom
   return { status: response.status, body, latencyMs: Math.round(performance.now() - started) };
 }
 
-// Where a gateway may be: https in production (the Cloudflare Tunnel's hostname), or http on this computer while
-// developing. No path, query or credentials, so nothing else can ride along.
+// Where a gateway may be: https (the Cloudflare Tunnel's hostname), or http on this computer while developing.
+// Origin only: no query, credentials or extra path. A pasted /health or /v1 is stripped; a missing scheme on a
+// loopback host gets http://.
 export function validGatewayUrl(value: unknown, production: boolean): string | null {
-  if (typeof value !== 'string' || value.length > 200) return null;
+  if (typeof value !== 'string') return null;
+  let raw = value.trim();
+  if (!raw || raw.length > 200) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) raw = `http://${raw}`;
   let url: URL;
   try {
-    url = new URL(value);
+    url = new URL(raw);
   } catch {
     return null;
   }
-  if (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) return null;
-  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+  if (url.username || url.password || url.search || url.hash) return null;
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  if (path !== '/' && path !== '/health' && path !== '/v1') return null;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const local = host === '127.0.0.1' || host === 'localhost' || host === '::1';
   if (url.protocol === 'https:') return url.origin;
   if (url.protocol === 'http:' && local && !production) return url.origin;
   return null;

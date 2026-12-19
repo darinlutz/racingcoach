@@ -61,6 +61,8 @@ export const virtualCircuitEs: VirtualCircuitText = {
   retry: 'Reintentar',
   genericCar: 'Auto genérico',
   provisionalNote: 'El trazado y la elevación están medidos (Datos de Pista). El ancho, los pianos, las escapatorias, los edificios y los árboles son provisionales o decorativos.',
+  draftEnvironment: 'Entorno borrador de Circuit Factory — no publicado. Track Studio sigue siendo la puerta de publicación.',
+  environmentFallback: 'Falta el borrador de Blender o no se pudo cargar. Se muestra el entorno procedural.',
   diag: {
     fps: 'Cuadros por segundo',
     frameMs: 'Tiempo de cuadro',

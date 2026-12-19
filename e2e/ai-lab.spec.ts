@@ -116,6 +116,8 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
   await expect(page.getByText('Configurations are never used by production AI', { exact: false })).toBeVisible();
   await tabs.getByRole('tab', { name: 'Fine-Tuning Lab' }).click();
   await expect(page.getByText('Status: planned. Nothing on this tab trains a model yet.')).toBeVisible();
+  await tabs.getByRole('tab', { name: 'Agent Management' }).click();
+  await expect(page.getByRole('navigation', { name: 'Agent Management' })).toBeVisible();
 
   // The existing Local AI sections are on Production Routing, and the hash keeps the tab across a reload
   await tabs.getByRole('tab', { name: 'Production Routing' }).click();

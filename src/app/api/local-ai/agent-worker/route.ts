@@ -1,0 +1,126 @@
+import { NextResponse } from 'next/server';
+import { agentWorkerRequest } from '@/lib/agentPlatform/workerAuth';
+import {
+  addArtifacts,
+  claimJob,
+  completeJob,
+  failJob,
+  getCheckpoint,
+  getJob,
+  getSettings,
+  recordWorkerHeartbeat,
+  renewLease,
+  saveCheckpoint,
+  tickSchedules,
+  purgeExpiredArtifacts,
+} from '@/lib/agentPlatform/store';
+import { KIND_PRIORITY, shouldPauseBackground, type ResourceSnapshot, type WorkloadPriority } from '@/lib/agentPlatform/rules';
+
+// Mac agent worker (docs/agent-platform/OPERATIONS.md). HMAC purpose `agent`, registered LOCAL_AI_SERVER_ID. No session.
+
+export async function POST(request: Request) {
+  const auth = await agentWorkerRequest(request);
+  if (!auth.ok) return auth.response;
+  const action = typeof auth.parsed.action === 'string' ? auth.parsed.action : '';
+  try {
+    if (action === 'heartbeat') {
+      const resources = asRecord(auth.parsed.resources);
+      await recordWorkerHeartbeat(auth.serverId, {
+        agentVersion: auth.parsed.agentVersion ?? null,
+        sentAt: auth.parsed.sentAt ?? Date.now(),
+        blender: auth.parsed.blender ?? resources.blender ?? null,
+        ollama: auth.parsed.ollama ?? resources.ollama ?? null,
+        vision: auth.parsed.vision ?? resources.vision ?? null,
+        freeMemoryBytes: resources.freeMemoryBytes ?? null,
+        totalMemoryBytes: resources.totalMemoryBytes ?? null,
+        freeDiskBytes: resources.freeDiskBytes ?? null,
+        ollamaBusy: resources.ollamaBusy ?? false,
+        blenderBusy: resources.blenderBusy ?? false,
+        blenderCurrent: resources.blenderCurrent ?? null,
+        lastBlender: resources.lastBlender ?? auth.parsed.lastBlender ?? null,
+        runningAgents: resources.runningAgents ?? 0,
+      });
+      const settings = await getSettings();
+      try {
+        await tickSchedules();
+        await purgeExpiredArtifacts();
+      } catch (error) {
+        console.error('Agent schedule tick failed:', error instanceof Error ? error.message : error);
+      }
+      return NextResponse.json({ ok: true, settings, serverTime: Date.now() });
+    }
+    if (action === 'claim') {
+      const settings = await getSettings();
+      const resources = resourcesOf(auth.parsed);
+      const allowed = (Object.keys(KIND_PRIORITY) as (keyof typeof KIND_PRIORITY)[])
+        .map((kind) => KIND_PRIORITY[kind])
+        .filter((priority, i, all) => all.indexOf(priority) === i)
+        .filter((priority) => !shouldPauseBackground(settings, resources, priority).pause) as WorkloadPriority[];
+      if (settings.emergencyStop || allowed.length === 0) return NextResponse.json({ job: null, reason: settings.emergencyStop ? 'emergencyStop' : 'paused' });
+      const job = await claimJob(auth.serverId, allowed);
+      const checkpoint = job ? await getCheckpoint(job.id) : null;
+      return NextResponse.json({ job, checkpoint });
+    }
+    if (action === 'renew') {
+      const jobId = String(auth.parsed.jobId ?? '');
+      const job = await renewLease(jobId, auth.serverId);
+      if (!job) return NextResponse.json({ error: 'notClaimed' }, { status: 409 });
+      if (job.cancelRequested) return NextResponse.json({ job, cancel: true });
+      return NextResponse.json({ job });
+    }
+    if (action === 'checkpoint') {
+      await saveCheckpoint(String(auth.parsed.jobId ?? ''), auth.serverId, String(auth.parsed.step ?? 'step'), asRecord(auth.parsed.state), {
+        iteration: num(auth.parsed.iteration),
+        modelCalls: num(auth.parsed.modelCalls),
+        toolCalls: num(auth.parsed.toolCalls),
+      });
+      const job = await getJob(String(auth.parsed.jobId ?? ''));
+      return NextResponse.json({ ok: true, cancel: job?.cancelRequested ?? false });
+    }
+    if (action === 'complete') {
+      const jobId = String(auth.parsed.jobId ?? '');
+      await completeJob(jobId, auth.serverId, asRecord(auth.parsed.result), Boolean(auth.parsed.awaitingApproval));
+      const artifacts = Array.isArray(auth.parsed.artifacts) ? auth.parsed.artifacts : [];
+      const items = artifacts
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .map((item) => ({
+          kind: String(item.kind ?? 'file'),
+          path: String(item.path ?? ''),
+          sha256: typeof item.sha256 === 'string' ? item.sha256 : null,
+          bytes: typeof item.bytes === 'number' ? item.bytes : null,
+        }))
+        .filter((item) => item.path);
+      if (items.length) await addArtifacts(jobId, items);
+      return NextResponse.json({ ok: true });
+    }
+    if (action === 'fail') {
+      await failJob(String(auth.parsed.jobId ?? ''), auth.serverId, String(auth.parsed.error ?? 'failed'));
+      return NextResponse.json({ ok: true });
+    }
+    return NextResponse.json({ error: 'unknownAction' }, { status: 400 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'failed';
+    const status = message === 'notClaimed' || message === 'canceled' ? 409 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}
+
+function num(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function resourcesOf(parsed: Record<string, unknown>): ResourceSnapshot {
+  const resources = asRecord(parsed.resources);
+  return {
+    freeMemoryBytes: typeof resources.freeMemoryBytes === 'number' ? resources.freeMemoryBytes : null,
+    totalMemoryBytes: typeof resources.totalMemoryBytes === 'number' ? resources.totalMemoryBytes : null,
+    freeDiskBytes: typeof resources.freeDiskBytes === 'number' ? resources.freeDiskBytes : null,
+    ollamaBusy: Boolean(resources.ollamaBusy),
+    blenderBusy: Boolean(resources.blenderBusy),
+    runningAgents: typeof resources.runningAgents === 'number' ? resources.runningAgents : 0,
+  };
+}

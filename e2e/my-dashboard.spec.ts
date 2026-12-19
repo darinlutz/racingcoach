@@ -169,6 +169,8 @@ test('a new account picks a country with its flag, changes it in My Settings, an
   await page.locator('#emailAddress').fill(email);
   await page.locator('#password').fill('correct-horse-9');
   await page.getByRole('button', { name: 'Create Account' }).click();
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/signup'));
   const { rows: [row] } = await db.query('SELECT country FROM racingcoach."Users" WHERE email_address = $1', [email]);
   expect(row.country).toBe('BR');

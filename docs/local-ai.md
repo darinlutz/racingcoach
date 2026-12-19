@@ -245,3 +245,16 @@ The automated suites run without a Mac: `npm run test:local-ai` (with `LOCAL_AI_
 - The gateway doesn't stream, and the site doesn't need it to.
 - Local tokens aren't in the Account page's My AI Usage (it reads `AiUsage`); they're in AI Inference Monitoring.
 - MLX: swap Ollama for `mlx_lm.server` (OpenAI-compatible) behind the same gateway, after a benchmark.
+
+### Vision Specialist for Claude Code
+
+The Mac gateway's local CLI command uses Ollama directly on loopback. It has no HTTP route, production model allowlist entry, or cloud fallback. Install once per Mac from the RacingCoach checkout with its npm dependencies installed, then restart Claude Code in any project.
+
+```sh
+ollama pull qwen3-vl:8b-instruct-q8_0
+mkdir -p ~/.claude/skills
+ln -s "$PWD/local-ai/vision-specialist" ~/.claude/skills/vision-specialist
+~/.claude/skills/vision-specialist/run "Compare spacing, reference first" before.png after.webp
+```
+
+Use /vision-specialist explicitly or let Claude select it. Keep this checkout in place. The skill instructs Claude to limit fixes to three cycles by default. The tool only analyzes files (PNG/JPEG/WebP up to 32 MiB combined). Claude receives textual results, potentially including OCR. Avoid sensitive screenshots. Set VISION_CONTEXT (8192), VISION_TEMPERATURE (0.2) and VISION_TIMEOUT_MS (180000) in the environment or local-ai/.env. Ollama loads on demand under its shared scheduler and releases the model after each request (keep_alive 0). Inspect ~/.claude/vision.jsonl for request metadata. A missing model, timeout, or malformed response exits nonzero.

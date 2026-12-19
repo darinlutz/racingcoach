@@ -1,0 +1,7 @@
+(version 1)
+(allow default)
+(deny network* process-fork process-exec file-write* file-read* mach-register)
+(allow process-exec (literal "/Applications/Blender.app/Contents/MacOS/Blender"))
+(allow file-read* (subpath "/Applications/Blender.app") (subpath "/System") (subpath "/usr") (subpath "/Library/Frameworks") (subpath "/dev") (subpath "/private/etc") (subpath "/private/var/db/dyld") (literal "/") (literal "/Applications"))
+(allow file-read* file-write* (subpath (param "JOB")))
+(allow file-write* (literal "/dev/null"))

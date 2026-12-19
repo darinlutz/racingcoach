@@ -61,6 +61,8 @@ export const virtualCircuitIt: VirtualCircuitText = {
   retry: 'Riprova',
   genericCar: 'Auto generica',
   provisionalNote: 'Il percorso e l’altimetria sono misurati (Dati del tracciato). Larghezza, cordoli, vie di fuga, edifici e alberi sono provvisori o decorativi.',
+  draftEnvironment: 'Ambiente bozza Circuit Factory — non pubblicato. Track Studio resta il cancello di pubblicazione.',
+  environmentFallback: 'La bozza Blender manca o non si è caricata. Viene mostrato l’ambiente procedurale.',
   diag: {
     fps: 'Fotogrammi al secondo',
     frameMs: 'Tempo per fotogramma',

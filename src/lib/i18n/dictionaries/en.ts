@@ -3466,8 +3466,9 @@ export const en = {
     sendFailed: "We couldn't send the email. Please try again in a few minutes.",
     tooMany: "You've asked for several links already. Please wait an hour.",
     verified: "Your email address is confirmed. AI coaching, the telemetry collector and membership plans are ready.",
-    invalidLink: "That confirmation link is invalid, already used or expired. Sign in and press Resend Link for a new one.",
-    required: "Confirm your email address first: open the link we emailed you, or press Resend Link at the top of the page.",
+    invalidLink: "That confirmation link is invalid, already used or expired. Sign in, open Account, and press Resend Link for a new one.",
+    required: "Confirm your email address first: open the link we emailed you, or press Resend Link on the Account page.",
+    continue: "Continue",
   },
   rateLimit: {
     servicesStopped: 'AI features are paused for maintenance. Please try again later.',

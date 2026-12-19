@@ -156,7 +156,17 @@ export default function LocalAiServerMode() {
             <button type="button" className={buttonClass} onClick={() => void load()} disabled={busy}>
               {l.refresh}
             </button>
-            <button type="button" className={buttonClass} onClick={() => setForm(emptyForm)} disabled={busy}>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() =>
+                setForm({
+                  ...emptyForm,
+                  gatewayUrl: status.liveServer ? '' : 'http://127.0.0.1:8787',
+                })
+              }
+              disabled={busy}
+            >
               {l.addServer}
             </button>
           </div>
@@ -259,7 +269,7 @@ export default function LocalAiServerMode() {
               <input
                 id="local-ai-url"
                 className={inputClass}
-                placeholder={l.gatewayPlaceholder}
+                placeholder={status.liveServer ? l.gatewayPlaceholder : 'http://127.0.0.1:8787'}
                 value={form.gatewayUrl}
                 onChange={(e) => setForm({ ...form, gatewayUrl: e.target.value })}
               />

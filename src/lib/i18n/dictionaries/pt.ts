@@ -3416,8 +3416,9 @@ export const pt: Dictionary = {
     sendFailed: "Não foi possível enviar o e-mail. Tente novamente em alguns minutos.",
     tooMany: "Você já pediu vários links. Aguarde uma hora.",
     verified: "Seu endereço de e-mail está confirmado. O coaching com IA, o coletor de telemetria e os planos de assinatura estão prontos.",
-    invalidLink: "Esse link de confirmação é inválido, já foi usado ou expirou. Entre e clique em Reenviar link para receber um novo.",
-    required: "Confirme seu endereço de e-mail primeiro: abra o link que enviamos ou clique em Reenviar link no topo da página.",
+    invalidLink: "Esse link de confirmação é inválido, já foi usado ou expirou. Entre, abra Conta e clique em Reenviar link para receber um novo.",
+    required: "Confirme seu endereço de e-mail primeiro: abra o link que enviamos ou clique em Reenviar link na página Conta.",
+    continue: "Continuar",
   },
   rateLimit: {
     servicesStopped: 'Os recursos de IA estão pausados para manutenção. Tente novamente mais tarde.',

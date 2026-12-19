@@ -1,5 +1,6 @@
 import type { AiLabText } from './aiLabText';
 import { memoryManagerFr } from './memoryManagerTextFr.ts';
+import { agentPlatformFr } from './agentPlatformTextFr.ts';
 
 // Les onglets de l’AI Lab en français. Mêmes clés et {repères} que aiLabText.ts.
 
@@ -13,6 +14,7 @@ export const aiLabFr: AiLabText = {
     knowledge: 'Connaissances',
     configs: 'Configurations de modèles',
     fineTuning: 'Laboratoire de fine-tuning',
+    agentManagement: 'Gestion des agents',
     production: 'Routage de production',
     runPython: 'Exécuter Python',
   },
@@ -277,4 +279,5 @@ export const aiLabFr: AiLabText = {
     status: 'État : prévu. Rien dans cet onglet n’entraîne encore de modèle.',
   },
   memoryManager: memoryManagerFr,
+  agentManagement: agentPlatformFr,
 };

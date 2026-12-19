@@ -12,6 +12,7 @@ The AI Lab page (the nav bar's AI Lab link, `/model-learning`, Admins only) is a
 | Against a real Open WebUI 0.13.4 and a real Ollama | **Pending**: the Open WebUI routes were built from its source on GitHub (`routers/knowledge.py`, `models.py`), not run against it. The proof of concept below is that test |
 | Cloudflare hostname and Access policy, Mac setup | **Pending manual configuration** (below) |
 | Fine-Tuning Lab | **Plan only** (Phase 4, below) |
+| Agent Management | **In progress** (docs/agent-platform/) |
 
 ## What the review of the repository found
 
@@ -63,6 +64,7 @@ Open WebUI sends `X-Frame-Options: DENY` by default, and Cloudflare Access's sig
 | Knowledge | Open WebUI's knowledge bases; create the seven suggested ones; embedding model recommendation | gateway `/lab/webui/knowledge` |
 | Model Configurations | Open WebUI workspace models, labelled "configuration (base weights unchanged)"; six starting points (Race Engineer, Driving Coach, Software Architect, Python Developer, AI Research Assistant, General Personal Assistant) created on a chosen base model | gateway `/lab/webui/models` |
 | Fine-Tuning Lab | The plan, clearly marked not built | — |
+| Agent Management | Local worker, job queue, Circuit Factory drafts, Blender status (docs/agent-platform/) | `/api/admin/agent-platform/*`, HMAC `/api/local-ai/agent-worker` |
 | Production Routing | Local AI Server Mode, AI Inference Monitoring, Local AI Test Console (unchanged) | docs/local-ai.md |
 | Run Python | The Model Learning runner: Run Model and what `learning/day1_tensors.py` printed (moved from under the tabs; the Model Learning accounts that aren't Admins still get it alone) | `POST /api/model-learning` |
 

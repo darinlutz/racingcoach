@@ -382,7 +382,7 @@ export const setupsPt: SetupsText = {
   },
   revisionEditor: {
     title: 'Criar uma revisão',
-    help: 'Altere valores da revisão mais recente. A original é mantida; isto cria uma nova revisão.',
+    help: 'Só alterações na garagem criam uma revisão. Os ajustes no cockpit e as capturas atualizam o setup ao vivo.',
     summary: 'O que você mudou (opcional)',
     create: 'Criar revisão',
     creating: 'Criando…',

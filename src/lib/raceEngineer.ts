@@ -21,6 +21,7 @@ import { TRACK_POSITION_RULE } from './trackPositions';
 import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
 import { roundedBrakeFigures } from './brakeFigures';
 import { DEFAULT_UNITS, formatTemperature, type Units } from './units';
+import { targetLapFacts, type EngineerTargetLap } from './engineerTargetLap';
 
 // The Race Engineer: Driver Radio's other half. When the driver says something over the radio (src/lib/driverRadio.ts,
 // POST /api/collector/radio) the engineer decides whether it needs an answer and, if it does, answers in a sentence
@@ -319,6 +320,8 @@ export async function raceEngineerReply(input: {
   // An Expert Reference of this car and track (src/lib/expertReferences/engineerReference.ts; Admins only), for the
   // get_expert_reference tool alongside the session's measured laps; null or undefined for none
   expertReference?: EngineerExpertReference | null;
+  // The driver's Target Lap (src/lib/engineerTargetLap.ts): set, of another track or none; undefined when not read
+  targetLap?: EngineerTargetLap | null;
 }): Promise<{ reply: string | null; steps: string[]; setupQuestion: boolean; strategyQuestion: boolean }> {
   if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is not configured');
   const units = input.units ?? DEFAULT_UNITS;
@@ -359,6 +362,11 @@ export async function raceEngineerReply(input: {
       (hasAreas ? LIVE_COACHING_METHOD : '') +
       (car ? ENGINEERING_KNOWLEDGE_RULE : '') +
       (expert ? EXPERT_REFERENCE_ENGINEER_RULE : '') +
+      (input.targetLap
+        ? ' The facts say whether the driver has a Target Lap and, when they do, its time and what it does in each ' +
+          'focus area. Answer questions about the Target Lap from them (never say you have no Target Lap data when ' +
+          'the facts give it), and compare the driver with it when they ask how far off it they are.'
+        : '') +
       varietyRule(
         ownReplies,
         'You said this to the driver on the radio in the last few minutes. When they ask the same thing again, give the ' +
@@ -377,6 +385,7 @@ export async function raceEngineerReply(input: {
     ...(input.memory?.trim() ? [input.memory.trim(), ''] : []),
     'Live facts:',
     ...engineerFacts(input.snapshot, units),
+    ...targetLapFacts(input.targetLap, units, input.snapshot?.update.bestLapTime ?? null),
     ...(input.weather !== undefined ? ['', 'Track conditions and tires:', ...weatherFacts(input.weather, units === 'metric' ? 'metric' : 'standard')] : []),
     '',
     measured

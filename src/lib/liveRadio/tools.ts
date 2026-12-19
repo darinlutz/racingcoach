@@ -238,7 +238,7 @@ export function runRadioTool(tool: RadioTool, context: ToolContext): ToolAnswer 
 export const CONSULT_TOOL = {
   name: 'consult_engineering_team',
   description:
-    'Ask RacingCoach’s engineering analysis for a detailed answer: where the driver is losing time and why (measured laps through each corner, braking, throttle, steering, reference lap), driving technique, consistency, car setup and handling changes (including brake bias), and pit and fuel strategy with where they would rejoin. Pass the driver’s question in their words. Say the answer in your own words as one engineer; never mention a team or another engineer. Takes a few seconds.',
+    'Ask RacingCoach’s engineering analysis for a detailed answer: where the driver is losing time and why (measured laps through each corner, braking, throttle, steering, reference lap, and the driver’s Target Lap: its time and what it does in each corner), driving technique, consistency, car setup and handling changes (including brake bias), and pit and fuel strategy with where they would rejoin. Pass the driver’s question in their words. Say the answer in your own words as one engineer; never mention a team or another engineer. Takes a few seconds.',
   maxQuestionLength: 300,
   timeoutSeconds: 20,
 } as const;

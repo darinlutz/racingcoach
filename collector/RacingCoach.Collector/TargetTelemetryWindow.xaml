@@ -57,6 +57,9 @@
                             <Run Text="{DynamicResource Ov.Brand}" /><Run local:Loc.Key="target.telemetryTitle" Foreground="{DynamicResource Ov.TitleName}"
                                 FontWeight="{DynamicResource Ov.TitleNameWeight}" />
                         </TextBlock>
+                        <!-- Engineer Status: Connected or Disconnected (DriverRadio.Connected) -->
+                        <TextBlock x:Name="EngineerStatusText" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Ov.Muted}" />
                     </StackPanel>
                     <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
                 </StackPanel>

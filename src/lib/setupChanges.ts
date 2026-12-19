@@ -2,7 +2,7 @@
 // make a new revision. Pure (scripts/setups.test.mjs).
 //
 // A proposal is only kept when it names a parameter this setup really has (by path), one the garage sets (not a
-// reading), with a number in that parameter's own unit; in a fixed setup session only in-car adjustments are kept.
+// reading), with a number in that parameter's own unit; cockpit advice stays in recommendations.
 // Nothing here knows a car's legal ranges or click steps (iRacing doesn't share them), so a proposal always carries a
 // warning that the range isn't checked, and a large step another warning. Nothing is applied unless the driver
 // approves it, and an applied change makes a new revision: the original is never changed.
@@ -24,7 +24,7 @@ export type SetupProposal = {
   warnings: ProposalWarning[];
 };
 
-export type RejectedProposal = { path: string; why: 'unknownParameter' | 'reading' | 'notNumeric' | 'fixedSession' | 'noChange' | 'duplicate' };
+export type RejectedProposal = { path: string; why: 'unknownParameter' | 'reading' | 'notNumeric' | 'fixedSession' | 'inCar' | 'noChange' | 'duplicate' };
 
 // What the model answers for each change (setupEngineer.ts's schema)
 export type RawProposal = {
@@ -67,7 +67,11 @@ export function checkProposals(
       rejected.push({ path, why: 'notNumeric' });
       continue;
     }
-    if (options.fixedSession && !parameter.inCar) {
+    if (parameter.inCar) {
+      rejected.push({ path, why: 'inCar' });
+      continue;
+    }
+    if (options.fixedSession) {
       rejected.push({ path, why: 'fixedSession' });
       continue;
     }

@@ -13,6 +13,9 @@ import { measureSessionRotation, setupEngineerReply } from './setupEngineer';
 import { weatherContextFromLive } from './engineering/weatherContext';
 import { DEFAULT_UNITS } from './units';
 import { getInCarCoachInstructions, type User } from './users';
+import { summarizeTargetLap, type EngineerTargetLap } from './engineerTargetLap';
+import { lapFileNameParts, readTargetLap } from './targetLap';
+import { findTrackByKey, readTracks, toLapTrack } from './tracks';
 
 // The engineering team behind the driver's radio: the Race Engineer (src/lib/raceEngineer.ts), who hands setup and
 // handling questions to the Setup Engineer (src/lib/setupEngineer.ts) and pit strategy and fuel to the Race Strategist
@@ -41,7 +44,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
     limit = await aiRateLimit(request, 'raceEngineer', user);
     if (limit.response) return { reply: null, engineer: 'rateLimited' };
     const car = snapshot?.update.car ?? null;
-    const [instructions, measured, memory, expertReference] = await Promise.all([
+    const [instructions, measured, memory, expertReference, targetLap] = await Promise.all([
       getInCarCoachInstructions(user.id),
       measureCollectorSession(user.id, lapIds, user.role).catch((error) => {
         console.error('Race Engineer: failed to measure the session’s laps:', error);
@@ -51,6 +54,11 @@ export async function engineerAnswer(request: Request, user: User, said: string,
       coachMemory(user.id, car ? `${said} (${car})` : said, COACH_MEMORY_TIMEOUTS.live),
       // An Expert Reference of this car and track (Admins only, as the library is), with a short limit too
       isAdmin(user.role) && snapshot ? withTimeout(liveExpertReference(user, snapshot), EXPERT_REFERENCE_TIMEOUT_MS) : null,
+      // The driver's Target Lap, so the engineer can talk about it before any lap of the session has uploaded
+      engineerTargetLap(user, snapshot).catch((error) => {
+        console.error('Race Engineer: failed to read the Target Lap:', error);
+        return null;
+      }),
     ]);
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
@@ -66,6 +74,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
         weather,
         memory,
         expertReference,
+        targetLap,
       })
     );
     if (setupQuestion) {
@@ -91,6 +100,20 @@ export async function engineerAnswer(request: Request, user: User, said: string,
     await limit?.refund();
     return { reply: null, engineer: 'failed' };
   }
+}
+
+// The driver's Target Lap against the live track (src/lib/engineerTargetLap.ts), measured in its focus areas
+async function engineerTargetLap(user: User, snapshot: ReturnType<typeof readEngineerSnapshot>): Promise<EngineerTargetLap> {
+  const lap = await readTargetLap(user.id);
+  if (!lap) return { status: 'none' };
+  const trackData = snapshot?.update.trackKey ? findTrackByKey(await readTracks(), snapshot.update.trackKey) : undefined;
+  return summarizeTargetLap(
+    lap,
+    lapFileNameParts(lap.fileName),
+    trackData ? toLapTrack(trackData) : null,
+    [snapshot?.update.track ?? '', trackData?.name ?? ''],
+    user.units ?? DEFAULT_UNITS
+  );
 }
 
 // The driver is waiting on the radio: an Expert Reference that takes longer than this (its lap fetched from storage

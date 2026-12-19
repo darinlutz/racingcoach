@@ -727,6 +727,19 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- The Live Engineer (DriverRadio.Connected): connected at every start; Ctrl+Alt+Shift+E toggles it from
+                             anywhere (an Elgato Stream Deck key). Push To Talk or Open Mic (DriverRadio.OpenMic), Push To Talk at every start -->
+                        <Button x:Name="EngineerButton" Style="{StaticResource Button}" Click="EngineerButton_Click" Margin="0,0,0,8"
+                                HorizontalAlignment="Stretch" local:Loc.ToolTip="main.engineerTip" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14" local:Loc.ToolTip="main.micModeTip">
+                            <TextBlock x:Name="PushToTalkText" local:Loc.Key="main.pushToTalk" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource FgBrush}" />
+                            <ToggleButton x:Name="OpenMicSwitch" Style="{StaticResource Switch}" Margin="8,0" VerticalAlignment="Center"
+                                          Checked="OpenMicSwitch_Changed" Unchecked="OpenMicSwitch_Changed" />
+                            <TextBlock x:Name="OpenMicText" local:Loc.Key="main.openMic" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+
                         <!-- The car's damage (LiveRacing.Damage): the zones hit shaded by severity, the simulator's areas, or iRacing's repair time -->
                         <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>

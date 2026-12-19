@@ -28,6 +28,13 @@ internal sealed record RadioStatus(RadioState State, string? Text, DateTime Sinc
 /// in the coach voice and shown in the Radio window. Silver and Gold members only, like the In-Car AI Coach.
 ///
 /// The In-Car AI Coach waits while the driver talks, so the microphone doesn't hear it.
+///
+/// The Live Racing tab's Connect to Live Engineer button (or its global shortcut, Ctrl+Alt+Shift+E, for an Elgato
+/// Stream Deck) turns the whole thing on and off: disconnected, no button records and nothing is sent. It's connected
+/// whenever the collector opens. Its Push To Talk / Open Mic switch (Push To Talk at every start) picks how a message
+/// starts: holding a button, or, with Open Mic, simply speaking: the microphone is listened to while connected, a
+/// message starts when it hears speech and ends after a moment of quiet, and nothing is heard while the coach or an
+/// engineer is speaking, so their voices aren't sent back.
 /// </summary>
 internal sealed class DriverRadio : IDisposable
 {
@@ -41,6 +48,13 @@ internal sealed class DriverRadio : IDisposable
     private static readonly TimeSpan SampleFresh = TimeSpan.FromMilliseconds(500);
     // The speech to text, then the Race Engineer, which may look through the laps
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(45);
+    // Open Mic: a 100 ms peak this loud (about -24 dB) is speech; a message ends after this much quiet, and one with
+    // less speech than OpenMicMinSpeech in it (a cough, a knock on the desk) isn't sent
+    private const double OpenMicThreshold = 0.06;
+    private static readonly TimeSpan OpenMicQuiet = TimeSpan.FromMilliseconds(900);
+    private static readonly TimeSpan OpenMicMinSpeech = TimeSpan.FromMilliseconds(350);
+    // After the coach or an engineer stops speaking, how long before Open Mic listens again (the room's echo)
+    private static readonly TimeSpan OpenMicAfterVoice = TimeSpan.FromMilliseconds(600);
 
     private readonly Func<RacingCoachApi?> _api;
     private readonly Func<RacingCoachApi, CoachRadioContext> _radioContext;
@@ -48,6 +62,14 @@ internal sealed class DriverRadio : IDisposable
     // Told once a run that the Race Engineer is for Silver and Gold members
     private bool _toldMembersOnly;
     private readonly MicRecorder _mic = new();
+    // Open Mic's listener: the microphone open, keeping nothing, only to hear when speech starts
+    private readonly MicRecorder _listener = new();
+    private bool _listening;
+    private bool _connected = true;
+    private bool _openMic;
+    private DateTime _lastSpeech = DateTime.MinValue;
+    private DateTime _voiceQuietSince = DateTime.MinValue;
+    private TimeSpan _speech;
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lock = new();
     private RadioStatus _status = new(RadioState.Idle, null, DateTime.UtcNow);
@@ -70,8 +92,44 @@ internal sealed class DriverRadio : IDisposable
 
     public RadioStatus Status { get { lock (_lock) return _status; } }
 
-    /// <summary>How loud the microphone is while recording, 0 to 1 (<see cref="MicRecorder.Level"/>).</summary>
-    public double MicLevel => _mic.Level;
+    /// <summary>How loud the microphone is while recording or listening for Open Mic, 0 to 1 (<see cref="MicRecorder.Level"/>).</summary>
+    public double MicLevel => Math.Max(_mic.Level, _listener.Level);
+
+    /// <summary>Connected to the Live Engineer: messages are recorded and sent. On whenever the collector opens.</summary>
+    public bool Connected
+    {
+        get { lock (_lock) return _connected; }
+        set
+        {
+            lock (_lock)
+            {
+                if (_connected == value)
+                    return;
+                _connected = value;
+            }
+            _log(value ? "Driver Radio: connected to the Live Engineer." : "Driver Radio: disconnected from the Live Engineer.", false);
+            ConnectedChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Connected was changed (on the thread that changed it).</summary>
+    public event Action? ConnectedChanged;
+
+    /// <summary>Open Mic: a message starts when the driver speaks, rather than while a button is held.</summary>
+    public bool OpenMic
+    {
+        get { lock (_lock) return _openMic; }
+        set
+        {
+            lock (_lock)
+            {
+                if (_openMic == value)
+                    return;
+                _openMic = value;
+            }
+            _log(value ? "Driver Radio: Open Mic, just speak." : "Driver Radio: Push To Talk.", false);
+        }
+    }
 
     /// <summary>The wheel button that's push to talk, or null for iRacing's radio button only.</summary>
     public WheelButton? Button
@@ -111,6 +169,7 @@ internal sealed class DriverRadio : IDisposable
     {
         _stop.Cancel();
         _mic.Dispose();
+        _listener.Dispose();
     }
 
     private void Set(RadioState state, string? text = null, string? textKey = null)
@@ -124,11 +183,73 @@ internal sealed class DriverRadio : IDisposable
         WheelButton? button;
         lock (_lock)
         {
+            if (!_connected)
+                return false;
+            if (_openMic)
+                return false; // SpeechHeld decides
             if (_iRacingHeld && DateTime.UtcNow - _sampleAt < SampleFresh)
                 return true;
             button = _button;
         }
         return button is not null && WheelButtons.IsDown(button);
+    }
+
+    // Open Mic: whether the driver is speaking (or paused for less than OpenMicQuiet while recording). Opens the
+    // listener while it's wanted and closes it otherwise; never hears while the coach or an engineer speaks.
+    private bool SpeechHeld(bool recording, DateTime now)
+    {
+        bool wanted;
+        lock (_lock)
+            wanted = _connected && _openMic;
+        if (!wanted)
+        {
+            StopListening();
+            return false;
+        }
+        if (Voice.Busy)
+            _voiceQuietSince = DateTime.MaxValue;
+        else if (_voiceQuietSince == DateTime.MaxValue)
+            _voiceQuietSince = now;
+        var voiceSpeaking = _voiceQuietSince == DateTime.MaxValue || now - _voiceQuietSince < OpenMicAfterVoice;
+        if (!recording)
+        {
+            if (voiceSpeaking)
+                return false;
+            if (!_listening)
+            {
+                try
+                {
+                    _listener.Start(0);
+                    _listening = true;
+                }
+                catch (InvalidOperationException e)
+                {
+                    Set(RadioState.Problem, e.Message, "radio.micFailed");
+                    _log($"Driver Radio: Open Mic couldn't listen: {e.Message}. Push To Talk is back on.", true);
+                    OpenMic = false;
+                    return false;
+                }
+            }
+            if (_listener.Level < OpenMicThreshold)
+                return false;
+            _lastSpeech = now;
+            _speech = TimeSpan.Zero;
+            return true;
+        }
+        if (_mic.Level >= OpenMicThreshold)
+        {
+            _speech += PollEvery;
+            _lastSpeech = now;
+        }
+        return now - _lastSpeech < OpenMicQuiet;
+    }
+
+    private void StopListening()
+    {
+        if (!_listening)
+            return;
+        _listener.Stop();
+        _listening = false;
     }
 
     private void Run()
@@ -142,8 +263,20 @@ internal sealed class DriverRadio : IDisposable
             {
                 if (Picking())
                     continue;
-                var held = Held();
                 var now = DateTime.UtcNow;
+                var openMic = OpenMic && Connected;
+                var held = openMic ? SpeechHeld(pressedAt is not null, now) : Held();
+                if (!openMic)
+                    StopListening();
+                // Disconnected mid-message: it's dropped, never sent
+                if (pressedAt is not null && !Connected)
+                {
+                    _mic.Stop();
+                    Voice.HoldFor(TimeSpan.Zero);
+                    pressedAt = null;
+                    Set(RadioState.Idle);
+                    continue;
+                }
                 if (pressedAt is null)
                 {
                     if (!held)
@@ -172,13 +305,15 @@ internal sealed class DriverRadio : IDisposable
                 Voice.HoldFor(TimeSpan.Zero);
                 var heldFor = (releasedAt ?? now) - pressedAt.Value;
                 pressedAt = null;
+                if (openMic && _speech < OpenMicMinSpeech)
+                    heldFor = TimeSpan.Zero; // a cough or a knock, not a message
                 if (wav is null || heldFor < MinHold)
                 {
                     Set(RadioState.Idle);
                     continue;
                 }
                 Send(wav);
-                if (tooLong)
+                if (tooLong && !openMic)
                 {
                     while (Held() && !_stop.IsCancellationRequested)
                         Thread.Sleep(PollEvery); // the next message starts with the next press

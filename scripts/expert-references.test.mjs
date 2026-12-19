@@ -570,7 +570,7 @@ describe('Race Engineer integration', () => {
   });
 
   test('only Admins get a reference, read through the library visibility check', () => {
-    const route = readFileSync(new URL('../src/app/api/collector/radio/route.ts', import.meta.url), 'utf8');
+    const route = readFileSync(new URL('../src/lib/engineeringTeam.ts', import.meta.url), 'utf8');
     assert.match(route, /isAdmin\(user\.role\) && snapshot \? withTimeout\(liveExpertReference/);
     const server = readFileSync(new URL('../src/lib/expertReferences/engineerReference.ts', import.meta.url), 'utf8');
     assert.match(server, /listReferences\(viewer\)/);
@@ -693,7 +693,7 @@ describe('Setup Engineer integration', () => {
     const setup = readFileSync(new URL('../src/lib/setupEngineer.ts', import.meta.url), 'utf8');
     assert.match(setup, /\(expertFacts \? EXPERT_REFERENCE_SETUP_RULE : ''\)/);
     // The reference handed over is the one the Race Engineer fetched, which only Admins get
-    const route = readFileSync(new URL('../src/app/api/collector/radio/route.ts', import.meta.url), 'utf8');
+    const route = readFileSync(new URL('../src/lib/engineeringTeam.ts', import.meta.url), 'utf8');
     assert.match(route, /const expert = expertReference && driver \? \{ reference: expertReference, driver \} : null;/);
     const server = readFileSync(new URL('../src/lib/expertReferences/engineerReference.ts', import.meta.url), 'utf8');
     assert.match(server, /expertSetupType: setupTypeOf\(ref\.conditions\)/);
@@ -742,7 +742,7 @@ describe('In-Car AI Coach integration', () => {
     assert.match(reference, /if \(!isAdmin\(user\.role\)\) return Promise\.resolve\(null\);/);
     const session = src('src/lib/collectorSession.ts');
     assert.match(session, /userTrack && role\s*\? await collectorLiveTarget\(/);
-    assert.match(src('src/app/api/collector/radio/route.ts'), /measureCollectorSession\(user\.id, lapIds, user\.role\)/);
+    assert.match(src('src/lib/engineeringTeam.ts'), /measureCollectorSession\(user\.id, lapIds, user\.role\)/);
   });
 });
 

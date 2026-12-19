@@ -36,6 +36,8 @@ type Accent = 'latinAmerica' | 'spain';
 export const GOLD_VOICE_LANGUAGES: readonly Language[] = ['en', 'pt', 'es', 'de', 'fr', 'it'];
 
 const apiKey = () => process.env.ELEVENLABS_API_KEY || process.env.ELEVEN_LABS_API_KEY;
+// The same key for the Live Radio agent's server calls (src/lib/liveRadio/elevenLabsAgent.ts); never sent to a browser
+export const elevenLabsApiKey = (): string | undefined => apiKey() || undefined;
 
 // The Voice ID of the role's enabled voice in this language and accent, or null when there's none (elevenLabsVoices.ts)
 export function elevenLabsVoiceId(role: ElevenLabsRole, language: Language, spanishAccent: Accent = 'latinAmerica'): string | null {

@@ -51,6 +51,6 @@ internal sealed class SessionDebrief(Func<RacingCoachApi?> api, Action<string> l
             return;
         }
         log($"Debrief after {laps.Count} laps: {message}{(areaName is null ? "" : $" ({areaName})")}.");
-        Voice.Say(message);
+        Voice.SayCoach(message);
     }
 }

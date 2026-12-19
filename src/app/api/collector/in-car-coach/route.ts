@@ -16,6 +16,7 @@ import { findTrackByKey, readTracks } from '@/lib/tracks';
 import { DEFAULT_UNITS } from '@/lib/units';
 import { readJsonLimited } from '@/lib/requestBody';
 import { getInCarCoachInstructions, getUserById } from '@/lib/users';
+import { radioActive } from '@/lib/liveRadio/presence';
 
 // The telemetry collector's In-Car AI Coach (src/lib/inCarCoach.ts), authenticated with the upload key as a
 // bearer token, like /api/collector/laps. For Silver and Gold members and Admins only (canUseInCarCoach): anyone else gets
@@ -115,6 +116,9 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ error: 'Expected { clientLapIds: [uuid, ...], recentCallouts: [string, ...] }' }, { status: 400 });
     }
+    // While the driver's Live Radio is connected its decision engine does the coaching through the one engineer
+    // voice: no callouts, no AI call, nothing counted (docs/live-radio.md, Unified Race Engineer)
+    if (radioActive(user.userId)) return NextResponse.json({ callouts: [], routedToLiveRadio: true });
     if (!process.env.OPENAI_API_KEY) {
       console.error('OPENAI_API_KEY is not configured');
       return NextResponse.json({ error: 'The AI coach isn’t available right now' }, { status: 500 });

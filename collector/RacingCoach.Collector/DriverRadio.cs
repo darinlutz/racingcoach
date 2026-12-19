@@ -415,6 +415,10 @@ internal sealed class DriverRadio : IDisposable
                     // The Setup Engineer and Race Strategist speak in the voices picked for them on the Account page
                     Voice.Say(reply, speaker: answer.Speaker);
                 }
+                else if (answer.Engineer == "liveRadio")
+                    // The website's Live Radio is connected: what was said went to its AI Race Engineer, who answers
+                    // there (docs/live-radio.md); nothing to say here
+                    _log("Driver Radio: passed to Live Radio's Race Engineer.", false);
                 else if (answer.Engineer == "membershipRequired" && !_toldMembersOnly)
                 {
                     _toldMembersOnly = true;

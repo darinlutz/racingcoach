@@ -43,8 +43,9 @@ export function reportOnlyCsp({ dev = false } = {}) {
     // the linked Discord account's avatar from Discord's CDN
     `img-src 'self' data: blob: https://cdn.discordapp.com ${MEASUREMENT}`,
     "font-src 'self' data:",
-    // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch)
-    `connect-src 'self' blob: wss://api.elevenlabs.io ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES} ${MEASUREMENT}${dev ? ' ws: wss:' : ''}`,
+    // blob: is the page's own data (e.g. the engine sound played under the announcers, read with fetch). Live Radio
+    // (docs/live-radio.md) talks to ElevenLabs' API and its LiveKit WebRTC servers
+    `connect-src 'self' blob: wss://api.elevenlabs.io https://api.elevenlabs.io wss://livekit.rtc.elevenlabs.io https://livekit.rtc.elevenlabs.io ${R2} ${STREAM} ${CESIUM_ION} ${GOOGLE_TILES} ${MEASUREMENT}${dev ? ' ws: wss:' : ''}`,
     `media-src 'self' blob: data: ${R2} ${STREAM}`,
     "worker-src 'self' blob:",
     "frame-src 'self' https://www.googletagmanager.com https://td.doubleclick.net",

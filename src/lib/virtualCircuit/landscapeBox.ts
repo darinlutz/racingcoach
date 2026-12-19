@@ -28,7 +28,7 @@ export function photoHeight(cols: number, rows: number) {
 }
 
 function snapBox(west: number, south: number, east: number, north: number): LandscapeBox {
-  let cols = Math.max(120, Math.round((east - west) / LANDSCAPE_CELL_DEG));
+  const cols = Math.max(120, Math.round((east - west) / LANDSCAPE_CELL_DEG));
   let rows = Math.max(120, Math.round((north - south) / LANDSCAPE_CELL_DEG));
   // Prefer a nearby row count so 3780 × rows / cols is an integer (the bake writes whole JPEG rows)
   let best = rows;

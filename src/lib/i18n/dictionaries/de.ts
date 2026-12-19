@@ -146,6 +146,10 @@ export const de: Dictionary = {
   },
 
   coachChat: {
+    talk: "Mit dem Coach sprechen",
+    endTalk: "Gespräch beenden",
+    speaking: "Coach spricht",
+    talkNotice: "Mach nach deiner Frage eine Pause, um sie zu senden. Beim Zuhören wird dein Mikrofonton an ElevenLabs übertragen. Fragen und Antworten werden in deinem Konto gespeichert.",
     bronze: "Bronze-Mitglieder haben keinen Zugriff auf den KI-Coach.",
     question: "Frag deinen KI-Renncoach",
     placeholder: "Was sollte ich nach meiner letzten Sitzung üben?",

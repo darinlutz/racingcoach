@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   try {
     limit = await aiRateLimit(request, 'debriefCoach', user);
     if (limit.response) return limit.response;
-    return NextResponse.json(await limit.track(() => askRacingCoach(user, question)));
+    return NextResponse.json(await limit.track(() => askRacingCoach(user, question, body.conversation === true)));
   } catch (error) {
     await limit?.refund();
     return aiErrorResponse(error, t.coachChat.failed, t.api.aiOutOfCredits);

@@ -146,6 +146,10 @@ export const it: Dictionary = {
   },
 
   coachChat: {
+    talk: "Parla con il coach",
+    endTalk: "Termina conversazione",
+    speaking: "Il coach sta parlando",
+    talkNotice: "Fai una pausa per inviare la domanda. Durante l’ascolto, l’audio del microfono viene inviato a ElevenLabs. Domande e risposte vengono salvate nel tuo account.",
     bronze: "I membri Bronze non hanno accesso al Coach IA.",
     question: "Chiedi al tuo coach di guida",
     placeholder: "Cosa dovrei migliorare dopo la mia ultima sessione?",

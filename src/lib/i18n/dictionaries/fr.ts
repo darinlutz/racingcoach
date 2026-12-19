@@ -146,6 +146,10 @@ export const fr: Dictionary = {
   },
 
   coachChat: {
+    talk: "Parler au coach",
+    endTalk: "Terminer la conversation",
+    speaking: "Le coach parle",
+    talkNotice: "Faites une pause pour envoyer votre question. Pendant l’écoute, le son du micro est transmis à ElevenLabs. Les questions et réponses sont enregistrées dans votre compte.",
     bronze: "Les membres Bronze n’ont pas accès au Coach IA.",
     question: "Posez une question à votre coach de course",
     placeholder: "Que devrais-je travailler après ma dernière séance ?",

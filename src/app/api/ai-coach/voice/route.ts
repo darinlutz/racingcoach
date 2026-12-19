@@ -13,7 +13,7 @@ import { getEnableAiFeatures } from '@/lib/siteSettings';
 
 const codes = { en: 'eng', pt: 'por', es: 'spa', de: 'deu', fr: 'fra', it: 'ita' };
 
-async function dictation(language: Language) {
+async function dictation(language: Language, conversation: boolean) {
   await assertMeteredServicesOn();
   const key = process.env.ELEVENLABS_API_KEY || process.env.ELEVEN_LABS_API_KEY;
   if (!key) throw new Error('Missing Scribe configuration');
@@ -25,8 +25,9 @@ async function dictation(language: Language) {
   if (!token || typeof token !== 'string') throw new Error('Missing Scribe token');
   const params = new URLSearchParams({
     token, language_code: codes[language], model_id: process.env.ELEVENLABS_SCRIBE_MODEL_ID || 'scribe_v3_live',
-    audio_format: 'pcm_16000', commit_strategy: 'manual',
+    audio_format: 'pcm_16000', commit_strategy: conversation ? 'vad' : 'manual',
   });
+  if (conversation) params.set('vad_silence_threshold_secs', '1.2');
   if (process.env.ELEVENLABS_SCRIBE_ZERO_RETENTION === 'true') params.set('enable_logging', 'false');
   return NextResponse.json({ url: `wss://api.elevenlabs.io/v1/speech-to-text/realtime?${params}` }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
     if (body.dictate === true) {
       limit = await aiRateLimit(request, 'driverRadio', user);
       if (limit.response) return limit.response;
-      return await dictation(user.preferredLanguage);
+      return await dictation(user.preferredLanguage, !engineer && body.conversation === true);
     }
     const { id, part } = body;
     if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(part) || part < 0) return new NextResponse(null, { status: 400 });

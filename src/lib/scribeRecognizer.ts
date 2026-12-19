@@ -69,6 +69,7 @@ export async function startScribe(input: {
   context: AudioContext;
   stream: MediaStream;
   handlers: ScribeHandlers;
+  automaticCommit?: boolean;
 }): Promise<ScribeRecognizer> {
   const { sampleRate, context, stream, handlers } = input;
   if (context.sampleRate < sampleRate || !context.audioWorklet) throw new Error('unsupported');
@@ -119,7 +120,7 @@ export async function startScribe(input: {
     uncommitted += samples;
     const pendingSamples = uncommitted;
     // The final chunk commits; so does a long stretch without one
-    const commit = last || uncommitted >= MAX_UNCOMMITTED_SAMPLES;
+    const commit = last || (!input.automaticCommit && uncommitted >= MAX_UNCOMMITTED_SAMPLES);
     if (commit) uncommitted = 0;
     if (socket?.readyState !== WebSocket.OPEN) return fail();
     socket.send(JSON.stringify({ message_type: 'input_audio_chunk', audio_base_64: audio, commit, sample_rate: sampleRate }));

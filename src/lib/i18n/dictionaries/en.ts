@@ -148,6 +148,10 @@ export const en = {
   },
 
   coachChat: {
+    talk: "Talk to Coach",
+    endTalk: "End conversation",
+    speaking: "Coach speaking",
+    talkNotice: "Pause after your question to send it. While listening, your mic streams to ElevenLabs. Questions and answers are saved to your account.",
     bronze: "Bronze members do not have access to AI Coach.",
     question: "Ask your AI Racing Coach",
     placeholder: "What should I work on after my last session?",

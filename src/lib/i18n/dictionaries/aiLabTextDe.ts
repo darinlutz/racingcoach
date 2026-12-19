@@ -1,5 +1,6 @@
 import type { AiLabText } from './aiLabText';
 import { memoryManagerDe } from './memoryManagerTextDe.ts';
+import { agentPlatformDe } from './agentPlatformTextDe.ts';
 
 // Die Tabs des AI-Lab auf Deutsch. Gleiche Schlüssel und {Platzhalter} wie aiLabText.ts.
 
@@ -13,6 +14,7 @@ export const aiLabDe: AiLabText = {
     knowledge: 'Wissen',
     configs: 'Modellkonfigurationen',
     fineTuning: 'Fine-Tuning-Labor',
+    agentManagement: 'Agentenverwaltung',
     production: 'Produktions-Routing',
     runPython: 'Python ausführen',
   },
@@ -277,4 +279,5 @@ export const aiLabDe: AiLabText = {
     status: 'Status: geplant. Nichts in diesem Tab trainiert bisher ein Modell.',
   },
   memoryManager: memoryManagerDe,
+  agentManagement: agentPlatformDe,
 };

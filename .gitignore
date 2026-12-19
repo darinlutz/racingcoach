@@ -90,3 +90,5 @@ local-ai/openwebui/backups/
 
 # Private VRS telemetry captures (docs/expert-references.md): never committed
 /vrs-*.txt
+
+/.blender-jobs/

@@ -1,5 +1,6 @@
 import type { AiLabText } from './aiLabText';
 import { memoryManagerEs } from './memoryManagerTextEs.ts';
+import { agentPlatformEs } from './agentPlatformTextEs.ts';
 
 // Las pestañas del AI Lab en español. Mismas claves y {marcadores} que aiLabText.ts.
 
@@ -13,6 +14,7 @@ export const aiLabEs: AiLabText = {
     knowledge: 'Conocimiento',
     configs: 'Configuraciones de modelos',
     fineTuning: 'Laboratorio de fine-tuning',
+    agentManagement: 'Gestión de agentes',
     production: 'Enrutamiento de producción',
     runPython: 'Ejecutar Python',
   },
@@ -277,4 +279,5 @@ export const aiLabEs: AiLabText = {
     status: 'Estado: previsto. Nada en esta pestaña entrena un modelo todavía.',
   },
   memoryManager: memoryManagerEs,
+  agentManagement: agentPlatformEs,
 };

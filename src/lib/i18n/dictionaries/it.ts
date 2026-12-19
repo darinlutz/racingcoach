@@ -3381,8 +3381,9 @@ export const it: Dictionary = {
     sendFailed: "Non siamo riusciti a inviare l’email. Riprova tra qualche minuto.",
     tooMany: "Hai già chiesto diversi link. Aspetta un’ora.",
     verified: "Il tuo indirizzo email è confermato. Il coaching IA, il Collector della telemetria e gli abbonamenti sono pronti.",
-    invalidLink: "Questo link di conferma non è valido, è già stato usato o è scaduto. Accedi e premi Invia di nuovo il link per riceverne uno nuovo.",
-    required: "Prima conferma il tuo indirizzo email: apri il link che ti abbiamo inviato, oppure premi Invia di nuovo il link in cima alla pagina.",
+    invalidLink: "Questo link di conferma non è valido, è già stato usato o è scaduto. Accedi, apri Account e premi Invia di nuovo il link per riceverne uno nuovo.",
+    required: "Prima conferma il tuo indirizzo email: apri il link che ti abbiamo inviato, oppure premi Invia di nuovo il link nella pagina Account.",
+    continue: "Continua",
   },
   rateLimit: {
     servicesStopped: 'Le funzioni di IA sono in pausa per manutenzione. Riprova più tardi.',

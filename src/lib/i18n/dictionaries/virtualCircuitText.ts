@@ -63,6 +63,8 @@ export const virtualCircuitEn = {
   retry: 'Retry',
   genericCar: 'Generic car',
   provisionalNote: 'Road line and elevation are measured (Track Data). Width, curbs, runoff, buildings and trees are provisional or decorative.',
+  draftEnvironment: 'Circuit Factory draft environment — not published. Track Studio remains the publish gate.',
+  environmentFallback: 'Blender draft missing or failed to load. Showing the procedural environment.',
   diag: {
     fps: 'Frames per second',
     frameMs: 'Frame time',

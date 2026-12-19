@@ -61,6 +61,8 @@ export const virtualCircuitPt: VirtualCircuitText = {
   retry: 'Tentar novamente',
   genericCar: 'Carro genérico',
   provisionalNote: 'O traçado e a elevação são medidos (Dados de Pista). Largura, zebras, áreas de escape, prédios e árvores são provisórios ou decorativos.',
+  draftEnvironment: 'Ambiente rascunho da Circuit Factory — não publicado. O Track Studio continua a ser a porta de publicação.',
+  environmentFallback: 'O rascunho do Blender falta ou não carregou. O ambiente procedural é mostrado.',
   diag: {
     fps: 'Quadros por segundo',
     frameMs: 'Tempo de quadro',

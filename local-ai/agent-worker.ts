@@ -1,0 +1,632 @@
+// RacingCoach agent worker: claims jobs from the website and runs approved tools on this Mac
+// (docs/agent-platform/OPERATIONS.md). No production database URL. HMAC purpose `agent`.
+//
+//   node local-ai/agent-worker.ts           poll until Ctrl+C
+//   node local-ai/agent-worker.ts once      one heartbeat and at most one job
+//   node local-ai/agent-worker.ts status    probe local tools, print JSON, exit
+//
+// Settings from local-ai/.env (same file as the gateway).
+
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { freemem, hostname, tmpdir, totalmem } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { signRequest } from '../src/lib/localAi/signing.ts';
+import { autonomousBlenderArgs, resolveApprovedBlenderScript, TEST_RENDER_QA } from '../src/lib/agentPlatform/blender.ts';
+import {
+  FIRST_CIRCUIT_ID,
+  objectiveFromJob,
+  planSceneOps,
+  validateCircuitBuild,
+  type MeasuredOutline,
+} from '../src/lib/agentPlatform/sceneOps.ts';
+import {
+  DEFAULT_VISION_MODEL,
+  loopShouldStop,
+  toolAllowed,
+  type AgentConfig,
+  type JobStatus,
+} from '../src/lib/agentPlatform/rules.ts';
+import {
+  evaluateAnnouncer,
+  evaluateDirector,
+  parseAnnouncerFixture,
+  parseDirectorFixture,
+} from '../src/lib/agentPlatform/broadcastEval.ts';
+import { evaluateDriverDev, evaluateSetupEngineer, parseDriverFixture, parseSetupFixture } from '../src/lib/agentPlatform/coachPilot.ts';
+import { evaluateStrategy, parseStrategyFixture } from '../src/lib/agentPlatform/strategyEval.ts';
+import { evaluateModels, parseModelFixture } from '../src/lib/agentPlatform/modelEval.ts';
+import { evaluatePerformance, parsePerformanceFixture } from '../src/lib/agentPlatform/performanceEval.ts';
+
+const execFileAsync = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+const envFile = process.env.LOCAL_AI_ENV_FILE ?? join(here, '.env');
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match || line.trimStart().startsWith('#')) continue;
+    const value = match[2].replace(/^(['"])(.*)\1$/, '$2');
+    if (process.env[match[1]] === undefined) process.env[match[1]] = value;
+  }
+}
+
+const env = (name: string, fallback: string) => process.env[name]?.trim() || fallback;
+const secret = process.env.LOCAL_AI_SHARED_SECRET ?? '';
+const serverId = env('LOCAL_AI_SERVER_ID', 'macbook-pro');
+// Never inherit LOCAL_AI_HEARTBEAT_URL: that is the gateway's production heartbeat. The agent APIs live on this
+// machine's Next.js server until they are deployed. Set AGENT_PLATFORM_SITE_URL to the live origin only with approval.
+const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
+const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
+const workerUrl = `${site}/api/local-ai/agent-worker`;
+const VERSION = '0.8.0';
+const TICK_OK_MS = 5_000;
+const TICK_FAIL_START_MS = 15_000;
+const TICK_FAIL_MAX_MS = 120_000;
+let blenderBusy = false;
+let blenderCurrent: { jobId: string; script: string; startedAt: number } | null = null;
+let lastBlender: Record<string, unknown> | null = null;
+let blenderCapsCache: { at: number; value: Record<string, unknown> } | null = null;
+const blenderDir = join(here, 'blender');
+const blenderEnv = { ...process.env, PATH: process.env.PATH, PYTHONDONTWRITEBYTECODE: '1' };
+
+async function signed(action: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  if (!secret || secret.length < 32) throw new Error('LOCAL_AI_SHARED_SECRET is missing or too short');
+  const body = JSON.stringify({ serverId, action, ...extra });
+  const path = '/api/local-ai/agent-worker';
+  const response = await fetch(workerUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...signRequest(secret, 'agent', { method: 'POST', path, body }) },
+    body,
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  const looksLikeHtml = /^\s*</.test(text);
+  if (looksLikeHtml) {
+    throw new Error(
+      `worker API ${response.status} from ${workerUrl} returned a web page, not JSON. In local development set AGENT_PLATFORM_SITE_URL=http://127.0.0.1:3000 (do not use the production heartbeat URL) and keep npm run dev running.`
+    );
+  }
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    parsed = { error: text.slice(0, 200) };
+  }
+  if (!response.ok) throw new Error(`worker API ${response.status} ${workerUrl}: ${String(parsed.error ?? text.slice(0, 120))}`);
+  return parsed;
+}
+
+async function probe() {
+  const disk = diskFree(here);
+  const blender = await blenderInfo();
+  const ollama = await ollamaInfo();
+  const vision = await visionInfo(DEFAULT_VISION_MODEL);
+  return {
+    host: hostname(),
+    agentVersion: VERSION,
+    freeMemoryBytes: freemem(),
+    totalMemoryBytes: totalmem(),
+    freeDiskBytes: disk,
+    blender,
+    ollama,
+    vision,
+    ollamaBusy: Boolean(ollama.runningModels),
+    blenderBusy,
+    blenderCurrent,
+    lastBlender,
+    runningAgents: blenderBusy ? 1 : 0,
+  };
+}
+
+function diskFree(path: string): number | null {
+  try {
+    const stats = statfsSync(path);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return null;
+  }
+}
+
+async function blenderInfo() {
+  if (!existsSync(blenderBin)) return { available: false as const, error: `Blender not found at ${blenderBin}` };
+  if (blenderCapsCache && Date.now() - blenderCapsCache.at < 5 * 60_000) {
+    return blenderCapsCache.value;
+  }
+  try {
+    const { stdout } = await execFileAsync(blenderBin, ['-b', '--factory-startup', '-noaudio', '--python-exit-code', '1', '-P', join(blenderDir, 'capabilities.py')], {
+      timeout: 30_000,
+      maxBuffer: 256 * 1024,
+      cwd: tmpdir(),
+      env: blenderEnv,
+    });
+    const line = stdout.split('\n').find((row) => row.startsWith('CAPS_JSON '));
+    const caps = line ? (JSON.parse(line.slice('CAPS_JSON '.length)) as Record<string, unknown>) : {};
+    const value = {
+      available: true as const,
+      bin: blenderBin,
+      version: typeof caps.blender === 'string' ? `Blender ${caps.blender}` : 'Blender',
+      python: caps.python ?? null,
+      engines: caps.engines ?? null,
+      devices: caps.devices ?? null,
+      cyclesCompute: caps.cyclesCompute ?? null,
+      metal: Boolean(caps.metal),
+    };
+    blenderCapsCache = { at: Date.now(), value };
+    return value;
+  } catch (error) {
+    const { stdout } = await execFileAsync(blenderBin, ['--version'], {
+      timeout: 15_000,
+      maxBuffer: 64 * 1024,
+      cwd: tmpdir(),
+      env: blenderEnv,
+    }).catch(() => ({ stdout: '' }));
+    const version = stdout.split('\n')[0]?.trim() ?? '';
+    const value = {
+      available: Boolean(version),
+      bin: blenderBin,
+      version: version || null,
+      error: error instanceof Error ? error.message : 'blender capabilities failed',
+    };
+    blenderCapsCache = { at: Date.now(), value };
+    return value;
+  }
+}
+
+async function ollamaInfo() {
+  try {
+    const tags = await fetch(`${ollamaUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
+    if (!tags.ok) return { available: false as const, error: `Ollama HTTP ${tags.status}` };
+    const data = (await tags.json()) as { models?: { name: string }[] };
+    const names = (data.models ?? []).map((m) => m.name);
+    let runningModels = 0;
+    try {
+      const ps = await fetch(`${ollamaUrl}/api/ps`, { signal: AbortSignal.timeout(4000) });
+      if (ps.ok) {
+        const loaded = (await ps.json()) as { models?: unknown[] };
+        runningModels = loaded.models?.length ?? 0;
+      }
+    } catch {
+      runningModels = 0;
+    }
+    return { available: true as const, models: names, runningModels };
+  } catch (error) {
+    return { available: false as const, error: error instanceof Error ? error.message : 'ollama unreachable' };
+  }
+}
+
+async function visionInfo(model: string) {
+  try {
+    const response = await fetch(`${ollamaUrl}/api/show`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: model }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return { available: false as const, model, error: `HTTP ${response.status}` };
+    const data = (await response.json()) as { capabilities?: string[]; details?: { parameter_size?: string } };
+    return {
+      available: Array.isArray(data.capabilities) && data.capabilities.includes('vision'),
+      model,
+      capabilities: data.capabilities ?? [],
+      parameterSize: data.details?.parameter_size ?? null,
+    };
+  } catch (error) {
+    return { available: false as const, model, error: error instanceof Error ? error.message : 'show failed' };
+  }
+}
+
+type Job = {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  objective: string;
+  circuit: string | null;
+  config: AgentConfig;
+  payload: Record<string, unknown>;
+  cancelRequested: boolean;
+  approvalRequired: boolean;
+  iteration: number;
+  modelCalls: number;
+  toolCalls: number;
+  createdAt: string;
+  startedAt: string | null;
+};
+
+async function runJob(job: Job, checkpoint: { step: string; state: unknown } | null) {
+  const started = Date.parse(job.startedAt ?? job.createdAt);
+  const usage = {
+    iterations: checkpoint && typeof (checkpoint.state as { iterations?: number })?.iterations === 'number' ? (checkpoint.state as { iterations: number }).iterations : 0,
+    startedAt: Number.isFinite(started) ? started : Date.now(),
+    now: Date.now(),
+    modelCalls: job.modelCalls,
+    toolCalls: job.toolCalls,
+    outputBytes: 0,
+    artifactBytes: 0,
+    repeatedFailures: 0,
+    stalled: false,
+    diminishingReturns: false,
+    canceled: job.cancelRequested,
+    config: job.config,
+  };
+  const findings: Record<string, unknown> = {};
+  if (toolAllowed(job.config, 'probe_environment')) {
+    findings.environment = await probe();
+    usage.toolCalls += 1;
+  }
+  if (
+    isBroadcastEvalJob(job) ||
+    isAnnouncerEvalJob(job) ||
+    isDriverJob(job) ||
+    isSetupJob(job) ||
+    isStrategyJob(job) ||
+    isModelEvalJob(job) ||
+    isPerformanceJob(job)
+  ) {
+    const pipeline = runEvalPipeline(job, findings, usage);
+    await finish(job, findings, usage, pipeline);
+    return;
+  }
+  const circuitJob = isCircuitJob(job);
+  if (circuitJob) {
+    const pipeline = await runCircuitPipeline(job, findings, usage);
+    await finish(job, findings, usage, pipeline);
+    return;
+  }
+  const script = job.payload.script;
+  if (typeof script === 'string' && toolAllowed(job.config, 'blender_run')) {
+    const qa = job.payload.qa === false ? false : typeof job.payload.qa === 'string' ? job.payload.qa : TEST_RENDER_QA;
+    findings.blenderRun = await runApprovedBlender(job.id, script, qa);
+    usage.toolCalls += 1;
+    if (findings.blenderRun && typeof findings.blenderRun === 'object' && (findings.blenderRun as { qa?: unknown }).qa) usage.modelCalls += 1;
+  }
+  await finish(job, findings, usage, {
+    note: findings.blenderRun
+      ? 'Blender finished. QA findings are observations, not approval.'
+      : job.kind === 'resourceProbe'
+        ? 'Probe complete.'
+        : `Agent kind ${job.kind} is registered; specialized tools for this kind are not enabled yet.`,
+    fail: false,
+  });
+}
+
+function isBroadcastEvalJob(job: Job): boolean {
+  return job.kind === 'broadcastDirector' || job.payload.pipeline === 'broadcast';
+}
+
+function isAnnouncerEvalJob(job: Job): boolean {
+  return job.kind === 'announcerEvaluation' || job.payload.pipeline === 'announcer';
+}
+
+function isDriverJob(job: Job): boolean {
+  return job.kind === 'driverDevelopment' || job.payload.pipeline === 'driver';
+}
+
+function isSetupJob(job: Job): boolean {
+  return job.kind === 'setupEngineer' || job.payload.pipeline === 'setup';
+}
+
+function isStrategyJob(job: Job): boolean {
+  return job.kind === 'raceStrategy' || job.payload.pipeline === 'strategy';
+}
+
+function isModelEvalJob(job: Job): boolean {
+  return job.kind === 'modelEvaluation' || job.payload.pipeline === 'model';
+}
+
+function isPerformanceJob(job: Job): boolean {
+  return job.kind === 'performanceOptimization' || job.payload.pipeline === 'performance';
+}
+
+function isCircuitJob(job: Job): boolean {
+  if (
+    isBroadcastEvalJob(job) ||
+    isAnnouncerEvalJob(job) ||
+    isDriverJob(job) ||
+    isSetupJob(job) ||
+    isStrategyJob(job) ||
+    isModelEvalJob(job) ||
+    isPerformanceJob(job)
+  )
+    return false;
+  if (typeof job.payload.script === 'string' && job.payload.script !== 'scene_ops.py') return false;
+  if (job.payload.pipeline === 'circuit') return true;
+  if (job.circuit === FIRST_CIRCUIT_ID) return true;
+  return job.kind === 'geometryValidation' || job.kind === 'trackResearch';
+}
+
+function loadFixture(name: string): unknown {
+  const path = join(here, '..', 'scripts', 'fixtures', name);
+  return JSON.parse(readFileSync(path, 'utf8')) as unknown;
+}
+
+function runEvalPipeline(
+  job: Job,
+  findings: Record<string, unknown>,
+  usage: { iterations: number; toolCalls: number; now: number }
+): { note: string; fail: boolean } {
+  if (!toolAllowed(job.config, 'record_findings')) {
+    return { note: 'record_findings is not allowed for this agent.', fail: true };
+  }
+  usage.now = Date.now();
+  usage.iterations += 1;
+  usage.toolCalls += 1;
+  if (isAnnouncerEvalJob(job)) {
+    const parsed = parseAnnouncerFixture(loadFixture('announcer-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const announcer = evaluateAnnouncer(parsed);
+    findings.announcer = announcer;
+    return {
+      note: `Announcer evaluation ${announcer.metrics.scores.overall}/100 on held-out lines. Production instructions were not changed.`,
+      fail: false,
+    };
+  }
+  if (isDriverJob(job)) {
+    const parsed = parseDriverFixture(loadFixture('driver-dev-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const driver = evaluateDriverDev(parsed);
+    findings.driver = driver;
+    return {
+      note: `Driver Development ${driver.hypotheses.length} hypotheses from synthetic measured losses. Simulator and user memory were not written.`,
+      fail: false,
+    };
+  }
+  if (isSetupJob(job)) {
+    const parsed = parseSetupFixture(loadFixture('setup-engineer-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const setup = evaluateSetupEngineer(parsed);
+    findings.setup = setup;
+    return {
+      note: `Setup Engineer ${setup.kept.length} proposals kept, ${setup.rejected.length} rejected. Simulator and garage were not written.`,
+      fail: false,
+    };
+  }
+  if (isStrategyJob(job)) {
+    const parsed = parseStrategyFixture(loadFixture('race-strategy-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const strategy = evaluateStrategy(parsed);
+    findings.strategy = strategy;
+    return {
+      note: `Race Strategy ${strategy.score}/100 on held-out fuel and pit numbers. Live strategy was not changed.`,
+      fail: false,
+    };
+  }
+  if (isModelEvalJob(job)) {
+    const parsed = parseModelFixture(loadFixture('model-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const models = evaluateModels(parsed);
+    findings.models = models;
+    return {
+      note: `Model evaluation ${models.score}/100 on ${models.cases} held-out cases. Production routing was not changed and nothing was promoted.`,
+      fail: false,
+    };
+  }
+  if (isPerformanceJob(job)) {
+    const parsed = parsePerformanceFixture(loadFixture('performance-eval.json'));
+    if ('error' in parsed) return { note: parsed.error, fail: true };
+    const performance = evaluatePerformance(parsed);
+    findings.performance = performance;
+    return {
+      note: `Performance ${performance.measuredFps ?? 'n/a'} FPS from ${performance.samples} measured samples. Missing values were not invented.`,
+      fail: false,
+    };
+  }
+  const parsed = parseDirectorFixture(loadFixture('broadcast-director-eval.json'));
+  if ('error' in parsed) return { note: parsed.error, fail: true };
+  const director = evaluateDirector(parsed);
+  findings.director = director;
+  return {
+    note: `Director evaluation ${director.score}/100 on ${director.ticks} held-out ticks. Camera proposals were not applied.`,
+    fail: false,
+  };
+}
+
+function loadRoadAtlantaOutline(): MeasuredOutline {
+  const path = join(here, '..', 'scripts', 'fixtures', 'road-atlanta-outline.json');
+  const data = JSON.parse(readFileSync(path, 'utf8')) as { trackKey?: string; points: [number, number][]; alts?: number[] };
+  return { trackKey: data.trackKey, points: data.points, alts: data.alts };
+}
+
+async function runCircuitPipeline(
+  job: Job,
+  findings: Record<string, unknown>,
+  usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
+): Promise<{ note: string; fail: boolean }> {
+  const objective = objectiveFromJob(job.objective, job.payload);
+  const planned = planSceneOps(objective, loadRoadAtlantaOutline());
+  if ('error' in planned) return { note: planned.error, fail: true };
+  findings.research = { circuit: planned.circuit, trackKey: planned.trackKey, notes: planned.notes, sources: planned.centerline.source };
+  findings.scenePlan = planned;
+  usage.toolCalls += 1;
+  usage.iterations += 1;
+  usage.now = Date.now();
+  await signed('checkpoint', {
+    jobId: job.id,
+    step: 'researched',
+    state: { iterations: usage.iterations, findings: { research: findings.research, objective } },
+    iteration: usage.iterations,
+    toolCalls: usage.toolCalls,
+    modelCalls: usage.modelCalls,
+  });
+  if (job.kind === 'trackResearch' || planned.skipBlender || !toolAllowed(job.config, 'blender_run')) {
+    const geometry = validateCircuitBuild({ ...planned, skipBlender: true }, null);
+    findings.geometry = geometry;
+    usage.toolCalls += 1;
+    return {
+      note: planned.skipBlender
+        ? 'Validation only: measured centerline and width checked. No Blender draft (Track Studio remains the publish gate).'
+        : 'Research recorded measured Road Atlanta sources. Construction skipped for this agent kind.',
+      fail: !geometry.ok,
+    };
+  }
+  const scenePath = join(tmpdir(), `agent-scene-${job.id}.json`);
+  writeFileSync(scenePath, JSON.stringify(planned));
+  try {
+    findings.blenderRun = await runApprovedBlender(job.id, 'scene_ops.py', planned.qa, { scenePath, timeoutSec: 180 });
+  } finally {
+    try {
+      unlinkSync(scenePath);
+    } catch {
+      /* tmp */
+    }
+  }
+  usage.toolCalls += 1;
+  if (findings.blenderRun && typeof findings.blenderRun === 'object' && (findings.blenderRun as { qa?: unknown }).qa) usage.modelCalls += 1;
+  const geometry = validateCircuitBuild(planned, findings.blenderRun as Record<string, unknown>);
+  findings.geometry = geometry;
+  usage.toolCalls += 1;
+  usage.iterations += 1;
+  usage.now = Date.now();
+  await signed('checkpoint', {
+    jobId: job.id,
+    step: 'constructed',
+    state: { iterations: usage.iterations, geometry },
+    iteration: usage.iterations,
+    toolCalls: usage.toolCalls,
+    modelCalls: usage.modelCalls,
+  });
+  if (!geometry.ok) {
+    return { note: `Geometry blocked this draft: ${geometry.blockers.join('; ')}`, fail: true };
+  }
+  return {
+    note: 'Draft Road Atlanta scene built from the measured outline. QA issues are observations. Track Studio remains the publish gate.',
+    fail: false,
+  };
+}
+
+async function finish(
+  job: Job,
+  findings: Record<string, unknown>,
+  usage: { iterations: number; toolCalls: number; modelCalls: number; now: number; startedAt: number; outputBytes: number; artifactBytes: number; repeatedFailures: number; stalled: boolean; diminishingReturns: boolean; canceled: boolean; config: AgentConfig },
+  outcome: { note: string; fail: boolean }
+) {
+  usage.iterations += 1;
+  usage.now = Date.now();
+  const stop = loopShouldStop(usage);
+  if (outcome.fail) {
+    await signed('fail', { jobId: job.id, error: outcome.note, result: { findings, circuit: job.circuit } });
+    return;
+  }
+  if (job.kind !== 'driverDevelopment' && job.kind !== 'setupEngineer') {
+    findings.sharedNote = {
+      scope: job.circuit ? 'circuit' : 'shared',
+      key: job.circuit ? `circuit:${job.circuit}` : `kind:${job.kind}`,
+      body: outcome.note,
+      confidence: 0.5,
+    };
+  }
+  if (stop.stop) {
+    await signed('complete', { jobId: job.id, result: { stop: stop.reason, findings, note: outcome.note }, awaitingApproval: job.approvalRequired, artifacts: artifactsFrom(findings) });
+    return;
+  }
+  await signed('complete', {
+    jobId: job.id,
+    result: { findings, circuit: job.circuit, note: outcome.note, draft: true },
+    awaitingApproval: job.approvalRequired,
+    artifacts: artifactsFrom(findings),
+  });
+}
+
+function artifactsFrom(findings: Record<string, unknown>): { kind: string; path: string; sha256?: string; bytes?: number }[] {
+  const run = findings.blenderRun as { job?: string; images?: string[]; sha256?: string; bytes?: number } | undefined;
+  if (!run?.job) return [];
+  const items = [{ kind: 'blender-job', path: run.job, sha256: run.sha256, bytes: run.bytes }];
+  for (const name of run.images ?? []) items.push({ kind: 'preview', path: `${run.job}/${name}` });
+  items.push({ kind: 'glb', path: `${run.job}/asset.glb`, sha256: run.sha256, bytes: run.bytes });
+  return items;
+}
+
+async function runApprovedBlender(
+  jobId: string,
+  script: string,
+  qa: string | false,
+  extra: { scenePath?: string; timeoutSec?: number } = {}
+) {
+  const resolved = resolveApprovedBlenderScript(blenderDir, script);
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+  if (!existsSync(resolved.path)) return { ok: false, error: `Approved script missing: ${script}` };
+  const args = autonomousBlenderArgs({
+    runPy: join(blenderDir, 'run.py'),
+    scriptPath: resolved.path,
+    timeoutSec: extra.timeoutSec ?? 90,
+    qa,
+    scenePath: extra.scenePath,
+  });
+  blenderBusy = true;
+  blenderCurrent = { jobId, script, startedAt: Date.now() };
+  const renew = setInterval(() => {
+    void signed('renew', { jobId }).catch(() => {});
+  }, 30_000);
+  try {
+    const { stdout, stderr } = await execFileAsync('python3', args, {
+      cwd: tmpdir(),
+      timeout: 400_000,
+      maxBuffer: 2 * 1024 * 1024,
+      env: blenderEnv,
+    });
+    const line = stdout.trim().split('\n').at(-1) ?? '';
+    try {
+      const result = JSON.parse(line) as Record<string, unknown>;
+      lastBlender = { ...result, script, finishedAt: Date.now(), durationMs: Date.now() - blenderCurrent.startedAt };
+      return result;
+    } catch {
+      const failed = { ok: false, error: stderr.slice(0, 500) || line.slice(0, 500) };
+      lastBlender = failed;
+      return failed;
+    }
+  } catch (error) {
+    const failed = { ok: false, error: error instanceof Error ? error.message.slice(0, 500) : 'blender_run failed' };
+    lastBlender = failed;
+    return failed;
+  } finally {
+    clearInterval(renew);
+    blenderBusy = false;
+    blenderCurrent = null;
+  }
+}
+
+async function tick(): Promise<boolean> {
+  const resources = await probe();
+  await signed('heartbeat', { sentAt: Date.now(), agentVersion: VERSION, resources, blender: resources.blender, ollama: resources.ollama, vision: resources.vision });
+  const claimed = await signed('claim', { resources });
+  const job = claimed.job as Job | null;
+  if (!job) return false;
+  try {
+    await runJob(job, (claimed.checkpoint as { step: string; state: unknown } | null) ?? null);
+  } catch (error) {
+    await signed('fail', { jobId: job.id, error: error instanceof Error ? error.message : 'failed' }).catch(() => {});
+  }
+  return true;
+}
+
+const command = process.argv[2] ?? 'run';
+if (command === 'status') {
+  probe().then((p) => {
+    console.log(JSON.stringify(p, null, 2));
+  });
+} else if (command === 'once') {
+  tick()
+    .then((ran) => {
+      console.log(ran ? 'ran one job' : 'no job');
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+} else {
+  console.log(`Agent worker ${VERSION} → ${workerUrl} as ${serverId}`);
+  let waitMs = TICK_OK_MS;
+  const loop = async () => {
+    try {
+      await tick();
+      waitMs = TICK_OK_MS;
+    } catch (error) {
+      waitMs = waitMs === TICK_OK_MS ? TICK_FAIL_START_MS : Math.min(TICK_FAIL_MAX_MS, waitMs * 2);
+      console.error('tick failed:', error instanceof Error ? error.message : error, `(retry in ${waitMs / 1000}s)`);
+    }
+    setTimeout(loop, waitMs);
+  };
+  void loop();
+}

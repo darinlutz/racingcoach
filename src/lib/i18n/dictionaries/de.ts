@@ -3450,8 +3450,9 @@ export const de: Dictionary = {
     sendFailed: "Die E-Mail konnte nicht gesendet werden. Bitte versuche es in ein paar Minuten erneut.",
     tooMany: "Du hast schon mehrere Links angefordert. Bitte warte eine Stunde.",
     verified: "Deine E-Mail-Adresse ist bestätigt. KI-Coaching, der Telemetrie-Collector und die Mitgliedschaften sind bereit.",
-    invalidLink: "Dieser Bestätigungslink ist ungültig, schon verwendet oder abgelaufen. Melde dich an und klicke auf Link erneut senden.",
-    required: "Bestätige zuerst deine E-Mail-Adresse: Öffne den Link aus unserer E-Mail oder klicke oben auf der Seite auf Link erneut senden.",
+    invalidLink: "Dieser Bestätigungslink ist ungültig, schon verwendet oder abgelaufen. Melde dich an, öffne Konto und klicke auf Link erneut senden.",
+    required: "Bestätige zuerst deine E-Mail-Adresse: Öffne den Link aus unserer E-Mail oder klicke auf der Kontoseite auf Link erneut senden.",
+    continue: "Weiter",
   },
   rateLimit: {
     servicesStopped: 'KI-Funktionen sind wegen Wartung pausiert. Bitte versuche es später erneut.',

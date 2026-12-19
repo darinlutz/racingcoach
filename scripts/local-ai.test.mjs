@@ -9,6 +9,7 @@ import { tool } from '@langchain/core/tools';
 import { createAgent } from 'langchain';
 import { z } from 'zod';
 import { defaultLocalAiSettings, parseLocalAiSettings } from '../src/lib/localAi/config.ts';
+import { validGatewayUrl } from '../src/lib/localAi/localModel.ts';
 import { closedCircuit, circuitAfter, circuitAllows, decideRoute, FALLBACK_REASONS } from '../src/lib/localAi/routing.ts';
 import { localOutputProblem, RoutedChatModel } from '../src/lib/localAi/routedModel.ts';
 import { NonceCache, signRequest, verifyRequest } from '../src/lib/localAi/signing.ts';
@@ -387,4 +388,15 @@ test('in an agent, a fallback on the second model call never runs the tool twice
   );
   assert.notEqual(r.attempts[0].logicalRequestId, r.attempts[1].logicalRequestId, 'each model call is its own logical request');
   assert.equal(r.attempts[1].logicalRequestId, r.attempts[2].logicalRequestId);
+});
+
+test('gateway URLs: https anywhere, loopback http only off the live server', () => {
+  assert.equal(validGatewayUrl('https://ai.racingcoach.app', true), 'https://ai.racingcoach.app');
+  assert.equal(validGatewayUrl('http://127.0.0.1:8787', false), 'http://127.0.0.1:8787');
+  assert.equal(validGatewayUrl('127.0.0.1:8787', false), 'http://127.0.0.1:8787');
+  assert.equal(validGatewayUrl('http://127.0.0.1:8787/health', false), 'http://127.0.0.1:8787');
+  assert.equal(validGatewayUrl('http://localhost:8787/v1', false), 'http://localhost:8787');
+  assert.equal(validGatewayUrl('http://127.0.0.1:8787', true), null);
+  assert.equal(validGatewayUrl('http://127.0.0.1:8787/lab', false), null);
+  assert.equal(validGatewayUrl('', false), null);
 });

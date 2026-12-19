@@ -61,6 +61,8 @@ export const virtualCircuitFr: VirtualCircuitText = {
   retry: 'Réessayer',
   genericCar: 'Voiture générique',
   provisionalNote: 'Le tracé et le dénivelé sont mesurés (Données de piste). La largeur, les vibreurs, les dégagements, les bâtiments et les arbres sont provisoires ou décoratifs.',
+  draftEnvironment: 'Environnement brouillon Circuit Factory — non publié. Track Studio reste la porte de publication.',
+  environmentFallback: 'Le brouillon Blender est absent ou n’a pas pu être chargé. L’environnement procédural est affiché.',
   diag: {
     fps: 'Images par seconde',
     frameMs: 'Temps d’image',

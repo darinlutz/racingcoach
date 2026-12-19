@@ -38,6 +38,7 @@ import { sunAt } from '@/lib/virtualCircuit/lighting';
 import { overcastLight, weatherKey, type SceneWeather } from '@/lib/virtualCircuit/weather';
 import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
 import { EnvironmentObjects, Trees } from './EnvironmentAssets';
+import CircuitEnvironmentGlb from './CircuitEnvironmentGlb';
 import { createMaterials, type WetUniforms } from './materials';
 import { Rain } from './Rain';
 import { TrackMeshes } from './TrackMeshes';
@@ -83,6 +84,9 @@ export type VirtualCircuitSceneProps = {
   resetToken: number;
   labels: boolean;
   environment: boolean;
+  // Admin Circuit Factory draft GLB (Phase 7). Missing or failed loads keep EnvironmentAssets. Never used on TV.
+  environmentGlbUrl?: string | null;
+  onEnvironmentGlb?: (ok: boolean) => void;
   timeOfDay: number;
   haze: boolean;
   // The sim's weather (or the toolbar's preset): wet road, puddles, rain and cloud (weather.ts)
@@ -156,6 +160,8 @@ function SceneContent({
   resetToken,
   labels,
   environment,
+  environmentGlbUrl,
+  onEnvironmentGlb,
   timeOfDay,
   haze,
   weather,
@@ -238,6 +244,9 @@ function SceneContent({
         <Lightformer form="rect" intensity={0.6} position={[10, 2, 0]} rotation={[0, -Math.PI / 2, 0]} scale={[10, 4, 1]} />
         <Lightformer form="rect" intensity={0.6} position={[-10, 2, 0]} rotation={[0, Math.PI / 2, 0]} scale={[10, 4, 1]} />
       </Environment>
+      {environment && environmentGlbUrl ? (
+        <CircuitEnvironmentGlb url={environmentGlbUrl} shadows={q.shadows} onStatus={onEnvironmentGlb ?? (() => undefined)} />
+      ) : null}
       <group matrixAutoUpdate={false} matrix={ROOT}>
         <GroundBeyond build={build} material={materials.terrain} />
         <TrackMeshes build={build} materials={materials} shadows={q.shadows} />

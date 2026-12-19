@@ -1,5 +1,6 @@
 import type { AiLabText } from './aiLabText';
 import { memoryManagerPt } from './memoryManagerTextPt.ts';
+import { agentPlatformPt } from './agentPlatformTextPt.ts';
 
 // As abas do AI Lab em português. Mesmas chaves e {marcadores} que aiLabText.ts.
 
@@ -13,6 +14,7 @@ export const aiLabPt: AiLabText = {
     knowledge: 'Conhecimento',
     configs: 'Configurações de modelos',
     fineTuning: 'Laboratório de fine-tuning',
+    agentManagement: 'Gestão de agentes',
     production: 'Roteamento de produção',
     runPython: 'Executar Python',
   },
@@ -277,4 +279,5 @@ export const aiLabPt: AiLabText = {
     status: 'Status: planejado. Nada nesta aba treina um modelo ainda.',
   },
   memoryManager: memoryManagerPt,
+  agentManagement: agentPlatformPt,
 };

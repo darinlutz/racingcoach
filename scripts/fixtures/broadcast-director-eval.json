@@ -1,0 +1,46 @@
+{
+  "id": "road-atlanta-director-v1",
+  "lengthMeters": 4000,
+  "ticks": [
+    {
+      "seconds": 0,
+      "pinned": "two",
+      "cue": null,
+      "entries": [
+        { "id": "one", "pct": 0.1, "speed": 40, "session": "R", "position": 1, "lap": 3 },
+        { "id": "two", "pct": 0.92, "speed": 8, "session": "R", "position": 2, "lap": 3, "onPitRoad": true, "commentary": true }
+      ],
+      "expect": { "shot": "pit", "reason": "pit", "subjectId": "two" }
+    },
+    {
+      "seconds": 1,
+      "pinned": null,
+      "cue": { "id": 8, "kind": "incident", "carId": "one", "rivalId": null },
+      "entries": [
+        { "id": "one", "pct": 0.2, "speed": 30, "session": "R", "position": 1, "lap": 3 },
+        { "id": "two", "pct": 0.18, "speed": 32, "session": "R", "position": 2, "lap": 3 }
+      ],
+      "expect": { "shot": "helicopter", "reason": "cue", "subjectId": "one" }
+    },
+    {
+      "seconds": 2,
+      "pinned": null,
+      "cue": { "id": 9, "kind": "start", "carId": null, "rivalId": null },
+      "entries": [
+        { "id": "one", "pct": 0.02, "speed": 20, "session": "R", "position": 1, "lap": 0, "commentary": true },
+        { "id": "two", "pct": 0.01, "speed": 20, "session": "R", "position": 2, "lap": 0 }
+      ],
+      "expect": { "shot": "blimp", "reason": "cue", "subjectId": "one" }
+    },
+    {
+      "seconds": 10,
+      "pinned": null,
+      "cue": null,
+      "entries": [
+        { "id": "one", "pct": 0.3, "speed": 50, "session": "R", "position": 1, "lap": 4 },
+        { "id": "two", "pct": 0.28, "speed": 50, "session": "R", "position": 2, "lap": 4 }
+      ],
+      "expect": { "shot": "cam2", "reason": "rotation", "subjectId": "one" }
+    }
+  ]
+}

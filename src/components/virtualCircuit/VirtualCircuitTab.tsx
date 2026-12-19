@@ -19,6 +19,7 @@ import { WEATHER_PRESETS, weatherFor, type WeatherPreset } from '@/lib/virtualCi
 import type { LiveCarsStore, LiveTrackCars } from './liveCarsStore';
 import { createCueResolver } from './sceneCue';
 import { LIVE_CIRCUIT_ENDPOINTS, useCircuitBuild } from './useCircuitBuild';
+import { useCircuitEnvironment } from './useCircuitEnvironment';
 import type { DemoClock, MotionSource, SceneStats, VirtualCircuitSceneProps } from './VirtualCircuitScene';
 import type { ModelStatus, SceneCar } from './VirtualCars';
 
@@ -114,6 +115,10 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const base = circuitById(settings.circuit) ?? VIRTUAL_CIRCUITS[0];
   const circuit = useCircuitBuild({ base, preview, quality: settings.quality, endpoints: LIVE_CIRCUIT_ENDPOINTS })!;
   const { config, outline, ready, build, broadcastCameras } = circuit;
+  const environmentGlb = useCircuitEnvironment(settings.environment ? config.id : null, settings.quality);
+  const [glbFailed, setGlbFailed] = useState(false);
+  useEffect(() => setGlbFailed(false), [environmentGlb.url]);
+  const onEnvironmentGlb = useCallback((ok: boolean) => setGlbFailed(!ok), []);
 
   // Live: the page's tracks. This circuit's when someone is on it, else another track's live session
   const tracks = useSyncExternalStore(store.subscribe, store.get, () => noTracks);
@@ -408,6 +413,8 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             resetToken={resetToken * 2 + Number(replaying)}
             labels={settings.labels}
             environment={settings.environment}
+            environmentGlbUrl={settings.environment ? environmentGlb.url : null}
+            onEnvironmentGlb={onEnvironmentGlb}
             timeOfDay={settings.timeOfDay}
             haze={haze}
             weather={weather}
@@ -431,6 +438,12 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
             )}
             {mode === 'demo' && settings.source === 'auto' && <span className="rounded bg-black/60 px-2 py-1 text-xs text-white">{fmt(tv.noLiveHere, { circuit: config.name })}</span>}
             <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.provisionalNote}</span>
+            {environmentGlb.draft && !glbFailed && (
+              <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.draftEnvironment}</span>
+            )}
+            {environmentGlb.draft && glbFailed && (
+              <span className="rounded bg-black/55 px-2 py-0.5 text-[11px] text-white/85">{tv.environmentFallback}</span>
+            )}
             {weather.wetness > 0 && (
               <span className="rounded bg-sky-900/80 px-2 py-0.5 text-[11px] text-white/90">
                 {weather.source === 'sim' ? tv.weatherSimNote : tv.weatherPresetNote}

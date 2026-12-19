@@ -6,19 +6,31 @@ import Button from '@/components/Button';
 import { useLanguage } from '@/components/LanguageProvider';
 import { fmt } from '@/lib/i18n/languages';
 
-// Shown above every page to a signed-in user whose email address isn't confirmed yet (src/lib/emailVerification.ts):
-// AI coaching, the telemetry collector's upload key and membership plans wait for it. Resend Link emails a new link
-// (POST /api/auth/verify-email, a few an hour). With `verified`, the address was just confirmed: it says so once.
-export default function EmailVerificationNotice({ email, verified = false }: { email: string; verified?: boolean }) {
+// After Create an Account, and on the Account page while the address isn't confirmed (src/lib/emailVerification.ts):
+// AI coaching, the telemetry collector's upload key and membership plans wait for it. Not on every signed-in page.
+// Resend Link emails a new link (POST /api/auth/verify-email, a few an hour). With `verified`, the address was just
+// confirmed: it says so once. `embedded` is the signup card; otherwise a full-width bar.
+export default function EmailVerificationNotice({
+  email,
+  verified = false,
+  embedded = false,
+}: {
+  email: string;
+  verified?: boolean;
+  embedded?: boolean;
+}) {
   const { t } = useLanguage();
   const v = t.emailVerification;
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState('');
 
+  const shell = embedded ? 'rounded-lg border border-border bg-card' : 'border-b border-border bg-card';
+  const inner = embedded ? 'p-4' : 'site-container py-3';
+
   if (verified) {
     return (
-      <section role="status" className="border-b border-border bg-card">
-        <p className="site-container py-3 flex items-center gap-2 text-sm">
+      <section role="status" className={shell}>
+        <p className={`${inner} flex items-center gap-2 text-sm`}>
           <MailCheck className="w-4 h-4 text-primary shrink-0" aria-hidden />
           {v.verified}
         </p>
@@ -45,8 +57,8 @@ export default function EmailVerificationNotice({ email, verified = false }: { e
   };
 
   return (
-    <section role="region" aria-label={v.emailHeading} className="border-b border-border bg-card">
-      <div className="site-container py-3 flex flex-col gap-2 md:flex-row md:items-center md:gap-6">
+    <section role="region" aria-label={v.emailHeading} className={shell}>
+      <div className={`${inner} flex flex-col gap-2 md:flex-row md:items-center md:gap-6`}>
         <p className="flex-1 min-w-0 flex items-start gap-2 text-sm">
           <MailCheck className="w-4 h-4 mt-0.5 text-primary shrink-0" aria-hidden />
           <span>

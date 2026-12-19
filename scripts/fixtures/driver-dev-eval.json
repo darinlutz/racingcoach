@@ -1,0 +1,21 @@
+{
+  "id": "pilot-driver-v1",
+  "synthetic": true,
+  "subjectAlias": "Pilot A",
+  "areas": [
+    {
+      "name": "Turn 1",
+      "relativeTo": "this session's fastest run brakepoint",
+      "lossFt": 10,
+      "pattern": "late_brake",
+      "provenance": "measured"
+    },
+    {
+      "name": "Turn 5",
+      "relativeTo": "this session's fastest run throttle point",
+      "lossFt": 8,
+      "pattern": "early_throttle",
+      "provenance": "measured"
+    }
+  ]
+}

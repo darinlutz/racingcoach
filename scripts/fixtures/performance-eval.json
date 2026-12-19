@@ -1,0 +1,9 @@
+{
+  "id": "performance-eval-v1",
+  "synthetic": true,
+  "samples": [
+    { "view": "driver", "fps": 48.2, "triangles": 4120, "source": "measured" },
+    { "view": "apex", "fps": 51.0, "triangles": 4120, "source": "measured" },
+    { "view": "aerial", "fps": null, "triangles": 4120, "source": "measured" }
+  ]
+}

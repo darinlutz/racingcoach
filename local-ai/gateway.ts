@@ -107,6 +107,13 @@ const log = (message: string) => console.log(`${new Date().toISOString()} ${mess
 // ---- Commands ----
 
 const command = process.argv[2];
+if (command === 'vision') {
+  const { runVision } = await import('./vision-specialist/analyze.ts');
+  const status = await runVision(process.argv.slice(3), config.ollamaUrl);
+  // Flush long OCR results before exiting when Claude reads stdout through a pipe.
+  await new Promise<void>(resolve => process.stdout.write('', () => resolve()));
+  process.exit(status);
+}
 if (command === 'secret') {
   console.log(randomBytes(32).toString('base64url'));
   process.exit(0);

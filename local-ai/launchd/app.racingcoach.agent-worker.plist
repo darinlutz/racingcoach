@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Starts the RacingCoach agent worker when you log in (docs/agent-platform/OPERATIONS.md).
+  Replace REPO with the repository's full path and NODE with `which node`, then:
+    cp local-ai/launchd/app.racingcoach.agent-worker.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.racingcoach.agent-worker.plist
+  Stop it: launchctl bootout gui/$(id -u)/app.racingcoach.agent-worker
+  Do not point AGENT_PLATFORM_SITE_URL at production without approval.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>app.racingcoach.agent-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>NODE</string>
+    <string>REPO/local-ai/agent-worker.ts</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>REPO</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/racingcoach-agent-worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/racingcoach-agent-worker.log</string>
+</dict>
+</plist>

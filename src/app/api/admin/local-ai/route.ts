@@ -72,8 +72,15 @@ export async function PUT(request: Request) {
         if (!SERVER_ID_PATTERN.test(id)) return bad('Server ID: lowercase letters, digits and dashes');
         const label = typeof body.label === 'string' ? body.label.trim().slice(0, 80) : '';
         if (!label) return bad('Name the server');
-        const gatewayUrl = validGatewayUrl(body.gatewayUrl, isLiveServer());
-        if (!gatewayUrl) return bad('Gateway URL: https://host with no path (http://127.0.0.1:port only in development)');
+        const live = isLiveServer();
+        const gatewayUrl = validGatewayUrl(body.gatewayUrl, live);
+        if (!gatewayUrl) {
+          return bad(
+            live
+              ? 'Gateway URL: https://host with no path (not http://127.0.0.1 on the live server)'
+              : 'Gateway URL: http://127.0.0.1:8787 or https://ai.racingcoach.app, with no extra path'
+          );
+        }
         const maxConcurrency = Number(body.maxConcurrency);
         if (!Number.isInteger(maxConcurrency) || maxConcurrency < LOCAL_AI_LIMITS.maxConcurrency.min || maxConcurrency > LOCAL_AI_LIMITS.maxConcurrency.max) {
           return bad('Concurrency: 1 to 16');

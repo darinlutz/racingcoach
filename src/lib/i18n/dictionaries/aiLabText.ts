@@ -1,4 +1,5 @@
 import { memoryManagerEn } from './memoryManagerText.ts';
+import { agentPlatformEn } from './agentPlatformText.ts';
 // The AI Lab page's tabs (src/components/aiLab/), in English. The other languages are in aiLabText<Lang>.ts with the
 // same keys and {placeholders}. docs/AI_LAB_SETUP.md describes the features.
 
@@ -12,6 +13,7 @@ export const aiLabEn = {
     knowledge: 'Knowledge',
     configs: 'Model Configurations',
     fineTuning: 'Fine-Tuning Lab',
+    agentManagement: 'Agent Management',
     production: 'Production Routing',
     runPython: 'Run Python',
   },
@@ -276,6 +278,7 @@ export const aiLabEn = {
     status: 'Status: planned. Nothing on this tab trains a model yet.',
   },
   memoryManager: memoryManagerEn,
+  agentManagement: agentPlatformEn,
 };
 
 export type AiLabText = typeof aiLabEn;

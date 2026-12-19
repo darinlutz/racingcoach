@@ -1,5 +1,6 @@
 import type { AiLabText } from './aiLabText';
 import { memoryManagerIt } from './memoryManagerTextIt.ts';
+import { agentPlatformIt } from './agentPlatformTextIt.ts';
 
 // Le schede dell’AI Lab in italiano. Stesse chiavi e {segnaposto} di aiLabText.ts.
 
@@ -13,6 +14,7 @@ export const aiLabIt: AiLabText = {
     knowledge: 'Conoscenza',
     configs: 'Configurazioni dei modelli',
     fineTuning: 'Laboratorio di fine-tuning',
+    agentManagement: 'Gestione agenti',
     production: 'Instradamento di produzione',
     runPython: 'Esegui Python',
   },
@@ -277,4 +279,5 @@ export const aiLabIt: AiLabText = {
     status: 'Stato: previsto. Niente in questa scheda addestra ancora un modello.',
   },
   memoryManager: memoryManagerIt,
+  agentManagement: agentPlatformIt,
 };

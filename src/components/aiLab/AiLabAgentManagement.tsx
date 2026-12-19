@@ -1,0 +1,891 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmProvider';
+import { useLanguage } from '@/components/LanguageProvider';
+import { buttonClass, dangerClass, errorText, formatBytes, formatDuration, labApi, LabApiError, Notice, Panel, primaryClass, StatusDot } from './aiLabUi';
+
+const SECTIONS = ['overview', 'agents', 'queue', 'active', 'history', 'circuitFactory', 'blender', 'evaluations', 'pilot', 'schedules', 'resources', 'memory', 'settings'] as const;
+type Section = (typeof SECTIONS)[number];
+const GROUPS: { key: 'operate' | 'factory' | 'learn'; sections: Section[] }[] = [
+  { key: 'operate', sections: ['overview', 'agents', 'queue', 'active', 'history', 'resources', 'settings'] },
+  { key: 'factory', sections: ['circuitFactory', 'blender'] },
+  { key: 'learn', sections: ['evaluations', 'pilot', 'schedules', 'memory'] },
+];
+
+const CIRCUIT_OBJECTIVES = ['buildInitial', 'visual', 'vegetation', 'terrain', 'buildings', 'surface', 'pit', 'trackside', 'performance', 'validate', 'cameras', 'complete'] as const;
+
+type Overview = {
+  settings: { pauseBackground: boolean; emergencyStop: boolean; overnightProcessing: boolean; maxConcurrentAgents: number; minDiskBytes: number };
+  worker: { serverId: string; receivedAt: string; stale: boolean; payload: Record<string, unknown> } | null;
+  counts: Record<string, number>;
+  agents: { id: string; kind: string; name: string; enabled: boolean; priority: number }[];
+  recent: Job[];
+  now: string;
+};
+
+type Job = {
+  id: string;
+  agentId: string;
+  kind: string;
+  status: string;
+  objective: string;
+  circuit: string | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  iteration: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+type Agent = {
+  id: string;
+  kind: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  config: { languageModel: string; visionModel: string; allowedTools: string[]; maxIterations: number; maxRuntimeMs: number; cloudFallback: boolean; requireApproval: boolean; objective: string };
+};
+
+type Schedule = { id: number; agentId: string; cron: string; enabled: boolean; lastEnqueuedAt: string | null };
+type MemoryNote = { id: string; scope: string; key: string; body: string; confidence: number | null; provenance: string; approved: boolean; createdAt: string };
+
+const SCHEDULE_AGENTS = ['resource-probe', 'broadcast-director', 'announcer-evaluation', 'race-strategy', 'model-evaluation'] as const;
+
+export default function AiLabAgentManagement() {
+  const { t, number } = useLanguage();
+  const a = t.aiLab.agentManagement;
+  const ask = useConfirm();
+  const [section, setSection] = useState<Section>('overview');
+  const [data, setData] = useState<Overview | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [memories, setMemories] = useState<MemoryNote[]>([]);
+  const [cronDraft, setCronDraft] = useState('0 7 * * *');
+  const [scheduleAgent, setScheduleAgent] = useState<string>('resource-probe');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fail = (e: unknown) => setError(errorText(e, t.aiLab.errors, t.aiLab.common.failed));
+
+  const loadOverview = useCallback(async () => {
+    try {
+      setData(await labApi<Overview>('/api/admin/agent-platform'));
+      setError(null);
+    } catch (e) {
+      fail(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    const fromHash = () => {
+      const [tab, sub] = window.location.hash.replace(/^#/, '').split(':');
+      if (tab === 'agentManagement' && (SECTIONS as readonly string[]).includes(sub)) setSection(sub as Section);
+    };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+    return () => window.removeEventListener('hashchange', fromHash);
+  }, []);
+
+  useEffect(() => {
+    void loadOverview();
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') void loadOverview();
+    }, 5000);
+    return () => clearInterval(id);
+  }, [loadOverview]);
+
+  useEffect(() => {
+    if (section !== 'agents') return;
+    labApi<{ agents: Agent[] }>('/api/admin/agent-platform/agents')
+      .then((r) => setAgents(r.agents))
+      .catch(fail);
+  }, [section]);
+
+  useEffect(() => {
+    const status = section === 'queue' ? 'queued' : section === 'active' ? 'active' : section === 'history' ? 'history' : null;
+    if (section === 'evaluations') {
+      labApi<{ jobs: Job[] }>('/api/admin/agent-platform/jobs')
+        .then((r) =>
+          setJobs(
+            r.jobs.filter(
+              (j) =>
+                j.kind === 'broadcastDirector' ||
+                j.kind === 'announcerEvaluation' ||
+                j.kind === 'raceStrategy' ||
+                j.kind === 'modelEvaluation'
+            )
+          )
+        )
+        .catch(fail);
+      return;
+    }
+    if (section === 'pilot') {
+      labApi<{ jobs: Job[] }>('/api/admin/agent-platform/jobs')
+        .then((r) => setJobs(r.jobs.filter((j) => j.kind === 'driverDevelopment' || j.kind === 'setupEngineer')))
+        .catch(fail);
+      return;
+    }
+    if (section === 'schedules') {
+      labApi<{ schedules: Schedule[] }>('/api/admin/agent-platform/schedules')
+        .then((r) => setSchedules(r.schedules))
+        .catch(fail);
+      return;
+    }
+    if (section === 'memory') {
+      labApi<{ memories: MemoryNote[] }>('/api/admin/agent-platform/memories')
+        .then((r) => setMemories(r.memories))
+        .catch(fail);
+      return;
+    }
+    if (!status) return;
+    labApi<{ jobs: Job[] }>(`/api/admin/agent-platform/jobs?status=${status}`)
+      .then((r) => setJobs(r.jobs))
+      .catch(fail);
+  }, [section, data?.now]);
+
+  const go = (next: Section) => {
+    setSection(next);
+    window.history.replaceState(null, '', `#agentManagement:${next}`);
+  };
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+      await loadOverview();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const payload = data?.worker?.payload ?? {};
+  const blender = asRecord(payload.blender);
+  const ollama = asRecord(payload.ollama);
+  const vision = asRecord(payload.vision);
+  const workerOnline = Boolean(data?.worker) && !data?.worker?.stale;
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-6">
+      <nav aria-label={a.title} className="lg:w-56 shrink-0">
+        <div className="lg:sticky lg:top-4 space-y-4">
+          <div>
+            <h2 className="text-lg font-bold text-foreground">{a.title}</h2>
+            <p className="text-xs text-muted-foreground">{a.intro}</p>
+          </div>
+          {GROUPS.map((g) => (
+            <div key={g.key}>
+              <div className="text-[11px] uppercase tracking-wide font-semibold text-muted-foreground mb-1">{a.groups[g.key]}</div>
+              <ul className="flex lg:flex-col flex-wrap gap-1">
+                {g.sections.map((s) => (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      aria-current={section === s ? 'page' : undefined}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors ${section === s ? 'bg-primary/15 text-foreground font-semibold' : 'text-muted-foreground hover:text-foreground hover:bg-card'}`}
+                      onClick={() => go(s)}
+                    >
+                      {a.sections[s]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
+
+      <div className="flex-1 min-w-0 space-y-4">
+        {error && <Notice tone="error">{error}</Notice>}
+
+        {section === 'overview' && (
+          <Panel title={a.overview.title} intro={a.overview.intro}>
+            {!data ? (
+              <p className="text-sm text-muted-foreground">{t.aiLab.common.loading}</p>
+            ) : (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <StatusCard
+                    name={a.overview.worker}
+                    ok={workerOnline}
+                    detail={data.worker ? `${data.worker.serverId} · ${new Date(data.worker.receivedAt).toLocaleString()}` : a.overview.workerDown}
+                    down={a.overview.workerDown}
+                  />
+                  <StatusCard name={a.overview.ollama} ok={Boolean(ollama.available)} detail={list(ollama.models)} down={a.overview.ollamaDown} />
+                  <StatusCard name={a.overview.vision} ok={Boolean(vision.available)} detail={String(vision.model ?? '')} down={a.overview.visionDown} />
+                  <StatusCard name={a.overview.blender} ok={Boolean(blender.available)} detail={String(blender.version ?? blender.bin ?? '')} down={a.overview.blenderDown} />
+                </div>
+                <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+                  <Metric label={a.overview.queued} value={data.counts.queued ?? 0} />
+                  <Metric label={a.overview.running} value={(data.counts.claimed ?? 0) + (data.counts.running ?? 0)} />
+                  <Metric label={a.overview.paused} value={data.counts.paused ?? 0} />
+                  <Metric label={a.overview.awaiting} value={data.counts.awaiting_approval ?? 0} />
+                  <Metric label={a.overview.completed} value={data.counts.completed ?? 0} />
+                  <Metric label={a.overview.failed} value={data.counts.failed ?? 0} />
+                  <Metric
+                    label={a.overview.cpu}
+                    value={
+                      formatBytes(num(payload.freeMemoryBytes), number) && formatBytes(num(payload.totalMemoryBytes), number)
+                        ? `${formatBytes(num(payload.freeMemoryBytes), number)} / ${formatBytes(num(payload.totalMemoryBytes), number)}`
+                        : t.aiLab.common.notMeasured
+                    }
+                  />
+                  <Metric label={a.overview.disk} value={formatBytes(num(payload.freeDiskBytes), number) ?? t.aiLab.common.notMeasured} />
+                </dl>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={primaryClass} disabled={busy} onClick={() => act(() => enqueue('resource-probe', 'Probe local environment'))}>
+                    {a.overview.start}
+                  </button>
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        if (data.settings.pauseBackground) {
+                          await labApi('/api/admin/agent-platform/settings', { method: 'PUT', body: { settings: { ...data.settings, pauseBackground: false } } });
+                          return;
+                        }
+                        if (!(await ask.confirm({ message: a.overview.confirmPause, tone: 'primary' }))) return;
+                        await labApi('/api/admin/agent-platform/settings', { method: 'PUT', body: { settings: { ...data.settings, pauseBackground: true } } });
+                      })
+                    }
+                  >
+                    {data.settings.pauseBackground ? a.overview.resumeAll : a.overview.pauseAll}
+                  </button>
+                  <button
+                    type="button"
+                    className={dangerClass}
+                    disabled={busy}
+                    onClick={() =>
+                      act(async () => {
+                        if (data.settings.emergencyStop) {
+                          await labApi('/api/admin/agent-platform/settings', { method: 'PUT', body: { settings: { ...data.settings, emergencyStop: false } } });
+                          return;
+                        }
+                        if (!(await ask.confirm({ message: a.overview.confirmEmergency, action: 'confirm' }))) return;
+                        await labApi('/api/admin/agent-platform/settings', { method: 'PUT', body: { settings: { ...data.settings, emergencyStop: true } } });
+                      })
+                    }
+                  >
+                    {data.settings.emergencyStop ? a.overview.clearStop : a.overview.emergency}
+                  </button>
+                </div>
+              </>
+            )}
+          </Panel>
+        )}
+
+        {section === 'agents' && (
+          <Panel title={a.agents.title}>
+            <ul className="space-y-3">
+              {agents.map((agent) => (
+                <li key={agent.id} className="rounded-lg border border-border p-3 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-foreground">{agent.name}</h3>
+                    <span className="text-xs text-muted-foreground">{agent.enabled ? a.agents.enabled : a.agents.disabled}</span>
+                    <button type="button" className={primaryClass} disabled={busy || !agent.enabled} onClick={() => act(() => enqueue(agent.id, agent.config.objective || agent.description))}>
+                      {a.agents.runNow}
+                    </button>
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy}
+                      onClick={() => act(() => labApi(`/api/admin/agent-platform/agents/${agent.id}`, { method: 'PUT', body: { enabled: !agent.enabled } }).then(() => {}))}
+                    >
+                      {agent.enabled ? a.agents.disabled : a.agents.enabled}
+                    </button>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{agent.description}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {a.agents.model}: {agent.config.languageModel} · {a.agents.vision}: {agent.config.visionModel} · {a.agents.tools}: {agent.config.allowedTools.join(', ')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+
+        {(section === 'queue' || section === 'active' || section === 'history') && (
+          <Panel title={a.sections[section]}>
+            <JobList jobs={jobs} busy={busy} onAct={act} />
+          </Panel>
+        )}
+
+        {section === 'circuitFactory' && (
+          <CircuitFactory
+            busy={busy}
+            onRun={(objective) =>
+              act(() =>
+                enqueue('circuit-supervisor', a.objectives[objective], 'road-atlanta-full', { pipeline: 'circuit', objective })
+              )
+            }
+          />
+        )}
+
+        {section === 'blender' && (
+          <Panel title={a.blender.title} intro={a.blender.intro}>
+            <dl className="grid sm:grid-cols-2 gap-3 text-sm">
+              <Metric label={a.blender.version} value={String(blender.version || t.aiLab.common.notMeasured)} />
+              <Metric label={a.blender.bin} value={String(blender.bin || t.aiLab.common.notMeasured)} />
+              <Metric label={a.blender.python} value={String(blender.python || t.aiLab.common.notMeasured)} />
+              <Metric label={a.blender.engines} value={list(blender.engines) || t.aiLab.common.notMeasured} />
+              <Metric
+                label={a.blender.devices}
+                value={
+                  Array.isArray(blender.devices)
+                    ? blender.devices
+                        .map((d) => (d && typeof d === 'object' && 'name' in d ? String((d as { name: string }).name) : ''))
+                        .filter(Boolean)
+                        .join(', ') || t.aiLab.common.notMeasured
+                    : t.aiLab.common.notMeasured
+                }
+              />
+              <Metric label={a.blender.metal} value={blender.metal === true ? t.aiLab.common.yes : blender.metal === false ? t.aiLab.common.no : t.aiLab.common.notMeasured} />
+              <Metric
+                label={a.blender.currentJob}
+                value={
+                  payload.blenderBusy
+                    ? String(asRecord(payload.blenderCurrent).script || payload.blenderCurrent || 'running')
+                    : a.blender.idle
+                }
+              />
+              <Metric
+                label={a.blender.lastJob}
+                value={
+                  asRecord(payload.lastBlender).job
+                    ? String(asRecord(payload.lastBlender).ok === false ? asRecord(payload.lastBlender).error : asRecord(payload.lastBlender).job)
+                    : a.blender.none
+                }
+              />
+              <Metric
+                label={a.blender.duration}
+                value={
+                  typeof asRecord(payload.lastBlender).durationMs === 'number'
+                    ? formatDuration(Math.round(Number(asRecord(payload.lastBlender).durationMs) / 1000))
+                    : t.aiLab.common.notMeasured
+                }
+              />
+              <Metric label={a.blender.output} value={String(asRecord(payload.lastBlender).job || t.aiLab.common.notMeasured)} />
+            </dl>
+            {asRecord(asRecord(payload.lastBlender).qa).issues !== undefined && (
+              <pre className="text-xs overflow-auto bg-card rounded-lg p-2 max-h-48">{JSON.stringify(asRecord(payload.lastBlender).qa, null, 2)}</pre>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={primaryClass} disabled={busy} onClick={() => act(() => enqueue('resource-probe', 'Test Connection'))}>
+                {a.blender.testConnection}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() => act(() => enqueue('circuit-supervisor', 'Test Render', undefined, { script: 'test_render.py' }))}
+              >
+                {a.blender.testRender}
+              </button>
+              <button
+                type="button"
+                className={dangerClass}
+                disabled={busy || !data?.recent.some((j) => j.status === 'running' || j.status === 'claimed')}
+                onClick={() =>
+                  act(async () => {
+                    const running = data?.recent.find((j) => j.status === 'running' || j.status === 'claimed');
+                    if (!running) return;
+                    if (!(await ask.confirm({ message: a.jobs.confirmCancel }))) return;
+                    await labApi(`/api/admin/agent-platform/jobs/${running.id}`, { body: { action: 'cancel' } });
+                  })
+                }
+              >
+                {a.blender.cancelRender}
+              </button>
+            </div>
+          </Panel>
+        )}
+
+        {section === 'evaluations' && (
+          <Panel title={a.evaluations.title} intro={a.evaluations.intro}>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={primaryClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.evaluations.confirmDirector, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/broadcast-director', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('broadcast-director', 'Evaluate director camera policy', undefined, { pipeline: 'broadcast' });
+                  })
+                }
+              >
+                {a.evaluations.runDirector}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.evaluations.confirmAnnouncer, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/announcer-evaluation', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('announcer-evaluation', 'Score commentary against events', undefined, { pipeline: 'announcer' });
+                  })
+                }
+              >
+                {a.evaluations.runAnnouncer}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.evaluations.confirmStrategy, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/race-strategy', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('race-strategy', 'Score held-out fuel and pit numbers', undefined, { pipeline: 'strategy' });
+                  })
+                }
+              >
+                {a.evaluations.runStrategy}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.evaluations.confirmModel, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/model-evaluation', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('model-evaluation', 'Score held-out candidate answers', undefined, { pipeline: 'model' });
+                  })
+                }
+              >
+                {a.evaluations.runModel}
+              </button>
+            </div>
+            {!jobs.length ? (
+              <p className="text-sm text-muted-foreground">{a.evaluations.empty}</p>
+            ) : (
+              <ul className="space-y-3">
+                {jobs.map((job) => {
+                  const findings = job.result && typeof job.result.findings === 'object' && job.result.findings ? (job.result.findings as Record<string, unknown>) : {};
+                  const director = findings.director && typeof findings.director === 'object' ? (findings.director as { score?: number }) : null;
+                  const announcer = findings.announcer && typeof findings.announcer === 'object' ? (findings.announcer as { metrics?: { scores?: { overall?: number } } }) : null;
+                  const strategy = findings.strategy && typeof findings.strategy === 'object' ? (findings.strategy as { score?: number }) : null;
+                  const models = findings.models && typeof findings.models === 'object' ? (findings.models as { score?: number }) : null;
+                  const score =
+                    typeof director?.score === 'number'
+                      ? director.score
+                      : announcer?.metrics?.scores?.overall ??
+                        (typeof strategy?.score === 'number' ? strategy.score : typeof models?.score === 'number' ? models.score : undefined);
+                  const label =
+                    job.kind === 'broadcastDirector'
+                      ? a.evaluations.directorScore
+                      : job.kind === 'announcerEvaluation'
+                        ? a.evaluations.announcerScore
+                        : job.kind === 'raceStrategy'
+                          ? a.evaluations.strategyScore
+                          : a.evaluations.modelScore;
+                  return (
+                    <li key={job.id} className="rounded-lg border border-border p-3 space-y-1 text-sm">
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <span className="font-semibold text-foreground">{label}</span>
+                        <span className="text-muted-foreground">{job.status}</span>
+                        {typeof score === 'number' && <span className="font-semibold">{score}/100</span>}
+                      </div>
+                      <p>{job.objective}</p>
+                      {(director || announcer || strategy || models) && <p className="text-xs text-muted-foreground">{a.evaluations.unchanged}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        )}
+        {section === 'pilot' && (
+          <Panel title={a.pilot.title} intro={a.pilot.intro}>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={primaryClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.pilot.confirmDriver, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/driver-development', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('driver-development', 'Synthetic driver hypotheses from measured relative losses', undefined, { pipeline: 'driver' });
+                  })
+                }
+              >
+                {a.pilot.runDriver}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    if (!(await ask.confirm({ message: a.pilot.confirmSetup, tone: 'primary' }))) return;
+                    await labApi('/api/admin/agent-platform/agents/setup-engineer', { method: 'PUT', body: { enabled: true } });
+                    await enqueue('setup-engineer', 'Evidence-backed setup proposals for Admin review', undefined, { pipeline: 'setup' });
+                  })
+                }
+              >
+                {a.pilot.runSetup}
+              </button>
+            </div>
+            {!jobs.length ? (
+              <p className="text-sm text-muted-foreground">{a.pilot.empty}</p>
+            ) : (
+              <ul className="space-y-3">
+                {jobs.map((job) => {
+                  const findings = job.result && typeof job.result.findings === 'object' && job.result.findings ? (job.result.findings as Record<string, unknown>) : {};
+                  const driver = findings.driver && typeof findings.driver === 'object' ? (findings.driver as { hypotheses?: unknown[] }) : null;
+                  const setup = findings.setup && typeof findings.setup === 'object' ? (findings.setup as { kept?: unknown[] }) : null;
+                  const count = Array.isArray(driver?.hypotheses) ? driver.hypotheses.length : Array.isArray(setup?.kept) ? setup.kept.length : null;
+                  return (
+                    <li key={job.id} className="rounded-lg border border-border p-3 space-y-1 text-sm">
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <span className="font-semibold text-foreground">{job.kind === 'driverDevelopment' ? a.pilot.driverScore : a.pilot.setupScore}</span>
+                        <span className="text-muted-foreground">{job.status}</span>
+                        {typeof count === 'number' && <span className="font-semibold">{count}</span>}
+                      </div>
+                      <p>{job.objective}</p>
+                      {(driver || setup) && <p className="text-xs text-muted-foreground">{a.pilot.unchanged}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        )}
+        {section === 'schedules' && (
+          <Panel title={a.schedules.title} intro={a.schedules.intro}>
+            <form
+              className="flex flex-wrap gap-2 items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(async () => {
+                  try {
+                    await labApi('/api/admin/agent-platform/schedules', { method: 'POST', body: { agentId: scheduleAgent, cron: cronDraft, enabled: false } });
+                    const r = await labApi<{ schedules: Schedule[] }>('/api/admin/agent-platform/schedules');
+                    setSchedules(r.schedules);
+                  } catch (err) {
+                    if (err instanceof LabApiError && err.code === 'notSchedulable') throw new Error(a.schedules.notSchedulable);
+                    if (err instanceof LabApiError && err.code === 'cron') throw new Error(a.schedules.cronInvalid);
+                    throw err;
+                  }
+                });
+              }}
+            >
+              <label className="text-sm">
+                <span className="block text-muted-foreground">{a.schedules.agent}</span>
+                <select className="rounded-md border border-border bg-background px-2 py-1" value={scheduleAgent} onChange={(e) => setScheduleAgent(e.target.value)}>
+                  {SCHEDULE_AGENTS.map((id) => (
+                    <option key={id} value={id}>
+                      {data?.agents.find((agent) => agent.id === id)?.name ?? id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm grow">
+                <span className="block text-muted-foreground">{a.schedules.cron}</span>
+                <input className="w-full rounded-md border border-border bg-background px-2 py-1 font-mono" value={cronDraft} onChange={(e) => setCronDraft(e.target.value)} />
+              </label>
+              <button type="submit" className={primaryClass} disabled={busy}>
+                {a.schedules.add}
+              </button>
+            </form>
+            <p className="text-xs text-muted-foreground">{a.schedules.cronHint}</p>
+            {!schedules.length ? (
+              <p className="text-sm text-muted-foreground">{a.schedules.empty}</p>
+            ) : (
+              <ul className="space-y-3">
+                {schedules.map((row) => (
+                  <li key={row.id} className="rounded-lg border border-border p-3 space-y-1 text-sm">
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <span className="font-semibold text-foreground">{row.agentId}</span>
+                      <span className="font-mono text-muted-foreground">{row.cron}</span>
+                      <label className="ml-auto flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={row.enabled}
+                          disabled={busy}
+                          onChange={() =>
+                            act(async () => {
+                              await labApi(`/api/admin/agent-platform/schedules/${row.id}`, { method: 'PUT', body: { enabled: !row.enabled } });
+                              const r = await labApi<{ schedules: Schedule[] }>('/api/admin/agent-platform/schedules');
+                              setSchedules(r.schedules);
+                            })
+                          }
+                        />
+                        {a.schedules.enable}
+                      </label>
+                      <button
+                        type="button"
+                        className={dangerClass}
+                        disabled={busy}
+                        onClick={() =>
+                          act(async () => {
+                            if (!(await ask.confirm({ message: a.schedules.confirmDelete }))) return;
+                            await labApi(`/api/admin/agent-platform/schedules/${row.id}`, { method: 'DELETE' });
+                            setSchedules((list) => list.filter((item) => item.id !== row.id));
+                          })
+                        }
+                      >
+                        {a.jobs.cancel}
+                      </button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {a.schedules.last}: {row.lastEnqueuedAt ? new Date(row.lastEnqueuedAt).toLocaleString() : a.schedules.never}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
+        {section === 'resources' && (
+          <Panel title={a.resources.title} intro={a.resources.intro}>
+            <p className="text-sm text-muted-foreground">{a.resources.exclusive}</p>
+          </Panel>
+        )}
+        {section === 'memory' && (
+          <Panel title={a.memory.title} intro={a.memory.intro}>
+            {!memories.length ? (
+              <p className="text-sm text-muted-foreground">{a.memory.empty}</p>
+            ) : (
+              <ul className="space-y-3">
+                {memories.map((note) => (
+                  <li key={note.id} className="rounded-lg border border-border p-3 space-y-1 text-sm">
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <span className="font-semibold text-foreground">{note.key}</span>
+                      <span className="text-muted-foreground">{note.scope}</span>
+                      <span className="text-xs">{note.approved ? a.memory.approved : a.memory.unapproved}</span>
+                    </div>
+                    <p>{note.body}</p>
+                    <p className="text-xs text-muted-foreground">{note.provenance}</p>
+                    {!note.approved && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={primaryClass}
+                          disabled={busy}
+                          onClick={() =>
+                            act(async () => {
+                              if (!(await ask.confirm({ message: a.memory.confirmApprove, tone: 'primary' }))) return;
+                              await labApi(`/api/admin/agent-platform/memories/${note.id}`, { body: { action: 'approve' } });
+                              const r = await labApi<{ memories: MemoryNote[] }>('/api/admin/agent-platform/memories');
+                              setMemories(r.memories);
+                            })
+                          }
+                        >
+                          {a.memory.approve}
+                        </button>
+                        <button
+                          type="button"
+                          className={dangerClass}
+                          disabled={busy}
+                          onClick={() =>
+                            act(async () => {
+                              if (!(await ask.confirm({ message: a.memory.confirmReject }))) return;
+                              await labApi(`/api/admin/agent-platform/memories/${note.id}`, { body: { action: 'reject' } });
+                              setMemories((list) => list.filter((item) => item.id !== note.id));
+                            })
+                          }
+                        >
+                          {a.memory.reject}
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
+        {section === 'settings' && data && (
+          <Panel title={a.settings.title}>
+            <p className="text-sm">
+              {a.settings.pauseBackground}: {data.settings.pauseBackground ? t.aiLab.common.yes : t.aiLab.common.no}
+            </p>
+            <p className="text-sm">
+              {a.settings.emergencyStop}: {data.settings.emergencyStop ? t.aiLab.common.yes : t.aiLab.common.no}
+            </p>
+            <p className="text-sm">
+              {a.settings.overnight}: {data.settings.overnightProcessing ? t.aiLab.common.yes : t.aiLab.common.no}
+            </p>
+            <p className="text-sm">
+              {a.settings.maxConcurrent}: {data.settings.maxConcurrentAgents}
+            </p>
+          </Panel>
+        )}
+      </div>
+    </div>
+  );
+
+  async function enqueue(agentId: string, objective: string, circuit?: string, payload?: Record<string, unknown>) {
+    try {
+      await labApi('/api/admin/agent-platform/jobs', { method: 'POST', body: { agentId, objective, circuit, payload } });
+    } catch (e) {
+      if (e instanceof LabApiError && e.code === 'duplicate') throw new Error(a.jobs.duplicate);
+      if (e instanceof LabApiError && e.code === 'disabled') throw new Error(a.jobs.disabled);
+      if (e instanceof LabApiError && e.code === 'notPilot') throw new Error(a.jobs.notPilot);
+      if (e instanceof LabApiError && e.code === 'unverified') throw new Error(a.jobs.unverified);
+      if (e instanceof LabApiError && e.code === 'memoryConsent') throw new Error(a.jobs.memoryConsent);
+      if (e instanceof LabApiError && e.code === 'crossUser') throw new Error(a.jobs.crossUser);
+      throw e;
+    }
+  }
+}
+
+function CircuitFactory({ busy, onRun }: { busy: boolean; onRun: (objective: (typeof CIRCUIT_OBJECTIVES)[number]) => void }) {
+  const { t } = useLanguage();
+  const a = t.aiLab.agentManagement;
+  const [objective, setObjective] = useState<(typeof CIRCUIT_OBJECTIVES)[number]>('complete');
+  return (
+    <Panel title={a.circuit.title} intro={a.circuit.intro}>
+      <label className="block text-sm">
+        <span className="text-muted-foreground">{a.circuit.track}</span>
+        <div className="font-semibold text-foreground">{a.circuit.roadAtlanta}</div>
+      </label>
+      <label className="block text-sm">
+        <span className="text-muted-foreground">{a.circuit.objective}</span>
+        <select className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2" value={objective} onChange={(e) => setObjective(e.target.value as (typeof CIRCUIT_OBJECTIVES)[number])}>
+          {CIRCUIT_OBJECTIVES.map((key) => (
+            <option key={key} value={key}>
+              {a.objectives[key]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className={primaryClass} disabled={busy} onClick={() => onRun(objective)}>
+        {a.circuit.startLoop}
+      </button>
+      <p className="text-xs text-muted-foreground">{a.circuit.draftNote}</p>
+      <a className="text-sm text-powder-500 underline" href="/live-racing">
+        {a.circuit.previewLive}
+      </a>
+    </Panel>
+  );
+}
+
+function JobList({ jobs, busy, onAct }: { jobs: Job[]; busy: boolean; onAct: (fn: () => Promise<void>) => Promise<void> }) {
+  const { t } = useLanguage();
+  const a = t.aiLab.agentManagement;
+  const ask = useConfirm();
+  if (!jobs.length) return <p className="text-sm text-muted-foreground">{a.jobs.empty}</p>;
+  return (
+    <ul className="space-y-3">
+      {jobs.map((job) => (
+        <li key={job.id} className="rounded-lg border border-border p-3 space-y-2 text-sm">
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className="font-semibold text-foreground">{job.agentId}</span>
+            <span className="text-muted-foreground">{job.status}</span>
+            <span className="text-xs text-muted-foreground">{new Date(job.createdAt).toLocaleString()}</span>
+          </div>
+          <p>{job.objective}</p>
+          {job.circuit && <p className="text-xs text-muted-foreground">{job.circuit}</p>}
+          {job.error && <Notice tone="error">{job.error}</Notice>}
+          {job.result && <pre className="text-xs overflow-auto bg-card rounded-lg p-2 max-h-48">{JSON.stringify(job.result, null, 2)}</pre>}
+          <div className="flex flex-wrap gap-2">
+            {job.status === 'queued' && (
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => onAct(() => labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'pause' } }).then(() => {}))}>
+                {a.jobs.pause}
+              </button>
+            )}
+            {job.status === 'paused' && (
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => onAct(() => labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'resume' } }).then(() => {}))}>
+                {a.jobs.resume}
+              </button>
+            )}
+            {(job.status === 'queued' || job.status === 'running' || job.status === 'claimed') && (
+              <button
+                type="button"
+                className={dangerClass}
+                disabled={busy}
+                onClick={() =>
+                  onAct(async () => {
+                    if (!(await ask.confirm({ message: a.jobs.confirmCancel }))) return;
+                    await labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'cancel' } });
+                  })
+                }
+              >
+                {a.jobs.cancel}
+              </button>
+            )}
+            {job.status === 'awaiting_approval' && (
+              <>
+                <button
+                  type="button"
+                  className={primaryClass}
+                  disabled={busy}
+                  onClick={() =>
+                    onAct(async () => {
+                      if (!(await ask.confirm({ message: a.jobs.confirmApprove, tone: 'primary' }))) return;
+                      await labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'approve' } });
+                    })
+                  }
+                >
+                  {a.jobs.approve}
+                </button>
+                <button
+                  type="button"
+                  className={dangerClass}
+                  disabled={busy}
+                  onClick={() =>
+                    onAct(async () => {
+                      if (!(await ask.confirm({ message: a.jobs.confirmReject }))) return;
+                      await labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'reject' } });
+                    })
+                  }
+                >
+                  {a.jobs.reject}
+                </button>
+              </>
+            )}
+            {(job.status === 'failed' || job.status === 'canceled' || job.status === 'rejected') && (
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => onAct(() => labApi(`/api/admin/agent-platform/jobs/${job.id}`, { body: { action: 'retry' } }).then(() => {}))}>
+                {a.jobs.retry}
+              </button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StatusCard({ name, ok, detail, down }: { name: string; ok: boolean; detail: string; down: string }) {
+  const { t } = useLanguage();
+  return (
+    <div className="rounded-lg border border-border p-3 space-y-1">
+      <StatusDot color={ok ? 'green' : 'red'} label={name} />
+      <p className="text-xs text-muted-foreground">{ok ? detail || t.aiLab.status.green : down}</p>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-semibold text-foreground">{value}</dd>
+    </div>
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function list(value: unknown): string {
+  return Array.isArray(value) ? value.filter((v) => typeof v === 'string').join(', ') : '';
+}

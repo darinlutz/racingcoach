@@ -7,6 +7,7 @@ import { withReturnTo } from '@/lib/returnTo';
 import { POLICY_VERSIONS } from '@/lib/policyVersions';
 import { MAX_PROMO_CODE_LENGTH } from '@/lib/promoCode';
 import CountrySelect from './CountrySelect';
+import EmailVerificationNotice from './EmailVerificationNotice';
 import { FormGuardField, useFormGuard } from './FormGuard';
 import ForgotPasswordForm from './ForgotPasswordForm';
 import GoogleSignInButton from './GoogleSignInButton';
@@ -40,6 +41,7 @@ export default function SignupForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [forgotPassword, setForgotPassword] = useState(false);
+  const [created, setCreated] = useState(false);
   const { trap, guardFields } = useFormGuard();
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -63,13 +65,31 @@ export default function SignupForm({
       if (!response.ok) {
         throw new Error(data.error || t.auth.failedCreate);
       }
-      router.push(next);
-      router.refresh();
+      setCreated(true);
+      setLoading(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.auth.failedCreate);
       setLoading(false);
     }
   };
+
+  if (created) {
+    return (
+      <div className="space-y-6">
+        <EmailVerificationNotice email={formData.emailAddress} embedded />
+        <button
+          type="button"
+          onClick={() => {
+            router.push(next);
+            router.refresh();
+          }}
+          className="w-full px-6 py-3 rounded-lg bg-gradient-to-r from-primary to-primary-strong text-white font-semibold hover:shadow-lg transition-all"
+        >
+          {t.emailVerification.continue}
+        </button>
+      </div>
+    );
+  }
 
   if (forgotPassword) {
     return <ForgotPasswordForm onBack={() => setForgotPassword(false)} />;

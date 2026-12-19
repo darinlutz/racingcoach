@@ -24,8 +24,9 @@ export const SIGNATURE_HEADERS = {
 export const CLIENT_ID_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
 
 // lab: the AI Lab page's calls to the gateway's /lab/* routes (docs/AI_LAB_SETUP.md), kept apart so a production
-// inference signature can never be replayed as a model download or deletion, nor the other way round
-export type SignaturePurpose = 'heartbeat' | 'inference' | 'lab';
+// inference signature can never be replayed as a model download or deletion, nor the other way round.
+// agent: the Mac agent worker's job APIs (docs/agent-platform/ARCHITECTURE.md), kept apart from heartbeats and inference.
+export type SignaturePurpose = 'heartbeat' | 'inference' | 'lab' | 'agent';
 
 export const MAX_SKEW_MS = 60_000;
 export const MIN_SECRET_LENGTH = 32;

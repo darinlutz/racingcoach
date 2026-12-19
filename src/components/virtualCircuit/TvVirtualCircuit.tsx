@@ -9,6 +9,7 @@ import type { TvMapCar } from '@/lib/tvBroadcast';
 import type { LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { circuitForTrackKey } from '@/lib/virtualCircuit/registry';
+import { useVirtualCircuitCatalog } from './useVirtualCircuitCatalog';
 import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
 import type { Programme } from '@/lib/virtualCircuit/visionDirector';
 import { weatherFor } from '@/lib/virtualCircuit/weather';
@@ -50,7 +51,8 @@ export default function TvVirtualCircuit({
   quality?: GraphicsQuality;
 }) {
   const { t } = useLanguage();
-  const base = circuitForTrackKey(trackKey) ?? null;
+  const catalogReady = useVirtualCircuitCatalog('/api/tv/virtual-circuit-catalog');
+  const base = catalogReady ? circuitForTrackKey(trackKey) : null;
   const circuit = useCircuitBuild({ base, quality, endpoints: TV_CIRCUIT_ENDPOINTS });
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => {

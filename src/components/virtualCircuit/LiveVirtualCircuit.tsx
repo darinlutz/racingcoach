@@ -9,6 +9,7 @@ import type { LiveWeather } from '@/lib/liveWeather';
 import type { LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { circuitForTrackKey } from '@/lib/virtualCircuit/registry';
+import { useVirtualCircuitCatalog } from './useVirtualCircuitCatalog';
 import type { Programme } from '@/lib/virtualCircuit/visionDirector';
 import { weatherFor } from '@/lib/virtualCircuit/weather';
 import type { LiveCameraCue } from './liveCarsStore';
@@ -52,7 +53,8 @@ export default function LiveVirtualCircuit({
   onMissing: (trackKey: string) => void;
 }) {
   const { t } = useLanguage();
-  const base = circuitForTrackKey(trackKey) ?? null;
+  const catalogReady = useVirtualCircuitCatalog('/api/live/virtual-circuit-catalog');
+  const base = catalogReady ? circuitForTrackKey(trackKey) : null;
   const circuit = useCircuitBuild({ base, quality: 'medium', endpoints: LIVE_CIRCUIT_ENDPOINTS });
   const environmentGlb = useCircuitEnvironment(base?.id ?? null, 'medium');
   const [glbFailed, setGlbFailed] = useState(false);
@@ -63,7 +65,7 @@ export default function LiveVirtualCircuit({
   }
   const onEnvironmentGlb = useCallback((ok: boolean) => setGlbFailed(!ok), []);
   // No circuit for the track, or no exact outline to build it on: the page shows the track map
-  const missing = !base || circuit?.outline.status === 'none';
+  const missing = catalogReady && (!base || circuit?.outline.status === 'none');
   useEffect(() => {
     if (missing) onMissing(trackKey ?? '');
   }, [missing, trackKey, onMissing]);

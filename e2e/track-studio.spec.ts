@@ -27,6 +27,7 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     expect((await page.request.get(`${admin}?id=${id}`)).status()).toBe(404);
     expect((await page.request.put(admin, { data: {} })).status()).toBe(404);
     expect((await page.request.post(`${admin}/propose`, { data: {} })).status()).toBe(404);
+    expect((await page.request.post(`${admin}/build`, { data: {} })).status()).toBe(404);
     await db.query(`UPDATE racingcoach."Users" SET role = 'Admin' WHERE email_address = $1`, [email]);
     original = (await db.query('SELECT track_outline FROM racingcoach."Tracks" WHERE track_key = $1', [key])).rows[0];
     await db.query('UPDATE racingcoach."Tracks" SET track_outline = $1 WHERE track_key = $2', [{ ...outline, kind: 'latlon' }, key]);

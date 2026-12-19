@@ -2,6 +2,7 @@ import { getCurrentUser } from '@/lib/session';
 import { isAdmin } from '@/lib/roles';
 import { readJsonLimited } from '@/lib/requestBody';
 import { readMapTrack } from '@/lib/liveMapTrack';
+import { ensureCatalog } from '@/lib/virtualCircuit/catalog';
 import { circuitById } from '@/lib/virtualCircuit/registry';
 import { checkStudioBuild, studioConfig } from '@/lib/virtualCircuit/studio';
 import { appendVersion, readVersion, studioHistory } from '@/lib/virtualCircuit/studioStore';
@@ -11,6 +12,7 @@ const fail = (error: string, status = 400) => Response.json({ error }, { status 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user || !isAdmin(user.role)) return fail('Not found', 404);
+  await ensureCatalog();
   const params = new URL(request.url).searchParams;
   const base = circuitById(params.get('id'));
   if (!base) return fail('Unknown circuit');
@@ -24,6 +26,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   const user = await getCurrentUser();
   if (!user || !isAdmin(user.role)) return fail('Not found', 404);
+  await ensureCatalog();
   const body = await readJsonLimited(request, 100_000).catch(() => null) as Record<string, unknown> | null;
   const base = circuitById(typeof body?.id === 'string' ? body.id : null);
   const expected = body?.expected;

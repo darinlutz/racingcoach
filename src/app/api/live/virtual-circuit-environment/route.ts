@@ -1,5 +1,6 @@
 import { getCurrentUser } from '@/lib/session';
 import { isAdmin } from '@/lib/roles';
+import { ensureCatalog } from '@/lib/virtualCircuit/catalog';
 import { circuitById } from '@/lib/virtualCircuit/registry';
 import { liveEnvironmentChoice, rankCircuitGlb } from '@/lib/agentPlatform/environment';
 import { listCircuitGlbCandidates } from '@/lib/agentPlatform/store';
@@ -11,6 +12,7 @@ import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return new Response(null, { status: 401 });
+  await ensureCatalog();
   const url = new URL(request.url);
   const base = circuitById(url.searchParams.get('id'));
   if (!base) return new Response(null, { status: 404 });

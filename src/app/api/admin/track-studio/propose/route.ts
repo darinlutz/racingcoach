@@ -5,6 +5,7 @@ import { readMapTrack } from '@/lib/liveMapTrack';
 import { readJsonLimited } from '@/lib/requestBody';
 import { BUILDER_MODEL, BUILDER_PIT_SYSTEM, BUILDER_SYSTEM, builderPrompt, proposeLayout } from '@/lib/virtualCircuit/builder';
 import { buildCircuit } from '@/lib/virtualCircuit/generate';
+import { ensureCatalog } from '@/lib/virtualCircuit/catalog';
 import { circuitById } from '@/lib/virtualCircuit/registry';
 import { checkStudioBuild, studioConfig } from '@/lib/virtualCircuit/studio';
 
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
   const { user, denied } = await localAiAdmin();
   if (denied) return denied;
   if (running || throttled(user.id, 'trackBuilder', 6)) return fail('Builder busy. Try again shortly.', 429);
+  await ensureCatalog();
   const body = await readJsonLimited(request, 100_000).catch(() => null) as Record<string, unknown> | null;
   const base = circuitById(typeof body?.id === 'string' ? body.id : null);
   if (!base || (body?.mode !== 'local' && body?.mode !== 'rules')) return fail('Invalid builder request');

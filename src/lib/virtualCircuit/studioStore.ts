@@ -1,5 +1,6 @@
-import { query, transaction } from '@/lib/db';
-import { circuitForTrackKey, VIRTUAL_CIRCUITS } from './registry';
+import { query, transaction } from '../db.ts';
+import { catalogCircuits, circuitForTrackKey, VIRTUAL_CIRCUITS } from './registry';
+import { ensureCatalog, listCatalog, listUnbuiltTracks } from './catalog';
 import { roadVenueId } from './roadVenue';
 import { withPitRoad } from './pitRoad';
 import type { VirtualCircuitConfig } from './types';
@@ -27,15 +28,26 @@ export async function readVersion(circuit: string, published = false, revision?:
 // A draft saved after publication leaves the previous publication live.
 export async function studioFilters() {
   await ensureStudio();
-  const [published, tracks] = await Promise.all([
+  await ensureCatalog();
+  const [published, tracks, unbuilt, catalog] = await Promise.all([
     query<{ circuit: string }>(`SELECT DISTINCT circuit FROM racingcoach."VirtualCircuitVersions" WHERE status = 'published'`),
     query<{ track_key: string; track_category: string; track_name: string }>(`SELECT track_key, track_category, track_name
       FROM racingcoach."Tracks" WHERE track_key IS NOT NULL AND track_category IS NOT NULL
-      AND (track_key = ANY($1::text[]) OR track_category = 'Road Course') ORDER BY track_name`, [VIRTUAL_CIRCUITS.map(c => c.trackKeys[0])]),
+      AND (track_key = ANY($1::text[]) OR track_category = 'Road Course') ORDER BY track_name`,
+      [[...VIRTUAL_CIRCUITS, ...catalogCircuits()].map(c => c.trackKeys[0])]),
+    listUnbuiltTracks(),
+    listCatalog(),
+  ]);
+  const claimed = new Set([
+    ...VIRTUAL_CIRCUITS.flatMap(c => c.trackKeys.map(k => k.toLowerCase())),
+    ...catalog.map(row => row.trackKey.toLowerCase()),
+    ...unbuilt.map(row => row.key.toLowerCase()),
   ]);
   return {
+    catalog: catalog.map(row => ({ config: row.config, landscape: row.landscape })),
+    unbuilt,
     references: tracks.flatMap(row => {
-      if (row.track_category !== 'Road Course' || circuitForTrackKey(row.track_key)) return [];
+      if (row.track_category !== 'Road Course' || claimed.has(row.track_key.toLowerCase()) || circuitForTrackKey(row.track_key)) return [];
       const id = roadVenueId(row.track_key);
       return id ? [{ id, name: row.track_name, key: row.track_key }] : [];
     }),

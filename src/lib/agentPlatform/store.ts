@@ -476,6 +476,7 @@ export async function listCircuitGlbCandidates(circuit: string): Promise<Circuit
        FROM racingcoach."AgentArtifacts" a
        JOIN racingcoach."AgentJobs" j ON j.id = a.job_id
       WHERE j.circuit = $1 AND a.kind = 'glb' AND j.status = ANY($2)
+        AND a.glb IS NOT NULL AND octet_length(a.glb) > 0
       ORDER BY j.created_at DESC
       LIMIT 20`,
     [circuit, ['completed', 'awaiting_approval']]
@@ -489,6 +490,7 @@ export async function listCircuitGlbCandidates(circuit: string): Promise<Circuit
       createdAt: row.created_at.toISOString(),
       path: row.path,
       bytes: row.bytes,
+      hasPayload: true,
       payloadObjective: typeof payload.objective === 'string' ? payload.objective : undefined,
     };
   });

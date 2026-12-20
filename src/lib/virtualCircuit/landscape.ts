@@ -374,6 +374,10 @@ export const landscapes = new Map<string, LandscapeSource>([
 ]);
 for (const [id, from] of [...ROAD_COURSE_SHARED_LANDSCAPES, ...OVAL_SHARED_LANDSCAPES]) landscapes.set(id, landscapes.get(from)!);
 
+export function registerLandscape(id: string, source: LandscapeSource) {
+  landscapes.set(id, source);
+}
+
 // The ground heights' source, as the viewer names it
 export const ELEVATION_NAMES = { 'usgs-3dep': 'USGS 3DEP', 'lombardia-dtm5': 'Regione Lombardia DTM 5 m', 'copernicus-glo30': 'Copernicus DEM GLO-30' } as const;
 export const elevationName = (source: LandscapeSource) => ELEVATION_NAMES[source.elevation ?? 'usgs-3dep'];

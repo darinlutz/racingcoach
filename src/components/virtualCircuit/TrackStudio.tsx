@@ -4,7 +4,9 @@ import dynamic from 'next/dynamic';
 import RoadVenueReview, { type VenueReference } from './RoadVenueReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TRACK_CATEGORY, TRACK_CATEGORIES } from '@/lib/trackCategories';
-import { VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
+import { installCatalog, VIRTUAL_CIRCUITS } from '@/lib/virtualCircuit/registry';
+import { registerLandscape, type LandscapeSource } from '@/lib/virtualCircuit/landscape';
+import type { UnbuiltStudioTrack } from '@/lib/virtualCircuit/circuitId';
 import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/virtualCircuit/generate';
 import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
 import { laneWithinRoad, pitEdges, rulesPitRoad, withinRange } from '@/lib/virtualCircuit/pitRoad';
@@ -47,25 +49,42 @@ function Choice<Value extends string>({ label, value, options, change }: {
   </select></label>;
 }
 
-export default function TrackStudio({ publishedIds, categories, references }: {
+type CatalogEntry = { config: VirtualCircuitConfig; landscape: LandscapeSource };
+
+export default function TrackStudio({ publishedIds, categories, references, unbuilt: initialUnbuilt = [], catalog: initialCatalog = [] }: {
   references: VenueReference[];
   publishedIds: string[]; categories: Record<string, string>;
+  unbuilt?: UnbuiltStudioTrack[];
+  catalog?: CatalogEntry[];
 }) {
   const [published, setPublished] = useState(() => new Set(publishedIds));
+  const [built, setBuilt] = useState<VirtualCircuitConfig[]>(() => initialCatalog.map(row => row.config));
+  const [pending, setPending] = useState(initialUnbuilt);
   const unsavedRef = useRef(false);
   const canLeave = () => !unsavedRef.current || confirm('Discard unsaved layout changes?');
   const [category, setCategory] = useState('All');
   const [showPublished, setShowPublished] = useState(true);
   const [showUnpublished, setShowUnpublished] = useState(true);
+  const circuits = useMemo(() => [...VIRTUAL_CIRCUITS, ...built], [built]);
   const [id, setId] = useState(VIRTUAL_CIRCUITS[0].id);
+  useEffect(() => {
+    installCatalog(built, true);
+    for (const row of initialCatalog) registerLandscape(row.config.id, row.landscape);
+  }, [built, initialCatalog]);
   const matches = (circuit: VirtualCircuitConfig, type: string, live: boolean, unpublished: boolean) =>
     (type === 'All' || (categories[circuit.trackKeys[0]] ?? DEFAULT_TRACK_CATEGORY) === type) &&
     (published.has(circuit.id) ? live : unpublished);
-  const visible = VIRTUAL_CIRCUITS.filter(c => matches(c, category, showPublished, showUnpublished));
-  const selected = visible.find(circuit => circuit.id === id) ?? visible[0];
+  const visibleCircuits = circuits.filter(c => matches(c, category, showPublished, showUnpublished));
+  const visibleUnbuilt = showUnpublished
+    ? pending.filter(track => category === 'All' || track.category === category)
+    : [];
+  const selectedCircuit = visibleCircuits.find(circuit => circuit.id === id);
+  const selectedUnbuilt = visibleUnbuilt.find(track => track.id === id);
+  const selectedId = selectedCircuit?.id ?? selectedUnbuilt?.id ?? visibleCircuits[0]?.id ?? visibleUnbuilt[0]?.id;
   function filter(type: string, live: boolean, unpublished: boolean) {
-    if (selected && !matches(selected, type, live, unpublished) && !canLeave()) return;
-    if (selected) setId(selected.id);
+    const current = selectedCircuit;
+    if (current && !matches(current, type, live, unpublished) && !canLeave()) return;
+    if (current) setId(current.id);
     setCategory(type);
     setShowPublished(live);
     setShowUnpublished(unpublished);
@@ -90,16 +109,53 @@ export default function TrackStudio({ publishedIds, categories, references }: {
     </div>
     {showUnpublished && (category === 'All' || category === 'Road Course') && references.length > 0 &&
       <RoadVenueReview references={references} />}
-    {selected ? <>
-      <label className="block max-w-lg">Circuit<select className={input} value={selected.id} onChange={event => { if (canLeave()) setId(event.target.value); }}>
-        {visible.map(base => <option key={base.id} value={base.id}>{base.name} · {published.has(base.id) ? 'Published' : 'Unpublished'}</option>)}
+    {selectedId ? <>
+      <label className="block max-w-lg">Circuit<select className={input} value={selectedId} onChange={event => { if (canLeave()) setId(event.target.value); }}>
+        {visibleCircuits.map(base => <option key={base.id} value={base.id}>{base.name} · {published.has(base.id) ? 'Published' : 'Unpublished'}</option>)}
+        {visibleUnbuilt.map(track => <option key={track.id} value={track.id}>{track.name} · No Track Yet</option>)}
       </select></label>
-      <LayoutEditor unsavedRef={unsavedRef} key={selected.id} base={selected} onPublish={() => {
-        setPublished(previous => new Set(previous).add(selected.id));
+      {selectedUnbuilt ? <BuildTrackPanel track={selectedUnbuilt} onBuilt={(config, landscape) => {
+        registerLandscape(config.id, landscape);
+        setBuilt(previous => [...previous.filter(item => item.id !== config.id), config]);
+        setPending(previous => previous.filter(item => item.id !== config.id));
+        setId(config.id);
+      }} /> : selectedCircuit ? <LayoutEditor unsavedRef={unsavedRef} key={selectedCircuit.id} base={selectedCircuit} onPublish={() => {
+        setPublished(previous => new Set(previous).add(selectedCircuit.id));
         setShowPublished(true);
-        setId(selected.id);
-      }} />
+        setId(selectedCircuit.id);
+      }} /> : <p role="status">No circuits match these filters.</p>}
     </> : <p role="status">No circuits match these filters.</p>}
+  </div>;
+}
+
+function BuildTrackPanel({ track, onBuilt }: {
+  track: UnbuiltStudioTrack;
+  onBuilt: (config: VirtualCircuitConfig, landscape: LandscapeSource) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function build() {
+    if (!confirm(`Build ${track.name}? This downloads satellite imagery if this venue is not already photographed, then places pit lane, curbs, bridges and grandstands once. You can still edit the draft in Track Studio afterwards.`)) return;
+    setBusy(true);
+    setMessage('Building track…');
+    try {
+      const response = await fetch(`${api}/build`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: track.key }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Build failed');
+      onBuilt(result.config, result.landscape);
+      setMessage(result.downloaded
+        ? 'Track built. Satellite imagery downloaded for this venue.'
+        : result.sharedFrom
+          ? 'Track built using this venue’s existing aerials.'
+          : 'Track built.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Build failed');
+    } finally { setBusy(false); }
+  }
+  return <div className={panel}>
+    <p>This layout has an approved racing line and 3D cameras, but no Virtual Circuit yet. Build Track is a one-time pass: it uses existing venue aerials when they already cover the outline, otherwise it downloads Esri imagery and elevation, then places pit road, curbs, barriers, bridges and grandstands for review.</p>
+    <button className={`${button} text-primary`} disabled={busy} onClick={() => void build()}>Build Track</button>
+    {message && <p role="status" className="text-primary">{message}</p>}
   </div>;
 }
 

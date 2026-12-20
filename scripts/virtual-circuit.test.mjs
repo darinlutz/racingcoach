@@ -62,7 +62,11 @@ import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
 import { sunAt } from '../src/lib/virtualCircuit/lighting.ts';
 import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } from '../src/lib/virtualCircuit/proceduralTextures.ts';
-import { circuitById, circuitForTrackKey, VIRTUAL_CIRCUITS } from '../src/lib/virtualCircuit/registry.ts';
+import { catalogCircuits, circuitById, circuitForTrackKey, installCatalog, VIRTUAL_CIRCUITS } from '../src/lib/virtualCircuit/registry.ts';
+import { circuitIdFromKey } from '../src/lib/virtualCircuit/circuitId.ts';
+import { coveringLandscape, landscapeBoxFromPoints, landscapeContains, photoHeight } from '../src/lib/virtualCircuit/landscapeBox.ts';
+import { autoVenueObjects, bridgeSites } from '../src/lib/virtualCircuit/autoVenue.ts';
+import { draftBuiltCircuit } from '../src/lib/virtualCircuit/buildTrack.ts';
 import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
 import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
 import { LIME_ROCK_GP } from '../src/lib/virtualCircuit/circuits/limeRockGp.ts';
@@ -1069,4 +1073,38 @@ test('director: a new-leader cue with no car shows the leader of the followed dr
   const programme = directVision(entries, null, null, 10, 3000, { id: 1, kind: 'leader', carId: null, rivalId: null });
   assert.equal(programme.reason, 'cue');
   assert.equal(programme.subject.id, 'car:s:1:4');
+});
+
+test('Build Track: circuit ids, landscape boxes and a generated layout from an outline', () => {
+  assert.equal(circuitIdFromKey('lemans bugatti'), 'lemans-bugatti');
+  assert.equal(circuitIdFromKey('Circuit Bugatti'), 'circuit-bugatti');
+  const box = landscapeBoxFromPoints(fixture.points);
+  assert.ok(box);
+  assert.equal(photoHeight(box.cols, box.rows), Math.round(photoHeight(box.cols, box.rows)));
+  assert.ok(Math.abs((box.east - box.west) / box.cols - (box.north - box.south) / box.rows) < 1e-9);
+  assert.ok(landscapeContains(landscapes.get('road-atlanta-full'), fixture.points, 80));
+  assert.equal(coveringLandscape(fixture.points, landscapes)?.source.base, '/assets/circuits/road-atlanta/v2');
+  assert.equal(coveringLandscape(fixture.points, [['lime-rock-gp', landscapes.get('lime-rock-gp')]]), null);
+  const generated = draftBuiltCircuit({
+    id: 'road-atlanta-full-clone',
+    name: 'Road Atlanta (Full)',
+    key: 'roadatlanta full',
+    category: 'Road Course',
+    points: fixture.points,
+    alts: fixture.alts,
+    landscape: landscapes.get('road-atlanta-full'),
+    sharedFrom: 'road-atlanta-full',
+  });
+  assert.deepEqual(validateConfig(generated), []);
+  assert.ok(generated.pitRoad);
+  assert.ok(generated.objects.some(object => object.asset === 'gantry'));
+  assert.ok(generated.objects.some(object => object.asset === 'grandstand' || object.asset === 'bleachers'));
+  assert.ok(generated.cameras.length > 0);
+  const line = buildTrackLine(fixture.points, fixture.alts, { width: 12, spacing: 2.5 });
+  assert.ok(autoVenueObjects(line, generated.pitRoad, 'Road Atlanta').length >= 4);
+  assert.ok(Array.isArray(bridgeSites(line)));
+  const previous = catalogCircuits();
+  installCatalog([generated], true);
+  assert.equal(circuitById('road-atlanta-full-clone')?.name, generated.name);
+  installCatalog(previous, true);
 });

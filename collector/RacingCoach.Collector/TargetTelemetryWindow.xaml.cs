@@ -275,6 +275,7 @@ public partial class TargetTelemetryWindow : Window
         if (StatusText.Text != status)
             StatusText.Text = status;
         StatusText.Foreground = warning ? WarningBrush : LabelBrush;
+        OverlayStatusText.Foreground = _target.Lap?.SameTrack == false ? WarningBrush : LabelBrush;
         MessageText.Text = message ?? "";
         MessageText.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }

@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: Params) {
     }
     const { id } = await params;
     const lap = /^\d{1,9}$/.test(id) ? await readExpertLap(Number(id)) : null;
-    const targetLap = lap ? await setTargetLap(user.id, lap.fileName, lap.csv)
+    const targetLap = lap ? await setTargetLap(user.id, lap.fileName, lap.csv, null, lap.simulator)
       : referenceIdOf(id) ? await setPublishedLapAsTarget(user.id, id) : null;
     if (!targetLap) {
       return NextResponse.json({ error: t.expertLapNotFound }, { status: 404 });

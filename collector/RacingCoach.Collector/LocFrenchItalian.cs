@@ -293,6 +293,7 @@ internal static partial class Loc
             "Caricamento del tuo Giro Obiettivo…"),
         ["target.none"] = ("Aucun Tour Cible. Choisis-en un dans Debrief Coach sur RacingCoach.app.",
             "Nessun Giro Obiettivo. Impostane uno in Debrief Coach su RacingCoach.app."),
+        ["target.otherSimulator"] = ("Ton Tour Cible provient du simulateur {0}.", "Il tuo Giro Obiettivo proviene dal simulatore {0}."),
         ["target.otherTrack"] = ("Ton Tour Cible vient de {0}, pas de {1}.",
             "Il tuo Giro Obiettivo è di {0}, non di {1}."),
         ["target.waitingForTrack"] = ("En attente du circuit d’iRacing…",

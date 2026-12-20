@@ -251,7 +251,7 @@ function SceneContent({
         <GroundBeyond build={build} material={materials.terrain} />
         <TrackMeshes build={build} materials={materials} shadows={q.shadows} />
         {environment && <EnvironmentObjects objects={build.objects} quality={quality} />}
-        {environment && <group visible={camera !== 'overview' || !build.terrain.landscape}>
+        {environment && <group>
           <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
         </group>}
         <VirtualCars

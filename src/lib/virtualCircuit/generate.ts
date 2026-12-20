@@ -149,7 +149,9 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
   const { path: racingLine, offsets } = planRacingLine(line, corners, pavedOval);
   const index = trackIndex(line);
   const landscape = outline.landscape?.id === config.id && outline.alts?.length === outline.points.length ? projectLandscape(line, outline.landscape) : null;
-  const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, q.terrainCell, index, 7, landscape);
+  // Bound the extra vertices at each quality. The road always uses its original samples.
+  const terrainCell = q.terrainCell / (1 + (config.terrain.detail ?? 0) * 0.12);
+  const terrain = buildTerrainField(line, { ...config.terrain, margin: Math.min(config.terrain.margin, q.terrainMargin) }, terrainCell, index, 7, landscape);
   const drape = (lift: number): HeightFn => (x, y) => terrain.heightAt(x, y) + lift;
 
   // The road and its painted lines
@@ -162,7 +164,10 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     color: (sample, distance, column) => {
       const wear = [0, 0.06, 0.8, 1, 0.38, 1, 0.8, 0.06, 0][column];
       const load = Math.min(1, Math.abs(sample.curvature) * 80);
-      const shade = 1 - wear * (0.22 + load * 0.21 + 0.035 * Math.sin(sample.pct * 94 * Math.PI));
+      // Extra rubber under braking, leading into the corner rather than only at its apex.
+      const ahead = line.samples[Math.floor((sample.pct + 45 / line.length) * line.samples.length) % line.samples.length];
+      const braking = config.rubberDetail ? 0.2 * Math.min(1, Math.abs(ahead.curvature) * 110) : 0;
+      const shade = 1 - wear * (0.22 + braking + load * 0.21 + 0.035 * Math.sin(sample.pct * 94 * Math.PI));
       return [shade, shade, shade];
     },
   });
@@ -284,6 +289,20 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     for (let at = 1.5; at + 3 <= laneMeters - 1.5; at += 6) {
       paintOn({ from: wrap(pit.lane.from + at / line.length), to: wrap(pit.lane.from + (at + 3) / line.length) }, pit.width / 2 - 0.08, pit.width / 2 + 0.08, PIT_YELLOW);
     }
+    if (config.pitBoxes) {
+      // Open on the moving-lane side. Keep each box within the speed-limit lines.
+      const white: Vec3 = [0.95, 0.95, 0.9];
+      for (let at = 3; at + 8 < laneMeters - 3; at += 10) {
+        const mark = (m: number) => wrap(pit.lane.from + m / line.length);
+        for (const end of [at, at + 8]) {
+          paintOn({ from: mark(end), to: mark(end + 0.16) }, pit.width * 0.57, pit.width * 0.95, white);
+          // A strip spans at least one road sample (1.5–4 m). Trim its second row to paint width.
+          const vertices = painted[painted.length - 1].positions;
+          for (let i = 0; i < 6; i++) vertices[i + 6] = vertices[i] + (vertices[i + 6] - vertices[i]) * 0.16 / (line.length / line.samples.length);
+        }
+        paintOn({ from: mark(at), to: mark(at + 8) }, pit.width * 0.95 - 0.16, pit.width * 0.95, white);
+      }
+    }
     // The lines across the pit lane where it starts and ends, 0.5 m wide
     const across05 = 0.5 / line.length;
     paintOn({ from: wrap(pit.lane.from - across05 / 2), to: wrap(pit.lane.from + across05 / 2) }, 0, pit.width, PIT_YELLOW);
@@ -360,7 +379,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
       const y = pose.position[1] + pose.left[1] * o;
       return { id: c.id, eye: [x, y, terrain.heightAt(x, y) + c.height] as Vec3, label: c.id, fov: c.fov };
     }),
-    ...(config.cameras.length ? [] : autoTracksideCameras(line, corners, terrain.heightAt)),
+    ...(config.cameras.some(c => !c.id.startsWith('factory-cam-')) ? [] : autoTracksideCameras(line, corners, terrain.heightAt)),
   ];
 
   const terrainData = terrainMesh(terrain, 6);
@@ -419,7 +438,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
 const lift = (fn: HeightFn, by: number): HeightFn => (x, y, s, o) => fn(x, y, s, o) + by;
 const defaultBarrierHeight = (kind: BarrierKind) => (kind === 'fence' ? 4 : kind === 'tires' ? 0.9 : kind === 'concrete' ? 1 : 0.75);
 
-function placeObject(line: TrackLine, terrain: TerrainField, object: EnvironmentObject): PlacedObject | null {
+export function placeObject(line: TrackLine, terrain: TerrainField, object: EnvironmentObject): PlacedObject | null {
   const base = ASSET_SIZES[object.asset];
   const scale = object.scale ?? 1;
   const size: Vec3 = Array.isArray(scale) ? [base[0] * scale[0], base[1] * scale[1], base[2] * scale[2]] : [base[0] * scale, base[1] * scale, base[2] * scale];
@@ -510,7 +529,7 @@ export function footprint(o: Pick<PlacedObject, 'position' | 'yaw' | 'size'>): [
 }
 
 // Whether any of an object's footprint (corners, middle and edge midpoints) is on or right beside the road
-function overlapsTrack(index: ReturnType<typeof trackIndex>, line: TrackLine, o: PlacedObject): boolean {
+export function overlapsTrack(index: ReturnType<typeof trackIndex>, line: TrackLine, o: PlacedObject): boolean {
   const corners = footprint(o);
   const points: [number, number][] = [...corners, [o.position[0], o.position[1]]];
   for (let k = 0; k < 4; k++) {
@@ -549,11 +568,16 @@ function scatterTrees(
   const select = mulberry32(v.seed + 2);
   let candidates = 0;
   const canopy = terrain.landscape?.kindsKnown ? { evergreen: hueOf(terrain.landscape.canopy.evergreen), deciduous: hueOf(terrain.landscape.canopy.deciduous) } : null;
-  const maxX = terrain.minX + (terrain.cols - 1) * terrain.cell;
-  const maxY = terrain.minY + (terrain.rows - 1) * terrain.cell;
+  // Anchor the forest to the original quality grid. Refining the terrain only
+  // moves tree roots vertically, without re-seeding the woodland.
+  const margin = Math.min(config.terrain.margin, q.terrainMargin);
+  const minX = Math.floor((line.bounds.minX - margin) / q.terrainCell) * q.terrainCell;
+  const minY = Math.floor((line.bounds.minY - margin) / q.terrainCell) * q.terrainCell;
+  const maxX = Math.ceil((line.bounds.maxX + margin) / q.terrainCell) * q.terrainCell;
+  const maxY = Math.ceil((line.bounds.maxY + margin) / q.terrainCell) * q.terrainCell;
   const objectBoxes = objects.map((o) => ({ o, r: Math.hypot(o.size[0], o.size[1]) / 2 + 6 }));
-  for (let y = terrain.minY + spacing / 2; y < maxY; y += spacing) {
-    for (let x = terrain.minX + spacing / 2; x < maxX; x += spacing) {
+  for (let y = minY + spacing / 2; y < maxY; y += spacing) {
+    for (let x = minX + spacing / 2; x < maxX; x += spacing) {
       const px = x + (rng() - 0.5) * spacing;
       const py = y + (rng() - 0.5) * spacing;
       const keep = rng();

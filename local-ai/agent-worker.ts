@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { signRequest } from '../src/lib/localAi/signing.ts';
+import { parseLandscapePlan, type LandscapeInputs } from '../src/lib/agentPlatform/landscapePlan.ts';
 import { autonomousBlenderArgs, resolveApprovedBlenderScript, TEST_RENDER_QA } from '../src/lib/agentPlatform/blender.ts';
 import {
   FIRST_CIRCUIT_ID,
@@ -64,7 +65,7 @@ const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
 const workerUrl = `${site}/api/local-ai/agent-worker`;
-const VERSION = '0.8.4';
+const VERSION = '0.9.0';
 const TICK_OK_MS = 5_000;
 const TICK_FAIL_START_MS = 15_000;
 const TICK_FAIL_MAX_MS = 120_000;
@@ -223,6 +224,7 @@ async function visionInfo(model: string) {
 }
 
 type Job = {
+  landscape?: LandscapeInputs & { revision: number };
   id: string;
   kind: string;
   status: JobStatus;
@@ -439,6 +441,29 @@ async function runCircuitPipeline(
   usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
 ): Promise<{ note: string; fail: boolean }> {
   const objective = objectiveFromJob(job.objective, job.payload);
+  if (job.landscape) {
+    if (!toolAllowed(job.config, 'geometry_validate')) return { note: 'Enable geometry validation for this job.', fail: true };
+    if (['vegetation', 'terrain', 'visual', 'complete'].includes(objective) && usage.modelCalls < job.config.maxModelCalls) {
+      usage.modelCalls++;
+      try {
+        const response = await fetch(`${ollamaUrl}/api/generate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(Math.min(60000, job.config.maxRuntimeMs)),
+          body: JSON.stringify({
+            model: job.config.languageModel, stream: false, format: 'json', options: { num_predict: 180 },
+            prompt: `Plan a bounded ${objective} improvement at Road Atlanta. Current Studio settings: ${JSON.stringify(job.landscape)}.
+            The woodland mask and USGS elevation grid are fixed. Preserve road clearance. Avoid excessive foliage or exaggerated hills.
+            Return JSON integers densityIncrease (15–80 trees/ha), coverIncrease (5–20 percentage points), detailIncrease (1–2 contour levels, max level 3).
+            Return all three, only the requested layers are applied. Operator preferences: ${job.config.instructions}`,
+          }),
+        });
+        if (response.ok) findings.landscapePlan = parseLandscapePlan(JSON.parse((await response.json()).response));
+      } catch { /* The server uses bounded geometry rules when local inference is unavailable. */ }
+    }
+    await signed('checkpoint', { jobId: job.id, step: 'landscape', state: { objective, base: job.landscape },
+      iteration: ++usage.iterations, modelCalls: usage.modelCalls, toolCalls: ++usage.toolCalls });
+    return { note: 'Build and measure the proposed Studio landscape.', fail: false };
+  }
   const planned = planSceneOps(objective, loadRoadAtlantaOutline());
   if ('error' in planned) return { note: planned.error, fail: true };
   findings.research = { circuit: planned.circuit, trackKey: planned.trackKey, notes: planned.notes, sources: planned.centerline.source };

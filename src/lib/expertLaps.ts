@@ -236,10 +236,10 @@ type StorageRow = {
 
 // The lap's CSV, from wherever its row says it is; null when there's no such lap, or its object is gone. A bucket
 // that fails, or bytes that don't match the checksum, throw
-export async function readExpertLap(id: number): Promise<{ fileName: string; csv: string } | null> {
+export async function readExpertLap(id: number): Promise<{ simulator: string; fileName: string; csv: string } | null> {
   await ensureExpertLapSchema();
-  const [row] = await query<StorageRow>(
-    `SELECT id, file_name, csv_gzip, storage_provider, storage_bucket, storage_key, checksum_sha256
+  const [row] = await query<StorageRow & { simulator: string }>(
+    `SELECT id, simulator, file_name, csv_gzip, storage_provider, storage_bucket, storage_key, checksum_sha256
      FROM racingcoach."ExpertLaps" WHERE id = $1`,
     [id]
   );
@@ -249,7 +249,7 @@ export async function readExpertLap(id: number): Promise<{ fileName: string; csv
     gzip = await getLapObject(row.storage_bucket!, row.storage_key!, row.checksum_sha256);
     if (!gzip) console.error(`Expert lap ${id}: its object is missing from the telemetry bucket`);
   }
-  return gzip ? { fileName: row.file_name, csv: gunzipSync(gzip).toString('utf8') } : null;
+  return gzip ? { simulator: row.simulator, fileName: row.file_name, csv: gunzipSync(gzip).toString('utf8') } : null;
 }
 
 export async function deleteExpertLap(id: number): Promise<boolean> {

@@ -1,3 +1,4 @@
+import { roadAtlantaLandscape } from '@/lib/agentPlatform/landscapeDraft';
 import { getCurrentUser } from '@/lib/session';
 import { isAdmin } from '@/lib/roles';
 import { readJsonLimited } from '@/lib/requestBody';
@@ -42,7 +43,9 @@ export async function PUT(request: Request) {
   if (body.action !== 'save') {
     const track = await readMapTrack(user, base.trackKeys[0], null);
     if (track?.outline?.kind !== 'latlon' || track.approximate) return fail('An exact track outline is required');
-    const problem = checkStudioBuild(config, track.outline);
+    const landscape = base.id === 'road-atlanta-full' ? await roadAtlantaLandscape().catch(() => null) : null;
+    if (base.id === 'road-atlanta-full' && !landscape) return fail('Road Atlanta landscape is unavailable.', 503);
+    const problem = checkStudioBuild(config, { ...track.outline, landscape });
     if (problem) return fail(problem);
     config.status = publish ? 'published' : 'validated';
   }

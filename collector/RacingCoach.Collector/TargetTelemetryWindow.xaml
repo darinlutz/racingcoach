@@ -61,7 +61,7 @@
                         <TextBlock x:Name="EngineerStatusText" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Ov.Muted}" />
                     </StackPanel>
-                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Text="Loading your Target Lap…" />
+                    <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextWrapping="Wrap" Text="Loading your Target Lap…" />
                 </StackPanel>
             </DockPanel>
             </Border>
@@ -80,7 +80,7 @@
 
             <!-- Under the chart: the overlay's Upcoming Focus Area row, and above it why the focus areas aren't showing -->
             <local:OverlayAreaRow x:Name="AreaRow" DockPanel.Dock="Bottom" />
-            <TextBlock x:Name="OverlayStatusText" DockPanel.Dock="Bottom" Foreground="{DynamicResource Ov.Warning}" FontSize="12" TextWrapping="Wrap"
+            <TextBlock x:Name="OverlayStatusText" DockPanel.Dock="Bottom" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextWrapping="Wrap"
                        Margin="0,8,0,0" Visibility="Collapsed" />
 
             <!-- The Target Lap's brake (red) and throttle (green), 0-100%, over the next stretch of track, with its gear changes across the

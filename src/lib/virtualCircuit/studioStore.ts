@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { query, transaction } from '../db.ts';
 import { catalogCircuits, circuitForTrackKey, VIRTUAL_CIRCUITS } from './registry';
 import { ensureCatalog, listCatalog, listUnbuiltTracks } from './catalog';
@@ -58,11 +59,12 @@ export async function studioFilters() {
 
 export async function studioHistory(circuit: string) {
   await ensureStudio();
-  return query(`SELECT revision, status, created_at FROM racingcoach."VirtualCircuitVersions"
+  return query(`SELECT revision, status, created_at, config->>'factorySummary' AS factory FROM racingcoach."VirtualCircuitVersions"
     WHERE circuit = $1 ORDER BY revision DESC LIMIT 100`, [circuit]);
 }
 
-export async function appendVersion(config: VirtualCircuitConfig, expected: number, userId: number) {
+export async function appendVersion(config: VirtualCircuitConfig, expected: number, userId: number,
+  onSave?: (client: PoolClient, revision: number) => Promise<void>) {
   await ensureStudio();
   return transaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`studio:${config.id}`]);
@@ -71,6 +73,7 @@ export async function appendVersion(config: VirtualCircuitConfig, expected: numb
     const saved = { ...config, version: expected + 1 };
     await client.query(`INSERT INTO racingcoach."VirtualCircuitVersions" (circuit, revision, config, status, created_by)
       VALUES ($1, $2, $3, $4, $5)`, [config.id, saved.version, saved, saved.status, userId]);
+    await onSave?.(client, saved.version);
     return saved;
   });
 }

@@ -349,6 +349,8 @@ internal static partial class Loc
             "Nenhuma Volta Alvo. Defina uma no Debrief Coach do RacingCoach.app.",
             "No hay Vuelta Objetivo. Define una en Debrief Coach de RacingCoach.app.",
             "Keine Zielrunde. Lege im Debrief Coach auf RacingCoach.app eine fest."),
+        ["target.otherSimulator"] = ("Your Target Lap is from {0}.", "Sua Volta Alvo é do simulador {0}.",
+            "Tu Vuelta Objetivo es del simulador {0}.", "Deine Zielrunde stammt aus {0}."),
         ["target.otherTrack"] = ("Your Target Lap is from {0}, not {1}.", "Sua Volta Alvo é de {0}, não de {1}.",
             "Tu Vuelta Objetivo es de {0}, no de {1}.",
             "Deine Zielrunde stammt von {0}, nicht von {1}."),

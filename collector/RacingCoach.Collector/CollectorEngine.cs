@@ -263,6 +263,7 @@ internal sealed class CollectorEngine
 
     /// <summary>The simulator being read: the picker's ("iracing", "acc" or "ac").</summary>
     public string Simulator => _simulator;
+    public string ActiveSimulator => _canonicalSession?.SimulatorId ?? _simulator;
     /// <summary>The picker can change the simulator: not while playing an .ibt file back, or with --simulator auto.</summary>
     public bool CanPickSimulator => !Playback && (_options.Simulator is null || IsPickable(_options.Simulator));
     /// <summary>The upload key's account is a Coach or an Admin (the Rotation Overlay button is theirs only). Loaded
@@ -700,6 +701,7 @@ internal sealed class CollectorEngine
             s.Driver, null, s.SessionTypes, s.SessionId, s.SubSessionId,
             new TrackDetails(null, s.Track, s.TrackLayout, null, null, lengthText, null, null, null));
         _canonicalSession = s;
+        TrackKeys.SetCar(s.Track, s.Car, null, s.SimulatorId);
         Rotation.SetCar(s.NativeCarId, s.Car); // no Rotation Model calibration for ACC's cars yet, so it stays UNKNOWN
         Live.SetField(0, null, []);
         Live.SetSetup(null, null, null);
@@ -989,7 +991,7 @@ internal sealed class CollectorEngine
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var lines = await site.GetPracticeAsync(track, car, data.AirTemp, data.RelativeHumidity, timeout.Token).ConfigureAwait(false);
+            var lines = await site.GetPracticeAsync(track, car, ActiveSimulator, data.AirTemp, data.RelativeHumidity, timeout.Token).ConfigureAwait(false);
             _coach.RememberPractice(lines, Current);
             foreach (var line in lines)
                 Voice.SayPractice(line, Current);

@@ -87,7 +87,7 @@ describe('Target Laps in object storage', { skip }, () => {
     assert.equal(row.key, `target-laps/u${id}/${sha}.csv.gz`);
     assert.equal(row.checksum, sha);
     assert.deepEqual(await queued(), [], 'the pending entry goes with the saved row');
-    assert.deepEqual(await target.readTargetLap(id), { fileName: FILE, csv: csv() });
+    assert.deepEqual(await target.readTargetLap(id), { simulator: 'iracing', fileName: FILE, csv: csv() });
     assert.equal((await target.getTargetLapInfo(id)).fileName, FILE);
     const exported = await target.readTargetLapForExport(id);
     assert.equal(exported.csv.toString('utf8'), csv());
@@ -105,6 +105,20 @@ describe('Target Laps in object storage', { skip }, () => {
     assert.equal(row.provider, 'postgres');
     assert.ok(row.inline);
     assert.equal((await target.readTargetLap(id)).csv, csv('b'));
+  });
+
+  test('target simulator follows the source, tagged files, replacement and erasure', async () => {
+    const id = await makeUser();
+    await target.setTargetLap(id, FILE, csv(), null, 'acc');
+    assert.equal((await target.getTargetLapInfo(id)).simulator, 'acc');
+    assert.equal((await target.readTargetLap(id)).simulator, 'acc');
+    assert.equal((await target.readTargetLapForExport(id)).simulator, 'acc');
+    await target.setTargetLap(id, FILE.replace('S0L005', 'SimacLapS0L005'), csv(), null, 'acc');
+    assert.equal((await target.getTargetLapInfo(id)).simulator, 'ac');
+    await target.setTargetLap(id, FILE, csv());
+    assert.equal((await target.getTargetLapInfo(id)).simulator, 'iracing');
+    await erasure.eraseCategory(client, id, 'targetLap');
+    assert.deepEqual(await q(`SELECT "TargetLapSimulator" AS sim FROM racingcoach."Users" WHERE id = $1`, [id]), [{ sim: null }]);
   });
 
   test('its weather is kept with it, replaced by the next one, and cleared by Remove and an erasure', async () => {

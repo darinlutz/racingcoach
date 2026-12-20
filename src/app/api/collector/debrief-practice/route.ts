@@ -3,12 +3,12 @@ import { authenticateCollector } from '@/lib/collectorKeys';
 import { readLatestPractice } from '@/lib/debriefHistory';
 import { canUseInCarCoach } from '@/lib/roles';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
-import { findTrackByKey, readTracks } from '@/lib/tracks';
+import { findTrackByKey, namesSameTrack, readTracks } from '@/lib/tracks';
 import { getUserById } from '@/lib/users';
 
-import { getTargetLapInfo, targetLapTrackName } from '@/lib/targetLap';
-import { weatherBriefing } from '@/lib/targetBriefing';
-import { sameTrackName } from '@/lib/lapData';
+import { lapFileNameParts } from '@/lib/targetLap';
+import { collectorBriefingTarget } from '@/lib/expertReferences/liveTarget';
+import { targetBriefing } from '@/lib/targetBriefing';
 import { practiceSentences } from '@/lib/practiceItems';
 
 export async function GET(request: Request) {
@@ -20,17 +20,21 @@ export async function GET(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   const car = params.get('car')?.trim();
-  const track = findTrackByKey(await readTracks(), params.get('key'))?.name ?? params.get('track')?.trim();
+  const mapped = findTrackByKey(await readTracks(), params.get('key'));
+  const driving = params.get('track')?.trim();
+  const track = mapped?.name ?? driving;
   if (!car || !track || car.length > 200 || track.length > 200) {
     return Response.json({ error: 'Expected car and track' }, { status: 400 });
   }
   const [practice, target] = await Promise.all([
     readLatestPractice(userId, track, car),
-    getTargetLapInfo(userId),
+    collectorBriefingTarget(user, params, mapped?.lengthFeet ?? null),
   ]);
-  const targetTrack = target && targetLapTrackName(target.fileName);
-  const lines = target?.weather && targetTrack && sameTrackName(targetTrack, track)
-    ? weatherBriefing(user.preferredLanguage, user.units === 'metric', target.weather, params) : [];
+  const parts = target && lapFileNameParts(target.fileName);
+  const lines = target ? targetBriefing(user.preferredLanguage, user.units === 'metric', params, {
+    simulator: target.simulator, car: parts?.car, track: parts?.track, weather: target.weather,
+    sameTrack: parts?.track ? namesSameTrack(parts.track, driving || track, mapped) : null,
+  }) : [];
   for (const item of practice.slice(0, 2)) {
     // For cards saved before radio summaries, use just the drill from the second sentence.
     const action = item.radio?.trim() || practiceSentences(item.text, user.preferredLanguage).at(-1);

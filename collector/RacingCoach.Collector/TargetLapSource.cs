@@ -12,8 +12,8 @@ internal sealed class TargetLapSource(CollectorEngine engine)
 {
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
 
-    // What the Target Lap was loaded for: a different track or upload key loads it again
-    private (string? Track, RacingCoachApi? Api)? _loadedFor;
+    // What the Target Lap was loaded for: reload on session, track mapping or upload key changes
+    private (string? Track, string? Key, string Simulator, string? Car, RacingCoachApi? Api)? _loadedFor;
     private RacingCoachApi? _site;
     private bool _loading;
     private string? _loadError;
@@ -40,10 +40,15 @@ internal sealed class TargetLapSource(CollectorEngine engine)
     /// <summary>Starts a load when the track or upload key changed, or a failed load is due again.</summary>
     public void Update()
     {
-        Track = TrackName(engine.Session);
+        Track = engine.ActiveSimulator == IRacingAdapter.Id ? TrackName(engine.Session) : engine.Session?.Track;
         _site = engine.Api;
-        if (!_loading && (_loadedFor != (Track, _site) || (_loadError is not null && DateTime.UtcNow >= _retryAt)))
+        var context = (Track, Track is null ? null : TrackKeys.For(Track), engine.ActiveSimulator, engine.Session?.Car, _site);
+        if (!_loading && (_loadedFor != context || (_loadError is not null && DateTime.UtcNow >= _retryAt)))
+        {
+            if (_loadedFor != context && Lap is not null) SetLap(null);
+            _loadedFor = context;
             _ = LoadAsync(Track, _site);
+        }
     }
 
     /// <summary>Loads the Target Lap again on the next frame, e.g. after changing it in Debrief Coach.</summary>
@@ -64,6 +69,7 @@ internal sealed class TargetLapSource(CollectorEngine engine)
         string status;
         string? message = null;
         var warning = false;
+        var mismatch = Track is null ? default : TargetLapWarning.Compare(engine.ActiveSimulator, Lap?.Simulator, Lap?.SameTrack);
         if (_site is null)
             message = status = Loc.T(language, "target.noKey");
         else if (Lap is null && _loadError is not null)
@@ -73,9 +79,14 @@ internal sealed class TargetLapSource(CollectorEngine engine)
         }
         else if (Lap is null)
             message = status = Loc.T(language, _loading ? "target.loading" : "target.none");
-        else if (Lap.SameTrack == false)
+        else if (mismatch.Visible)
         {
-            status = Loc.T(language, "target.otherTrack", Lap.Track, Track);
+            var notes = new List<string>();
+            if (mismatch.OtherSimulator && Lap.Simulator is { } id)
+                notes.Add(Loc.T(language, "target.otherSimulator", SimulatorCatalog.Shared.Find(id)?.DisplayName ?? id));
+            if (mismatch.OtherTrack)
+                notes.Add(Loc.T(language, "target.otherTrack", Lap.Track, Track));
+            status = string.Join(" ", notes);
             warning = true;
         }
         else if (LengthFeet <= 0)
@@ -95,7 +106,7 @@ internal sealed class TargetLapSource(CollectorEngine engine)
 
     private async Task LoadAsync(string? track, RacingCoachApi? site)
     {
-        _loadedFor = (track, site);
+        var request = _loadedFor;
         _loadError = null;
         if (site is null)
         {
@@ -107,7 +118,7 @@ internal sealed class TargetLapSource(CollectorEngine engine)
         try
         {
             var response = await site.GetTargetLapAsync(track, CancellationToken.None);
-            if (_loadedFor != (track, site))
+            if (_loadedFor != request)
                 return; // the track or key changed meanwhile; that load is next
             _trackDataFeet = response.TrackLengthFeet;
             Metric = response.Units == "metric";

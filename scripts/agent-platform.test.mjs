@@ -301,6 +301,8 @@ describe('live environment GLB', () => {
       bytes: 460368,
     };
     const ranked = rankCircuitGlb([emptyNewer, visual, initial]);
+    assert.equal(rankCircuitGlb([visual]), null);
+    assert.equal(rankCircuitGlb([{ ...visual, status: 'completed' }, { ...initial, payloadObjective: 'terrain', createdAt: '2026-12-20' }]).artifactId, 'b');
     assert.equal(ranked?.artifactId, 'b');
     assert.equal(liveEnvironmentChoice({ admin: false, quality: 'medium', ranked }).source, 'procedural');
     assert.equal(liveEnvironmentChoice({ admin: true, quality: 'low', ranked }).source, 'procedural');
@@ -551,3 +553,48 @@ describe('schedules and memory notes', () => {
   });
 });
 
+
+describe('Circuit Factory Studio improvements', () => {
+  test('bounded plans, cumulative changes and geometry checks on the baked Road Atlanta landscape', async () => {
+    const { improveLandscape } = await import('../src/lib/agentPlatform/landscapeBuild.ts');
+    const { parseLandscapePlan, fallbackPlan } = await import('../src/lib/agentPlatform/landscapePlan.ts');
+    const { ROAD_ATLANTA: base } = await import('../src/lib/virtualCircuit/circuits/roadAtlanta.ts');
+    const { decodeLandscape } = await import('../src/lib/virtualCircuit/landscape.ts');
+    const { buildCircuit } = await import('../src/lib/virtualCircuit/generate.ts');
+    const { checkStudioBuild, studioConfig } = await import('../src/lib/virtualCircuit/studio.ts');
+    const outline = JSON.parse(readFileSync(new URL('./fixtures/road-atlanta-outline.json', import.meta.url), 'utf8'));
+    outline.landscape = decodeLandscape(base.id, Uint8Array.from(readFileSync(new URL('../public/assets/circuits/road-atlanta/v2/ground.bin', import.meta.url))).buffer);
+    assert.ok(outline.landscape);
+    assert.equal(parseLandscapePlan({ ...fallbackPlan, detailIncrease: 200 }), null);
+    assert.deepEqual(parseLandscapePlan({ ...fallbackPlan, width: 900 }), fallbackPlan);
+    const improve = (current, goal) => improveLandscape(current, outline, goal, fallbackPlan);
+    const trees = improve(base, 'vegetation');
+    assert.deepEqual(trees.config.terrain, base.terrain);
+    assert.ok(trees.report.after.trees > trees.report.before.trees);
+    const terrain = improve(trees.config, 'terrain');
+    assert.ok(terrain.report.changedTerrainVertices > 1000);
+    assert.ok(terrain.report.after.terrainTriangles > terrain.report.before.terrainTriangles);
+    const a = buildCircuit(trees.config, outline, 'high');
+    const b = buildCircuit(terrain.config, outline, 'high');
+    assert.deepEqual(a.meshes.road.positions, b.meshes.road.positions);
+    assert.deepEqual(a.trees.map(t => t.position.slice(0, 2)), b.trees.map(t => t.position.slice(0, 2)));
+    let current = terrain.config;
+    for (const goal of ['buildings', 'trackside', 'cameras', 'surface', 'pit']) {
+      const result = improve(current, goal);
+      assert.ok(result.report.changes.length);
+      current = studioConfig(base, result.config);
+      assert.ok(current);
+    }
+    assert.ok(current.pitBoxes && current.rubberDetail && current.cameras.length);
+    assert.ok(current.objects.length > base.objects.length);
+    assert.equal(checkStudioBuild(current, outline), null);
+    assert.throws(() => improve(current, 'surface'), /No further/);
+    assert.throws(() => improve({ ...base, terrain: { ...base.terrain, detail: 3 } }, 'terrain'), /limit/);
+    const combined = improve(base, 'complete');
+    assert.ok(combined.config.pitBoxes && combined.config.rubberDetail);
+    assert.ok(combined.report.after.trees > combined.report.before.trees);
+    assert.ok(combined.report.changedTerrainVertices > 0);
+    const lean = improve(combined.config, 'performance');
+    assert.ok(lean.report.after.triangles < lean.report.before.triangles);
+  });
+});

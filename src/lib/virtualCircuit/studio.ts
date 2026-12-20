@@ -22,12 +22,13 @@ const object = z.object({
 });
 const pitRoad = z.object({ ...range, offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500), lane: z.object({ from: pct, to: pct }) }).optional();
 const editable = z.object({
+  rubberDetail: z.boolean().optional(), pitBoxes: z.boolean().optional(),
   builderSource: z.enum(['local', 'rules']).optional(),
   width: z.union([width, z.array(z.object({ pct, width })).min(1).max(64)]),
   banking: z.array(z.object({ pct, degrees: z.number().min(-35).max(35) })).max(64).optional(),
   adjustments: z.array(z.object({ pct, east: shift, north: shift, up: shift })).max(48).optional(),
   objects: z.array(object).max(150), edgeLines: z.boolean(),
-  terrain: z.object({ undulation: z.number().min(0).max(25) }),
+  terrain: z.object({ detail: z.number().int().min(0).max(3).optional(), undulation: z.number().min(0).max(25) }),
   vegetation: z.object({ density: z.number().min(0).max(500), cover: pct, clearance: z.number().min(10).max(200) }),
   pitRoad, secondaryPitRoad: pitRoad,
   extraCurbs: z.array(z.object({ ...range, width: z.number().min(0.1).max(4), height: z.number().min(0).max(0.25) })).max(48).optional(),

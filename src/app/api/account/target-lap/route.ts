@@ -74,7 +74,8 @@ export async function PUT(request: Request) {
         weather = null; // a weather that isn't JSON is left out, never a reason to refuse the lap
       }
     }
-    const targetLap = await setTargetLap(user.id, file.name, await file.text(), weather);
+    const simulator = form?.get('simulator');
+    const targetLap = await setTargetLap(user.id, file.name, await file.text(), weather, typeof simulator === 'string' ? simulator : undefined);
     return NextResponse.json({ targetLap });
   } catch (error) {
     if (error instanceof TargetLapError) {

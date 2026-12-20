@@ -15,7 +15,6 @@ import { weatherFor } from '@/lib/virtualCircuit/weather';
 import type { LiveCameraCue } from './liveCarsStore';
 import { createCueResolver } from './sceneCue';
 import { LIVE_CIRCUIT_ENDPOINTS, useCircuitBuild } from './useCircuitBuild';
-import { useCircuitEnvironment } from './useCircuitEnvironment';
 import type { MotionSource, VirtualCircuitSceneProps } from './VirtualCircuitScene';
 import type { SceneCar } from './VirtualCars';
 
@@ -56,14 +55,6 @@ export default function LiveVirtualCircuit({
   const catalogReady = useVirtualCircuitCatalog('/api/live/virtual-circuit-catalog');
   const base = catalogReady ? circuitForTrackKey(trackKey) : null;
   const circuit = useCircuitBuild({ base, quality: 'medium', endpoints: LIVE_CIRCUIT_ENDPOINTS });
-  const environmentGlb = useCircuitEnvironment(base?.id ?? null, 'medium');
-  const [glbFailed, setGlbFailed] = useState(false);
-  const [glbUrl, setGlbUrl] = useState(environmentGlb.url);
-  if (environmentGlb.url !== glbUrl) {
-    setGlbUrl(environmentGlb.url);
-    setGlbFailed(false);
-  }
-  const onEnvironmentGlb = useCallback((ok: boolean) => setGlbFailed(!ok), []);
   // No circuit for the track, or no exact outline to build it on: the page shows the track map
   const missing = catalogReady && (!base || circuit?.outline.status === 'none');
   useEffect(() => {
@@ -125,8 +116,6 @@ export default function LiveVirtualCircuit({
         resetToken={0}
         labels
         environment
-        environmentGlbUrl={environmentGlb.url}
-        onEnvironmentGlb={onEnvironmentGlb}
         timeOfDay={15}
         haze={false}
         weather={sceneWeather}
@@ -137,12 +126,6 @@ export default function LiveVirtualCircuit({
         onContextLost={onContextLost}
         cueSource={cueSource}
       />
-      {environmentGlb.draft && !glbFailed && (
-        <span className="pointer-events-none absolute top-0 left-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{t.virtualCircuit.draftEnvironment}</span>
-      )}
-      {environmentGlb.draft && glbFailed && (
-        <span className="pointer-events-none absolute top-0 left-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{t.virtualCircuit.environmentFallback}</span>
-      )}
       {build.terrain.landscape && (
         <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{build.terrain.landscape.source.credit}</span>
       )}

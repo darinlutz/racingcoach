@@ -34,21 +34,8 @@ export function artifactPathLooksSafe(filePath: string, cwd: string, tmp: string
 }
 
 export function rankCircuitGlb(candidates: CircuitGlbCandidate[]): CircuitGlbCandidate | null {
-  const usable = candidates.filter(
-    (row) => (row.status === 'completed' || row.status === 'awaiting_approval') && row.hasPayload !== false
-  );
-  if (!usable.length) return null;
-  const score = (row: CircuitGlbCandidate) => {
-    let value = row.status === 'completed' ? 2 : 1;
-    const objective = (row.payloadObjective ?? '').toLowerCase();
-    if (objective === 'visual' || objective === 'complete') value += 0.5;
-    return value;
-  };
-  return [...usable].sort((a, b) => {
-    const diff = score(b) - score(a);
-    if (diff) return diff;
-    return b.createdAt.localeCompare(a.createdAt);
-  })[0];
+  return candidates.filter(row => row.status === 'completed' && row.hasPayload !== false)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
 export function liveEnvironmentChoice(input: {

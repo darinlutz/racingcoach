@@ -21,7 +21,7 @@ type Proposal = {
   plan: { featureCorners: number[]; angle: string; asset: string; pitSource: 'local' | 'rules' | null };
   pitRoad: PitRoadDef | null;
 };
-type Snapshot = { config: VirtualCircuitConfig; expected: number; history: { revision: number; status: string; created_at: string }[] };
+type Snapshot = { config: VirtualCircuitConfig; expected: number; history: { factory?: string; revision: number; status: string; created_at: string }[] };
 const button = 'rounded-md border border-border bg-secondary px-3 py-2 font-semibold hover:text-primary disabled:opacity-40';
 const input = 'block w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground';
 const panel = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -166,6 +166,10 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
   const [outline, setOutline] = useState<OutlineInput>();
   const [message, setMessage] = useState('Loading layout…');
   const [busy, setBusy] = useState(false);
+  const [comparison, setComparison] = useState<{ after: number; revision: number }>();
+  const compareRevision = saved && comparison?.after === saved.expected ? comparison.revision : (saved?.expected ?? 1) - 1;
+  const [before, setBefore] = useState<VirtualCircuitConfig | null>(null);
+  const [newer, setNewer] = useState<Snapshot | null>(null);
   const [preview, setPreview] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [selected, select] = useState(0);
@@ -204,6 +208,46 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
       }).catch(() => { if (active) setMessage('Unable to load Track Studio. Reload to retry.'); });
     return () => { active = false; };
   }, [base]);
+
+  // Keep an open Studio in sync with approvals without ever replacing local edits.
+  useEffect(() => {
+    if (!saved || busy || base.id !== 'road-atlanta-full') return;
+    let active = true;
+    let pending = false;
+    async function refresh() {
+      if (document.hidden || pending || !saved) return;
+      pending = true;
+      try {
+        const data = await snapshot(`${api}?id=${base.id}`);
+        if (!active || data.expected <= saved.expected) return;
+        if (dirty || proposal || unsavedRef.current) {
+          setNewer(data);
+          return;
+        }
+        setBefore(null);
+        setNewer(null);
+        setSaved(data);
+        setConfig(data.config);
+        select(0);
+        setMessage(`Loaded revision ${data.expected} · ${data.config.status}`);
+      } catch { /* Keep the current preview and retry on the next refresh. */ }
+      finally { pending = false; }
+    }
+    const timer = window.setInterval(refresh, 10000);
+    window.addEventListener('focus', refresh);
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [saved, busy, dirty, proposal, base.id, unsavedRef]);
+
+  async function comparePrevious() {
+    if (!saved?.expected) return;
+    setBusy(true);
+    try {
+      const revision = compareRevision;
+      const previous = revision ? (await snapshot(`${api}?id=${base.id}&revision=${revision}`)).config : base;
+      setBefore(previous);
+    } catch { setMessage('Could not load the previous revision.'); }
+    finally { setBusy(false); }
+  }
 
   async function save(action: 'save' | 'validate' | 'publish') {
     if (!saved || (action === 'publish' && !confirm(`Publish validated revision ${saved.expected} to Live Racing?`))) return;
@@ -253,17 +297,37 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
   const section = { from: pct, to: Number(((pct + 0.02) % 1).toFixed(5)), side: 'right', provenance: 'provisional' } as const;
   const lap = (value: number, change: (value: number) => void, label = 'Lap %') => <NumberField label={label} value={Number((value * 100).toFixed(3))} min={0} max={100} step={0.1} change={next => change(next / 100)} />;
   return <div className="space-y-3">
+    {newer && <div role="alert" className={panel}>
+      Revision {newer.expected} is available. Your local edits are still open.{' '}
+      <button className={button} disabled={busy} onClick={() => {
+        if (!confirm('Discard local edits and load the latest revision?')) return;
+        setConfig(newer.config); setSaved(newer); setNewer(null); setProposal(null); setBefore(null); select(0); setMessage('');
+      }}>Load latest revision</button>
+    </div>}
+    {saved?.history[0]?.factory && <p className={panel}>{saved.history[0].factory}</p>}
     <div className="flex flex-wrap items-center gap-2">
       <strong>{saved?.expected ? `r${saved.expected} · ${saved.config.status}` : 'Built-in layout'}</strong>
-      <button className={button} disabled={busy || !saved} onClick={() => save('save')}>Save draft</button>
-      <button className={button} disabled={busy || !saved || !build} onClick={() => save('validate')}>Validate & save</button>
-      <button className={`${button} text-primary`} disabled={busy || !saved || dirty || saved.config.status !== 'validated'} onClick={() => save('publish')}>Publish</button>
-      <select className={`${input} max-w-xs`} aria-label="Restore revision" disabled={busy || !saved} value="" onChange={event => restore(Number(event.target.value))}>
+      <button className={button} disabled={busy || !!before || !saved} onClick={() => save('save')}>Save draft</button>
+      <button className={button} disabled={busy || !!before || !saved || !build} onClick={() => save('validate')}>Validate & save</button>
+      <button className={`${button} text-primary`} disabled={busy || !!before || !saved || dirty || saved.config.status !== 'validated'} onClick={() => save('publish')}>Publish</button>
+      <select className={`${input} max-w-xs`} aria-label="Restore revision" disabled={busy || !!before || !saved} value="" onChange={event => restore(Number(event.target.value))}>
         <option value="" disabled>Restore as draft…</option><option value="0">Built-in layout</option>
         {saved?.history.map(item => <option key={item.revision} value={item.revision}>r{item.revision} · {item.status} · {new Date(item.created_at).toLocaleString()}</option>)}
       </select>
-      <button className={button} disabled={!build || busy} onClick={() => setPreview(!preview)}>{preview ? 'Back to editor' : '3D preview'}</button>
+      <button className={button} disabled={!build || busy} onClick={() => { setBefore(null); setPreview(!preview); }}>{preview ? 'Back to editor' : '3D preview'}</button>
     </div>
+    {preview && saved && saved.expected > 0 && !dirty && <div className="flex flex-wrap items-center gap-2">
+      <select aria-label="Compare against revision" className={`${input} max-w-xs`} disabled={busy} value={compareRevision}
+        onChange={e => { setComparison({ after: saved.expected, revision: Number(e.target.value) }); setBefore(null); }}>
+        {saved.history.filter(row => row.revision < saved.expected).map(row => <option key={row.revision} value={row.revision}>
+          Compare with r{row.revision} · {row.factory?.split(' · ')[1] ?? row.status}
+        </option>)}
+        <option value={0}>Compare with built-in layout</option>
+      </select>
+      <button className={button} aria-pressed={!!before} disabled={busy || !!before} onClick={comparePrevious}>Before · {compareRevision === 0 ? 'Built-in' : `r${compareRevision}`}</button>
+      <button className={button} aria-pressed={!before} disabled={busy || !before} onClick={() => setBefore(null)}>After · r{saved.expected}</button>
+      <strong>{before ? 'Showing before' : 'Showing after'}</strong>
+    </div>}
     <p role="status" className="text-primary">{message}</p>
     {!preview && <details className={panel}>
       <summary className="cursor-pointer font-semibold">AI Track Builder</summary>
@@ -282,7 +346,7 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
           <button className={button} onClick={() => { setProposal(null); setMessage('Proposal discarded'); }}>Discard</button></div>
       </div>}
     </details>}
-    {preview ? <Preview store={store} preview={config} /> : <fieldset disabled={busy || !saved} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
+    {preview ? <Preview store={store} preview={before ?? config} /> : <fieldset disabled={busy || !!before || !saved} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
       <div className={panel}>
         <div className="flex flex-wrap justify-between gap-2"><strong>Plan view · north up</strong><span>{build ? `${build.line.length.toFixed(0)} m · ${build.objects.length} objects` : 'Waiting for outline'}</span></div>
         <p>Click the circuit to set the lap cursor. Drag a venue marker to move it along the road. All edits are provisional.</p>
@@ -346,6 +410,8 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
             <button className={button} onClick={() => { update({ objects: config.objects.filter(item => item !== object) }); select(0); }}>Remove object</button>
           </div>}
         </>}
+        {tool === 'Road' && <label><input type="checkbox" checked={!!config.rubberDetail} onChange={event => update({ rubberDetail: event.target.checked })} /> Braking zone rubber</label>}
+        {tool === 'Pit road' && <label><input type="checkbox" checked={!!config.pitBoxes} onChange={event => update({ pitBoxes: event.target.checked })} /> Pit box markings</label>}
         {tool === 'Road' && <RoadEditor config={config} update={update} pct={pct} />}
         {tool === 'Pit road' && config.secondaryPitRoad && <details className={panel}>
           <summary>Backstretch pit road</summary>
@@ -375,6 +441,7 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
           }))}
         </>}
         {tool === 'Landscape' && <>
+          <NumberField label="Contour detail (0–3)" value={config.terrain.detail ?? 0} min={0} max={3} step={1} change={detail => update({ terrain: { ...config.terrain, detail: Math.round(detail) } })} />
           <NumberField label="Terrain undulation (m)" value={config.terrain.undulation} min={0} max={25} change={undulation => update({ terrain: { ...config.terrain, undulation } })} />
           <NumberField label="Trees per hectare" value={config.vegetation.density} min={0} max={500} change={density => update({ vegetation: { ...config.vegetation, density } })} />
           <NumberField label="Woodland cover (0–1)" value={config.vegetation.cover} min={0} max={1} change={cover => update({ vegetation: { ...config.vegetation, cover } })} />

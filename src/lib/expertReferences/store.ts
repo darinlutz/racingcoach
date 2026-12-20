@@ -724,8 +724,8 @@ export async function listPublishedLaps() {
 
 export async function setPublishedLapAsTarget(userId: number, id: string) {
   await ensureExpertReferenceSchema();
-  const [row] = await query<Omit<PublishedLap, 'simulator' | 'setupFixed'> & { csv_key: string; storage_bucket: string; fields: ReferenceConditions | null }>(
-    `SELECT r.id, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs", r.csv_key, r.storage_bucket, c.fields
+  const [row] = await query<Omit<PublishedLap, 'setupFixed'> & { csv_key: string; storage_bucket: string; fields: ReferenceConditions | null }>(
+    `SELECT r.id, r.simulator, r.car_name AS car, r.track_name AS track, r.lap_time_ms AS "lapTimeMs", r.csv_key, r.storage_bucket, c.fields
      FROM racingcoach."ExpertReferenceLaps" r LEFT JOIN racingcoach."ExpertReferenceConditions" c ON c.reference_id = r.id
      WHERE r.id = $1 AND ${PUBLIC_LAP}`, [id]
   );
@@ -736,7 +736,7 @@ export async function setPublishedLapAsTarget(userId: number, id: string) {
   if (!csv) return null;
   const lapSeconds = row.lapTimeMs ? row.lapTimeMs / 1000 : (csv.split('\n').length - 2) / 60;
   const fileName = referenceLapFileName({ driver: 'Expert', car: row.car, track: row.track, lapSeconds, id });
-  return setTargetLap(userId, fileName, csv, weatherFromReferenceConditions(row.fields));
+  return setTargetLap(userId, fileName, csv, weatherFromReferenceConditions(row.fields), row.simulator);
 }
 
 export async function listReferences(viewer: Viewer): Promise<ReferenceView[]> {
@@ -1023,7 +1023,7 @@ export async function setReferenceAsTargetLap(viewer: Viewer, id: string): Promi
     `SELECT fields FROM racingcoach."ExpertReferenceConditions" WHERE reference_id = $1`,
     [id]
   );
-  await setTargetLap(viewer.id, fileName, content, weatherFromReferenceConditions(conditions?.fields));
+  await setTargetLap(viewer.id, fileName, content, weatherFromReferenceConditions(conditions?.fields), row.simulator);
   return { fileName };
 }
 

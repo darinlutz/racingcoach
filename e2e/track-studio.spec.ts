@@ -74,7 +74,8 @@ test('only admins edit layouts and only validated snapshots reach Live Racing', 
     page.on('console', message => {
       if (message.type() === 'error' && /shader|WebGLProgram/i.test(message.text())) shaderErrors.push(message.text());
     });
-    const aerial = page.waitForResponse(response => response.url().endsWith('/aerial-1890.webp'));
+    // Studio opens at High quality to match the Circuit Factory change report.
+    const aerial = page.waitForResponse(response => response.url().endsWith('/road-atlanta/v2/aerial-3780.webp'), { timeout: 60_000 });
     await page.getByRole('button', { name: '3D preview' }).click();
     await expect(page.getByRole('heading', { name: '3D Virtual Circuit' })).toBeVisible();
     await expect(page.locator('option[value="cam4"]')).toHaveCount(1);

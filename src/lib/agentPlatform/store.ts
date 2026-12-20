@@ -1,3 +1,6 @@
+import { landscapeGoal, parseLandscapePlan, fallbackPlan } from './landscapePlan';
+import { landscapeDraft } from './landscapeDraft';
+import { appendVersion } from '../virtualCircuit/studioStore';
 import { randomUUID } from 'node:crypto';
 import { query, transaction } from '@/lib/db';
 import { getUserById, ensureUserSchema } from '@/lib/users';
@@ -389,13 +392,29 @@ export async function saveCheckpoint(jobId: string, serverId: string, step: stri
 }
 
 export async function completeJob(jobId: string, serverId: string, result: Record<string, unknown>, awaitingApproval: boolean) {
+  const job = await getJob(jobId);
+  if (!job || job.claimedBy !== serverId || job.cancelRequested) throw new Error('notClaimed');
+  const goal = landscapeGoal(job);
+  if (goal) {
+    const findings = result.findings as Record<string, unknown> | undefined;
+    const proposed = parseLandscapePlan(findings?.landscapePlan);
+    const plan = proposed ?? fallbackPlan;
+    try {
+      const draft = await landscapeDraft(goal, plan);
+      result = { note: draft.summary, report: draft.report, baseRevision: draft.expected, plan,
+        planner: proposed ? job.config.languageModel : 'Geometry rules', draft: true };
+      awaitingApproval = true;
+    } catch (error) {
+      return failJob(jobId, serverId, error instanceof Error ? error.message : 'Landscape build failed');
+    }
+  }
   const next: JobStatus = awaitingApproval ? 'awaiting_approval' : 'completed';
   const rows = await query<JobRow>(
     `UPDATE racingcoach."AgentJobs"
         SET status = $3, result = $4::jsonb, finished_at = CASE WHEN $3 = 'completed' THEN now() ELSE finished_at END,
             claimed_by = CASE WHEN $3 = 'completed' THEN NULL ELSE claimed_by END,
             lease_until = CASE WHEN $3 = 'completed' THEN NULL ELSE lease_until END
-      WHERE id = $1 AND claimed_by = $2 AND status IN ('claimed','running')
+      WHERE id = $1 AND claimed_by = $2 AND status IN ('claimed','running') AND NOT cancel_requested
       RETURNING ${JOB_SELECT}`,
     [jobId, serverId, next, JSON.stringify(result)]
   );
@@ -472,14 +491,14 @@ export async function listCircuitGlbCandidates(circuit: string): Promise<Circuit
     bytes: number | null;
     payload: Record<string, unknown> | string;
   }>(
-    `SELECT a.id AS artifact_id, j.id AS job_id, j.status, j.created_at, a.path, a.bytes, j.payload
+    `SELECT a.id AS artifact_id, j.id AS job_id, j.status, COALESCE(j.finished_at, j.created_at) AS created_at, a.path, a.bytes, j.payload
        FROM racingcoach."AgentArtifacts" a
        JOIN racingcoach."AgentJobs" j ON j.id = a.job_id
       WHERE j.circuit = $1 AND a.kind = 'glb' AND j.status = ANY($2)
         AND a.glb IS NOT NULL AND octet_length(a.glb) > 0
-      ORDER BY j.created_at DESC
+      ORDER BY COALESCE(j.finished_at, j.created_at) DESC
       LIMIT 20`,
-    [circuit, ['completed', 'awaiting_approval']]
+    [circuit, ['completed']]
   );
   return rows.map((row) => {
     const payload = json<Record<string, unknown>>(row.payload);
@@ -563,7 +582,36 @@ export async function decideJob(jobId: string, userId: number, decision: 'approv
   if (!job) throw new Error('notFound');
   if (job.status !== 'awaiting_approval') throw new Error('badStatus');
   const status: JobStatus = decision === 'approve' ? 'completed' : 'rejected';
-  await query(`UPDATE racingcoach."AgentJobs" SET status = $2, finished_at = now(), claimed_by = NULL, lease_until = NULL WHERE id = $1`, [jobId, status]);
+  const goal = landscapeGoal(job);
+  const sql = `UPDATE racingcoach."AgentJobs" SET status = $2, finished_at = now(), claimed_by = NULL,
+    lease_until = NULL, result = COALESCE($3::jsonb, result)
+    WHERE id = $1 AND status = 'awaiting_approval' AND NOT cancel_requested RETURNING id`;
+  if (goal && decision === 'approve') {
+    const plan = parseLandscapePlan(job.result?.plan);
+    if (!plan) throw new Error('Legacy Blender run. Reject it and run the landscape job again.');
+    const draft = await landscapeDraft(goal, plan);
+    // Independent vegetation and terrain jobs may finish together. Rebase only if the
+    // settings the reviewer is approving are unchanged. Never replace manual changes.
+    const from = (job.result?.report as { from?: typeof draft.report.from })?.from;
+    const now = draft.report.from;
+    const affectsTrees = ['vegetation', 'visual', 'complete', 'performance'].includes(goal);
+    const affectsTerrain = ['terrain', 'visual', 'complete', 'performance'].includes(goal);
+    const proposedChanges = (job.result?.report as { changes?: string[] })?.changes;
+    if (!from || (affectsTerrain && from.detail !== now.detail) ||
+        (affectsTrees && (from.density !== now.density || from.cover !== now.cover || from.clearance !== now.clearance)) ||
+        JSON.stringify(proposedChanges) !== JSON.stringify(draft.report.changes)) {
+      throw new Error('Landscape settings changed. Reject this proposal and run it again.');
+    }
+    const config = { ...draft.config, factorySummary: draft.summary };
+    const saved = await appendVersion(config, draft.expected, userId, async (client, revision) => {
+      const result = { ...job.result, note: draft.summary, report: draft.report, baseRevision: draft.expected, revision };
+      const updated = await client.query(sql, [jobId, status, JSON.stringify(result)]);
+      if (!updated.rowCount) throw new Error('badStatus');
+    });
+    if (!saved) throw new Error('Track Studio changed during approval. Retry approval.');
+  } else {
+    if (!(await query(sql, [jobId, status, null])).length) throw new Error('badStatus');
+  }
   await addEvent(jobId, decision, {});
   await audit(userId, decision, jobId, 'ok', {});
   const next = await getJob(jobId);
@@ -775,7 +823,7 @@ function mapSchedule(row: {
   last_enqueued_at: Date | null;
 }): ScheduleRecord {
   return {
-    id: row.id,
+    id: Number(row.id),
     agentId: row.agent_id,
     cron: row.cron,
     payload: row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload) ? (row.payload as Record<string, unknown>) : {},

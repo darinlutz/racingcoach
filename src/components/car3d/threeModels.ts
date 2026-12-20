@@ -15,6 +15,7 @@ export function acquireModel(url: string): Promise<THREE.Group> {
   let entry = models.get(url);
   if (!entry) {
     const loader = new GLTFLoader();
+    loader.setWithCredentials(true);
     const created: Entry = {
       refs: 0,
       promise: loader.loadAsync(url).then((gltf) => {

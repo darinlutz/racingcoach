@@ -281,6 +281,7 @@ describe('live environment GLB', () => {
       createdAt: '2026-12-19T16:50:32.000Z',
       path: join(cwd, '.blender-jobs/tmp9l0py5ge/asset.glb'),
       bytes: 179756,
+      hasPayload: true,
       payloadObjective: 'visual',
     };
     const initial = {
@@ -291,7 +292,15 @@ describe('live environment GLB', () => {
       createdAt: '2026-12-19T16:50:09.000Z',
       payloadObjective: 'buildInitial',
     };
-    const ranked = rankCircuitGlb([visual, initial]);
+    const emptyNewer = {
+      ...initial,
+      artifactId: 'c',
+      jobId: '3',
+      createdAt: '2026-12-20T12:00:00.000Z',
+      hasPayload: false,
+      bytes: 460368,
+    };
+    const ranked = rankCircuitGlb([emptyNewer, visual, initial]);
     assert.equal(ranked?.artifactId, 'b');
     assert.equal(liveEnvironmentChoice({ admin: false, quality: 'medium', ranked }).source, 'procedural');
     assert.equal(liveEnvironmentChoice({ admin: true, quality: 'low', ranked }).source, 'procedural');

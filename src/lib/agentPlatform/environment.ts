@@ -13,6 +13,8 @@ export type CircuitGlbCandidate = {
   path: string;
   bytes: number | null;
   payloadObjective?: string;
+  /** False when AgentArtifacts.glb is empty (Render cannot read the Mac path). */
+  hasPayload?: boolean;
 };
 
 export type LiveEnvironmentChoice =
@@ -32,7 +34,9 @@ export function artifactPathLooksSafe(filePath: string, cwd: string, tmp: string
 }
 
 export function rankCircuitGlb(candidates: CircuitGlbCandidate[]): CircuitGlbCandidate | null {
-  const usable = candidates.filter((row) => row.status === 'completed' || row.status === 'awaiting_approval');
+  const usable = candidates.filter(
+    (row) => (row.status === 'completed' || row.status === 'awaiting_approval') && row.hasPayload !== false
+  );
   if (!usable.length) return null;
   const score = (row: CircuitGlbCandidate) => {
     let value = row.status === 'completed' ? 2 : 1;

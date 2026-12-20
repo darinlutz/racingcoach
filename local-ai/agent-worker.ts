@@ -55,8 +55,7 @@ if (existsSync(envFile)) {
 const env = (name: string, fallback: string) => process.env[name]?.trim() || fallback;
 const secret = process.env.LOCAL_AI_SHARED_SECRET ?? '';
 const serverId = env('LOCAL_AI_SERVER_ID', 'macbook-pro');
-// Never inherit LOCAL_AI_HEARTBEAT_URL: that is the gateway's production heartbeat. The agent APIs live on this
-// machine's Next.js server until they are deployed. Set AGENT_PLATFORM_SITE_URL to the live origin only with approval.
+// Never inherit LOCAL_AI_HEARTBEAT_URL: that is the gateway's production heartbeat, a different path.
 const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
@@ -86,7 +85,7 @@ async function signed(action: string, extra: Record<string, unknown> = {}): Prom
   const looksLikeHtml = /^\s*</.test(text);
   if (looksLikeHtml) {
     throw new Error(
-      `worker API ${response.status} from ${workerUrl} returned a web page, not JSON. In local development set AGENT_PLATFORM_SITE_URL=http://127.0.0.1:3000 (do not use the production heartbeat URL) and keep npm run dev running.`
+      `worker API ${response.status} from ${workerUrl} returned a web page, not JSON. Set AGENT_PLATFORM_SITE_URL to the Next.js origin that serves /api/local-ai/agent-worker (https://racingcoach.app live, or http://127.0.0.1:3000 for npm run dev).`
     );
   }
   let parsed: Record<string, unknown> = {};
@@ -626,7 +625,12 @@ if (command === 'status') {
       waitMs = TICK_OK_MS;
     } catch (error) {
       waitMs = waitMs === TICK_OK_MS ? TICK_FAIL_START_MS : Math.min(TICK_FAIL_MAX_MS, waitMs * 2);
-      console.error('tick failed:', error instanceof Error ? error.message : error, `(retry in ${waitMs / 1000}s)`);
+      const detail = error instanceof Error
+        ? error.cause instanceof Error
+          ? `${error.message}: ${error.cause.message}`
+          : error.message
+        : String(error);
+      console.error('tick failed:', detail, `(retry in ${waitMs / 1000}s)`);
     }
     setTimeout(loop, waitMs);
   };

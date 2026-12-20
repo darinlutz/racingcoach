@@ -14,7 +14,7 @@ Environment (in `local-ai/.env`):
 
 - `LOCAL_AI_SHARED_SECRET` — same as the gateway and Render
 - `LOCAL_AI_SERVER_ID` — must match an enabled Local AI Server Mode row
-- `AGENT_PLATFORM_SITE_URL` — Next.js origin the worker posts to (`http://127.0.0.1:3000` for `npm run dev`). Required for local work; do not point it at production without approval. It is **not** taken from `LOCAL_AI_HEARTBEAT_URL` (that URL is only the gateway's production heartbeat).
+- `AGENT_PLATFORM_SITE_URL` — Next.js origin the worker posts to. Live claiming uses `https://racingcoach.app`. For local `npm run dev`, boot out launchd and set `http://127.0.0.1:3000`. It is **not** taken from `LOCAL_AI_HEARTBEAT_URL` (that URL is only the gateway's production heartbeat).
 - `OLLAMA_URL` — default `http://127.0.0.1:11434`
 - `BLENDER_BIN` — optional; otherwise `/Applications/Blender.app/Contents/MacOS/Blender`
 
@@ -30,7 +30,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.racingcoach.agent-wo
 
 Logs: `/tmp/racingcoach-agent-worker.log`.
 
-Do not install unattended production claiming against the live site without approval.
+Launchd is installed on the owner's Mac (`app.racingcoach.agent-worker`) and claims against `https://racingcoach.app`. Emergency Stop on Agent Management still refuses claims. Track Studio remains the publish gate: a claimed Circuit Factory job stays a draft. To claim against local `npm run dev` instead, `launchctl bootout gui/$(id -u)/app.racingcoach.agent-worker` and set `AGENT_PLATFORM_SITE_URL=http://127.0.0.1:3000`.
 
 ## Controls
 

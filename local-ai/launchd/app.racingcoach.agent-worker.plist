@@ -6,7 +6,7 @@
     cp local-ai/launchd/app.racingcoach.agent-worker.plist ~/Library/LaunchAgents/
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.racingcoach.agent-worker.plist
   Stop it: launchctl bootout gui/$(id -u)/app.racingcoach.agent-worker
-  Do not point AGENT_PLATFORM_SITE_URL at production without approval.
+  AGENT_PLATFORM_SITE_URL in local-ai/.env is the origin it claims from (https://racingcoach.app live).
 -->
 <plist version="1.0">
 <dict>

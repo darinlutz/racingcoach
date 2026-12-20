@@ -121,8 +121,10 @@ function CameraRig({ goal }: { goal: Goal }) {
 
 // Generate one filtered HDR reflection map locally. No external presets or downloads.
 function ShowroomReflections() {
-  const { gl, scene, invalidate } = useThree();
+  const gl = useThree((state) => state.gl);
+  const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
+    const scene = useThree.getState().scene;
     const previous = scene.environment;
     const room = new RoomEnvironment();
     const generator = new THREE.PMREMGenerator(gl);
@@ -135,7 +137,7 @@ function ShowroomReflections() {
       scene.environment = previous;
       map.dispose();
     };
-  }, [gl, scene, invalidate]);
+  }, [gl, invalidate]);
   return null;
 }
 

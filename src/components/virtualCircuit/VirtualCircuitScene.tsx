@@ -128,7 +128,7 @@ export default function VirtualCircuitScene(props: VirtualCircuitSceneProps) {
     <Canvas
       // A new canvas per quality: shadows and antialiasing are fixed when the renderer is made
       key={props.quality}
-      shadows={q.shadows ? 'soft' : false}
+      shadows={q.shadows}
       dpr={[1, q.maxDpr]}
       gl={{ antialias: q.antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: false }}
       camera={{ fov: 40, near: 0.5, far: 12000, position: [0, 900, 900] }}

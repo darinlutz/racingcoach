@@ -24,7 +24,7 @@ function setting(key: string, fallback: number, min: number, max: number) {
   return n;
 }
 
-const env = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' };
+const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', NODE_ENV: process.env.NODE_ENV };
 export async function capabilities() {
   const opts = { env, timeout: 15000 };
   const { stdout } = await run(limits.binary, ['--version'], opts);

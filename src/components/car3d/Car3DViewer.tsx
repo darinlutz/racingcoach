@@ -3,8 +3,7 @@
 import { IRACING_CARS } from '@/lib/carPictures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Grid, OrbitControls } from '@react-three/drei';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Environment, Grid, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 
 // What CameraRig uses of drei's OrbitControls (makeDefault puts them in the store)
@@ -121,24 +120,13 @@ function CameraRig({ goal }: { goal: Goal }) {
 
 // Generate one filtered HDR reflection map locally. No external presets or downloads.
 function ShowroomReflections() {
-  const gl = useThree((state) => state.gl);
-  const invalidate = useThree((state) => state.invalidate);
-  useEffect(() => {
-    const scene = useThree.getState().scene;
-    const previous = scene.environment;
-    const room = new RoomEnvironment();
-    const generator = new THREE.PMREMGenerator(gl);
-    const map = generator.fromScene(room, 0.04);
-    room.dispose();
-    generator.dispose();
-    scene.environment = map.texture;
-    invalidate();
-    return () => {
-      scene.environment = previous;
-      map.dispose();
-    };
-  }, [gl, invalidate]);
-  return null;
+  return (
+    <Environment frames={1} resolution={256}>
+      <Lightformer form="rect" intensity={1.4} position={[0, 6, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[12, 12, 1]} />
+      <Lightformer form="rect" intensity={0.7} position={[6, 2, 4]} rotation={[0, -Math.PI / 4, 0]} scale={[8, 4, 1]} />
+      <Lightformer form="rect" intensity={0.5} position={[-6, 2, -2]} rotation={[0, Math.PI / 3, 0]} scale={[8, 4, 1]} />
+    </Environment>
+  );
 }
 
 // The car's GLB under its normalization, a clone of the page's shared copy

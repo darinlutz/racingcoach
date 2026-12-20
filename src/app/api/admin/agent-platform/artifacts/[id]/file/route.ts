@@ -22,6 +22,21 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     if (artifact.status !== 'completed' && artifact.status !== 'awaiting_approval') {
       return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
+    const stored = artifact.glb && artifact.glb.length > 0 ? artifact.glb : null;
+    if (stored) {
+      if (stored.length > PLATFORM_LIMITS.maxArtifactBytes.max) {
+        return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      }
+      return new Response(new Uint8Array(stored), {
+        headers: {
+          'Content-Type': 'model/gltf-binary',
+          'Content-Length': String(stored.length),
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Disposition': 'inline',
+        },
+      });
+    }
     if (!artifactPathLooksSafe(artifact.path, process.cwd(), tmpdir()) || !existsSync(artifact.path)) {
       return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }

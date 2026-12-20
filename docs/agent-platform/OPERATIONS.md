@@ -36,7 +36,7 @@ Launchd is installed on the owner's Mac (`app.racingcoach.agent-worker`) and cla
 
 Circuit Factory enqueues `circuit-supervisor` jobs for `road-atlanta-full` with `{ pipeline: 'circuit', objective }`. The worker plans structured ops from the measured Track Data outline, runs approved `scene_ops.py` (never `--prompt`), then Qwen3-VL and a geometry gate. Results stay drafts (`awaiting_approval`); Track Studio remains the publish gate.
 
-Live Racing (signed in as Admin, graphics not Low) loads the latest Circuit Factory `glb` artifact for that circuit as a draft overlay. TV and non-Admins stay on procedural EnvironmentAssets. Track Studio publish is unchanged.
+Live Racing and Track Studio (signed in as Admin, graphics not Low) load the latest Circuit Factory `glb` for that circuit as a draft overlay. The worker POSTs the GLB bytes with the job; the website stores them so Render can serve `/api/admin/agent-platform/artifacts/.../file`. A Mac-only path is not enough on the live site. `node local-ai/agent-worker.ts push-glb` attaches the newest `.blender-jobs/*/asset.glb` to a completed job by SHA-256. TV and non-Admins stay on procedural EnvironmentAssets. Track Studio publish is unchanged.
 
 Evaluations (Agent Management): Broadcast Director, Race Announcer, Race Strategy, and Model Evaluation enqueue held-out scoring jobs. The worker does not call cloud models and does not write cameras, announcer instructions, live strategy, or Production Routing. Results stay `awaiting_approval`.
 

@@ -4,11 +4,14 @@
 //   node local-ai/agent-worker.ts           poll until Ctrl+C
 //   node local-ai/agent-worker.ts once      one heartbeat and at most one job
 //   node local-ai/agent-worker.ts status    probe local tools, print JSON, exit
+//   node local-ai/agent-worker.ts push-glb  attach the newest .blender-jobs GLB to a completed live job
 //
 // Settings from local-ai/.env (same file as the gateway).
 
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { setDefaultResultOrder } from 'node:dns';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statfsSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { freemem, hostname, tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +44,7 @@ import { evaluateModels, parseModelFixture } from '../src/lib/agentPlatform/mode
 import { evaluatePerformance, parsePerformanceFixture } from '../src/lib/agentPlatform/performanceEval.ts';
 
 const execFileAsync = promisify(execFile);
+setDefaultResultOrder('ipv4first');
 const here = dirname(fileURLToPath(import.meta.url));
 const envFile = process.env.LOCAL_AI_ENV_FILE ?? join(here, '.env');
 if (existsSync(envFile)) {
@@ -60,7 +64,7 @@ const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
 const workerUrl = `${site}/api/local-ai/agent-worker`;
-const VERSION = '0.8.0';
+const VERSION = '0.8.3';
 const TICK_OK_MS = 5_000;
 const TICK_FAIL_START_MS = 15_000;
 const TICK_FAIL_MAX_MS = 120_000;
@@ -69,7 +73,8 @@ let blenderCurrent: { jobId: string; script: string; startedAt: number } | null 
 let lastBlender: Record<string, unknown> | null = null;
 let blenderCapsCache: { at: number; value: Record<string, unknown> } | null = null;
 const blenderDir = join(here, 'blender');
-const blenderEnv = { ...process.env, PATH: process.env.PATH, PYTHONDONTWRITEBYTECODE: '1' };
+const blenderPath = ['/usr/local/bin', '/opt/homebrew/bin', process.env.PATH, '/usr/bin:/bin'].filter(Boolean).join(':');
+const blenderEnv = { ...process.env, PATH: blenderPath, NODE: process.execPath, PYTHONDONTWRITEBYTECODE: '1' };
 
 async function signed(action: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   if (!secret || secret.length < 32) throw new Error('LOCAL_AI_SHARED_SECRET is missing or too short');
@@ -79,7 +84,7 @@ async function signed(action: string, extra: Record<string, unknown> = {}): Prom
     method: 'POST',
     headers: { 'content-type': 'application/json', ...signRequest(secret, 'agent', { method: 'POST', path, body }) },
     body,
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(extra.glbBase64 || extra.artifacts ? 60_000 : 20_000),
   });
   const text = await response.text();
   const looksLikeHtml = /^\s*</.test(text);
@@ -528,15 +533,54 @@ async function finish(
   });
 }
 
-function artifactsFrom(findings: Record<string, unknown>): { kind: string; path: string; sha256?: string; bytes?: number }[] {
+function finishBlender(script: string, stdout: string, stderr: string, fallback = 'blender_run failed') {
+  const line = stdout.trim().split('\n').at(-1) ?? '';
+  try {
+    const result = JSON.parse(line) as Record<string, unknown>;
+    lastBlender = { ...result, script, finishedAt: Date.now(), durationMs: Date.now() - (blenderCurrent?.startedAt ?? Date.now()) };
+    return result;
+  } catch {
+    const failed = { ok: false, error: (stderr.trim() || line || fallback).slice(0, 500) };
+    lastBlender = failed;
+    return failed;
+  }
+}
+
+function readGlbBase64(path: string): string | undefined {
+  try {
+    const buf = readFileSync(path);
+    if (buf.length >= 12 && buf.length <= 8_000_000 && buf.subarray(0, 4).toString() === 'glTF') return buf.toString('base64');
+  } catch {
+    /* missing draft */
+  }
+}
+
+function artifactsFrom(findings: Record<string, unknown>): { kind: string; path: string; sha256?: string; bytes?: number; glbBase64?: string }[] {
   const run = findings.blenderRun as { job?: string; images?: string[]; sha256?: string; bytes?: number } | undefined;
   if (!run?.job) return [];
-  const items: { kind: string; path: string; sha256?: string; bytes?: number }[] = [
+  const items: { kind: string; path: string; sha256?: string; bytes?: number; glbBase64?: string }[] = [
     { kind: 'blender-job', path: run.job, sha256: run.sha256, bytes: run.bytes },
   ];
   for (const name of run.images ?? []) items.push({ kind: 'preview', path: `${run.job}/${name}` });
-  items.push({ kind: 'glb', path: `${run.job}/asset.glb`, sha256: run.sha256, bytes: run.bytes });
+  const glbPath = `${run.job}/asset.glb`;
+  items.push({ kind: 'glb', path: glbPath, sha256: run.sha256, bytes: run.bytes, glbBase64: readGlbBase64(glbPath) });
   return items;
+}
+
+function latestGlbPath(): string | null {
+  const root = join(here, '..', '.blender-jobs');
+  if (!existsSync(root)) return null;
+  let best: { path: string; mtime: number } | null = null;
+  for (const name of readdirSync(root)) {
+    const path = join(root, name, 'asset.glb');
+    try {
+      const st = statSync(path);
+      if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path, mtime: st.mtimeMs };
+    } catch {
+      /* skip */
+    }
+  }
+  return best?.path ?? null;
 }
 
 async function runApprovedBlender(
@@ -567,20 +611,11 @@ async function runApprovedBlender(
       maxBuffer: 2 * 1024 * 1024,
       env: blenderEnv,
     });
-    const line = stdout.trim().split('\n').at(-1) ?? '';
-    try {
-      const result = JSON.parse(line) as Record<string, unknown>;
-      lastBlender = { ...result, script, finishedAt: Date.now(), durationMs: Date.now() - blenderCurrent.startedAt };
-      return result;
-    } catch {
-      const failed = { ok: false, error: stderr.slice(0, 500) || line.slice(0, 500) };
-      lastBlender = failed;
-      return failed;
-    }
+    return finishBlender(script, stdout, stderr);
   } catch (error) {
-    const failed = { ok: false, error: error instanceof Error ? error.message.slice(0, 500) : 'blender_run failed' };
-    lastBlender = failed;
-    return failed;
+    const stdout = error && typeof error === 'object' && 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : '';
+    const stderr = error && typeof error === 'object' && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '';
+    return finishBlender(script, stdout, stderr, error instanceof Error ? error.message : 'blender_run failed');
   } finally {
     clearInterval(renew);
     blenderBusy = false;
@@ -607,6 +642,23 @@ if (command === 'status') {
   probe().then((p) => {
     console.log(JSON.stringify(p, null, 2));
   });
+} else if (command === 'push-glb') {
+  const path = process.argv[3] || latestGlbPath();
+  const glbBase64 = path ? readGlbBase64(path) : undefined;
+  if (!path || !glbBase64) {
+    console.error('No Circuit Factory asset.glb under .blender-jobs');
+    process.exitCode = 1;
+  } else {
+    const sha256 = createHash('sha256').update(readFileSync(path)).digest('hex');
+    signed('artifact', { sha256, glbBase64 })
+      .then((result) => {
+        console.log(JSON.stringify({ path, sha256, ...result }));
+      })
+      .catch((error) => {
+        console.error(error);
+        process.exitCode = 1;
+      });
+  }
 } else if (command === 'once') {
   tick()
     .then((ran) => {

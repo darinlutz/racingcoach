@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { agentWorkerRequest } from '@/lib/agentPlatform/workerAuth';
 import {
   addArtifacts,
+  attachGlbBySha256,
   claimJob,
   completeJob,
   failJob,
@@ -15,6 +16,7 @@ import {
   purgeExpiredArtifacts,
 } from '@/lib/agentPlatform/store';
 import { KIND_PRIORITY, shouldPauseBackground, type ResourceSnapshot, type WorkloadPriority } from '@/lib/agentPlatform/rules';
+import { decodeWorkerGlb } from '@/lib/agentPlatform/glbPayload';
 
 // Mac agent worker (docs/agent-platform/OPERATIONS.md). HMAC purpose `agent`, registered LOCAL_AI_SERVER_ID. No session.
 
@@ -83,15 +85,16 @@ export async function POST(request: Request) {
       const artifacts = Array.isArray(auth.parsed.artifacts) ? auth.parsed.artifacts : [];
       const items = artifacts
         .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-        .map((item) => ({
-          kind: String(item.kind ?? 'file'),
-          path: String(item.path ?? ''),
-          sha256: typeof item.sha256 === 'string' ? item.sha256 : null,
-          bytes: typeof item.bytes === 'number' ? item.bytes : null,
-        }))
+        .map((item) => workerArtifact(item))
         .filter((item) => item.path);
       if (items.length) await addArtifacts(jobId, items);
       return NextResponse.json({ ok: true });
+    }
+    if (action === 'artifact') {
+      const decoded = decodeWorkerGlb({ glbBase64: auth.parsed.glbBase64, sha256: auth.parsed.sha256 });
+      if (!decoded.ok) return NextResponse.json({ error: 'badGlb' }, { status: 400 });
+      const attached = await attachGlbBySha256(decoded.sha256, decoded.buffer);
+      return NextResponse.json({ ok: attached });
     }
     if (action === 'fail') {
       await failJob(String(auth.parsed.jobId ?? ''), auth.serverId, String(auth.parsed.error ?? 'failed'));
@@ -103,6 +106,18 @@ export async function POST(request: Request) {
     const status = message === 'notClaimed' || message === 'canceled' ? 409 : 500;
     return NextResponse.json({ error: message }, { status });
   }
+}
+
+function workerArtifact(item: Record<string, unknown>) {
+  const kind = String(item.kind ?? 'file');
+  const decoded = kind === 'glb' ? decodeWorkerGlb({ glbBase64: item.glbBase64, sha256: item.sha256 }) : ({ ok: false } as const);
+  return {
+    kind,
+    path: String(item.path ?? ''),
+    sha256: decoded.ok ? decoded.sha256 : typeof item.sha256 === 'string' ? item.sha256 : null,
+    bytes: decoded.ok ? decoded.buffer.length : typeof item.bytes === 'number' ? item.bytes : null,
+    glb: decoded.ok ? decoded.buffer : null,
+  };
 }
 
 function num(value: unknown): number | undefined {

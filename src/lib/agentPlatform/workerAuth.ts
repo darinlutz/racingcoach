@@ -6,7 +6,7 @@ import { listLocalAiServers } from '@/lib/localAi/store';
 import { heartbeatNonces } from '@/lib/localAi/state';
 import { BodyTooLargeError, readTextLimited } from '@/lib/requestBody';
 
-const MAX_BODY = 256 * 1024;
+const MAX_BODY = 12 * 1024 * 1024;
 
 export async function agentWorkerRequest(request: Request): Promise<
   | { ok: true; body: string; parsed: Record<string, unknown>; serverId: string }

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import subprocess
 import tempfile
 import time
@@ -36,6 +37,13 @@ def generate(model, prompt, source):
     if result.get('done_reason') != 'stop':
         raise ValueError('Incomplete model response')
     return result['message']['content'].strip().removeprefix('```python').removesuffix('```').strip()
+
+
+def node_bin():
+    for candidate in (os.environ.get('NODE'), shutil.which('node'), '/usr/local/bin/node', '/opt/homebrew/bin/node'):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    raise FileNotFoundError('node is not on PATH; launchd jobs need /usr/local/bin/node for check.mjs')
 
 
 def limits():
@@ -111,7 +119,7 @@ def run(job, args, result):
     report = json.loads((job/'report.json').read_text())
     result.update(report, triangles=sum(m['triangles'] for m in report['meshes']),
                   sha256=hashlib.sha256(asset).hexdigest(), bytes=len(asset), images=images)
-    command = ['node', HERE/'check.mjs', job/'asset.glb']
+    command = [node_bin(), HERE/'check.mjs', job/'asset.glb']
     if not (args.input or args.script or args.prompt):
         command.append('--circuit')
     check = subprocess.run(command, capture_output=True, text=True, timeout=30)

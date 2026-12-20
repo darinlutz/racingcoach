@@ -91,7 +91,7 @@ const noTracks: LiveTrackCars[] = [];
 export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsStore; preview?: VirtualCircuitConfig }) {
   const { t, fmt } = useLanguage();
   const tv = t.virtualCircuit;
-  const [settings, setSettings] = useState<Settings>(preview ? { ...DEFAULTS, source: 'demo' } : DEFAULTS);
+  const [settings, setSettings] = useState<Settings>(preview ? { ...DEFAULTS, quality: 'high', source: 'demo' } : DEFAULTS);
   const inStudio = !!preview;
   const [haze, setHaze] = useState(false);
   const [loadedSettings, setLoadedSettings] = useState(false);
@@ -115,7 +115,8 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
   const base = circuitById(settings.circuit) ?? VIRTUAL_CIRCUITS[0];
   const circuit = useCircuitBuild({ base, preview, quality: settings.quality, endpoints: LIVE_CIRCUIT_ENDPOINTS })!;
   const { config, outline, ready, build, broadcastCameras } = circuit;
-  const environmentGlb = useCircuitEnvironment(settings.environment ? config.id : null, settings.quality);
+  const [showBlender, setShowBlender] = useState(false);
+  const environmentGlb = useCircuitEnvironment(inStudio && showBlender && settings.environment ? config.id : null, settings.quality);
   const [glbFailed, setGlbFailed] = useState(false);
   const [glbUrl, setGlbUrl] = useState(environmentGlb.url);
   if (environmentGlb.url !== glbUrl) {
@@ -328,6 +329,10 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
           <input type="checkbox" checked={settings.environment} onChange={(e) => set('environment', e.target.checked)} className="accent-primary" />
           {tv.environment}
         </label>
+        {inStudio && config.id === 'road-atlanta-full' && <label className="flex items-center gap-1.5 pb-1.5">
+          <input type="checkbox" checked={showBlender} onChange={e => setShowBlender(e.target.checked)} />
+          Overlay approved Blender reference (excluded from publication)
+        </label>}
         {showScene && mode !== 'waiting' && (
           <button type="button" className={`${BUTTON} mb-0.5 disabled:opacity-50`} disabled={replayState === 'buffering'} aria-pressed={replaying}
             onClick={() => replaying ? replay.stop() : replay.start(selectedId ?? programme?.subject.id ?? leader)}>

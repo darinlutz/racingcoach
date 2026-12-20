@@ -91,8 +91,8 @@ export const agentPlatformEn = {
     objective: 'Objective',
     roadAtlanta: 'Road Atlanta (full)',
     startLoop: 'Start improvement loop',
-    draftNote: 'Generated assets stay drafts until you validate and publish in Track Studio.',
-    previewLive: 'Open Live Racing 3D (Admin draft preview; does not publish)',
+    draftNote: 'Approve improvements to create a Track Studio draft. Compare before and after in 3D, then validate and publish. Build Initial Environment creates a separate Blender reference.',
+    previewLive: 'Open Track Studio',
   },
   blender: {
     title: 'Blender',

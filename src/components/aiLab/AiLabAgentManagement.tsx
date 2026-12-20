@@ -775,7 +775,7 @@ function CircuitFactory({ busy, onRun }: { busy: boolean; onRun: (objective: (ty
         {a.circuit.startLoop}
       </button>
       <p className="text-xs text-muted-foreground">{a.circuit.draftNote}</p>
-      <a className="text-sm text-powder-500 underline" href="/live-racing">
+      <a className="text-sm text-powder-500 underline" href="/admin/track-studio">
         {a.circuit.previewLive}
       </a>
     </Panel>
@@ -798,6 +798,9 @@ function JobList({ jobs, busy, onAct }: { jobs: Job[]; busy: boolean; onAct: (fn
           </div>
           <p>{job.objective}</p>
           {job.circuit && <p className="text-xs text-muted-foreground">{job.circuit}</p>}
+          {typeof job.result?.note === 'string' && job.result.report != null && <p className="text-primary">
+            {job.result.note} {typeof job.result.revision === 'number' && <a href="/admin/track-studio" className="underline">Review draft r{job.result.revision} in Track Studio</a>}
+          </p>}
           {job.error && <Notice tone="error">{job.error}</Notice>}
           {job.result && <pre className="text-xs overflow-auto bg-card rounded-lg p-2 max-h-48">{JSON.stringify(job.result, null, 2)}</pre>}
           <div className="flex flex-wrap gap-2">

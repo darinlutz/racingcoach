@@ -113,6 +113,8 @@ export type VegetationDef = {
 };
 
 export type TerrainDef = {
+  // Extra samples of the elevation grid and finer contours beyond the shoulder.
+  detail?: number;
   // Meters of land around the circuit's extent
   margin: number;
   // How the land away from the road is shaped: 'trackOnly' carries the road's own altitudes outward, 'decorated'
@@ -155,6 +157,8 @@ export type VirtualCircuitConfig = {
   // Light smoothing of the driven line (points each way), 0 for none
   smoothing: number;
   edgeLines: boolean;
+  rubberDetail?: boolean;
+  pitBoxes?: boolean;
   startFinish: { pct: number };
   gridSlots?: number;
   // 'auto': proposed from the line's corners (autoLayout.ts), provenance provisional; explicit entries are added to them

@@ -32,6 +32,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (action === 'reject') return NextResponse.json({ job: await decideJob(id, user.id, 'reject') });
     return NextResponse.json({ error: 'unknownAction' }, { status: 400 });
   } catch (error) {
+    if (action === 'approve' && error instanceof Error && /^(Landscape settings|Legacy Blender|Track Studio changed|Terrain detail|No additional trees|Road Atlanta|Geometry check|No suitable|No further)/.test(error.message)) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (error instanceof Error && (error.message === 'notFound' || error.message === 'badStatus')) {
       return NextResponse.json({ error: error.message }, { status: error.message === 'notFound' ? 404 : 409 });
     }

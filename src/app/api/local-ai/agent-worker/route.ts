@@ -1,3 +1,5 @@
+import { landscapeGoal } from '@/lib/agentPlatform/landscapePlan';
+import { landscapeContext } from '@/lib/agentPlatform/landscapeDraft';
 import { NextResponse } from 'next/server';
 import { agentWorkerRequest } from '@/lib/agentPlatform/workerAuth';
 import {
@@ -61,7 +63,8 @@ export async function POST(request: Request) {
       if (settings.emergencyStop || allowed.length === 0) return NextResponse.json({ job: null, reason: settings.emergencyStop ? 'emergencyStop' : 'paused' });
       const job = await claimJob(auth.serverId, allowed);
       const checkpoint = job ? await getCheckpoint(job.id) : null;
-      return NextResponse.json({ job, checkpoint });
+      const landscape = job && landscapeGoal(job) ? await landscapeContext() : null;
+      return NextResponse.json({ job: landscape ? { ...job, landscape } : job, checkpoint });
     }
     if (action === 'renew') {
       const jobId = String(auth.parsed.jobId ?? '');

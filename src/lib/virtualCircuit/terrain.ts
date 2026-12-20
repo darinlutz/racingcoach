@@ -157,7 +157,17 @@ export function buildTerrainField(line: TrackLine, terrain: TerrainDef, cell: nu
     const at = (cc: number, rr: number) => grid[rr * coarseCols + cc];
     return (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - ty) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * ty;
   };
-  const outward = landscape?.heightAt ?? ((x: number, y: number) => bilinear(coarse, x, y));
+  // Recover local relief from the elevation grid relative to the surrounding hillside.
+  // Keep the decorative enhancement bounded, and blend it out across the road corridor below.
+  const detail = terrain.detail ?? 0;
+  const elevation = landscape?.heightAt;
+  function outward(x: number, y: number) {
+    if (!elevation) return bilinear(coarse, x, y);
+    const height = elevation(x, y);
+    if (!detail) return height;
+    const surrounding = (elevation(x - 32, y) + elevation(x + 32, y) + elevation(x, y - 32) + elevation(x, y + 32)) / 4;
+    return height + detail * Math.max(-1, Math.min(1, (height - surrounding) * 0.3));
+  }
   // The exact search only where the road shapes the land; further out the coarse distance is plenty
   const searchTo = SHOULDER + BLEND + 40 + cell;
   // Samples each way a corridor vertex takes the lowest road height over, so the land between grid points (straight

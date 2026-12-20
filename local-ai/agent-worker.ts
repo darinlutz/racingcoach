@@ -64,7 +64,7 @@ const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
 const workerUrl = `${site}/api/local-ai/agent-worker`;
-const VERSION = '0.8.3';
+const VERSION = '0.8.4';
 const TICK_OK_MS = 5_000;
 const TICK_FAIL_START_MS = 15_000;
 const TICK_FAIL_MAX_MS = 120_000;
@@ -521,16 +521,19 @@ async function finish(
       confidence: 0.5,
     };
   }
+  const artifacts = artifactsFrom(findings);
   if (stop.stop) {
-    await signed('complete', { jobId: job.id, result: { stop: stop.reason, findings, note: outcome.note }, awaitingApproval: job.approvalRequired, artifacts: artifactsFrom(findings) });
+    await signed('complete', { jobId: job.id, result: { stop: stop.reason, findings, note: outcome.note }, awaitingApproval: job.approvalRequired, artifacts });
+    await pushGlb(artifacts);
     return;
   }
   await signed('complete', {
     jobId: job.id,
     result: { findings, circuit: job.circuit, note: outcome.note, draft: true },
     awaitingApproval: job.approvalRequired,
-    artifacts: artifactsFrom(findings),
+    artifacts,
   });
+  await pushGlb(artifacts);
 }
 
 function finishBlender(script: string, stdout: string, stderr: string, fallback = 'blender_run failed') {
@@ -563,8 +566,19 @@ function artifactsFrom(findings: Record<string, unknown>): { kind: string; path:
   ];
   for (const name of run.images ?? []) items.push({ kind: 'preview', path: `${run.job}/${name}` });
   const glbPath = `${run.job}/asset.glb`;
-  items.push({ kind: 'glb', path: glbPath, sha256: run.sha256, bytes: run.bytes, glbBase64: readGlbBase64(glbPath) });
+  items.push({ kind: 'glb', path: glbPath, sha256: run.sha256, bytes: run.bytes });
   return items;
+}
+
+async function pushGlb(artifacts: { kind: string; path: string; sha256?: string }[]) {
+  const glb = artifacts.find((item) => item.kind === 'glb' && item.path && item.sha256);
+  const glbBase64 = glb ? readGlbBase64(glb.path) : undefined;
+  if (!glb?.sha256 || !glbBase64) return;
+  try {
+    await signed('artifact', { sha256: glb.sha256, glbBase64 });
+  } catch (error) {
+    console.error('GLB attach skipped:', error instanceof Error ? error.message : error);
+  }
 }
 
 function latestGlbPath(): string | null {

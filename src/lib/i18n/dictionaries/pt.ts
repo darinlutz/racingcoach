@@ -8,6 +8,7 @@ import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
 import { virtualCircuitPt } from './virtualCircuitTextPt.ts';
 import { expertReferencesPt } from './expertReferencesTextPt.ts';
+import { carEnhancementPt } from './carEnhancementTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
 import { track3dPt } from './track3dTextPt.ts';
@@ -4601,6 +4602,7 @@ export const pt: Dictionary = {
   broadcastIntel: broadcastIntelPt,
   // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
   reporterAdmin: reporterAdminPt,
+  carEnhancement: carEnhancementPt,
   aiLab: aiLabPt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextPt.ts)
   aiMemory: aiMemoryPt,

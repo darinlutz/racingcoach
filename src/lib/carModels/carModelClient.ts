@@ -5,10 +5,10 @@ import type { ResolvedCarModel } from './modelRules';
 
 // Which 3D model a page shows for a car (docs/car-models.md), asked of /api/car-models once per car per page and kept:
 // by iRacing's car path when there is one, else (a dropped file, the Target Lap) by its exact name. Shared by Lap
-// Compare's 3D view and the Setups page's viewer, so a car is resolved once; the file itself is then cached by the
-// browser under its hashed address. A failure is retried after 30 s.
+// Compare's original viewers. Enhanced lookups have a separate cache and expire after a minute
+// so reopening a race after publication picks up the new revision. A failure is retried after 30 s.
 
-export type CarModelLookup = { carKey?: string | null; carName?: string | null };
+export type CarModelLookup = { enhanced?: boolean; carKey?: string | null; carName?: string | null };
 export type CarModelState =
   | { status: 'loading' }
   | { status: 'none' } // no approved model, not even the fallback car's: the generic car, labelled as such
@@ -16,23 +16,27 @@ export type CarModelState =
   | { status: 'ready'; model: ResolvedCarModel };
 
 const RETRY_MS = 30_000;
-const answers = new Map<string, { promise: Promise<ResolvedCarModel | null>; failedAt?: number }>();
+const answers = new Map<string, { promise: Promise<ResolvedCarModel | null>; expires: number; failedAt?: number }>();
 
 // A lap with neither is asked about too, as 'fallback': the server answers the fallback car's model
-const lookupKey = ({ carKey, carName }: CarModelLookup) =>
-  carKey?.trim() ? `key:${carKey.trim().toLowerCase()}` : carName?.trim() ? `name:${carName.trim().toLowerCase()}` : 'fallback';
+function lookupKey({ carKey, carName, enhanced }: CarModelLookup) {
+  const car = carKey?.trim() ? `key:${carKey.trim().toLowerCase()}` : carName?.trim() ? `name:${carName.trim().toLowerCase()}` : 'fallback';
+  return enhanced ? 'enhanced:' + car : car;
+}
 
 export function loadCarModel(lookup: CarModelLookup): Promise<ResolvedCarModel | null> {
   const key = lookupKey(lookup);
   const hit = answers.get(key);
-  if (hit && !(hit.failedAt && Date.now() - hit.failedAt > RETRY_MS)) return hit.promise;
+  if (hit && hit.expires > Date.now() && !(hit.failedAt && Date.now() - hit.failedAt > RETRY_MS)) return hit.promise;
   const params = lookup.carKey?.trim()
     ? `carKey=${encodeURIComponent(lookup.carKey.trim())}`
     : lookup.carName?.trim()
       ? `carName=${encodeURIComponent(lookup.carName.trim())}`
       : '';
-  const entry: { promise: Promise<ResolvedCarModel | null>; failedAt?: number } = {
-    promise: fetch(params ? `/api/car-models?${params}` : '/api/car-models').then(async (res) => {
+  const query = [params, lookup.enhanced ? 'enhanced=1' : ''].filter(Boolean).join('&');
+  const entry: { promise: Promise<ResolvedCarModel | null>; expires: number; failedAt?: number } = {
+    expires: lookup.enhanced ? Date.now() + 60_000 : Infinity,
+    promise: fetch(query ? `/api/car-models?${query}` : '/api/car-models').then(async (res) => {
       // Visitors aren't told about models: the generic car
       if (res.status === 401) return null;
       if (!res.ok) throw new Error(`car model ${res.status}`);

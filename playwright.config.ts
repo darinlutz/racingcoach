@@ -15,6 +15,7 @@ if (!databaseUrl || !LOCAL_HOSTS.includes(new URL(databaseUrl).hostname)) {
   throw new Error('Set E2E_DATABASE_URL to a disposable local Postgres (see e2e/cookie-consent.spec.ts); refusing anything else');
 }
 
+process.env.CAR_ENHANCEMENT_SECRET = process.env.E2E_CAR_SECRET || 'disposable-playwright-car-worker-secret';
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 // The tests send the visitor's country in this header (e2e/cookie-consent.spec.ts's COUNTRY_HEADER)
 const E2E_COUNTRY_HEADER = 'x-e2e-country';
@@ -75,6 +76,7 @@ export default defineConfig({
       // e2e/car-models.spec.ts: the 3D car models' files in a folder on this computer, unless the shell gives the
       // broadcast tests' own object storage (BROADCAST_VIDEO_S3_*)
       CAR_MODEL_DEV_STORAGE_DIR: path.join(os.tmpdir(), 'racingcoach-e2e-car-models'),
+      CAR_ENHANCEMENT_SECRET: process.env.CAR_ENHANCEMENT_SECRET,
     },
   },
 });

@@ -11,6 +11,7 @@ import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
 import { virtualCircuitEn } from './virtualCircuitText.ts';
 import { expertReferencesEn } from './expertReferencesText.ts';
+import { carEnhancementEn } from './carEnhancementText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
@@ -4673,6 +4674,7 @@ export const en = {
   reporterAdmin: reporterAdminEn,
 
   // The AI Lab page's tabs (src/components/aiLab/), in its own file (aiLabText.ts)
+  carEnhancement: carEnhancementEn,
   aiLab: aiLabEn,
   // The Account page's AI Memory card, in its own file (aiMemoryText.ts)
   aiMemory: aiMemoryEn,

@@ -1,3 +1,4 @@
+import { publishedEnhancement } from '@/lib/carEnhancement/store';
 import { NextResponse } from 'next/server';
 import { CAR_KEY, normalizeCarKey } from '@/lib/carViews/assetRules';
 import { carPathForName } from '@/lib/carModels/carPathByName';
@@ -25,10 +26,19 @@ export async function GET(request: Request) {
   const byName = byKey ? null : carPathForName((params.get('carName') ?? '').slice(0, 200));
   const key = byKey || byName || '';
   try {
-    const model = CAR_KEY.test(key) ? await readActiveCarModel(key) : null;
-    if (model) return NextResponse.json({ model, resolvedBy: byKey ? 'carKey' : 'carName' }, { headers: CACHE });
-    const fallback = await readActiveCarModel(FALLBACK_CAR_KEY);
-    return NextResponse.json({ model: fallback, resolvedBy: fallback ? 'fallback' : null }, { headers: CACHE });
+    const exact = CAR_KEY.test(key) ? await readActiveCarModel(key) : null;
+    const model = exact ?? await readActiveCarModel(FALLBACK_CAR_KEY);
+    const resolvedBy = exact ? (byKey ? 'carKey' : 'carName') : model ? 'fallback' : null;
+    if (model && params.get('enhanced') === '1') {
+      const enhanced = await publishedEnhancement(model.id).catch(error => {
+        console.warn('Enhanced model unavailable', error);
+        return null;
+      });
+      return NextResponse.json({ model: enhanced ? { ...model, enhanced } : model, resolvedBy }, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+    return NextResponse.json({ model, resolvedBy }, { headers: CACHE });
   } catch (error) {
     console.error('Car model read error:', error);
     return NextResponse.json({ error: t.failed }, { status: 500 });

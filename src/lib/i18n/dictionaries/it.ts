@@ -8,6 +8,7 @@ import { ptzCameraIt } from './ptzCameraTextIt.ts';
 import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
 import { virtualCircuitIt } from './virtualCircuitTextIt.ts';
 import { expertReferencesIt } from './expertReferencesTextIt.ts';
+import { carEnhancementIt } from './carEnhancementTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
@@ -4563,6 +4564,7 @@ export const it: Dictionary = {
   broadcastIntel: broadcastIntelIt,
   // Admin > Broadcast Intelligence > Trackside Reporter (reporterAdminText.ts)
   reporterAdmin: reporterAdminIt,
+  carEnhancement: carEnhancementIt,
   aiLab: aiLabIt,
   // The Account page's AI Memory card, in its own file (aiMemoryTextIt.ts)
   aiMemory: aiMemoryIt,

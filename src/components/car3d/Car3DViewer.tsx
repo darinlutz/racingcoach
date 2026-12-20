@@ -4,11 +4,13 @@ import { IRACING_CARS } from '@/lib/carPictures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as THREE from 'three';
 
 // What CameraRig uses of drei's OrbitControls (makeDefault puts them in the store)
 type OrbitControlsImpl = THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update(): void };
 import { useLanguage } from '@/components/LanguageProvider';
+import EnhancedCar from './EnhancedCar';
 import GenericCar3D, { GENERIC_BOUNDS, GENERIC_WHEELS } from '@/components/car3d/GenericCar3D';
 import { acquireModel, cssColor, releaseModel, webglAvailable } from '@/components/car3d/threeModels';
 import { useCarModel } from '@/lib/carModels/carModelClient';
@@ -23,8 +25,8 @@ import { CAMERA_VIEWS, CORNERS, type CameraView, type Corner, type ResolvedCarMo
 // and shared (threeModels.ts), placed in the canonical frame by its normalization (matrix.ts); without an approved
 // model, the generic car, labelled as such. Drag to turn, scroll or pinch to zoom, right-drag to pan, within limits
 // so the car can't be lost; seven camera presets and Reset; the four corners marked at the model's wheel-center
-// anchors (never found by mesh names), which can be picked to move the camera there. A static exterior model: nothing
-// moves, compresses or tilts, as no model here is rigged and no data says how it would. One WebGL context per viewer,
+// anchors (never found by mesh names), which can be picked to move the camera there. This preview keeps the exterior static,
+// including enhanced models with wheel rigs. One WebGL context per viewer,
 // rendered only when something changes (frameloop demand); a browser without WebGL, a lost context and a model that
 // won't load each show a message rather than breaking the page. Loaded with next/dynamic (ssr false) by its pages.
 
@@ -114,6 +116,26 @@ function CameraRig({ goal }: { goal: Goal }) {
     }
     invalidate();
   });
+  return null;
+}
+
+// Generate one filtered HDR reflection map locally. No external presets or downloads.
+function ShowroomReflections() {
+  const { gl, scene, invalidate } = useThree();
+  useEffect(() => {
+    const previous = scene.environment;
+    const room = new RoomEnvironment();
+    const generator = new THREE.PMREMGenerator(gl);
+    const map = generator.fromScene(room, 0.04);
+    room.dispose();
+    generator.dispose();
+    scene.environment = map.texture;
+    invalidate();
+    return () => {
+      scene.environment = previous;
+      map.dispose();
+    };
+  }, [gl, scene, invalidate]);
   return null;
 }
 
@@ -293,7 +315,7 @@ export default function Car3DViewer({
 }: Car3DViewerProps) {
   const { t, fmt } = useLanguage();
   const m = t.setups.carModels;
-  const state = useCarModel({ carKey, carName }, preview);
+  const state = useCarModel({ carKey, carName, enhanced: true }, preview);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [lost, setLost] = useState(false);
   const [canvasKey, setCanvasKey] = useState(0);
@@ -402,6 +424,7 @@ export default function Car3DViewer({
               });
             }}
           >
+            {model?.enhanced && <ShowroomReflections />}
             <hemisphereLight args={['#dbe7ff', '#1b1f27', 0.9]} />
             <ambientLight intensity={0.35} />
             <directionalLight
@@ -432,7 +455,12 @@ export default function Car3DViewer({
             />
             <group matrixAutoUpdate={false} matrix={toThreeMatrix}>
               {model && normalization ? (
-                <GlbCar url={model.url} normalization={normalization} rawBounds={model.rawBounds} onFailed={() => setFailedUrl(model.url)} onLoaded={setLoadedUrl} />
+                model.enhanced ? (
+                  <EnhancedCar key={model.enhanced.revisionId} asset={model.enhanced} shadows onLoaded={() => setLoadedUrl(model.url)}
+                    fallback={<GlbCar url={model.url} normalization={normalization} rawBounds={model.rawBounds} onFailed={() => setFailedUrl(model.url)} onLoaded={setLoadedUrl} />} />
+                ) : (
+                  <GlbCar url={model.url} normalization={normalization} rawBounds={model.rawBounds} onFailed={() => setFailedUrl(model.url)} onLoaded={setLoadedUrl} />
+                )
               ) : (
                 <GenericCar3D />
               )}

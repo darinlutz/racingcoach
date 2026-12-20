@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import { webglAvailable } from '@/components/car3d/threeModels';
 import type { MapCar } from '@/components/LiveTrackMap';
-import type { LiveWeather } from '@/lib/liveWeather';
+import { isNight, type LiveWeather } from '@/lib/liveWeather';
 import type { LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { circuitForTrackKey } from '@/lib/virtualCircuit/registry';
@@ -107,6 +107,7 @@ export default function LiveVirtualCircuit({
         onProgramme={setProgramme}
         build={build}
         quality="medium"
+        carQuality="automatic"
         cars={sceneCars}
         motion={LIVE}
         liveCarsRef={liveCarsRef}
@@ -116,6 +117,7 @@ export default function LiveVirtualCircuit({
         resetToken={0}
         labels
         environment
+        carLights={!!weather && isNight(weather)}
         timeOfDay={15}
         haze={false}
         weather={sceneWeather}

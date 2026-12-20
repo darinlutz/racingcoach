@@ -182,6 +182,7 @@ export function parseModelSettings(input: unknown): { ok: true; settings: ModelS
 
 // What a page is told about a car's model: enough to load and place it, and to credit its author
 export type ResolvedCarModel = {
+  enhanced?: import('../carEnhancement/contracts.ts').EnhancedAsset;
   id: number;
   version: number;
   carId: number;

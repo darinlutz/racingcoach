@@ -11,6 +11,22 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 type Entry = { promise: Promise<THREE.Group>; refs: number; scene?: THREE.Group };
 const models = new Map<string, Entry>();
 
+// Limit simultaneous fetch/decode work even when a full grid enters view together.
+const waiting: (() => void)[] = [];
+let active = 0;
+async function load(url: string, loader: GLTFLoader) {
+  if (active >= 3) await new Promise<void>(resume => waiting.push(resume));
+  else active++;
+  try {
+    if (models.get(url)?.refs === 0) throw new Error('Model no longer needed');
+    return await loader.loadAsync(url);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  }
+}
+
 export function acquireModel(url: string): Promise<THREE.Group> {
   let entry = models.get(url);
   if (!entry) {
@@ -18,12 +34,18 @@ export function acquireModel(url: string): Promise<THREE.Group> {
     loader.setWithCredentials(true);
     const created: Entry = {
       refs: 0,
-      promise: loader.loadAsync(url).then((gltf) => {
+      promise: load(url, loader).then((gltf) => {
         created.scene = gltf.scene;
+        if (!created.refs) {
+          models.delete(url);
+          disposeObject(gltf.scene);
+        }
         return gltf.scene;
       }),
     };
-    created.promise.catch(() => models.delete(url));
+    created.promise.catch(() => {
+      if (!created.refs) models.delete(url);
+    });
     models.set(url, created);
     entry = created;
   }
@@ -36,20 +58,29 @@ export function releaseModel(url: string) {
   if (!entry) return;
   entry.refs--;
   if (entry.refs > 0) return;
-  models.delete(url);
-  if (entry.scene) disposeObject(entry.scene);
+  if (entry.scene) {
+    models.delete(url);
+    disposeObject(entry.scene);
+  } else {
+    entry.promise.catch(() => {
+      if (!entry.refs && models.get(url) === entry) models.delete(url);
+    });
+  }
 }
 
 export function disposeObject(root: THREE.Object3D) {
-  root.traverse((object) => {
+  const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+  root.traverse(object => {
     const mesh = object as THREE.Mesh;
-    mesh.geometry?.dispose();
+    if (mesh.geometry) resources.add(mesh.geometry);
     const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
     for (const material of materials) {
-      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
-      material.dispose();
+      if (resources.has(material)) continue;
+      resources.add(material);
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) resources.add(value);
     }
   });
+  for (const resource of resources) resource.dispose();
 }
 
 // A CSS color (a theme token such as --align-baseline, which may be oklch()) as three.js can use it: drawn on a

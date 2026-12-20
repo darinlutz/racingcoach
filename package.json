@@ -35,6 +35,7 @@
     "test:alignment": "node --experimental-transform-types --no-warnings --test scripts/alignment.test.mjs",
     "test:suspension": "node --experimental-transform-types --no-warnings --test scripts/suspension.test.mjs",
     "test:car-models": "node --experimental-transform-types --no-warnings --test scripts/car-models.test.mjs scripts/car-models-lite.test.mjs && node --experimental-transform-types --no-warnings --test scripts/car-models-db.test.mjs",
+    "test:car-enhancement": "node --experimental-transform-types --no-warnings --test scripts/car-enhancement.test.mjs tests/enhancedRuntime.test.mjs local-ai/car-enhancement/tests/worker.test.mjs",
     "test:elevenlabs-voices": "node --experimental-transform-types --no-warnings --test scripts/elevenlabs-voices.test.mjs",
     "test:car-setup-library": "node --experimental-transform-types --no-warnings --test scripts/car-setup-library.test.mjs && node --experimental-transform-types --no-warnings --test scripts/car-setup-library-db.test.mjs",
     "test:car-views": "node --experimental-transform-types --no-warnings --test scripts/car-views.test.mjs scripts/car-drawings.test.mjs && node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/car-views-db.test.mjs scripts/car-types-db.test.mjs",

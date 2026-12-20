@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import EnhancedCar, { type CarFrame } from '@/components/car3d/EnhancedCar';
+import { adaptiveCap, deviceCap, selectCarLod, type CarLod, type CarQuality } from '@/lib/carEnhancement/lod';
 import GenericCar3D from '@/components/car3d/GenericCar3D';
 import { acquireModel, releaseModel } from '@/components/car3d/threeModels';
 import { useCarModel } from '@/lib/carModels/carModelClient';
@@ -16,12 +18,18 @@ import { createWheelKit, RacePanels, RaceWheels, type Kit, type RunningGear, typ
 import { fitWheelFaces } from '@/lib/virtualCircuit/wheelFaces';
 import { racePaint } from './racePaint';
 
-// The 3D Virtual Circuit's cars (docs/virtual-circuit.md): each its approved 3D model (docs/car-models.md: the lighter
-// copy, found by iRacing's car folder, else by its exact name, through useCarModel and acquireModel like every other
-// viewer) painted in its driver's color, or the generic GT3-class car, labelled as such in the diagnostics. Where each
+type CarView = {
+  quality: CarQuality;
+  followedRef: React.RefObject<string | null>;
+  rain: boolean;
+};
+type Visibility = { frustum: THREE.Frustum; cap: CarLod };
+
+// Live, TV and Studio prefer a published enhancement. Only the approved original fallback
+// uses the lite pipeline and procedural race paint. Without either, use the generic GT3 car. Where each
 // car is comes from `positions`, a Map the scene's motion step fills every frame (live or simulated), read here in
 // useFrame: nothing re-renders React per frame. A car sits on the track line at its lap position, pointing along it
-// and pitched with the road; live telemetry has no lateral position, steering or roll, so none is drawn. The one
+// and pitched with the road; live telemetry has no lateral position or roll, so none is drawn. The one
 // exception is pit road: a car iRacing says is on it is drawn on pit road, on the half nearest the track while moving
 // and on the far half when stopped in the pit lane (pitRoad.ts), eased across rather than jumping.
 
@@ -36,6 +44,7 @@ export type ModelStatus = 'loading' | 'model' | 'generic';
 type LabelSpace = React.RefObject<ScreenBox[]>;
 
 export function VirtualCars({
+  quality, followedRef, rain,
   line, dusk,
   cars,
   positionsRef,
@@ -46,7 +55,7 @@ export function VirtualCars({
   selectedId,
   onModelStatus,
   worldRef,
-}: {
+}: CarView & {
   // Each drawn car's position this frame (the circuit's frame), for the cameras: pit road moves cars off the line
   worldRef?: React.RefObject<Map<string, Vec3>>;
   line: TrackLine;
@@ -60,6 +69,14 @@ export function VirtualCars({
   selectedId: string | null;
   onModelStatus: (id: string, status: ModelStatus) => void;
 }) {
+  const [adjust] = useState(() => adaptiveCap(deviceCap(navigator.hardwareConcurrency || 4, (navigator as Navigator & { deviceMemory?: number }).deviceMemory)));
+  const visibility = useRef<Visibility>({ frustum: new THREE.Frustum(), cap: 'medium' });
+  const projection = useMemo(() => new THREE.Matrix4(), []);
+  useFrame(({ camera }, delta) => {
+    camera.updateMatrixWorld();
+    visibility.current.frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    visibility.current.cap = adjust(delta);
+  }, -0.8);
   const occupied: LabelSpace = useRef([]);
   const kit = useMemo(() => createWheelKit(), []);
   useEffect(() => () => kit.dispose(), [kit]);
@@ -81,6 +98,7 @@ export function VirtualCars({
     <group>
       {cars.map((car) => (
         <VirtualCar
+          quality={quality} followedRef={followedRef} rain={rain} visibility={visibility}
           kit={kit} line={line} dusk={dusk}
           key={car.id}
           occupied={occupied}
@@ -103,6 +121,7 @@ export function VirtualCars({
 const euler = new THREE.Euler(0, 0, 0, 'ZYX');
 
 function VirtualCar({
+  quality, followedRef, rain, visibility,
   kit, line, dusk,
   occupied,
   contact,
@@ -115,7 +134,8 @@ function VirtualCar({
   selected,
   onModelStatus,
   worldRef,
-}: {
+}: CarView & {
+  visibility: React.RefObject<Visibility>;
   worldRef?: React.RefObject<Map<string, Vec3>>;
   pit: PitPlace | null;
   kit: Kit;
@@ -133,10 +153,12 @@ function VirtualCar({
 }) {
   const group = useRef<THREE.Group>(null);
   const gear = useRef<RunningGear>({ travel: 0, curvature: 0, braking: false, close: false });
-  const last = useRef({ distance: NaN, session: '' });
+  const last = useRef({ distance: NaN, session: '', point: new THREE.Vector3(), yaw: 0 });
   const brake = useRef<THREE.MeshBasicMaterial>(null);
   const world = useMemo(() => new THREE.Vector3(), []);
-  const model = useCarModel({ carKey: car.carKey, carName: car.carName });
+  const sphere = useMemo(() => new THREE.Sphere(new THREE.Vector3(), 3.5), []);
+  const frame = useRef<CarFrame>({ distance: 0, delta: 0, curvature: 0, brake: 0, headlights: false, visible: false, lod: 'minimal' });
+  const model = useCarModel({ enhanced: true, carKey: car.carKey, carName: car.carName });
   const [failed, setFailed] = useState<string | null>(null);
   const ready = model.status === 'ready' && failed !== model.model.url ? model.model : null;
   const status: ModelStatus = model.status === 'loading' ? 'loading' : ready ? 'model' : 'generic';
@@ -154,6 +176,8 @@ function VirtualCar({
       lateral.current = { weight: 0, offset: 0, yaw: 0 };
       last.current.distance = NaN;
       gear.current.travel = 0;
+      frame.current.visible = false;
+      frame.current.distance = 0;
       return;
     }
     const pose = poser(at.pct);
@@ -191,12 +215,32 @@ function VirtualCar({
     const session = at.session ?? '';
     const reset = !Number.isFinite(last.current.distance) || last.current.session !== session;
     state.travel = reset ? 0 : wheelTravel(last.current.distance, distance, line.length, delta);
+    let curvature = at.steering == null ? sampleAt(line, at.pct).curvature : Math.tan(THREE.MathUtils.clamp(at.steering / 15, -0.48, 0.48)) / 2.7;
+    // Pit road can be much shorter than the racing line. Use the drawn path length and
+    // heading there, preserving the lap-distance sign and the reset/seek rejection.
+    if (side.weight > 0.01 && state.travel !== 0) {
+      const meters = g.position.distanceTo(last.current.point);
+      state.travel = meters < 0.2 + Math.min(delta, 0.1) * 440 ? Math.sign(state.travel) * meters : 0;
+      if (at.steering == null) {
+        const turn = euler.z - last.current.yaw;
+        curvature = state.travel ? Math.atan2(Math.sin(turn), Math.cos(turn)) / state.travel : 0;
+      }
+    }
+    last.current.point.copy(g.position);
+    last.current.yaw = euler.z;
     last.current.distance = distance;
     last.current.session = session;
-    const curvature = session === 'demo' ? sampleAt(line, at.pct).curvature : Math.tan(THREE.MathUtils.clamp((at.steering ?? 0) / 15, -0.48, 0.48)) / 2.7;
     state.curvature = THREE.MathUtils.damp(state.curvature, THREE.MathUtils.clamp(curvature, -0.18, 0.18), 15, reset ? 1 : delta);
     state.close = g.getWorldPosition(world).distanceToSquared(camera.position) < 95 ** 2;
     state.braking = (at.brake ?? 0) > 0.03;
+    const input = frame.current;
+    input.brake = at.brake ?? 0;
+    input.headlights = dusk || rain;
+    input.rain = rain;
+    input.delta = delta;
+    input.distance = state.travel;
+    input.curvature = state.curvature;
+    input.steering = at.steering == null ? undefined : at.steering / 15;
     brake.current?.color.setHex(state.braking ? 0xff3020 : dusk ? 0xc10d08 : 0x7f090b);
   }, -1.5);
 
@@ -206,7 +250,14 @@ function VirtualCar({
   useFrame(({ camera, size }) => {
     const g = group.current;
     if (!g?.visible) return;
-    camera.updateMatrixWorld();
+    if (ready?.enhanced) {
+      const input = frame.current;
+      sphere.center.set(0, 0, 0.7).applyMatrix4(g.matrixWorld);
+      input.visible = visibility.current.frustum.intersectsSphere(sphere);
+      const distance = Math.max(1, sphere.center.distanceTo(camera.position));
+      const pixels = 4.6 * size.height * camera.projectionMatrix.elements[5] / (2 * distance);
+      input.lod = selectCarLod(pixels, selected || followedRef.current === car.id, input.visible, quality, input.lod, visibility.current.cap);
+    }
     screen.current = carScreenBox(bounds ?? undefined, point => {
       world.fromArray(point).applyMatrix4(g.matrixWorld).project(camera);
       return [(1 + world.x) * size.width / 2, (1 - world.y) * size.height / 2, world.z];
@@ -219,18 +270,28 @@ function VirtualCar({
     <GenericCar3D key={car.color} bodyColor={car.color} race={{ wheels: <RaceWheels kit={kit} gear={gear} />, dusk, brake, paint }} />
     {car.number && <RacePanels number={car.number} color={car.color} />}
   </>;
+  const original = ready ? (
+    <GlbCar key={ready.url} kit={kit} gear={gear} fallback={fallback} model={ready} color={car.color} shadows={shadows} onFailed={() => setFailed(ready.url)} />
+  ) : fallback;
   return (
     <group ref={group} visible={false}>
       <mesh position={[0, 0, 0.035]}>
         <planeGeometry args={[6, 3]} />
         <meshBasicMaterial map={contact} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-4} />
       </mesh>
-      {ready ? (
-        <GlbCar key={ready.url} kit={kit} gear={gear} fallback={fallback} model={ready} color={car.color} shadows={shadows} onFailed={() => setFailed(ready.url)} />
-      ) : fallback}
+      {ready?.enhanced ? (
+        <EnhancedCar key={ready.enhanced.revisionId} asset={ready.enhanced} color={car.color} frame={frame} shadows={shadows}
+          pending={fallback} fallback={original}
+          wheels={root => <UnriggedWheels root={root} model={ready} kit={kit} gear={gear} />} />
+      ) : original}
       {(label || selected) && <CarLabel screen={screen} occupied={occupied} text={driverMapLabel(car.label)} color={car.color} selected={selected} dim={!!car.dim} />}
     </group>
   );
+}
+
+function UnriggedWheels({ root, model, kit, gear }: WheelProps & { root: THREE.Object3D; model: ResolvedCarModel }) {
+  const axles = useMemo(() => fitWheelFaces(root, new THREE.Matrix4(), model.wheelAnchors), [root, model]);
+  return axles.length === 4 ? <RaceWheels gear={gear} kit={kit} axles={axles} /> : null;
 }
 
 // The model's lighter copy, cloned for this car, with its bodywork (the lite copy paints it white, modelPaint.ts) in

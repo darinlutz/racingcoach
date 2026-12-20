@@ -199,6 +199,7 @@ export default async function AdminPage({
               <p className="text-sm text-muted-foreground">{t.broadcastCameras.adminLinkHint}</p>
             </div>
             <Link href="/admin/track-studio" className="px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">Track Studio</Link>
+            <Link href="/admin/car-enhancement-studio" className="inline-block px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">{t.carEnhancement.title}</Link>
             <Link href="/admin/broadcast-cameras" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.broadcastCameras.open}
             </Link>
@@ -313,6 +314,9 @@ export default async function AdminPage({
         </AdminSection>
         {/* The 3D car models and their review (docs/car-models.md) */}
         <AdminSection section="carModels">
+          <div className="mb-3">
+            <Link href="/admin/car-enhancement-studio" className="inline-block px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">{t.carEnhancement.title}</Link>
+          </div>
           <CarModelAssetManager />
         </AdminSection>
 

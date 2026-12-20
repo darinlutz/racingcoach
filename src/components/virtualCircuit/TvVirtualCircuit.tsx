@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLanguage } from '@/components/LanguageProvider';
 import { webglAvailable } from '@/components/car3d/threeModels';
-import type { LiveWeather } from '@/lib/liveWeather';
+import { isNight, type LiveWeather } from '@/lib/liveWeather';
 import type { TvMapCar } from '@/lib/tvBroadcast';
 import type { LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
@@ -118,6 +118,7 @@ export default function TvVirtualCircuit({
         resetToken={0}
         labels
         environment
+        carLights={!!weather && isNight(weather)}
         timeOfDay={15}
         haze={false}
         weather={sceneWeather}

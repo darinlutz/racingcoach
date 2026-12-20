@@ -41,15 +41,23 @@ import {
 import type { CircuitGlbCandidate } from './environment';
 
 const SETTINGS_KEY = 'agent_platform';
-const globalForSchema = globalThis as unknown as { agentPlatformSchema?: Promise<void> };
+const globalForSchema = globalThis as unknown as {
+  agentPlatformSchema?: Promise<void>;
+  agentPlatformSchemaStatements?: number;
+};
 
 export function ensureAgentPlatformSchema(): Promise<void> {
+  if (globalForSchema.agentPlatformSchemaStatements !== AGENT_PLATFORM_SCHEMA.length) {
+    globalForSchema.agentPlatformSchema = undefined;
+  }
   globalForSchema.agentPlatformSchema ??= (async () => {
     await ensureUserSchema();
     for (const statement of AGENT_PLATFORM_SCHEMA) await query(statement);
     await seedAgents();
+    globalForSchema.agentPlatformSchemaStatements = AGENT_PLATFORM_SCHEMA.length;
   })().catch((error) => {
     globalForSchema.agentPlatformSchema = undefined;
+    globalForSchema.agentPlatformSchemaStatements = undefined;
     throw error;
   });
   return globalForSchema.agentPlatformSchema;

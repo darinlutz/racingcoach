@@ -75,6 +75,9 @@ export type VirtualCircuitSceneProps = {
   onProgramme: (programme: Programme | null) => void;
   build: CircuitBuild;
   quality: GraphicsQuality;
+  // Live/TV have measured solar altitude but no clock for the procedural sky.
+  carLights?: boolean;
+  carQuality?: import('@/lib/carEnhancement/lod').CarQuality;
   cars: SceneCar[];
   motion: MotionSource;
   liveCarsRef: React.RefObject<LiveCarInput[]>;
@@ -125,7 +128,7 @@ export default function VirtualCircuitScene(props: VirtualCircuitSceneProps) {
     <Canvas
       // A new canvas per quality: shadows and antialiasing are fixed when the renderer is made
       key={props.quality}
-      shadows={q.shadows ? 'soft' : false}
+      shadows={q.shadows}
       dpr={[1, q.maxDpr]}
       gl={{ antialias: q.antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: false }}
       camera={{ fov: 40, near: 0.5, far: 12000, position: [0, 900, 900] }}
@@ -151,6 +154,8 @@ function SceneContent({
   onProgramme,
   build,
   quality,
+  carQuality,
+  carLights,
   cars,
   motion,
   liveCarsRef,
@@ -255,8 +260,11 @@ function SceneContent({
           <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />
         </group>}
         <VirtualCars
+          quality={carQuality ?? (quality === 'low' ? 'performance' : quality === 'medium' ? 'balanced' : quality)}
+          followedRef={followedRef}
+          rain={weather.rain > 0.01 || weather.wetness > 0.4}
           line={build.racingLine}
-          dusk={timeOfDay < 7 || timeOfDay > 18}
+          dusk={carLights ?? (timeOfDay < 7 || timeOfDay > 18)}
           cars={cars}
           positionsRef={positionsRef}
           poser={pose}

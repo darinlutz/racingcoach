@@ -17,5 +17,7 @@ lighting-agent
 streamdeck-plugin
 # The Mac's Open WebUI files (docs/AI_LAB_SETUP.md): not part of the website
 local-ai/openwebui
+# The Mac car-enhancement worker and Blender scripts: not part of the website
+local-ai/car-enhancement
 # The VRS Importer Chrome extension (browser-extension/vrs-importer/README.md): runs in the Admin's Chrome, not the website
 browser-extension

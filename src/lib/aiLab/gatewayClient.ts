@@ -6,7 +6,7 @@ import { listLocalAiServers, type LocalAiServer } from '@/lib/localAi/store';
 // The website's side of the gateway's AI Lab routes (local-ai/lab.ts; docs/AI_LAB_SETUP.md). Requests go only to a
 // server an Admin registered in Local AI Server Mode (its https gateway URL, checked when it was saved), only to the
 // paths below, signed with the 'lab' purpose and carrying the Cloudflare Access service token, all on this server:
-// no secret, gateway URL or Ollama/Open WebUI address ever reaches a browser, and a browser can't choose where a
+// no secret, gateway URL or Ollama address ever reaches a browser, and a browser can't choose where a
 // request goes (no SSRF). Status is cached a few seconds, and an unreachable Mac is asked again only after a pause,
 // so a closed laptop costs one failed request every 15 s, not one per page refresh.
 
@@ -21,11 +21,6 @@ export const LAB_PATHS = [
   'POST /lab/pull',
   'POST /lab/pull/cancel',
   'POST /lab/delete',
-  'GET /lab/webui/knowledge',
-  'POST /lab/webui/knowledge',
-  'GET /lab/webui/models',
-  'POST /lab/webui/models',
-  'POST /lab/webui/models/knowledge-query',
   // The Memory Service (src/lib/memory/localServices.ts, local-ai/memoryRoutes.ts)
   'POST /lab/memory/embed',
   'POST /lab/memory/generate',

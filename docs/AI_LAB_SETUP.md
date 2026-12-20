@@ -57,18 +57,16 @@ Open WebUI sends `X-Frame-Options: DENY` by default, and Cloudflare Access's sig
 
 | Tab | What it does | Where it comes from |
 |---|---|---|
-| Overview | Open WebUI, Ollama, gateway and production heartbeat status (green online, yellow degraded/starting, red offline, gray not configured); versions; loaded and available models; active requests (production and lab, with limits); 24-hour local vs frontier counts and average latency; lab cloud spend; last heartbeat, last success, last error, uptime, round trip; Test Connection, Refresh Status, Launch Open WebUI, the production Enabled switch; lab settings; audit log | `GET /api/admin/ai-lab/status` → gateway `GET /lab/status` (cached 5 s, failures 15 s), `"AiInferenceEvents"`, `"LocalAiServers"` |
-| Open WebUI | Launch button, why not embedded, sign-in and license notes | lab settings |
+| Overview | Ollama, gateway and production heartbeat status (green online, yellow degraded/starting, red offline, gray not configured); versions; loaded and available models; active requests (production and lab, with limits); 24-hour local vs frontier counts and average latency; lab cloud spend; last heartbeat, last success, last error, uptime, round trip; Test Connection, Refresh Status, the production Enabled switch; lab settings (playground cloud budget); audit log | `GET /api/admin/ai-lab/status` → gateway `GET /lab/status` (cached 5 s, failures 15 s), `"AiInferenceEvents"`, `"LocalAiServers"` |
 | Models | Every Ollama model: family, parameters, quantization, size, modified date; loaded or not, with memory **reported** by Ollama (and GPU memory) for loaded models and an **estimate** (file size) for the rest; details (model's maximum context vs the context served, `num_ctx`, capabilities); Load / Unload / Test / Make default / per-model default parameters / Remove; Download with size check and typed confirmation, progress while it runs on the Mac | gateway `/lab/status`, `/lab/show`, `/lab/load`, `/lab/unload`, `/lab/remote-size`, `/lab/pull`, `/lab/pulls`, `/lab/delete` |
-| Playground | Up to four models side by side (any installed local model that can chat, any Open WebUI configuration whose base model is installed, any cloud model in `AI_MODELS`; a configuration runs as its base model with its system prompt first and its parameters as defaults, through the gateway like any local model; before each run its knowledge bases are searched with the user prompt (Open WebUI's own search, `/api/v1/retrieval/query/collection`, through the gateway's `/lab/webui/models/knowledge-query`, which takes the collections from the configuration's `meta.knowledge`, never from the request), and the best 4 passages are added to its system prompt after its own prompt, numbered with their file names, listed in its column (Knowledge used) and named in saved results (`knowledgeSources`); a failed search stops that column rather than running it without its knowledge); system and user prompt; temperature, top P, top K, context length, max output tokens, repeat penalty, seed (only those the provider takes are sent; others are listed "not offered"); streaming on/off; time to first token (on the server, and on the Mac for local), total time, input/output tokens, tokens/s, estimated cost, the model that actually answered, fallback (always none); save prompts (saved results keep the system prompt actually sent) and results | `POST /api/admin/ai-lab/playground` (NDJSON) → gateway `/lab/chat` or the cloud provider |
-| Knowledge | Open WebUI's knowledge bases; create the seven suggested ones; embedding model recommendation | gateway `/lab/webui/knowledge` |
-| Model Configurations | Open WebUI workspace models, labelled "configuration (base weights unchanged)"; six starting points (Race Engineer, Driving Coach, Software Architect, Python Developer, AI Research Assistant, General Personal Assistant) created on a chosen base model | gateway `/lab/webui/models` |
+| Playground | Up to four models side by side (any installed local model that can chat, any cloud model in `AI_MODELS`); system and user prompt; temperature, top P, top K, context length, max output tokens, repeat penalty, seed (only those the provider takes are sent; others are listed "not offered"); streaming on/off; time to first token (on the server, and on the Mac for local), total time, input/output tokens, tokens/s, estimated cost, the model that actually answered, fallback (always none); save prompts (saved results keep the system prompt actually sent) and results | `POST /api/admin/ai-lab/playground` (NDJSON) → gateway `/lab/chat` or the cloud provider |
+| Memory Manager | Clarivex Memory Service: approval queue, library, retrieval inspector | `/api/memory/v1/*` |
 | Fine-Tuning Lab | The plan, clearly marked not built | — |
 | Agent Management | Local worker, job queue, Circuit Factory drafts, Blender status (docs/agent-platform/) | `/api/admin/agent-platform/*`, HMAC `/api/local-ai/agent-worker` |
 | Production Routing | Local AI Server Mode, AI Inference Monitoring, Local AI Test Console (unchanged) | docs/local-ai.md |
 | Run Python | The Model Learning runner: Run Model and what `learning/day1_tensors.py` printed (moved from under the tabs; the Model Learning accounts that aren't Admins still get it alone) | `POST /api/model-learning` |
 
-Knowledge bases and configurations are **Open WebUI's own** features; the lab only lists and creates them through Open WebUI's API. Uploading documents and attaching knowledge to a configuration are done in Open WebUI. Memory isn't Open WebUI's: it's the Clarivex Memory Service (the Memory Manager tab), reaching Open WebUI's chats through its filter (docs/AI_MEMORY_OPEN_WEBUI.md).
+The AI Lab page does not include Open WebUI, knowledge bases or model configurations. Memory is the Clarivex Memory Service (the Memory Manager tab), which can still reach Open WebUI's chats through its filter if Open WebUI is running on the Mac (docs/AI_MEMORY_OPEN_WEBUI.md).
 
 ## Security
 
@@ -301,28 +299,24 @@ Expected results assume the steps above. "Lab" = the AI Lab page on https://raci
 | 2 | `docker compose -f local-ai/openwebui/docker-compose.yml ps` | open-webui healthy | `docker compose logs open-webui`; Docker Desktop running? |
 | 3 | `node local-ai/gateway.ts heartbeat`, `tail /tmp/racingcoach-local-ai.log` | 200; "AI Lab routes: on ... API key set" | docs/local-ai.md troubleshooting |
 | 4 | Open the lab | Overview loads | 404 means not an Admin |
-| 5 | Overview | Gateway, Ollama, Open WebUI and production heartbeat green; versions shown | Gateway yellow "routes are off": `LOCAL_AI_LAB=on`. Open WebUI yellow: API key missing. Red: see the error under it |
+| 5 | Overview | Gateway, Ollama and production heartbeat green; versions shown | Gateway yellow "routes are off": `LOCAL_AI_LAB=on`. Red: see the error under it |
 | 6 | Models tab | Your Ollama models with family, size, quantization | Test Connection on Overview |
-| 7 | Launch Open WebUI | New tab → Cloudflare PIN → Open WebUI sign-in | Cloudflare step 3; Overview settings URL |
-| 8 | Chat with a local model in Open WebUI | Streams an answer | Admin Panel > Settings > Connections: Ollama `http://host.docker.internal:11434` verified |
+| 7 | Playground: pick a local model, Run | An answer in its column | Test Connection on Overview |
+| 8 | Chat with a local model in Open WebUI (optional, if you still run it on the Mac) | Streams an answer | Admin Panel > Settings > Connections: Ollama `http://host.docker.internal:11434` verified |
 | 9 | Lab > Memory Manager: add "My main car is the Porsche 911 GT3 R (992)" | Listed in its Memory Library | docs/AI_MEMORY_SETUP.md |
 | 10 | New chat: "What car do I race?" | It names the Porsche | Memory filter on (docs/AI_MEMORY_OPEN_WEBUI.md); the model is small: try another; Memory Manager > Retrieval Inspector shows what the search finds |
 | 11 | Switch model, ask again | Same memory used (it's per account, not per model) | as 10 |
-| 12 | Knowledge: create Race Engineering, upload a PDF | Files count > 0 in the lab after Refresh | Admin Panel > Settings > Documents: embedding model pulled? `docker compose logs` |
-| 13 | New chat, `#Race Engineering`, ask something only the PDF answers | Answer with citations | Reindex; check the embedding model |
-| 14 | Lab > Model Configurations > create RacingCoach Race Engineer on your model | Listed as "Configuration (base weights unchanged)"; appears in Open WebUI's model list | Open WebUI version differs: create it in Workspace > Models instead and report the error shown |
-| 15 | Playground: a local model + gpt-4o-mini, same prompt, Run | Both answers side by side; local cost $0; tokens/s; first token on the Mac and on the server; fallback none | Budget > 0 in settings; OPENAI_API_KEY on Render |
-| 16 | Overview / Production Routing > AI Inference Monitoring | The runs counted (source aiLab), local and frontier | Refresh |
-| 17 | Stop the gateway (`launchctl bootout ...`) or sleep the Mac | Overview red within 15 s; production features keep answering (cloud) | — |
-| 18 | Use a production AI feature (e.g. Lap Compare summary) | Works as normal | It never depended on the Mac |
-| 19 | Start the gateway again / wake the Mac | Green within ~15 s; production heartbeat back within 10 s | Refresh Status |
+| 12 | Playground: a local model + a cloud model, same prompt, Run | Both answers side by side; local cost $0; tokens/s; first token on the Mac and on the server; fallback none | Budget > 0 in settings; OPENAI_API_KEY on Render |
+| 13 | Overview / Production Routing > AI Inference Monitoring | The runs counted (source aiLab), local and frontier | Refresh |
+| 14 | Stop the gateway (`launchctl bootout ...`) or sleep the Mac | Overview red within 15 s; production features keep answering (cloud) | — |
+| 15 | Use a production AI feature (e.g. Lap Compare summary) | Works as normal | It never depended on the Mac |
+| 16 | Start the gateway again / wake the Mac | Green within ~15 s; production heartbeat back within 10 s | Refresh Status |
 
 ## Troubleshooting
 
 - **Overview: "routes are off"** — `LOCAL_AI_LAB=on` in `local-ai/.env`, restart the gateway.
 - **"Cloudflare Access refused"** — the service token on Render vs the `ai.racingcoach.app` policy (docs/local-ai.md Stage 4).
-- **Open WebUI yellow** — no `OPEN_WEBUI_API_KEY`, or API keys disabled in Open WebUI. **Red** — container down (`docker compose ps`) or `OPEN_WEBUI_URL` wrong.
-- **Memory/Knowledge errors with 403 from Open WebUI** — the key's allowed endpoints don't include that path (Admin Panel > Settings > Authentication). The playground's knowledge search needs `/api/v1/retrieval/query/collection`.
+- **Memory errors with 403 from Open WebUI** — the key's allowed endpoints don't include that path (Admin Panel > Settings > Authentication). The Memory Service filter is separate from the AI Lab page.
 - **Open WebUI can't see Ollama** — `docker exec open-webui curl -s http://host.docker.internal:11434/api/version`. If that fails, restart Docker Desktop; don't bind Ollama to 0.0.0.0.
 - **Signed out of Open WebUI after an update** — `WEBUI_SECRET_KEY` changed; restore it from your records.
 - **Safari won't keep you signed in on http://localhost:8080** — the cookies are `Secure`; use the https hostname, or Chrome/Firefox for localhost.
@@ -349,7 +343,6 @@ Training runs on the Mac with **Apple MLX / MLX-LM** (`mlx_lm.lora`), separate f
 ## Limitations
 
 - Built and tested against stand-ins, not a live Open WebUI: the Open WebUI routes may need adjusting to the exact response shapes of 0.13.4 (the proof of concept, steps 9–14, is the check).
-- Model family and size come from Ollama's `/api/tags`, and from `/api/show` for models it leaves them empty for (MLX safetensors models, e.g. `qwen3.8:27b`), asked once per model version, with its capabilities: a model without `completion` (an embedding model such as `qwen3-embedding:0.6b`, which knowledge search uses) is labelled Embedding on the Models tab and left out of every model picker (Playground, Model Configurations).
-- A configuration's knowledge bases count is the ones attached to the configuration itself (Open WebUI > Workspace > Models > edit > Knowledge). A document picked with `#` or attached in a chat isn't counted: it reaches that chat only.
+- Model family and size come from Ollama's `/api/tags`, and from `/api/show` for models it leaves them empty for (MLX safetensors models, e.g. `qwen3.8:27b`), asked once per model version, with its capabilities: a model without `completion` (an embedding model such as `qwen3-embedding:0.6b`) is labelled Embedding on the Models tab and left out of every model picker.
 - Status is cached per web server instance (one instance today).
 - Context length shown "served" is what Ollama reports for a loaded model; unloaded models show their maximum and Modelfile `num_ctx` only.

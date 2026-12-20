@@ -44,7 +44,6 @@ test('a User gets a 404 for the AI Lab and every one of its routes', async ({ br
   }
   expect((await page.request.post('/api/admin/ai-lab/playground', { data: { target: { provider: 'Cloud', model: 'gpt-6-luna' }, prompt: 'x' } })).status()).toBe(404);
   expect((await page.request.post('/api/admin/ai-lab/models', { data: { action: 'delete', name: 'qwen3:8b', confirm: 'qwen3:8b' } })).status()).toBe(404);
-  expect((await page.request.post('/api/admin/ai-lab/webui', { data: { action: 'models.list' } })).status()).toBe(404);
   expect((await page.request.put('/api/admin/ai-lab/settings', { data: { dailyCloudBudgetUsd: 50 } })).status()).toBe(404);
   await context.close();
 });
@@ -63,17 +62,13 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
   await expect(page.getByRole('button', { name: 'Test Connection' })).toBeVisible();
   await page.screenshot({ path: 'test-results/ai-lab-overview.png', fullPage: true });
 
-  // Settings: an http address is refused, an https one saved
-  await page.getByLabel('Open WebUI address (Launch Open WebUI)').fill('https://ai-lab.example.test');
+  // Settings: the playground's daily cloud budget is saved
   await page.getByLabel('Daily cloud budget for the playground (US dollars)').fill('0');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Launch Open WebUI' })).toHaveAttribute('href', 'https://ai-lab.example.test');
-  expect((await page.request.put('/api/admin/ai-lab/settings', { data: { openWebuiUrl: 'http://ai-lab.example.test' } })).status()).toBe(400);
-
-  await tabs.getByRole('tab', { name: 'Open WebUI' }).click();
-  await expect(page.getByText('Why a separate tab, not embedded here')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Launch Open WebUI' })).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('tab', { name: 'Open WebUI' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Knowledge' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Model Configurations' })).toHaveCount(0);
 
   await tabs.getByRole('tab', { name: 'Models' }).click();
   await expect(page.getByText(/can't be reached|routes are off/)).toBeVisible();
@@ -110,10 +105,6 @@ test('an Admin sees every tab, told plainly that no Mac is set up', async ({ bro
   await expect(page.getByText('Pending approval')).toBeVisible();
   await memoryNav.getByRole('button', { name: 'Memory Library' }).click();
   await expect(page.getByText('No memories match.')).toBeVisible();
-  await tabs.getByRole('tab', { name: 'Knowledge' }).click();
-  await expect(page.getByText('qwen3-embedding:0.6b', { exact: false })).toBeVisible();
-  await tabs.getByRole('tab', { name: 'Model Configurations' }).click();
-  await expect(page.getByText('Configurations are never used by production AI', { exact: false })).toBeVisible();
   await tabs.getByRole('tab', { name: 'Fine-Tuning Lab' }).click();
   await expect(page.getByText('Status: planned. Nothing on this tab trains a model yet.')).toBeVisible();
   await tabs.getByRole('tab', { name: 'Agent Management' }).click();

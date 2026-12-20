@@ -169,9 +169,9 @@ export function useLabOverview() {
   return { data, error, busy, reload: load };
 }
 
-// The installed models that can chat: an embedding-only model (no 'completion' capability, e.g. qwen3-embedding:0.6b,
-// which Open WebUI's knowledge search uses) is left out of every model picker. Unknown capabilities (a gateway before
-// 1.1.1, or /api/show failing) count as able to chat, so nothing disappears for lack of information.
+// The installed models that can chat: an embedding-only model (no 'completion' capability, e.g. qwen3-embedding:0.6b)
+// is left out of every model picker. Unknown capabilities (a gateway before 1.1.1, or /api/show failing) count as able
+// to chat, so nothing disappears for lack of information.
 export function chatModelNames(gw: { models: { name: string; capabilities?: string[] | null }[] } | null | undefined): string[] {
   return (gw?.models ?? []).filter((m) => !m.capabilities || m.capabilities.includes('completion')).map((m) => m.name);
 }

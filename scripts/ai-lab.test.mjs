@@ -8,9 +8,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import {
   cleanParams,
-  CONFIG_PRESETS,
   errorPageSummary,
-  KNOWLEDGE_PRESETS,
   ollamaOptions,
   parseAiLabSettings,
   registryName,
@@ -50,7 +48,6 @@ describe('names', () => {
     assert.equal(validWebuiId('../models'), false);
     assert.ok(validConfigId('racingcoach-race-engineer'));
     assert.equal(validConfigId('Has Space'), false);
-    for (const preset of CONFIG_PRESETS) assert.ok(validConfigId(preset.id), preset.id);
   });
 });
 
@@ -121,7 +118,7 @@ describe('guards', () => {
 
   test('every AI Lab route checks the Admin role first', () => {
     const files = routes('src/app/api/admin/ai-lab');
-    assert.ok(files.length >= 6);
+    assert.ok(files.length >= 5);
     for (const file of files) {
       const source = read(file);
       for (const handler of source.matchAll(/export async function (GET|POST|PUT|DELETE)\([^)]*\) \{\n\s+const \{[^}]*denied[^}]*\} = await labAdmin\(\);\n\s+if \(denied\) return denied;/g)) assert.ok(handler);
@@ -154,14 +151,6 @@ describe('guards', () => {
     assert.doesNotMatch(lab, /OPEN_WEBUI_API_KEY[^\n]*send\(/);
   });
 
-  test('the knowledge presets have names in every language', async () => {
-    for (const lang of ['', 'De', 'Es', 'Fr', 'It', 'Pt']) {
-      const mod = await import(`../src/lib/i18n/dictionaries/aiLabText${lang}.ts`);
-      const text = Object.values(mod)[0];
-      for (const key of KNOWLEDGE_PRESETS) assert.ok(text.knowledge.presets[key].name, `${lang} ${key}`);
-      for (const preset of CONFIG_PRESETS) assert.ok(text.configs.presets[preset.key], `${lang} ${preset.key}`);
-    }
-  });
 });
 
 describe('error pages', () => {

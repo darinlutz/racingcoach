@@ -2,12 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
-import AiLabConfigs from './AiLabConfigs';
 import AiLabFineTuning from './AiLabFineTuning';
-import AiLabKnowledge from './AiLabKnowledge';
 import MemoryManager from './memory/MemoryManager';
 import AiLabModels from './AiLabModels';
-import AiLabOpenWebui from './AiLabOpenWebui';
 import AiLabOverview from './AiLabOverview';
 import AiLabPlayground from './AiLabPlayground';
 import AiLabAgentManagement from './AiLabAgentManagement';
@@ -18,7 +15,7 @@ import { useLabOverview } from './aiLabUi';
 // (Server Mode, Inference Monitoring, Test Console), passed in from the page unchanged. One status poll is shared
 // by every tab (useLabOverview).
 
-const TABS = ['overview', 'openWebui', 'models', 'playground', 'memoryManager', 'knowledge', 'configs', 'fineTuning', 'agentManagement', 'production', 'runPython'] as const;
+const TABS = ['overview', 'models', 'playground', 'memoryManager', 'fineTuning', 'agentManagement', 'production', 'runPython'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AiLabWorkspace({ production, runPython }: { production: ReactNode; runPython: ReactNode }) {
@@ -64,7 +61,6 @@ export default function AiLabWorkspace({ production, runPython }: { production: 
       </div>
 
       {tab === 'overview' && <AiLabOverview overview={overview} />}
-      {tab === 'openWebui' && <AiLabOpenWebui data={overview.data} />}
       {tab === 'models' && (
         <AiLabModels
           data={overview.data}
@@ -77,8 +73,6 @@ export default function AiLabWorkspace({ production, runPython }: { production: 
       )}
       {tab === 'playground' && <AiLabPlayground data={overview.data} initialModel={testModel} />}
       {tab === 'memoryManager' && <MemoryManager />}
-      {tab === 'knowledge' && <AiLabKnowledge data={overview.data} />}
-      {tab === 'configs' && <AiLabConfigs data={overview.data} />}
       {tab === 'fineTuning' && <AiLabFineTuning />}
       {tab === 'agentManagement' && <AiLabAgentManagement />}
       <div hidden={tab !== 'production'}>{production}</div>

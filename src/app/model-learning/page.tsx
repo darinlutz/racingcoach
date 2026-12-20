@@ -14,8 +14,8 @@ import { isAdmin } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 
 // The AI Lab page (the nav bar's AI Lab link): for Admins and the accounts in modelLearning.ts only; anyone else gets a
-// 404. Admins also get the AI Lab's tabs (src/components/aiLab/, docs/AI_LAB_SETUP.md): Overview, Open WebUI, Models,
-// Playground, Memory, Knowledge, Model Configurations, the Fine-Tuning Lab plan, Production Routing, which holds
+// 404. Admins also get the AI Lab's tabs (src/components/aiLab/, docs/AI_LAB_SETUP.md): Overview, Models,
+// Playground, Memory Manager, the Fine-Tuning Lab plan, Agent Management, Production Routing, which holds
 // the Local AI sections that used to be on the Admin page (docs/local-ai.md): Local AI Server Mode, AI Inference
 // Monitoring and the Local AI Test Console. All their routes (/api/admin/ai-lab/*, /api/admin/local-ai/*) check the
 // Admin role themselves. Then Run Python, the Model Learning runner (Run Model and its output), which the

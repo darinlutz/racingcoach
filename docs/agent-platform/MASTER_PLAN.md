@@ -42,12 +42,12 @@ States: Pending · In Progress · Implemented · Tested · Verified · Blocked
 | ID | Requirement | State |
 | --- | --- | --- |
 | P2.1 | PostgreSQL schema (definitions, jobs, events, checkpoints, artifacts, schedules, memories, worker heartbeats, audit) | Implemented |
-| P2.2 | HMAC purpose `agent`; Mac worker has no production DB URL | In Progress |
+| P2.2 | HMAC purpose `agent`; Mac worker has no production DB URL | Implemented |
 | P2.3 | Queue, leases, recovery, cancel, retry, pause, approval | In Progress |
 | P2.4 | Resource scheduler (priority, exclusive Blender, pause under pressure) | In Progress |
 | P2.5 | Loop safety (iteration, time, tool, model, output, stall, diminishing returns) | In Progress |
 | P2.6 | Typed tool registry; no unrestricted shell/FS/DB | In Progress |
-| P2.7 | Local worker + launchd | In Progress |
+| P2.7 | Local worker + launchd | Implemented |
 | P2.8 | Tests: lifecycle, leases, limits, permissions, purpose isolation | In Progress |
 
 ### Phase 3 — Agent Management UI

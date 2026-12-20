@@ -1,10 +1,10 @@
 # Agent platform — implementation status
 
-Last updated: 2026-12-19 after Phase 11 (memory, schedules, tests, operations).
+Last updated: 2026-12-20 after production claiming approval.
 
 ## Where to resume
 
-Platform phases 1–11 are implemented. Do not publish circuits. Do not commit unless asked. Do not install launchd against the live site without approval.
+Platform phases 1–11 are implemented. Agent APIs are live on `https://racingcoach.app`. Launchd `app.racingcoach.agent-worker` claims against that origin. Do not publish Circuit Factory drafts. Track Studio remains the publish gate.
 
 ## Implemented
 
@@ -54,9 +54,9 @@ Platform phases 1–11 are implemented. Do not publish circuits. Do not commit u
 
 ## Not done
 
-- launchd installed against the live site (template only; needs approval)
-- Production deploy of the agent APIs
+- Publishing Circuit Factory drafts (still forbidden; Track Studio only)
+- Unattended Circuit Factory or pilot schedules (still refused)
 
 ## Next action
 
-Operate locally: restart worker 0.7.0, add a schedule if wanted, approve technical notes after jobs. Do not publish circuits or install launchd for production claiming without approval.
+Owner: confirm Agent Management on the live site shows the Mac worker heartbeat. Queue jobs from production Agent Management if wanted; they stay drafts until Track Studio publish. Emergency Stop still holds claims.

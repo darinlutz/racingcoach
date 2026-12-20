@@ -14,7 +14,7 @@ Environment (in `local-ai/.env`):
 
 - `LOCAL_AI_SHARED_SECRET` — same as the gateway and Render
 - `LOCAL_AI_SERVER_ID` — must match an enabled Local AI Server Mode row
-- `AGENT_PLATFORM_SITE_URL` — Next.js origin the worker posts to (`http://127.0.0.1:3000` for `npm run dev`). Required for local work; do not point it at production without approval. It is **not** taken from `LOCAL_AI_HEARTBEAT_URL` (that URL is only the gateway's production heartbeat).
+- `AGENT_PLATFORM_SITE_URL` — Next.js origin the worker posts to. Live claiming uses `https://racingcoach.app`. For local `npm run dev`, boot out launchd and set `http://127.0.0.1:3000`. It is **not** taken from `LOCAL_AI_HEARTBEAT_URL` (that URL is only the gateway's production heartbeat).
 - `OLLAMA_URL` — default `http://127.0.0.1:11434`
 - `BLENDER_BIN` — optional; otherwise `/Applications/Blender.app/Contents/MacOS/Blender`
 
@@ -30,13 +30,13 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.racingcoach.agent-wo
 
 Logs: `/tmp/racingcoach-agent-worker.log`.
 
-Do not install unattended production claiming against the live site without approval.
+Launchd is installed on the owner's Mac (`app.racingcoach.agent-worker`) and claims against `https://racingcoach.app`. Emergency Stop on Agent Management still refuses claims. Track Studio remains the publish gate: a claimed Circuit Factory job stays a draft. To claim against local `npm run dev` instead, `launchctl bootout gui/$(id -u)/app.racingcoach.agent-worker` and set `AGENT_PLATFORM_SITE_URL=http://127.0.0.1:3000`.
 
 ## Controls
 
 Circuit Factory enqueues `circuit-supervisor` jobs for `road-atlanta-full` with `{ pipeline: 'circuit', objective }`. The worker plans structured ops from the measured Track Data outline, runs approved `scene_ops.py` (never `--prompt`), then Qwen3-VL and a geometry gate. Results stay drafts (`awaiting_approval`); Track Studio remains the publish gate.
 
-Live Racing (signed in as Admin, graphics not Low) loads the latest Circuit Factory `glb` artifact for that circuit as a draft overlay. TV and non-Admins stay on procedural EnvironmentAssets. Track Studio publish is unchanged.
+Live Racing and Track Studio (signed in as Admin, graphics not Low) load the latest Circuit Factory `glb` for that circuit as a draft overlay. The worker POSTs the GLB bytes with the job; the website stores them so Render can serve `/api/admin/agent-platform/artifacts/.../file`. A Mac-only path is not enough on the live site. `node local-ai/agent-worker.ts push-glb` attaches the newest `.blender-jobs/*/asset.glb` to a completed job by SHA-256. TV and non-Admins stay on procedural EnvironmentAssets. Track Studio publish is unchanged.
 
 Evaluations (Agent Management): Broadcast Director, Race Announcer, Race Strategy, and Model Evaluation enqueue held-out scoring jobs. The worker does not call cloud models and does not write cameras, announcer instructions, live strategy, or Production Routing. Results stay `awaiting_approval`.
 

@@ -14,32 +14,15 @@ import { runModel, type RunResult } from './playgroundClient';
 // token (on this server, and on the Mac for local models), total time, tokens, tokens a second, estimated cost and
 // the model that actually answered are shown, and a fallback is always "none": the lab never substitutes a model.
 // Prompts and results can be saved.
-
-// An Open WebUI configuration (Model Configurations tab) runs as its base model with its system prompt and parameters,
-// through the gateway like any local model, so it's measured the same way. Before each run its knowledge bases are
-// searched with the prompt (Open WebUI's own search, through the gateway, which takes the collections from the
-// configuration itself) and the passages found are put in its system prompt and listed in its column.
-type LabConfig = { id: string; name: string; baseModelId: string | null; knowledge: number; system: string; params: Record<string, number> };
-type Passage = { content: string; source: string | null; knowledge: string | null; score: number | null };
 type Column = {
   id: number;
   provider: 'Local' | 'Cloud';
   model: string;
-  config?: LabConfig;
   running: boolean;
   result: RunResult | null;
   live: string;
-  // The knowledge passages the last run used (configurations with knowledge only); null before a run
-  passages?: Passage[] | null;
-  knowledgeError?: string | null;
 };
 
-const PASSAGES_PER_RUN = 4;
-// How the passages are given to the model: numbered, with their source, after the configuration's own prompt
-const knowledgeBlock = (passages: Passage[]) =>
-  `Reference passages from your knowledge bases, found for this question. Use them where they apply, and say so when they don't cover it:\n\n${passages
-    .map((x, i) => `[${i + 1}]${x.source ? ` (${x.source})` : ''}\n${x.content}`)
-    .join('\n\n')}`;
 type Saved = {
   prompts: { id: number; name: string; system: string; prompt: string; params: Record<string, number>; models: string[]; updatedAt: string }[];
   benchmarks: { id: number; name: string; system: string; prompt: string; results: { model: string; provider: string; text: string; error: string | null; metrics: Record<string, unknown> | null }[]; createdAt: string }[];
@@ -49,7 +32,7 @@ const MAX_COLUMNS = 4;
 let nextId = 1;
 
 const providerOf = (column: { provider: 'Local' | 'Cloud'; model: string }): LabProvider => (column.provider === 'Local' ? 'Local' : aiModelProvider(column.model));
-const encodeTarget = (c: { provider: 'Local' | 'Cloud'; model: string; config?: LabConfig }) => (c.config ? `Config|${c.config.id}` : `${c.provider}|${c.model}`);
+const encodeTarget = (c: { provider: 'Local' | 'Cloud'; model: string }) => `${c.provider}|${c.model}`;
 
 export default function AiLabPlayground({ data, initialModel }: { data: LabOverview | null; initialModel: string | null }) {
   const { t, fmt, number } = useLanguage();
@@ -70,10 +53,6 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
   const [viewing, setViewing] = useState<Saved['benchmarks'][number] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const aborts = useRef(new Map<number, AbortController>());
-  const [configs, setConfigs] = useState<LabConfig[]>([]);
-  const webuiReady = Boolean(gw?.openWebui.apiKey);
-  // Configurations whose base model is installed and can chat
-  const runnableConfigs = configs.filter((c) => c.baseModelId && localModels.includes(c.baseModelId));
 
   const loadSaved = useCallback(async () => {
     try {
@@ -86,13 +65,6 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the saved prompts and results once
     void loadSaved();
   }, [loadSaved]);
-
-  useEffect(() => {
-    if (!webuiReady) return;
-    labApi<{ models: LabConfig[] }>('/api/admin/ai-lab/webui', { body: { action: 'models.list' } })
-      .then((r) => setConfigs(r.models.map((m) => ({ ...m, system: m.system ?? '', params: m.params ?? {} }))))
-      .catch(() => setConfigs([])); // the list simply has no configurations
-  }, [webuiReady]);
 
   // The first column: the model Test was pressed for, else the playground default, else the first installed model
   useEffect(() => {
@@ -112,14 +84,10 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
   const update = (id: number, change: Partial<Column> | ((c: Column) => Partial<Column>)) =>
     setColumns((cols) => cols.map((c) => (c.id === id ? { ...c, ...(typeof change === 'function' ? change(c) : change) } : c)));
 
-  // A target as Add a model and saved prompts write it: Local|<model>, Cloud|<model> or Config|<configuration id>
+  // A target as Add a model and saved prompts write it: Local|<model> or Cloud|<model>
   const columnFor = (target: string): Column | null => {
     const [kind, ...rest] = target.split('|');
     const value = rest.join('|');
-    if (kind === 'Config') {
-      const config = runnableConfigs.find((c) => c.id === value);
-      return config ? { id: nextId++, provider: 'Local', model: config.baseModelId!, config, running: false, result: null, live: '' } : null;
-    }
     return (kind === 'Local' || kind === 'Cloud') && value ? { id: nextId++, provider: kind, model: value, running: false, result: null, live: '' } : null;
   };
 
@@ -130,26 +98,10 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
     setAdding('');
   };
 
-  // A configuration's own parameters, else a local model's saved defaults, fill the parameters left empty here
+  // A local model's saved defaults fill the parameters left empty here
   const paramsFor = (c: Column) => {
-    const defaults = c.config ? c.config.params : c.provider === 'Local' ? (data?.settings.modelParams[c.model] ?? {}) : {};
+    const defaults = c.provider === 'Local' ? (data?.settings.modelParams[c.model] ?? {}) : {};
     return { ...defaults, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)) };
-  };
-  // A configuration's system prompt comes first, then what's typed here
-  const systemFor = (c: Column, typed: string, passages: Passage[] = []) =>
-    [c.config?.system.trim() ? c.config.system : '', typed.trim() ? typed : '', passages.length ? knowledgeBlock(passages) : ''].filter(Boolean).join('\n\n');
-
-  // A configuration's knowledge passages for this prompt. A failed search stops that column rather than running it
-  // without its knowledge, which would compare the wrong thing.
-  const searchKnowledge = async (config: LabConfig): Promise<{ passages: Passage[] } | { error: string }> => {
-    try {
-      const { results } = await labApi<{ results: Passage[] }>('/api/admin/ai-lab/webui', {
-        body: { action: 'models.knowledgeQuery', id: config.id, query: prompt, k: PASSAGES_PER_RUN },
-      });
-      return { passages: results.filter((x) => x.content) };
-    } catch (e) {
-      return { error: errorText(e, l.errors, l.common.failed) };
-    }
   };
 
   const runAll = async () => {
@@ -159,20 +111,9 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
       columns.map(async (c) => {
         const abort = new AbortController();
         aborts.current.set(c.id, abort);
-        update(c.id, { running: true, result: null, live: '', passages: null, knowledgeError: null });
-        let passages: Passage[] = [];
-        if (c.config && c.config.knowledge > 0) {
-          const found = await searchKnowledge(c.config);
-          if ('error' in found) {
-            aborts.current.delete(c.id);
-            update(c.id, { running: false, knowledgeError: found.error });
-            return;
-          }
-          passages = found.passages;
-          update(c.id, { passages });
-        }
+        update(c.id, { running: true, result: null, live: '' });
         const result = await runModel(
-          { target: { provider: c.provider, model: c.model }, system: systemFor(c, system, passages), prompt, params: paramsFor(c) },
+          { target: { provider: c.provider, model: c.model }, system, prompt, params: paramsFor(c) },
           { signal: abort.signal, onToken: (text) => stream && update(c.id, (col) => ({ live: col.live + text })) }
         );
         aborts.current.delete(c.id);
@@ -209,12 +150,11 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
           results: columns
             .filter((c) => c.result)
             .map((c) => ({
-              model: c.config ? `${c.config.name} (${c.model})` : c.model,
+              model: c.model,
               provider: providerOf(c),
               text: c.result!.text,
               error: c.result!.error,
-              // Which knowledge passages a configuration's answer had, so a saved comparison says what each model saw
-              metrics: c.passages ? { ...c.result!.metrics, knowledgeSources: c.passages.map((x) => x.source ?? x.knowledge ?? '') } : c.result!.metrics,
+              metrics: c.result!.metrics,
             })),
         },
       });
@@ -228,7 +168,6 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
     setSystem(s.system);
     setPrompt(s.prompt);
     setParams(s.params);
-    // A configuration deleted since (or whose base model is gone) is left out
     const cols = s.models.map(columnFor).filter((c): c is Column => c !== null);
     if (cols.length) setColumns(cols.slice(0, MAX_COLUMNS));
   };
@@ -257,15 +196,6 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
                   </option>
                 ))}
               </optgroup>
-              {runnableConfigs.length > 0 && (
-                <optgroup label={p.configurations}>
-                  {runnableConfigs.map((c) => (
-                    <option key={c.id} value={`Config|${c.id}`}>
-                      {fmt(p.configOption, { name: c.name, model: c.baseModelId! })}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
               <optgroup label={p.cloud}>
                 {AI_MODELS.map((m) => (
                   <option key={m} value={`Cloud|${m}`}>
@@ -342,40 +272,13 @@ export default function AiLabPlayground({ data, initialModel }: { data: LabOverv
               <div key={c.id} className="rounded-lg border border-border bg-card p-3 space-y-2 min-w-0">
                 <div className="flex justify-between gap-2">
                   <div className="min-w-0">
-                    {c.config ? (
-                      <>
-                        <p className="text-sm text-foreground break-words">{c.config.name}</p>
-                        <p className="text-xs text-muted-foreground">{fmt(p.configOn, { model: c.model })}</p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="font-mono text-xs text-foreground break-all">{c.model}</p>
-                        <p className="text-xs text-muted-foreground">{provider === 'Local' ? p.local : `${p.cloud}, ${provider}`}</p>
-                      </>
-                    )}
+                    <p className="font-mono text-xs text-foreground break-all">{c.model}</p>
+                    <p className="text-xs text-muted-foreground">{provider === 'Local' ? p.local : `${p.cloud}, ${provider}`}</p>
                   </div>
                   <button type="button" className={buttonClass} disabled={c.running} onClick={() => setColumns((cols) => cols.filter((x) => x.id !== c.id))}>
                     {p.remove}
                   </button>
                 </div>
-                {c.config && c.config.knowledge > 0 && !c.passages && !c.knowledgeError && (
-                  <p className="text-xs text-muted-foreground">{fmt(p.configKnowledge, { n: c.config.knowledge })}</p>
-                )}
-                {c.knowledgeError && <Notice tone="error">{c.knowledgeError}</Notice>}
-                {c.passages && (
-                  <details className="text-xs text-muted-foreground">
-                    <summary>{c.passages.length ? fmt(p.knowledgeUsed, { n: c.passages.length }) : p.noKnowledgeFound}</summary>
-                    <ol className="list-decimal pl-4 space-y-1 mt-1">
-                      {c.passages.map((x, i) => (
-                        <li key={i}>
-                          <span className="text-foreground">{[x.knowledge, x.source].filter(Boolean).join(' / ')}</span>
-                          {x.score !== null ? ` (${number(x.score, { maximumFractionDigits: 2 })})` : ''}
-                          <p className="whitespace-pre-wrap break-words">{x.content.length > 400 ? `${x.content.slice(0, 400)}…` : x.content}</p>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
                 {unsupported.length > 0 && (
                   <p className="text-xs text-yellow-500">{fmt(p.notSupported, { provider, model: c.model, params: unsupported.map((k) => p.paramNames[k]).join(', ') })}</p>
                 )}

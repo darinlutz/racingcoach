@@ -59,9 +59,11 @@ export const AGENT_PLATFORM_SCHEMA = [
      path TEXT NOT NULL,
      sha256 TEXT,
      bytes INTEGER,
+     glb BYTEA,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
   `CREATE INDEX IF NOT EXISTS agent_artifacts_job ON racingcoach."AgentArtifacts" (job_id)`,
+  `ALTER TABLE racingcoach."AgentArtifacts" ADD COLUMN IF NOT EXISTS glb BYTEA`,
   `CREATE TABLE IF NOT EXISTS racingcoach."AgentSchedules" (
      id BIGSERIAL PRIMARY KEY,
      agent_id TEXT NOT NULL REFERENCES racingcoach."AgentDefinitions"(id) ON DELETE CASCADE,

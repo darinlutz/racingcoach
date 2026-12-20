@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { autonomousBlenderArgs, blenderArgsAreAutonomous, resolveApprovedBlenderScript } from '../src/lib/agentPlatform/blender.ts';
 import { FIRST_CIRCUIT_ID, objectiveFromJob, planSceneOps, validateCircuitBuild, validateScenePlan } from '../src/lib/agentPlatform/sceneOps.ts';
 import { artifactPathLooksSafe, glbAllowedAtQuality, liveEnvironmentChoice, rankCircuitGlb } from '../src/lib/agentPlatform/environment.ts';
+import { decodeWorkerGlb } from '../src/lib/agentPlatform/glbPayload.ts';
 import { evaluateAnnouncer, evaluateDirector, parseAnnouncerFixture, parseDirectorFixture } from '../src/lib/agentPlatform/broadcastEval.ts';
 import { evaluateDriverDev, evaluateSetupEngineer, parseDriverFixture, parseSetupFixture } from '../src/lib/agentPlatform/coachPilot.ts';
 import { evaluateStrategy, parseStrategyFixture } from '../src/lib/agentPlatform/strategyEval.ts';
@@ -247,6 +248,19 @@ describe('circuit factory scene ops', () => {
     });
     assert.equal(warned.ok, true);
     assert.match(warned.warnings.join(' '), /Aerial view is black/);
+  });
+});
+
+describe('worker GLB payload', () => {
+  test('accepts a glTF magic prefix and refuses a mismatched digest', () => {
+    const buffer = Buffer.alloc(20, 0);
+    buffer.write('glTF');
+    const glbBase64 = buffer.toString('base64');
+    const ok = decodeWorkerGlb({ glbBase64 });
+    assert.equal(ok.ok, true);
+    if (ok.ok) assert.equal(ok.buffer.length, 20);
+    assert.equal(decodeWorkerGlb({ glbBase64: 'AAAA' }).ok, false);
+    assert.equal(decodeWorkerGlb({ glbBase64, sha256: 'ab'.repeat(32) }).ok, false);
   });
 });
 

@@ -3,8 +3,8 @@ import { bad, labAdmin, labBody, unavailable } from '@/lib/aiLab/routeHelpers';
 import { MAX_DAILY_CLOUD_BUDGET_USD, validOpenWebuiUrl } from '@/lib/aiLab/rules';
 import { audit, getAiLabSettings, saveAiLabSettings } from '@/lib/aiLab/store';
 
-// AI Lab's own settings (docs/AI_LAB_SETUP.md): PUT { openWebuiUrl?, dailyCloudBudgetUsd? }. The Open WebUI address
-// is only where Launch Open WebUI goes (https, no path); the website never calls it. Admin role only (404).
+// AI Lab's own settings (docs/AI_LAB_SETUP.md): PUT { dailyCloudBudgetUsd? } (and still accepts openWebuiUrl for
+// stored settings that already have one). Admin role only (404).
 
 export async function PUT(request: Request) {
   const { user, denied } = await labAdmin();

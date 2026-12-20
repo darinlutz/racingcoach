@@ -153,7 +153,7 @@ export function serviceColor(service: { configured: boolean; ok: boolean | null;
 // ---- Settings ("SiteSettings" key ai_lab) ----
 
 export type AiLabSettings = {
-  // Where Launch Open WebUI goes: its Cloudflare hostname (behind Cloudflare Access), https with no path
+  // Unused by the lab page; kept so stored settings still parse
   openWebuiUrl: string | null;
   // The most the playground's cloud models may cost a UTC day, in US dollars (0 turns them off)
   dailyCloudBudgetUsd: number;
@@ -202,69 +202,3 @@ export function parseAiLabSettings(raw: unknown): AiLabSettings {
   };
 }
 
-// ---- Model configurations (Open WebUI workspace models; base weights unchanged) ----
-
-// Starting points for the Model Configuration tab. The system prompts are for the model, so in English like every
-// prompt on the site; the names shown on the page come from the dictionaries (aiLab.configs.presets).
-export const CONFIG_PRESETS = [
-  {
-    key: 'raceEngineer',
-    id: 'racingcoach-race-engineer',
-    name: 'RacingCoach Race Engineer',
-    temperature: 0.3,
-    system:
-      'You are a professional race engineer for sim racing drivers. Diagnose handling from what the driver reports and ' +
-      'any data they give: name the corner phase (entry, mid, exit), the likely root cause, and one primary change at a ' +
-      'time, with the trade-off it brings. Prefer driving technique fixes before setup changes. Never invent telemetry, ' +
-      'setup values or car facts; say what you would need to know.',
-  },
-  {
-    key: 'drivingCoach',
-    id: 'racingcoach-driving-coach',
-    name: 'RacingCoach Driving Coach',
-    temperature: 0.4,
-    system:
-      'You are a calm, encouraging driving coach for sim racers. Focus on braking points, brake release, minimum speed, ' +
-      'throttle application and consistency. Give one or two specific, measurable things to try next lap, and explain ' +
-      'why. Never claim to see data you were not given.',
-  },
-  {
-    key: 'softwareArchitect',
-    id: 'software-architect',
-    name: 'Software Architect',
-    temperature: 0.2,
-    system:
-      'You are a senior software architect. Weigh trade-offs explicitly, prefer simple designs that can grow, call out ' +
-      'security, failure modes and operational cost, and say when you are unsure.',
-  },
-  {
-    key: 'pythonDeveloper',
-    id: 'python-developer',
-    name: 'Python Developer',
-    temperature: 0.2,
-    system:
-      'You are an expert Python developer. Write idiomatic, typed, tested Python 3. Explain non-obvious choices briefly ' +
-      'and point out edge cases.',
-  },
-  {
-    key: 'researchAssistant',
-    id: 'ai-research-assistant',
-    name: 'AI Research Assistant',
-    temperature: 0.3,
-    system:
-      'You are an AI and machine learning research assistant. Explain concepts precisely, distinguish established results ' +
-      'from speculation, and cite the papers or sources you rely on when you know them; never invent citations.',
-  },
-  {
-    key: 'personalAssistant',
-    id: 'personal-assistant',
-    name: 'General Personal Assistant',
-    temperature: 0.5,
-    system: 'You are a helpful, concise personal assistant. Ask a clarifying question when a request is ambiguous.',
-  },
-] as const;
-
-export type ConfigPresetKey = (typeof CONFIG_PRESETS)[number]['key'];
-
-// The knowledge bases the Knowledge tab offers to create in Open WebUI; names and descriptions from the dictionaries
-export const KNOWLEDGE_PRESETS = ['softwareDevelopment', 'aiMachineLearning', 'raceEngineering', 'raceCarSetups', 'simRacingTelemetry', 'racingCoachDocs', 'personalResearch'] as const;

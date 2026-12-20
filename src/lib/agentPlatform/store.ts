@@ -406,14 +406,29 @@ export async function completeJob(jobId: string, serverId: string, result: Recor
 
 export async function addArtifacts(
   jobId: string,
-  items: { kind: string; path: string; sha256?: string | null; bytes?: number | null }[]
+  items: { kind: string; path: string; sha256?: string | null; bytes?: number | null; glb?: Buffer | null }[]
 ) {
   for (const item of items.slice(0, 40)) {
     await query(
-      `INSERT INTO racingcoach."AgentArtifacts" (id, job_id, kind, path, sha256, bytes) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [randomUUID(), jobId, item.kind.slice(0, 40), item.path.slice(0, 1000), item.sha256 ?? null, item.bytes ?? null]
+      `INSERT INTO racingcoach."AgentArtifacts" (id, job_id, kind, path, sha256, bytes, glb) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), jobId, item.kind.slice(0, 40), item.path.slice(0, 1000), item.sha256 ?? null, item.bytes ?? null, item.glb ?? null]
     );
   }
+}
+
+export async function attachGlbBySha256(sha256: string, glb: Buffer): Promise<boolean> {
+  await ensureAgentPlatformSchema();
+  const rows = await query<{ id: string }>(
+    `UPDATE racingcoach."AgentArtifacts" a
+        SET glb = $2, bytes = $3
+      FROM racingcoach."AgentJobs" j
+     WHERE a.job_id = j.id AND a.kind = 'glb' AND a.sha256 = $1
+       AND j.status IN ('completed','awaiting_approval')
+       AND (a.glb IS NULL OR octet_length(a.glb) = 0)
+     RETURNING a.id`,
+    [sha256, glb, glb.length]
+  );
+  return rows.length > 0;
 }
 
 export async function listArtifacts(jobId: string) {
@@ -433,10 +448,11 @@ export async function getArtifact(id: string) {
     path: string;
     sha256: string | null;
     bytes: number | null;
+    glb: Buffer | null;
     circuit: string | null;
     status: JobStatus;
   }>(
-    `SELECT a.id, a.job_id, a.kind, a.path, a.sha256, a.bytes, j.circuit, j.status
+    `SELECT a.id, a.job_id, a.kind, a.path, a.sha256, a.bytes, a.glb, j.circuit, j.status
        FROM racingcoach."AgentArtifacts" a
        JOIN racingcoach."AgentJobs" j ON j.id = a.job_id
       WHERE a.id = $1`,

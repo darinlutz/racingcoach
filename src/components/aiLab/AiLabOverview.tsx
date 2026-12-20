@@ -19,10 +19,9 @@ import {
   type useLabOverview,
 } from './aiLabUi';
 
-// AI Lab's Overview: each service's status (Open WebUI, Ollama, the gateway, the production heartbeat), versions,
-// models, activity and the last 24 hours' counts, with Test Connection, Refresh Status, Launch Open WebUI and the
-// production Enabled switch; then the lab's own settings and its audit log. A metric that can't be measured says so,
-// rather than showing 0.
+// AI Lab's Overview: each service's status (Ollama, the gateway, the production heartbeat), versions, models,
+// activity and the last 24 hours' counts, with Test Connection, Refresh Status and the production Enabled switch;
+// then the lab's own settings and its audit log. A metric that can't be measured says so, rather than showing 0.
 
 type Props = { overview: ReturnType<typeof useLabOverview> };
 
@@ -34,13 +33,11 @@ export default function AiLabOverview({ overview }: Props) {
   const { data, error, busy, reload } = overview;
   const [message, setMessage] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [url, setUrl] = useState('');
   const [budget, setBudget] = useState('');
 
   useEffect(() => {
     if (!data) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fills the settings boxes once they've loaded
-    setUrl((current) => current || (data.settings.openWebuiUrl ?? ''));
     setBudget((current) => current || String(data.settings.dailyCloudBudgetUsd));
   }, [data]);
 
@@ -67,12 +64,6 @@ export default function AiLabOverview({ overview }: Props) {
       name: o.ollama,
       color: gw ? serviceColor({ configured: true, ok: gw.ollama.ok }) : server ? 'red' : 'gray',
       detail: gw?.ollama.version ? fmt(o.version, { version: gw.ollama.version }) : gw?.ollama.error ?? null,
-    },
-    {
-      key: 'openWebui',
-      name: o.openWebui,
-      color: gw ? serviceColor({ configured: gw.openWebui.configured, ok: gw.openWebui.ok, degraded: !gw.openWebui.apiKey }) : 'gray',
-      detail: gw?.openWebui.version ? fmt(o.version, { version: gw.openWebui.version }) : gw?.openWebui.error ?? null,
     },
     {
       key: 'production',
@@ -106,7 +97,7 @@ export default function AiLabOverview({ overview }: Props) {
     setMessage(null);
     setProblem(null);
     try {
-      await labApi('/api/admin/ai-lab/settings', { method: 'PUT', body: { openWebuiUrl: url.trim() || null, dailyCloudBudgetUsd: Number(budget) } });
+      await labApi('/api/admin/ai-lab/settings', { method: 'PUT', body: { dailyCloudBudgetUsd: Number(budget) } });
       setMessage(l.common.saved);
       await reload();
     } catch (e) {
@@ -144,7 +135,7 @@ export default function AiLabOverview({ overview }: Props) {
             {lab.detail && lab.reason !== 'labDisabled' ? ` (${lab.detail})` : ''}
           </Notice>
         )}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {services.map((s) => (
             <div key={s.key} className="rounded-lg border border-border bg-card p-3 space-y-1">
               <p className="text-xs font-medium text-muted-foreground">{s.name}</p>
@@ -161,11 +152,6 @@ export default function AiLabOverview({ overview }: Props) {
           <button type="button" className={buttonClass} disabled={busy} onClick={() => void reload(true)} data-track="ai-lab-refresh-status">
             {o.refreshStatus}
           </button>
-          {data.settings.openWebuiUrl && (
-            <a className={primaryClass} href={data.settings.openWebuiUrl} target="_blank" rel="noopener noreferrer" data-track="ai-lab-launch-webui">
-              {o.launch}
-            </a>
-          )}
         </div>
         {busy && <p className="text-xs text-muted-foreground">{l.common.loading}</p>}
 
@@ -202,17 +188,10 @@ export default function AiLabOverview({ overview }: Props) {
       </Panel>
 
       <Panel title={o.settingsTitle}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className={labelClass} htmlFor="ai-lab-webui-url">{o.openWebuiUrl}</label>
-            <input id="ai-lab-webui-url" className={inputClass} value={url} placeholder="https://ai-lab.racingcoach.app" onChange={(e) => setUrl(e.target.value)} />
-            <p className="text-xs text-muted-foreground mt-1">{o.openWebuiUrlHelp}</p>
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="ai-lab-budget">{o.budget}</label>
-            <input id="ai-lab-budget" type="number" min={0} max={100} step={0.5} className={inputClass} value={budget} onChange={(e) => setBudget(e.target.value)} />
-            <p className="text-xs text-muted-foreground mt-1">{o.budgetHelp}</p>
-          </div>
+        <div>
+          <label className={labelClass} htmlFor="ai-lab-budget">{o.budget}</label>
+          <input id="ai-lab-budget" type="number" min={0} max={100} step={0.5} className={inputClass} value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <p className="text-xs text-muted-foreground mt-1">{o.budgetHelp}</p>
         </div>
         <button type="button" className={primaryClass} onClick={() => void saveSettings()} data-track="ai-lab-save-settings">
           {l.common.save}

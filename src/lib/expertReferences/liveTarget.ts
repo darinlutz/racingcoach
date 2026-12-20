@@ -2,7 +2,8 @@ import { query } from '../db';
 import type { EngineerSnapshot } from '../liveRacing';
 import { readEngineerSnapshot } from '../liveRacing';
 import { isAdmin } from '../roles';
-import { readTargetLap } from '../targetLap';
+import { getTargetLapInfo, readTargetLap } from '../targetLap';
+import { weatherFromReferenceConditions, type TargetLapWeather } from '../targetLapWeather';
 import type { TargetLap } from '../targetLapTargets';
 import { liveConditions, pickLiveReference } from './engineerReference';
 import { referenceLapFileName } from './lapCsv';
@@ -18,8 +19,9 @@ import { ensureExpertReferenceSchema, readReferenceFile, type Viewer } from './s
 // Its file name follows the RacingCoach naming, so the routes' "is this lap of this track" checks work as for any
 // Target Lap, and the collector's window shows the expert's lap by name.
 
-export type LiveTarget = {
-  lap: TargetLap | null;
+type BriefingTarget = { fileName: string; simulator: string; weather: TargetLapWeather | null };
+export type LiveTarget<T = TargetLap & { simulator: string }> = {
+  lap: T | null;
   source: 'targetLap' | 'expertReference';
   // Why the expert reference wasn't used while Live target is on; null otherwise
   fallback: LiveTargetRefusal | 'noLiveCar' | 'noMatch' | 'failed' | null;
@@ -72,12 +74,22 @@ function liveCar(params: URLSearchParams, trackKey: string, snapshot: EngineerSn
 // The live target for a collector request about a track: params are the request's (key=, and car=, carPath=, sim=
 // from newer collectors), trackLengthFeet Track Data's length of the layout. Never throws for the reference: any
 // failure is logged and the Target Lap used
-export async function collectorLiveTarget(
+export function collectorLiveTarget(user: Viewer, params: URLSearchParams, trackLengthFeet: number | null): Promise<LiveTarget> {
+  return resolveLiveTarget(user, params, trackLengthFeet, readTargetLap);
+}
+
+// Use exactly the overlay's reference selection. For a saved target the briefing needs only metadata.
+export async function collectorBriefingTarget(user: Viewer, params: URLSearchParams, trackLengthFeet: number | null) {
+  return (await resolveLiveTarget<BriefingTarget>(user, params, trackLengthFeet, getTargetLapInfo)).lap;
+}
+
+async function resolveLiveTarget<T>(
   user: { id: number; role: string },
   params: URLSearchParams,
-  trackLengthFeet: number | null
-): Promise<LiveTarget> {
-  const targetLap = async (fallback: LiveTarget['fallback']): Promise<LiveTarget> => ({ lap: await readTargetLap(user.id), source: 'targetLap', fallback });
+  trackLengthFeet: number | null,
+  saved: (userId: number) => Promise<T | null>,
+): Promise<LiveTarget<T | (TargetLap & BriefingTarget)>> {
+  const targetLap = async (fallback: LiveTarget['fallback']): Promise<LiveTarget<T>> => ({ lap: await saved(user.id), source: 'targetLap', fallback });
   if (!isAdmin(user.role)) return targetLap(null);
   const trackKey = params.get('key')?.trim();
   try {
@@ -104,7 +116,7 @@ export async function collectorLiveTarget(
         lapSeconds: ref.lapTimeMs ? ref.lapTimeMs / 1000 : (csv.split('\n').length - 2) / 60,
         id: ref.id,
       });
-    return { lap: { fileName, csv }, source: 'expertReference', fallback: null };
+    return { lap: { fileName, csv, simulator: ref.simulator, weather: weatherFromReferenceConditions(ref.conditions) }, source: 'expertReference', fallback: null };
   } catch (error) {
     console.error('Expert reference live target failed, using the Target Lap:', error instanceof Error ? error.message : error);
     return targetLap('failed');

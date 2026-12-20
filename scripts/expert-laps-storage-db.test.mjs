@@ -89,7 +89,7 @@ describe('Expert Laps in object storage', { skip }, () => {
     assert.equal(stored.storage_key, `expert-laps/${sha}.csv.gz`);
     assert.equal(stored.checksum_sha256, sha);
     assert.deepEqual(await queued(), [], 'the pending entry goes with the saved row');
-    assert.deepEqual(await expert.readExpertLap(saved.id), { fileName: fileName(), csv: csv() });
+    assert.deepEqual(await expert.readExpertLap(saved.id), { simulator: 'iracing', fileName: fileName(), csv: csv() });
   });
 
   test('in postgres mode, or when the bucket fails, it stays inline', async () => {

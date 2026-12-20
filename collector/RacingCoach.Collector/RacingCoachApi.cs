@@ -88,22 +88,25 @@ internal static class TrackKeys
     /// <summary>"&amp;key=..." for a request's query string, or "" when the track's key isn't known.</summary>
     public static string Param(string track) => For(track) is { } key ? $"&key={Uri.EscapeDataString(key)}" : "";
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Car, string? CarPath)> Cars = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Car, string? CarPath, string Simulator)> Cars = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The iRacing car being driven on a track, from session info: its name and its folder (CarPath).</summary>
-    public static void SetCar(string track, string? car, string? carPath)
+    /// <summary>The current simulator and car on a track, including iRacing’s CarPath when available.</summary>
+    public static void SetCar(string track, string? car, string? carPath, string simulator = "iracing")
     {
         if (string.IsNullOrWhiteSpace(car))
             Cars.TryRemove(track, out _);
         else
-            Cars[track] = (car.Trim(), string.IsNullOrWhiteSpace(carPath) ? null : carPath.Trim());
+            Cars[track] = (car.Trim(), string.IsNullOrWhiteSpace(carPath) ? null : carPath.Trim(), simulator);
     }
+
+    public static string? CarPath(string track, string car, string simulator) =>
+        Cars.TryGetValue(track, out var c) && c.Car == car && c.Simulator == simulator ? c.CarPath : null;
 
     /// <summary>"&amp;car=...&amp;carPath=...&amp;sim=iracing" for the requests about the live target (the overlay's track,
     /// the brake beeps and the Target Lap), so the site can give an Admin the expert reference of exactly this car
     /// (src/lib/expertReferences/liveTarget.ts); "" when the car isn't known.</summary>
     public static string CarParam(string track) => Cars.TryGetValue(track, out var c)
-        ? $"&car={Uri.EscapeDataString(c.Car)}{(c.CarPath is null ? "" : $"&carPath={Uri.EscapeDataString(c.CarPath)}")}&sim=iracing"
+        ? $"&car={Uri.EscapeDataString(c.Car)}{(c.CarPath is null ? "" : $"&carPath={Uri.EscapeDataString(c.CarPath)}")}&sim={Uri.EscapeDataString(c.Simulator)}"
         : "";
 }
 
@@ -358,9 +361,10 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         }
     }
 
-    public async Task<string[]> GetPracticeAsync(string track, string car, double? air, double? humidity, CancellationToken ct)
+    public async Task<string[]> GetPracticeAsync(string track, string car, string simulator, double? air, double? humidity, CancellationToken ct)
     {
-        var path = $"api/collector/debrief-practice?track={Uri.EscapeDataString(track)}{TrackKeys.Param(track)}&car={Uri.EscapeDataString(car)}";
+        var path = $"api/collector/debrief-practice?track={Uri.EscapeDataString(track)}{TrackKeys.Param(track)}&car={Uri.EscapeDataString(car)}&sim={Uri.EscapeDataString(simulator)}";
+        if (TrackKeys.CarPath(track, car, simulator) is { } carPath) path += $"&carPath={Uri.EscapeDataString(carPath)}";
         if (air is not null) path += FormattableString.Invariant($"&airC={air:F3}");
         if (humidity is >= 0 and <= 1) path += FormattableString.Invariant($"&humidityPct={humidity * 100:F2}");
         using var response = await _http.GetAsync(path, ct);
@@ -880,7 +884,7 @@ internal sealed record TargetLapResponse(TargetLapTrace? TargetLap, double Track
 /// Throttles and Steerings are null from sites before they were added; where it changed gear (null from sites
 /// before that was added); and Speed per sample (m/s; null from sites before it was added).</summary>
 internal sealed record TargetLapTrace(string FileName, string? Track, bool? SameTrack, double[] Pcts, double[] Brakes,
-    double[]? Throttles, double[]? Steerings, TargetGearChange[]? GearChanges, double[]? Speeds);
+    double[]? Throttles, double[]? Steerings, TargetGearChange[]? GearChanges, double[]? Speeds, string? Simulator = null);
 
 /// <summary>Where the Target Lap went into another forward gear: LapDistPct (unwrapped like Pcts), the gear it was in and the new gear.</summary>
 internal sealed record TargetGearChange(double Pct, int From, int Gear);

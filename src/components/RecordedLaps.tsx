@@ -384,7 +384,7 @@ export default function RecordedLaps({
     try {
       const file = await lapFile(targetLap);
       // With the weather the lap was driven in, for the Target Lap card
-      await uploadTargetLap(file.file, dictionary.api.failedSaveTargetLap, weatherFromLapConditions(file.conditions, 'recordedLap', file.completedAt));
+      await uploadTargetLap(file.file, dictionary.api.failedSaveTargetLap, weatherFromLapConditions(file.conditions, 'recordedLap', file.completedAt), file.simulator);
       setTargetStep('saved');
       onTargetLapSet?.();
     } catch (err) {

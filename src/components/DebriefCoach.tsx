@@ -47,7 +47,7 @@ async function buildOptimalLap(plan: OptimalLap, laps: LapFile[], trackName: str
   const name = `RacingCoach - ${driver} - ${picked[0].lap.carName} - ${trackName} - ${secondsToLapTime(plan.lapTime)} - Optimal.csv`;
   const file = new File([assembleOptimalLapCsv(plan, csvs)], name, { type: 'text/csv' });
   const weather = weatherFromSession(picked.map(({ lap }) => lap));
-  return { plan, file, url: URL.createObjectURL(file), weather };
+  return { plan, file, url: URL.createObjectURL(file), weather, simulator: picked[0].lap.simulator };
 }
 
 // What the read-aloud button says: the headline, each fix's area, problem and fix (not the evidence's figures), what
@@ -221,7 +221,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
     setTargetError('');
     setTargetStep('saving');
     try {
-      await uploadTargetLap(optimal.file, t.api.failedSaveTargetLap, optimal.weather);
+      await uploadTargetLap(optimal.file, t.api.failedSaveTargetLap, optimal.weather, optimal.simulator);
       setTargetStep('saved');
       setTargetLapVersion((v) => v + 1);
     } catch (err) {

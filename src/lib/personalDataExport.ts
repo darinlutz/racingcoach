@@ -206,7 +206,7 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
       // From PostgreSQL or the telemetry bucket, wherever it's kept
       const target = await readTargetLapForExport(userId);
       if (target) {
-        await add('coaching/target_lap.json', 'targetLap', json({ fileName: target.fileName, setAt: target.setAt, weather: target.weather }));
+        await add('coaching/target_lap.json', 'targetLap', json({ simulator: target.simulator, fileName: target.fileName, setAt: target.setAt, weather: target.weather }));
         await add('coaching/target_lap.csv', 'targetLap', target.csv);
       }
     }

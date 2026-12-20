@@ -1,5 +1,42 @@
 import type { Language } from './i18n/languages';
 import type { TargetLapWeather } from './targetLapWeather';
+import { carPathForName } from './carModels/carPathByName.ts';
+import { findSimulator } from './simulators.ts';
+
+const targetWords = {
+  en: ['Your target lap is from a different simulator.', 'Your target lap is from', 'at', 'in the', 'Your target lap was in the'],
+  pt: ['Sua volta alvo é de outro simulador.', 'Sua volta alvo é de', 'em', 'com o', 'Sua volta alvo foi feita com o'],
+  es: ['Tu vuelta objetivo es de otro simulador.', 'Tu vuelta objetivo es de', 'en', 'con el', 'Tu vuelta objetivo fue con el'],
+  de: ['Deine Zielrunde stammt aus einem anderen Simulator.', 'Deine Zielrunde stammt aus', 'auf der Strecke', 'im', 'Deine Zielrunde war im'],
+  fr: ['Ton tour cible vient d’un autre simulateur.', 'Ton tour cible vient de', 'sur le circuit de', 'avec la', 'Ton tour cible a été réalisé avec la'],
+  it: ['Il tuo giro obiettivo proviene da un altro simulatore.', 'Il tuo giro obiettivo proviene da', 'sul circuito di', 'con la', 'Hai fatto il giro obiettivo con la'],
+};
+
+const carKey = (name: string) => name.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+export function targetBriefing(language: Language, metric: boolean, params: URLSearchParams, target: {
+  simulator: string; car?: string; track?: string; sameTrack: boolean | null;
+  weather: Pick<TargetLapWeather, 'airTempC' | 'humidityPct'> | null;
+}) {
+  const [differentSim, from, at, inCar, carOnly] = targetWords[language];
+  const currentSim = findSimulator(params.get('sim') ?? '');
+  const sim = currentSim && currentSim.id !== target.simulator ? findSimulator(target.simulator)?.displayName : undefined;
+  const currentCar = params.get('car')?.trim();
+  const targetPath = carPathForName(target.car);
+  const currentPath = params.get('carPath')?.toLowerCase() || carPathForName(currentCar);
+  const car = target.car && currentCar && currentCar !== 'Unknown Car' && target.car !== 'Unknown Car' &&
+    carKey(target.car) !== carKey(currentCar) && !(targetPath && targetPath === currentPath) ? target.car : undefined;
+  const track = target.sameTrack === false ? target.track : undefined;
+  const lines: string[] = [];
+  if (sim && !car && !track) lines.push(differentSim);
+  else if (sim || track) {
+    const place = sim && track ? `${sim} ${at} ${track}` : sim || track;
+    lines.push(`${from} ${place}${car ? ` ${inCar} ${car}` : ''}.`);
+  } else if (car) lines.push(`${carOnly} ${car}.`);
+  // Weather is comparable only on the same layout, as in the original pit briefing.
+  if (target.weather && target.sameTrack) lines.push(...weatherBriefing(language, metric, target.weather, params));
+  return lines;
+}
 
 const words = {
   en: ['Compared with your target lap', 'Air temperature', 'degrees', 'warmer', 'cooler', 'Humidity', 'percentage points higher', 'percentage points lower', 'Your target lap was slower by', 'Keep repeating these faster runs'],

@@ -52,6 +52,8 @@ export const agentPlatformEn = {
   },
   agents: {
     title: 'Agents',
+    enable: 'Enable',
+    disable: 'Disable',
     enabled: 'Enabled',
     disabled: 'Disabled',
     runNow: 'Run Now',

@@ -34,9 +34,9 @@ Launchd is installed on the owner's Mac (`app.racingcoach.agent-worker`) and cla
 
 ## Controls
 
-Circuit Factory enqueues `circuit-supervisor` jobs for `road-atlanta-full` with `{ pipeline: 'circuit', objective }`. The worker plans structured ops from the measured Track Data outline, runs approved `scene_ops.py` (never `--prompt`), then Qwen3-VL and a geometry gate. Results stay drafts (`awaiting_approval`); Track Studio remains the publish gate.
+Circuit Factory enqueues `circuit-supervisor` jobs for `road-atlanta-full` with `{ pipeline: 'circuit', objective }`. Improvement jobs use the saved Studio configuration, measured outline, elevation and woodland data. The job reports the local model or geometry rules used and the measured changes at High quality. Approve to add a draft. In Track Studio, open 3D preview and switch between Before and After. Validate and publish to make the revision live.
 
-Live Racing and Track Studio (signed in as Admin, graphics not Low) load the latest Circuit Factory `glb` for that circuit as a draft overlay. The worker POSTs the GLB bytes with the job; the website stores them so Render can serve `/api/admin/agent-platform/artifacts/.../file`. A Mac-only path is not enough on the live site. `node local-ai/agent-worker.ts push-glb` attaches the newest `.blender-jobs/*/asset.glb` to a completed job by SHA-256. TV and non-Admins stay on procedural EnvironmentAssets. Track Studio publish is unchanged.
+Build Initial Environment creates a Blender reference. The optional Studio overlay uses the most recently approved GLB stored on the site, at medium quality or above. A Mac-only path is insufficient. `node local-ai/agent-worker.ts push-glb` attaches the newest `.blender-jobs/*/asset.glb` to a completed job by SHA-256. The overlay is excluded from publication.
 
 Evaluations (Agent Management): Broadcast Director, Race Announcer, Race Strategy, and Model Evaluation enqueue held-out scoring jobs. The worker does not call cloud models and does not write cameras, announcer instructions, live strategy, or Production Routing. Results stay `awaiting_approval`.
 
@@ -44,7 +44,7 @@ Schedules enqueue only resource-probe and those evaluation agents (`0 7 * * *` i
 
 Agent Memory stores unverified technical notes from completed jobs. Approve copies into the Memory Service `ai-lab/experiments` space when that namespace exists. Reject discards the note. Driver memories stay in the Memory Service with consent.
 
-Worker version: `0.7.0`. Restart `node local-ai/agent-worker.ts` after pulling.
+Worker version: `0.9.0`. Restart `node local-ai/agent-worker.ts` after pulling.
 
 To enqueue the two Phase 6 Road Atlanta drafts against the **local** database only:
 

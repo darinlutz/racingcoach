@@ -43,7 +43,7 @@ test('rejects one or three sentences and incomplete final sentences, including a
   }
 });
 
-import { weatherBriefing, targetGains } from '../src/lib/targetBriefing.ts';
+import { targetBriefing, weatherBriefing, targetGains } from '../src/lib/targetBriefing.ts';
 
 test('pit exit compares only significant known readings in the preferred units', () => {
   const target = { airTempC: 20.556, humidityPct: 50 };
@@ -67,4 +67,24 @@ test('debrief reports gains against the target independently for the lap and eac
   assert.match(gains.keep[0], /T1 \(Lap 1, −0.200 s\)/);
   assert.doesNotMatch(gains.keep[0], /T2/);
   assert.deepEqual(targetGains('en', 78, laps, []), { headline: '', keep: [] });
+});
+
+test('pit exit names only known target differences before weather', () => {
+  const params = new URLSearchParams({ car: 'Ferrari 296 GT3', sim: 'acc', airC: '22' });
+  const speak = (changes, query = params) => targetBriefing('en', true, query, {
+    simulator: 'acc', car: 'Ferrari 296 GT3', track: 'Spa', sameTrack: true, weather: null, ...changes,
+  });
+  assert.deepEqual(speak({}), []);
+  assert.deepEqual(speak({ car: 'FERRARI 296-GT3' }), []);
+  assert.deepEqual(speak({ simulator: 'iracing' }), ['Your target lap is from a different simulator.']);
+  assert.deepEqual(speak({ sameTrack: false }), ['Your target lap is from Spa.']);
+  assert.deepEqual(speak({ car: 'BMW M4 GT3' }), ['Your target lap was in the BMW M4 GT3.']);
+  const weather = { airTempC: 18, humidityPct: null };
+  assert.deepEqual(speak({ simulator: 'iracing', car: 'BMW M4 GT3', weather }), [
+    'Your target lap is from iRacing in the BMW M4 GT3.',
+    'Compared with your target lap: Air temperature 22 degrees, 4 degrees warmer.',
+  ]);
+  assert.deepEqual(speak({ simulator: 'iracing', car: 'BMW M4 GT3', sameTrack: false, weather }),
+    ['Your target lap is from iRacing at Spa in the BMW M4 GT3.']);
+  assert.deepEqual(speak({ simulator: 'iracing' }, new URLSearchParams()), []);
 });

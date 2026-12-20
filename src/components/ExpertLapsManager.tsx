@@ -262,10 +262,10 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
           <table className="w-full text-sm text-left">
             <thead className="bg-card text-muted-foreground">
               <tr>
+                {!simulator && <th className="px-3 py-2 font-medium">{library.simulator}</th>}
                 <th className="px-3 py-2 font-medium">{c.expertLapsTrack}</th>
                 <th className="px-3 py-2 font-medium">{c.expertLapsCar}</th>
                 <th className="px-3 py-2 font-medium">{c.expertLapsSetup}</th>
-                {!simulator && <th className="px-3 py-2 font-medium">{library.simulator}</th>}
                 {!readOnly && <th className="px-3 py-2 font-medium">{c.expertLapsDriver}</th>}
                 <th className="px-3 py-2 font-medium">{c.expertLapsLapTime}</th>
                 {!readOnly && <th className="px-3 py-2 font-medium">{c.expertLapsUploaded}</th>}
@@ -275,10 +275,10 @@ export default function ExpertLapsManager({ expertLaps: initial, published = [],
             <tbody className="divide-y divide-border">
               {shown.map((lap) => (
                 <tr key={lap.id} className="text-foreground">
+                  {!simulator && <td className="px-3 py-2">{findSimulator(lap.simulator)?.displayName}</td>}
                   <td className="px-3 py-2">{lap.track}</td>
                   <td className="px-3 py-2">{lap.car}</td>
                   <td className="px-3 py-2">{setupLabel(lap)}</td>
-                  {!simulator && <td className="px-3 py-2">{findSimulator(lap.simulator)?.displayName}</td>}
                   {!readOnly && 'driver' in lap && <td className="px-3 py-2">{lap.driver}</td>}
                   <td className="px-3 py-2 font-semibold tabular-nums">{'lapTimeMs' in lap ? formatMilliseconds(lap.lapTimeMs) : formatLapTime(lap.lapTime)}</td>
                   {!readOnly && 'uploadedAt' in lap && <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">

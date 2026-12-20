@@ -45,6 +45,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       targetLap: {
         fileName: lap.fileName,
+        simulator: lap.simulator,
         track: lapTrack,
         sameTrack: lapTrack && trackName ? namesSameTrack(lapTrack, trackName, track) : null,
         // Rounded, as a lap is several thousand samples

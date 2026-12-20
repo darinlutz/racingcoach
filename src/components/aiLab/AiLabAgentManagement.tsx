@@ -304,9 +304,14 @@ export default function AiLabAgentManagement() {
                       type="button"
                       className={buttonClass}
                       disabled={busy}
-                      onClick={() => act(() => labApi(`/api/admin/agent-platform/agents/${agent.id}`, { method: 'PUT', body: { enabled: !agent.enabled } }).then(() => {}))}
+                      onClick={() => act(async () => {
+                        const { agent: updated } = await labApi<{ agent: Agent }>(`/api/admin/agent-platform/agents/${agent.id}`, {
+                          method: 'PUT', body: { enabled: !agent.enabled },
+                        });
+                        setAgents(rows => rows.map(row => row.id === updated.id ? updated : row));
+                      })}
                     >
-                      {agent.enabled ? a.agents.disabled : a.agents.enabled}
+                      {agent.enabled ? a.agents.disable : a.agents.enable}
                     </button>
                   </div>
                   <p className="text-sm text-muted-foreground">{agent.description}</p>

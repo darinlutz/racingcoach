@@ -399,6 +399,7 @@ lane cones are known a run must sit by those cones. An out lap that stays wide o
 cone takes the cone as the pit road exit. A complete measurement also needs pit road to span 3-50% of the lap, so a
 short oval whose pit road wraps the start/finish line can be stored. Ends measured before this rule were re-measured once
 from the owner's stored pit laps (`pitRemeasure.ts`, run once by the live server; its report is `"SiteSettings"` key
-`pit_remeasure_report`), keeping the pit lane cones; the cones only come from a lap driven with collector 1.138.0 or later. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
+`pit_remeasure_report`), keeping the pit lane cones; raising `PIT_RULES_VERSION` re-measures again, only tracks still
+incomplete that have a pit lane cone; the cones only come from a lap driven with collector 1.138.0 or later. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
 together, so the next clean lap teaches the map again and a later pit lap can replace the percentages. Build Track and a
 Track Studio draft with provisional pit road use the measured values; a published layout is left as it is.

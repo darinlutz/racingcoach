@@ -40,6 +40,8 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # Each database suite drops and recreates the racingcoach schema; they run one after another
+      # Driver Rating runs first because it requires a database without an existing app schema.
+      DRIVER_RATING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       LAP_RETENTION_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       COOKIE_CONSENT_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       MARKETING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
@@ -79,7 +81,7 @@ jobs:
       - name: Unit and database tests
         run: |
           set -e
-          for suite in marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed video-director live-video tire-temps track3d broadcast-cameras virtual-circuit expert-references answer-markup lap-events track-outlines rotation \
+          for suite in driver-rating marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed video-director live-video tire-temps track3d broadcast-cameras virtual-circuit expert-references answer-markup lap-events track-outlines rotation \
                        my-dashboard telemetry-storage privacy-rights cookie-consent simulators lap-retention launch-hardening engineering wet-weather coaching read-aloud race-strategy live-radio live-radio-comms collector-digest local-ai ai-lab memory setups alignment suspension brakes tires setup-dashboards car-views car-models car-enhancement car-setup-library elevenlabs-voices lighting lighting-agent ptz lighting-db streamdeck-plugin; do
             echo "::group::test:$suite"
             npm run "test:$suite"

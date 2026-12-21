@@ -53,3 +53,33 @@
   .dash-rise { animation: none; }
   .my-dashboard * { transition: none !important; }
 }
+
+/* Driver Rating's classification colors (src/components/DriverRatingCard.tsx): red, orange, yellow, lime, green,
+   emerald, teal; darker in Light Mode so text in them keeps its contrast */
+.my-dashboard {
+  --band-rookie: oklch(0.66 0.21 25);
+  --band-novice: oklch(0.73 0.17 55);
+  --band-intermediate: oklch(0.85 0.16 95);
+  --band-advanced: oklch(0.84 0.19 128);
+  --band-highly-skilled: oklch(0.74 0.18 148);
+  --band-expert: oklch(0.72 0.15 163);
+  --band-elite: oklch(0.74 0.12 190);
+}
+
+:root[data-theme="light"] .my-dashboard {
+  --band-rookie: oklch(0.52 0.2 25);
+  --band-novice: oklch(0.56 0.15 50);
+  --band-intermediate: oklch(0.58 0.12 90);
+  --band-advanced: oklch(0.55 0.15 130);
+  --band-highly-skilled: oklch(0.5 0.14 148);
+  --band-expert: oklch(0.5 0.11 163);
+  --band-elite: oklch(0.5 0.09 195);
+}
+
+.my-dashboard .band-rookie { --band: var(--band-rookie); }
+.my-dashboard .band-novice { --band: var(--band-novice); }
+.my-dashboard .band-intermediate { --band: var(--band-intermediate); }
+.my-dashboard .band-advanced { --band: var(--band-advanced); }
+.my-dashboard .band-highly-skilled { --band: var(--band-highly-skilled); }
+.my-dashboard .band-expert { --band: var(--band-expert); }
+.my-dashboard .band-elite { --band: var(--band-elite); }

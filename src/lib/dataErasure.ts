@@ -33,6 +33,14 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."CoachQuestions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."DebriefSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."LapSummaries" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    // Driver Rating (src/lib/driverRating/): the assessments made before the erasure, and the rating, history,
+    // context performance and coaching built from them; a later session starts a new rating
+    `DELETE FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    `DELETE FROM racingcoach."DriverRatingHistory" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    `DELETE FROM racingcoach."DriverCoachingAssessments" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    `DELETE FROM racingcoach."DriverContextPerformance" WHERE user_id = $1`,
+    `DELETE FROM racingcoach."DriverRatingStates" WHERE user_id = $1`,
+    `DELETE FROM racingcoach."DriverRatingQueue" WHERE user_id = $1`,
   ],
   raceResults: [`DELETE FROM racingcoach."RaceResults" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR synced_at <= $2)`],
   targetLap: [], // targetLapStatements, as its columns are added on first use
@@ -115,7 +123,8 @@ export async function eraseCategory(client: Queryable, userId: number, category:
   const statements = category === 'targetLap' ? await targetLapStatements(client) : STATEMENTS[category];
   let rows = 0;
   for (const sql of statements) {
-    const result = await client.query(sql, [userId, before]);
+    // Derived rating state is cleared in full, even when the source rows have an erasure cutoff.
+    const result = await client.query(sql, sql.includes('$2') ? [userId, before] : [userId]);
     if (!sql.trimStart().startsWith('INSERT')) rows += result.rowCount ?? 0;
   }
   return rows;

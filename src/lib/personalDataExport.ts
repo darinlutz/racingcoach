@@ -211,6 +211,39 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
       }
     }
 
+    if (want('driverRating')) {
+      // Driver Rating (src/lib/driverRating/): the calculated results only, never scoring configuration beyond the version
+      const assessments = await query(
+        `SELECT session_key, simulator, car, track, session_type, started_at, ended_at, lap_count, status, reasons, metrics, result,
+                config_version, created_at, updated_at
+         FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1 ORDER BY ended_at`,
+        [userId]
+      );
+      await add('driver_rating/session_assessments.json', 'driverRating', json(assessments), assessments.length);
+      const state = await query(
+        `SELECT displayed, rating, classification, confidence, laps, sessions, last_session_at, state, config_version, updated_at
+         FROM racingcoach."DriverRatingStates" WHERE user_id = $1`,
+        [userId]
+      );
+      await add('driver_rating/rating.json', 'driverRating', json(state), state.length);
+      const history = await query(
+        `SELECT at, reason, previous_displayed, new_displayed, classification, confidence, categories, contributions, config_version, superseded_at
+         FROM racingcoach."DriverRatingHistory" WHERE user_id = $1 ORDER BY at, id`,
+        [userId]
+      );
+      await add('driver_rating/history.json', 'driverRating', json(history), history.length);
+      const contexts = await query(
+        `SELECT kind, label, mean, evidence, sessions, laps, last_at FROM racingcoach."DriverContextPerformance" WHERE user_id = $1 ORDER BY kind, label`,
+        [userId]
+      );
+      await add('driver_rating/performance_by_context.json', 'driverRating', json(contexts), contexts.length);
+      const coaching = await query(
+        `SELECT language, status, assessment, facts, recommendations, created_at FROM racingcoach."DriverCoachingAssessments" WHERE user_id = $1 ORDER BY created_at`,
+        [userId]
+      );
+      await add('driver_rating/coach_assessments.json', 'driverRating', json(coaching), coaching.length);
+    }
+
     if (want('lightingConfig')) {
       // Lighting Control's configuration (lighting/lightingConfig.ts), as the Admin page edits it
       const config = await readLightingConfig(userId);
@@ -578,7 +611,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
        (SELECT count(*) FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND expires_at > now())::int AS laps,
        ((SELECT count(*) FROM racingcoach."DebriefSessions" WHERE user_id = $1 AND expires_at > now())
         + (SELECT count(*) FROM racingcoach."CoachQuestions" WHERE user_id = $1)
-        + (SELECT count(*) FROM racingcoach."LapSummaries" WHERE user_id = $1 AND expires_at > now()))::int AS debriefs,
+        + (SELECT count(*) FROM racingcoach."LapSummaries" WHERE user_id = $1 AND expires_at > now())
+        + (SELECT count(*) FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1))::int AS debriefs,
        (SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result)::int AS "raceResults",
        ${targetLap}::int AS "targetLap",
        (SELECT count(*) FROM racingcoach."Setups" WHERE user_id = $1)::int AS setups,

@@ -1,3 +1,4 @@
+import { ratingCoachContext } from '@/lib/driverRating/coachContext';
 import { radioCoaching } from './sessionCoaching';
 import { measureCollectorSession } from './collectorSession';
 import { DEFAULT_LANGUAGE } from './i18n/languages';
@@ -44,7 +45,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
     limit = await aiRateLimit(request, 'raceEngineer', user);
     if (limit.response) return { reply: null, engineer: 'rateLimited' };
     const car = snapshot?.update.car ?? null;
-    const [instructions, measured, memory, expertReference, targetLap] = await Promise.all([
+    const [instructions, measured, memory, expertReference, targetLap, rating] = await Promise.all([
       getInCarCoachInstructions(user.id),
       measureCollectorSession(user.id, lapIds, user.role).catch((error) => {
         console.error('Race Engineer: failed to measure the session’s laps:', error);
@@ -59,6 +60,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
         console.error('Race Engineer: failed to read the Target Lap:', error);
         return null;
       }),
+      ratingCoachContext(user, COACH_MEMORY_TIMEOUTS.live),
     ]);
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
@@ -72,7 +74,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
         notKnownInGarage: getDictionary(language).coachSpeech.inGarage,
         units: user.units ?? DEFAULT_UNITS,
         weather,
-        memory,
+        memory: [memory, rating].filter(Boolean).join("\n"),
         expertReference,
         targetLap,
       })

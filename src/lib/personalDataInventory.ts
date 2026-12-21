@@ -137,6 +137,24 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     erasure: { category: 'debriefs' },
   },
   {
+    key: 'driverRating',
+    title: 'Driver Rating',
+    description:
+      'Your Driver Rating on My Dashboard: each driving session’s assessment (measurements worked out from your laps such as lap-time spread, brakepoint spread, incidents per lap and the gap to an expert reference, never the lap files themselves), the category scores and rating rebuilt from them, its history, your performance by car, track and conditions, and the Coach’s Assessment and recommendations.',
+    tables: ['DriverSessionAssessments', 'DriverRatingStates', 'DriverRatingHistory', 'DriverContextPerformance', 'DriverCoachingAssessments', 'DriverRatingQueue'],
+    purpose: 'Showing your driving skill and progress, and what to work on next.',
+    legalBasis: ['contract'],
+    source: 'Calculated by RacingCoach from your uploaded laps; the Coach’s Assessment is worded by the AI coach from the calculated results.',
+    storage: HOSTING,
+    retention:
+      'The assessments, rating and history until erased or the account is deleted (the per-lap detail kept with each assessment is cleared when its laps expire). Coach’s Assessments: the latest 20.',
+    recipients: [HOSTING, `${AI_PROVIDERS} (the calculated results only, to word the Coach’s Assessment)`],
+    personalData: true,
+    access: true,
+    portable: true,
+    erasure: { category: 'debriefs' },
+  },
+  {
     key: 'lightingConfig',
     title: 'Sim room lighting',
     description:
@@ -399,8 +417,8 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'uploadsAsCoach',
     title: 'Content you uploaded as a Coach or Admin',
     description:
-      'Expert Laps, broadcast videos, engine sounds, engineering car drawings, 3D car models and the iRacing setups an Admin’s collector imported record which account uploaded them (and, for a car drawing or model, who reviewed and activated each version), ElevenLabs voices which Admin added and last changed each one, a live video stream which driver’s account it shows (never its stream key), and the AI Lab’s audit log which Admin made each change there (kept a year), and Agent Management jobs and their audit log which Admin enqueued or approved each (never another user’s telemetry), and 3D Track Analysis’s track map configurations which Admin last changed and verified each, and the 3D Camera Manager’s broadcast cameras which Admin last changed each, with a history of each change and who made it, and the Expert Reference Library’s reference laps and their import history which Admin imported them (private to that Admin, and deleted with their account) and whether that Admin’s collector takes its live target from them, and which Admin last changed a telemetry provider’s settings or channel mappings, and Car Enhancement Studio revisions which Admin created, approved or published (never another user’s telemetry).',
-    tables: ['ExpertLaps', 'BroadcastVideos', 'EngineAudioAssets', 'SiteSettings', 'RateLimitOverrides', 'LiveVideoStreams', 'CarEngineeringAssets', 'CarEngineeringAssetEvents', 'CarModelAssets', 'CarModelAssetEvents', 'CarEnhancements', 'CarEnhancementJobs', 'CarEnhancementExecutions', 'CarEnhancementArtifacts', 'CarEnhancementValidation', 'CarEnhancementPublications', 'CarEnhancementPresets', 'CarEnhancementWorkers', 'CarEnhancementQueue', 'CarEnhancementRequests', 'CarSetups', 'CarSetupImports', 'ElevenLabsVoices', 'AiLabAuditLog', 'AgentJobs', 'AgentAuditLog', 'TrackMapConfigurations', 'TrackCameraConfigurations', 'TrackCameraEvents', 'ExpertReferenceLaps', 'ExpertReferenceConditions', 'ExpertReferenceImports', 'ExpertReferenceSettings', 'TelemetryProviders', 'TelemetryChannelMappings', 'VirtualCircuitVersions', 'VirtualCircuitCatalog'],
+      'Expert Laps, broadcast videos, engine sounds, engineering car drawings, 3D car models and the iRacing setups an Admin’s collector imported record which account uploaded them (and, for a car drawing or model, who reviewed and activated each version), ElevenLabs voices which Admin added and last changed each one, a live video stream which driver’s account it shows (never its stream key), and the AI Lab’s audit log which Admin made each change there (kept a year), and Agent Management jobs and their audit log which Admin enqueued or approved each (never another user’s telemetry), and 3D Track Analysis’s track map configurations which Admin last changed and verified each, and the 3D Camera Manager’s broadcast cameras which Admin last changed each, with a history of each change and who made it, and the Expert Reference Library’s reference laps and their import history which Admin imported them (private to that Admin, and deleted with their account) and whether that Admin’s collector takes its live target from them, and which Admin last changed a telemetry provider’s settings or channel mappings, and Car Enhancement Studio revisions which Admin created, approved or published (never another user’s telemetry), and Driver Rating’s scoring configuration versions, recalculation jobs and audit log which Admin made each change (and, for a job or audit entry about one driver, which driver).',
+    tables: ['ExpertLaps', 'BroadcastVideos', 'EngineAudioAssets', 'SiteSettings', 'RateLimitOverrides', 'LiveVideoStreams', 'CarEngineeringAssets', 'CarEngineeringAssetEvents', 'CarModelAssets', 'CarModelAssetEvents', 'CarEnhancements', 'CarEnhancementJobs', 'CarEnhancementExecutions', 'CarEnhancementArtifacts', 'CarEnhancementValidation', 'CarEnhancementPublications', 'CarEnhancementPresets', 'CarEnhancementWorkers', 'CarEnhancementQueue', 'CarEnhancementRequests', 'CarSetups', 'CarSetupImports', 'ElevenLabsVoices', 'AiLabAuditLog', 'AgentJobs', 'AgentAuditLog', 'TrackMapConfigurations', 'TrackCameraConfigurations', 'TrackCameraEvents', 'ExpertReferenceLaps', 'ExpertReferenceConditions', 'ExpertReferenceImports', 'ExpertReferenceSettings', 'TelemetryProviders', 'TelemetryChannelMappings', 'VirtualCircuitVersions', 'VirtualCircuitCatalog', 'DriverRatingConfigs', 'DriverRatingJobs', 'DriverRatingAudit'],
     purpose: 'Coaching content shared with every user, and the site’s settings.',
     legalBasis: ['legitimateInterests'],
     source: 'You, as a Coach or Admin.',

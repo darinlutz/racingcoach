@@ -1,3 +1,4 @@
+import { ratingCoachContext } from '@/lib/driverRating/coachContext';
 import { NextResponse } from 'next/server';
 import { aiErrorResponse } from '@/lib/aiErrors';
 import { carRpmLimit } from '@/lib/carData';
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
     // What the driver's last debriefs of this track and car said, so this one doesn't say it the same way again
     // and what the Memory Service has for this driver (their own memories, with AI Memory on, and the shared ones);
     // '' when there's none or it's slow
-    const [recentAdvice, memory] = await Promise.all([
+    const [recentAdvice, memory, rating] = await Promise.all([
       readRecentDebriefAdvice(user.id, parsed.data.track, parsed.data.car).catch((error) => {
         console.error('Failed to read recent debriefs:', error);
         return [];
@@ -103,9 +104,10 @@ export async function POST(request: Request) {
           'The driver’s goals, what they are working on and how they like to be coached.',
         COACH_MEMORY_TIMEOUTS.debrief
       ),
+      ratingCoachContext(user, COACH_MEMORY_TIMEOUTS.debrief),
     ]);
     const { debrief, steps, optimalLap } = await limit.track(() =>
-      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice, memory)
+      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice, [memory, rating].filter(Boolean).join("\n"))
     );
 
     await recordBrowserEvent({ userId: user.id, name: 'first_ai_debrief', key: `first_ai_debrief:${user.id}` })

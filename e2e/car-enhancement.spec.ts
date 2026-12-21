@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { path as workerPath, sign } from '../local-ai/car-enhancement/auth';
+import { path as workerPath, sign } from '../src/lib/carEnhancement/auth';
 import { POLICY_VERSIONS } from '../src/lib/policyVersions';
 import { DEFAULT_SETTINGS, LODS, type StudioCommand, type StudioState } from '../src/lib/carEnhancement/contracts';
 

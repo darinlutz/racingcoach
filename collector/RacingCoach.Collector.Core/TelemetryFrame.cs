@@ -69,6 +69,10 @@ public sealed record TelemetryFrame
     public int? Gear { get; init; }
     public float? Rpm { get; init; }
     public bool? AbsActive { get; init; }
+    /// <summary>Brake bias as stored in the lap CSV: iRacing's dcBrakeBias as-is (front % on most cars, a small
+    /// offset on others), ACC's dash front % (physics brakeBias × 100 plus AccCars.BrakeBiasOffset), AC's front %.
+    /// Null when the simulator, car or sample doesn't give it; never 0 for missing.</summary>
+    public float? BrakeBias { get; init; }
 
     // Wheels
     public WheelTelemetry FrontLeft { get; init; }

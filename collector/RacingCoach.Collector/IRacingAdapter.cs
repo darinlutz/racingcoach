@@ -160,6 +160,7 @@ internal sealed class IRacingAdapter(string? ibtFile = null, int speed = 1) : IS
         Gear = d.Gear,
         Rpm = d.RPM,
         AbsActive = d.BrakeABSactive,
+        BrakeBias = d.dcBrakeBias is { } bias && float.IsFinite((float)bias) ? (float)bias : null,
         FrontLeft = new WheelTelemetry { PressureKpa = d.LFpressure, RideHeightMeters = d.LFrideHeight, CarcassTempLeftC = d.LFtempCL, CarcassTempMiddleC = d.LFtempCM, CarcassTempRightC = d.LFtempCR },
         FrontRight = new WheelTelemetry { PressureKpa = d.RFpressure, RideHeightMeters = d.RFrideHeight, CarcassTempLeftC = d.RFtempCL, CarcassTempMiddleC = d.RFtempCM, CarcassTempRightC = d.RFtempCR },
         RearLeft = new WheelTelemetry { PressureKpa = d.LRpressure, RideHeightMeters = d.LRrideHeight, CarcassTempLeftC = d.LRtempCL, CarcassTempMiddleC = d.LRtempCM, CarcassTempRightC = d.LRtempCR },

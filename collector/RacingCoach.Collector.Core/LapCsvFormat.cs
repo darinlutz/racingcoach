@@ -84,9 +84,15 @@ public static class LapCsvFormat
     /// (0 for none). Both empty on a sample the accelerations weren't read on. See ImpactDamageEstimator.</summary>
     public const string DamageHeader = "DamageLocation,DamageSeverity";
 
-    /// <summary>The header row for a lap file with or without the world and damage columns.</summary>
-    public static string HeaderFor(bool withWorld, bool withDamage) =>
-        (withWorld ? HeaderWithWorld : Header) + (withDamage ? "," + DamageHeader : "");
+    /// <summary>BrakeBias, last of all, only when a lap has a finite value. Laps without it keep the previous header
+    /// so iRacing golden files stay byte-identical.</summary>
+    public const string BrakeBiasHeader = "BrakeBias";
+
+    /// <summary>The header row for a lap file with or without the world, damage and brake-bias columns.</summary>
+    public static string HeaderFor(bool withWorld, bool withDamage, bool withBrakeBias = false) =>
+        (withWorld ? HeaderWithWorld : Header)
+        + (withDamage ? "," + DamageHeader : "")
+        + (withBrakeBias ? "," + BrakeBiasHeader : "");
 
     /// <summary>Whether a lap's file has the world columns: any of its frames has a world position.</summary>
     public static bool HasWorld(IEnumerable<TelemetryFrame> frames) => frames.Any(f => f.WorldX is not null && f.WorldZ is not null);
@@ -94,18 +100,26 @@ public static class LapCsvFormat
     /// <summary>Whether a lap's file has the damage columns: the car had damage on any of its frames.</summary>
     public static bool HasDamage(IEnumerable<TelemetryFrame> frames) => frames.Any(f => f.Damage is { Any: true });
 
+    /// <summary>Whether a lap's file has BrakeBias: any frame has a finite value (null and NaN stay an empty cell).</summary>
+    public static bool HasBrakeBias(IEnumerable<TelemetryFrame> frames) =>
+        frames.Any(f => f.BrakeBias is { } b && float.IsFinite(b));
+
     /// <summary>One sample's damage cells (no leading comma), from the damage then, or empty cells for none.</summary>
     public static string DamageCells(ImpactDamageState? damage) =>
         damage is null ? "," : damage.Location + "," + damage.Severity.ToString(Inv);
 
     /// <summary>One row; fuelKgPerLiter is the same on every row, or null. withWorld adds the world columns
-    /// (HeaderWithWorld), withDamage the damage columns after them.</summary>
-    public static string Row(TelemetryFrame frame, double? fuelKgPerLiter, bool withWorld = false, bool withDamage = false)
+    /// (HeaderWithWorld), withDamage the damage columns after them, withBrakeBias BrakeBias last.</summary>
+    public static string Row(TelemetryFrame frame, double? fuelKgPerLiter, bool withWorld = false, bool withDamage = false, bool withBrakeBias = false)
     {
         var row = string.Join(',', Columns.Select(c => c.Value(frame))) + "," + (fuelKgPerLiter is { } density ? density.ToString(Inv) : "");
         if (withWorld)
             row += "," + string.Join(',', WorldColumns.Select(c => c.Value(frame)));
-        return withDamage ? row + "," + DamageCells(frame.Damage) : row;
+        if (withDamage)
+            row += "," + DamageCells(frame.Damage);
+        if (withBrakeBias)
+            row += "," + F(frame.BrakeBias is { } b && float.IsFinite(b) ? b : null);
+        return row;
     }
 
     private static string F(float? v) => v?.ToString(Inv) ?? "";

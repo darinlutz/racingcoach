@@ -162,6 +162,8 @@ export type LapSamples = {
   latAccels?: number[];
   longAccels?: number[];
   absActive?: number[];
+  // BrakeBias as stored (front % or iRacing offset). NaN when the lap file has no such column or the cell is empty
+  brakeBiases?: number[];
 };
 
 export type EngineSamples = { waterTemps: number[]; oilTemps: number[]; fuelKgs: number[]; fuelKgPerHour: number[] };
@@ -225,9 +227,11 @@ export function lapSamplesFromText(text: string): LapSamples {
   const latAccelColumn = header.indexOf('LatAccel');
   const longAccelColumn = header.indexOf('LongAccel');
   const absColumn = header.indexOf('ABSActive');
+  const brakeBiasColumn = header.indexOf('BrakeBias');
   const latAccels: number[] = [];
   const longAccels: number[] = [];
   const absActive: number[] = [];
+  const brakeBiases: number[] = [];
   const pcts: number[] = [];
   const brakes: number[] = [];
   const speeds: number[] = [];
@@ -303,6 +307,7 @@ export function lapSamplesFromText(text: string): LapSamples {
     latAccels.push(latAccelColumn < 0 ? NaN : parseFloat(cells[latAccelColumn]));
     longAccels.push(longAccelColumn < 0 ? NaN : parseFloat(cells[longAccelColumn]));
     absActive.push(absColumn < 0 ? NaN : absValue(cells[absColumn]));
+    brakeBiases.push(brakeBiasColumn < 0 ? NaN : parseFloat(cells[brakeBiasColumn]));
     for (const { values, column } of tireColumns) values.push(column < 0 ? NaN : parseFloat(cells[column]));
     const density = densityColumn < 0 ? NaN : parseFloat(cells[densityColumn]);
     engine.fuelKgs.push(fuelLiters[fuelLiters.length - 1] * (density > 0 ? density : DEFAULT_FUEL_KG_PER_LTR));
@@ -313,6 +318,7 @@ export function lapSamplesFromText(text: string): LapSamples {
   return {
     pcts, brakes, speeds, throttles, steerings, lats, lons, alts, yaws, rpms, gears, yawRates, velocityXs, velocityYs,
     tireTemps, tireLayers, sessionTimes, tirePressures, rideHeights, engine, latAccels, longAccels, absActive,
+    brakeBiases,
   };
 }
 
@@ -432,6 +438,7 @@ export type AreaTrace = {
   rideHeights: Record<TireCorner, number[]> | null;
   engine: EngineSamples & { rpms: number[]; gears: number[] };
   handling: HandlingSamples;
+  brakeBiases?: number[];
   domain: [number, number];
 };
 
@@ -559,6 +566,7 @@ export function areaTrace(
       sideslips: lapSideslips(samples).slice(from, to),
       rearWheelSlips: rearWheelSlips(samples).slice(from, to),
     },
+    brakeBiases: (samples.brakeBiases ?? []).slice(from, to),
     domain: [start, domainEnd],
   };
 }

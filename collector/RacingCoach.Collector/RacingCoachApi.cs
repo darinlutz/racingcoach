@@ -528,6 +528,9 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
             lap.OffTrack,
             // From 1.107.0: the lap left pit road (Pit (out) on the website) and the flags shown during it
             lap.PitOut,
+            // From 1.138.0: where OnPitRoad (ACC/AC isInPitLane) became true and false, for Track Studio's pit lane
+            pitLaneEntryPct = lap.PitLaneEntryPct,
+            pitLaneExitPct = lap.PitLaneExitPct,
             flags = lap.Flags ?? [],
             // From 1.110.0: each timing sector's time (null for one not driven in full), none without the track's sectors
             sectorTimes = lap.SectorTimes,

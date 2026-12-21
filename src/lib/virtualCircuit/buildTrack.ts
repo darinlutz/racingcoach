@@ -7,6 +7,7 @@ import { proposeLayout } from './builder.ts';
 import { buildTrackLine } from './centerline.ts';
 import { buildCircuit } from './generate.ts';
 import { elevationName, type LandscapeSource } from './landscape.ts';
+import { pitDefFromMeasured, type MeasuredPit } from './measuredPit.ts';
 import { rulesPitRoad } from './pitRoad.ts';
 import { VIRTUAL_CIRCUIT_FORMAT, type VirtualCircuitConfig } from './types.ts';
 import type { LatLon } from '../liveMap3d.ts';
@@ -20,6 +21,7 @@ export type BuildTrackInput = {
   alts: number[] | null;
   landscape: LandscapeSource;
   sharedFrom?: string | null;
+  measuredPit?: MeasuredPit | null;
 };
 
 export function draftBuiltCircuit(input: BuildTrackInput): VirtualCircuitConfig {
@@ -29,7 +31,7 @@ export function draftBuiltCircuit(input: BuildTrackInput): VirtualCircuitConfig 
   const line = buildTrackLine(input.points, input.alts, { width, smoothing: 1, spacing: 2.5 });
   if (!line) throw new Error('The outline is not a usable closed lap');
   const corners = findCorners(line);
-  const pitRoad = rulesPitRoad(line, corners, 0);
+  const pitRoad = pitDefFromMeasured(line.length, input.measuredPit ?? null, rulesPitRoad(line, corners, 0));
   const objects = autoVenueObjects(line, pitRoad, input.name);
   const config: VirtualCircuitConfig = {
     format: VIRTUAL_CIRCUIT_FORMAT,
@@ -69,7 +71,9 @@ export function draftBuiltCircuit(input: BuildTrackInput): VirtualCircuitConfig 
       },
       {
         what: 'Trackside structures, bridges, pit road, curbs and barriers',
-        source: 'Generated once by Track Studio Build Track from the measured line and aerial box; review in Track Studio',
+        source: pitRoad.provenance === 'measured'
+          ? 'Pit road and pit lane measured from a driven pit lap (car position and OnPitRoad); other structures from Build Track'
+          : 'Generated once by Track Studio Build Track from the measured line and aerial box; review in Track Studio',
         provenance: 'provisional',
       },
     ],

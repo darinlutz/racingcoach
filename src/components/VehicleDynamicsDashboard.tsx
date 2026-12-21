@@ -4,9 +4,10 @@ import { useMemo } from 'react';
 
 import DashboardCarView from '@/components/DashboardCarView';
 import { useLanguage } from '@/components/LanguageProvider';
-import { useTelemetry } from '@/components/TelemetryCursor';
+import { useTelemetry, type ChannelPair } from '@/components/TelemetryCursor';
 import { niceLimit } from '@/components/TelemetryChart';
 import { CornerPhaseTable, DASH_GAP, DeltaIndicator, deltaFill, LapChannelChart, LapValue, MetricCard, Panel, shownDelta, signTone, StatGrid, useAtCursor, useNumbers, useViewWindow } from '@/components/TelemetryPanels';
+import { brakeBiasDiffers, brakeBiasKind, formatBrakeBias } from '@/lib/brakeBiasDisplay';
 import { deltas, largest, meanAbs, stats } from '@/lib/lapChannels';
 
 const WIDE = 1100; // Narrower containers stack the panels
@@ -55,7 +56,7 @@ export default function VehicleDynamicsDashboard({ id, width }: { id: string; wi
   const labels = t.charts.telemetry;
   const { num, signed } = useNumbers();
   const { channels, phases } = useTelemetry();
-  const { yawRates, frontSlips, rearSlips, rearWheelSlips, balances } = channels;
+  const { yawRates, frontSlips, rearSlips, rearWheelSlips, balances, brakeBiases } = channels;
   const [i0, i1] = useViewWindow();
   const atCursor = useAtCursor();
 
@@ -102,7 +103,7 @@ export default function VehicleDynamicsDashboard({ id, width }: { id: string; wi
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <LapChannelChart id={`${id}-yaw`} title={t.charts.slipCharts.yawRate} subtitle={dash.positiveRight} values={yawRates} unit="°/s" zeroLine minSpan={10} width={width} height={230} />
+        <LapChannelChart id={`${id}-yaw`} title={t.charts.slipCharts.yawRate} subtitle={dash.positiveRight} values={yawRates} unit="°/s" zeroLine minSpan={10} width={width} height={230} brakingWindow />
         <div className="rounded-b-md border border-t-0 border-border bg-card">
           <StatGrid
             columns={6}
@@ -175,7 +176,7 @@ export default function VehicleDynamicsDashboard({ id, width }: { id: string; wi
 
         <Panel title={t.charts.slipCharts.balance} subtitle={dash.balanceSubtitle}>
           <CarBalanceIndicator target={atCursor(balances[0])} compare={atCursor(balances[1])} limit={balanceLimit} />
-          <LapChannelChart id={`${id}-balance`} title={dash.balanceTrace} subtitle={dash.positiveUndersteer} values={balances} unit="°" digits={2} zeroLine minSpan={2} width={bottomWidth} height={170} embedded />
+          <LapChannelChart id={`${id}-balance`} title={dash.balanceTrace} subtitle={dash.positiveUndersteer} values={balances} unit="°" digits={2} zeroLine minSpan={2} width={bottomWidth} height={170} embedded brakingWindow />
         </Panel>
 
         <Panel title={dash.dynamicsSummary} subtitle={dash.inView}>
@@ -193,7 +194,48 @@ export default function VehicleDynamicsDashboard({ id, width }: { id: string; wi
           )}
         </Panel>
       </div>
+
+      <BrakeBiasPanel id={id} width={width} values={brakeBiases} />
     </div>
+  );
+}
+
+function BrakeBiasPanel({ id, width, values }: { id: string; width: number; values: ChannelPair }) {
+  const { t, locale } = useLanguage();
+  const dash = t.charts.dash;
+  const { num } = useNumbers();
+  const atCursor = useAtCursor();
+  const [target, compare] = [atCursor(values[0]), atCursor(values[1])];
+  const sample = [target, compare].find((value) => value != null && Number.isFinite(value));
+  const kind = sample == null ? null : brakeBiasKind(sample);
+  const unit = kind === 'percent' ? '%' : undefined;
+  const show = (value: number | null) => (value == null ? '–' : formatBrakeBias(value, locale));
+  const differ = brakeBiasDiffers(target, compare);
+  return (
+    <Panel title={t.charts.slipCharts.brakeBias} subtitle={dash.brakeBiasSubtitle}>
+      <p className="px-3 pt-2 text-sm">
+        <span className="text-lap-target">{show(target)}</span>
+        {' · '}
+        <span className="text-lap-compare">{show(compare)}</span>
+        {target != null && compare != null && (
+          <span className="ml-2 text-xs text-muted-foreground">{differ ? dash.brakeBiasDiffer : dash.brakeBiasMatch}</span>
+        )}
+      </p>
+      <LapChannelChart
+        id={`${id}-bias`}
+        title={t.charts.slipCharts.brakeBias}
+        values={values}
+        unit={unit}
+        digits={1}
+        step
+        minSpan={kind === 'offset' ? 0.5 : 1}
+        width={width}
+        height={170}
+        embedded
+        brakingWindow
+        formatTick={(tick) => (kind === 'percent' ? num(tick, 1) : formatBrakeBias(tick, locale))}
+      />
+    </Panel>
   );
 }
 

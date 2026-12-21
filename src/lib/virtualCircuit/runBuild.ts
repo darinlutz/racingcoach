@@ -5,6 +5,7 @@ import { bakeLandscape } from './bakeLandscape.ts';
 import { draftBuiltCircuit } from './buildTrack.ts';
 import { catalogByCircuit, catalogByTrackKey, listUnbuiltTracks, saveCatalog, sharedLandscapeFor } from './catalog.ts';
 import { circuitIdFromKey } from './circuitId.ts';
+import { readMeasuredPit } from './measuredPitStore.ts';
 import { landscapeBoxFromPoints } from './landscapeBox.ts';
 import type { LandscapeSource } from './landscape.ts';
 import { circuitForTrackKey } from './registry.ts';
@@ -69,6 +70,7 @@ export async function runBuildTrack(trackKey: string, userId: number): Promise<B
     alts: outline.alts,
     landscape,
     sharedFrom,
+    measuredPit: await readMeasuredPit(key),
   });
   await saveCatalog({
     circuit: id, trackKey: key, name: config.name, config, landscape, landscapeSharedFrom: sharedFrom,

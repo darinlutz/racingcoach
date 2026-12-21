@@ -4,12 +4,13 @@ import { useLanguage } from '@/components/LanguageProvider';
 import { signedValue } from '@/components/TelemetryChart';
 import { useTelemetry } from '@/components/TelemetryCursor';
 import { steeringLabel } from '@/components/SteeringWheel';
+import { formatBrakeBias } from '@/lib/brakeBiasDisplay';
 
 // Both laps' pedals, steering and speed at the crosshair, and Compare minus Target, in the user's units
 export default function CursorValuesTable() {
   const { t, locale } = useLanguage();
   const labels = t.charts.telemetry;
-  const { grid, cursorIndex } = useTelemetry();
+  const { grid, channels, cursorIndex } = useTelemetry();
   const pair = ([target, other]: [number[] | null, number[] | null]) => (cursorIndex === null ? [NaN, NaN] : [target?.[cursorIndex] ?? NaN, other?.[cursorIndex] ?? NaN]);
   const row = (key: string, label: string, values: [number[] | null, number[] | null], show: (value: number) => string, delta: (value: number) => string) => {
     const [target, other] = pair(values);
@@ -29,6 +30,11 @@ export default function CursorValuesTable() {
     row('steering', labels.steer, grid.steerings, (right) => steeringLabel(-right, t.charts), () => `${signedValue(wholeDelta(grid.steerings), locale)}°`),
     row('speed', labels.speed, grid.speeds, (speed) => Math.round(speed).toLocaleString(locale), (value) => signedValue(value, locale, 1)),
   ];
+  if (channels.brakeBiases.some((lap) => lap?.some(Number.isFinite))) {
+    rows.push(
+      row('brakeBias', labels.brakeBias, channels.brakeBiases, (value) => formatBrakeBias(value, locale), (value) => signedValue(value, locale, 1))
+    );
+  }
   return (
     <div className="rounded-md border border-border bg-card">
       <div className="tele-label grid grid-cols-4 border-b border-border px-3 py-1.5">

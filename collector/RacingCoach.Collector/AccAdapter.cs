@@ -132,6 +132,7 @@ internal sealed class AccAdapter(string? rawRecordingFolder = null, Action<strin
                     staticView.ReadArray(0, info, 0, info.Length);
                     recording?.Static(now.TotalSeconds, info);
                     staticPage = AccSharedMemory.ReadStatic(info);
+                    builder.CarModel = staticPage.CarModel;
                     if (!versionChecked && staticPage.SmVersion.Length > 0)
                     {
                         versionChecked = true;

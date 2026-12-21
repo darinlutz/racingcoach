@@ -20,7 +20,12 @@ const object = z.object({
   elevationOffset: z.number().min(-10).max(30).optional(), visible: z.boolean().optional(),
   minQuality: z.enum(GRAPHICS_QUALITIES).optional(), label: z.string().max(100).optional(), provenance,
 });
-const pitRoad = z.object({ ...range, offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500), lane: z.object({ from: pct, to: pct }) }).optional();
+const pitRoad = z.object({
+  from: pct, to: pct, side,
+  provenance: z.enum(['provisional', 'decorative', 'measured']),
+  offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500),
+  lane: z.object({ from: pct, to: pct }),
+}).optional();
 const editable = z.object({
   rubberDetail: z.boolean().optional(), pitBoxes: z.boolean().optional(),
   builderSource: z.enum(['local', 'rules']).optional(),

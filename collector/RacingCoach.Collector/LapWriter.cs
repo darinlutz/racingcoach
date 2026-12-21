@@ -220,6 +220,8 @@ internal sealed class LapWriter : IAsyncDisposable
             PitRoad = lap.OnPitRoad,
             OffTrack = lap.OffTrack,
             PitOut = lap.PitOut,
+            PitLaneEntryPct = lap.PitLaneEntryPct,
+            PitLaneExitPct = lap.PitLaneExitPct,
             Flags = lap.Flags,
             SectorTimes = lap.SectorTimes,
             SetupName = session.SetupName,

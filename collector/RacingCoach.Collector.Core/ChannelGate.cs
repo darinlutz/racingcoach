@@ -46,6 +46,7 @@ public static class ChannelGate
             Gear = On("gear") ? frame.Gear : null,
             Rpm = F("rpm", frame.Rpm),
             AbsActive = On("absActive") ? frame.AbsActive : null,
+            BrakeBias = F("brakeBias", frame.BrakeBias),
             FrontLeft = Wheel(frame.FrontLeft, On),
             FrontRight = Wheel(frame.FrontRight, On),
             RearLeft = Wheel(frame.RearLeft, On),

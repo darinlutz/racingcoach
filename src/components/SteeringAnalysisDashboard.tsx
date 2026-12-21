@@ -126,6 +126,7 @@ export function SteeringAngleChart({ id, width }: { id: string; width: number })
       markers={markers}
       formatTick={(tick) => steeringLabel(-tick, t.charts)}
       caption={t.charts.steeringCaption}
+      brakingWindow
     />
   );
 }

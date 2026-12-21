@@ -122,6 +122,14 @@ public sealed class AccSpaRecordingTests
     }
 
     [Fact]
+    public void Brake_bias_is_the_Huracans_dash_percentage()
+    {
+        // physics 0.76 throughout; Appendix 4 offset -14 → 62% to the front
+        Assert.Contains(Frames, f => f.BrakeBias is not null);
+        Assert.All(Frames.Where(f => f.BrakeBias is not null), f => Assert.Equal(62f, f.BrakeBias!.Value, 2));
+    }
+
+    [Fact]
     public void Speeds_pressures_and_gears_are_in_range()
     {
         Assert.InRange(Frames.Max(f => f.SpeedMps!.Value) * 3.6, 240, 255);

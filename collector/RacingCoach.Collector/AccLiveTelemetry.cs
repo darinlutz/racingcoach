@@ -8,8 +8,8 @@ namespace RacingCoach.Collector;
 /// overlays, the Rotation Model, Live Racing, Driver Radio and the window), so they run on ACC unchanged. The frame
 /// (AccFrameBuilder) has the converted motion and inputs; the graphics and static pages add what lap files don't need
 /// (lap times, delta, position, time left, flags, fuel). What ACC doesn't give stays null, as in the frame: incidents,
-/// track surface, the field's CarIdx arrays, iRacing's radio and .ibt recording, and brake bias (ACC's has an offset
-/// per car the shared memory doesn't give).
+/// track surface, the field's CarIdx arrays, iRacing's radio and .ibt recording. Brake bias is the dash percentage
+/// when AccFrameBuilder could convert it (Appendix 4 offset), else null.
 /// </summary>
 internal static class AccLiveTelemetry
 {
@@ -32,6 +32,7 @@ internal static class AccLiveTelemetry
         Clutch = f.ClutchEngagement,
         SteeringWheelAngle = f.SteeringWheelAngleRadians,
         BrakeABSactive = f.AbsActive,
+        dcBrakeBias = f.BrakeBias,
         LatAccel = f.LatAccelMps2,
         LongAccel = f.LongAccelMps2,
         VertAccel = f.VertAccelMps2,

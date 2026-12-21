@@ -184,6 +184,7 @@ public sealed class AccRecordingImporter : ITelemetryFileImporter
             if (record.Static is { } page)
             {
                 info = AccSharedMemory.ReadStatic(page);
+                builder.CarModel = info.CarModel;
                 sessionSent = false;
                 continue;
             }

@@ -397,6 +397,8 @@ export function ensureUserSchema(): Promise<void> {
       }
       // The layout's outline for Live Racing's maps (trackOutlines.ts), from the first clean lap with track positions
       await client.query('ALTER TABLE racingcoach."Tracks" ADD COLUMN IF NOT EXISTS track_outline JSONB');
+      // Measured pit road and pit lane (virtualCircuit/measuredPit.ts): from a driven pit lap's position and OnPitRoad
+      await client.query('ALTER TABLE racingcoach."Tracks" ADD COLUMN IF NOT EXISTS pit_road JSONB');
       await client.query('ALTER TABLE racingcoach."Tracks" ADD COLUMN IF NOT EXISTS config_name TEXT');
       await client.query(
         'ALTER TABLE racingcoach."Tracks" ADD COLUMN IF NOT EXISTS number_of_corners INTEGER CHECK (number_of_corners > 0)'

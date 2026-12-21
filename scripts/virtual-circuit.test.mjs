@@ -57,6 +57,9 @@ import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
 import { planRacingLine } from '../src/lib/virtualCircuit/racingLine.ts';
 import { demoField, demoPitStops, demoPositions, PIT_LIMIT, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
 import { laneWithinRoad, pitCarOffset, pitEdges, rulesPitRoad, suggestedPitRoad, withPitRoad, withinRange } from '../src/lib/virtualCircuit/pitRoad.ts';
+import {
+  mergeMeasuredPit, measuredPitComplete, pitDefFromMeasured, pitLaneFromFlags, pitRoadFromPositions, withMeasuredPit,
+} from '../src/lib/virtualCircuit/measuredPit.ts';
 import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitLaneCameras, pitLaneShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
 import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
 import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
@@ -795,6 +798,44 @@ test('pit road: the pit lane lies within it, painted and coned, with cars on the
   assert.equal(converted.pitLane, undefined);
   assert.ok(laneWithinRoad(converted.pitRoad));
   assert.equal(validateConfig(converted).length, 0);
+});
+
+test('measured pit road from car position and pit lane from OnPitRoad flags', () => {
+  const origin = [34.1, -83.8];
+  const n = 500;
+  const radius = 800;
+  const metersToLat = 1 / 110_540;
+  const metersToLon = 1 / (111_320 * Math.cos((origin[0] * Math.PI) / 180));
+  const outline = Array.from({ length: n }, (_, i) => {
+    const a = (2 * Math.PI * i) / n;
+    return [origin[0] + Math.sin(a) * radius * metersToLat, origin[1] + Math.cos(a) * radius * metersToLon];
+  });
+  const sample = (pct, leftMeters) => {
+    const a = 2 * Math.PI * pct;
+    const lat = origin[0] + Math.sin(a) * radius * metersToLat;
+    const lon = origin[1] + Math.cos(a) * radius * metersToLon;
+    const leftLat = -Math.sin(a) * leftMeters * metersToLat;
+    const leftLon = -Math.cos(a) * leftMeters * metersToLon;
+    return { pct, lat: lat + leftLat, lon: lon + leftLon };
+  };
+  const samples = [];
+  for (let i = 0; i <= 400; i++) {
+    const pct = i / 400;
+    const onPit = pct >= 0.94 || pct <= 0.06;
+    samples.push(sample(pct, onPit ? 12 : 0));
+  }
+  const road = pitRoadFromPositions(outline, samples);
+  assert.ok(road.from > 0.92 && road.from < 0.97, `road.from ${road.from}`);
+  assert.ok(road.to > 0.04 && road.to < 0.09, `road.to ${road.to}`);
+  assert.equal(road.side, 'left');
+  const lane = pitLaneFromFlags({ entryPct: 0.955, exitPct: 0.045 });
+  const measured = mergeMeasuredPit(road, lane);
+  assert.equal(measuredPitComplete(measured), true);
+  const rules = { from: 0.94, to: 0.06, side: 'inside', offset: 9, width: 12, blend: 80, lane: { from: 0.955, to: 0.045 }, provenance: 'provisional' };
+  const applied = pitDefFromMeasured(2 * Math.PI * radius, measured, rules);
+  assert.equal(applied.provenance, 'measured');
+  assert.equal(applied.side, 'left');
+  assert.equal(withMeasuredPit(rules, { from: 0.96, to: 0.05, side: 'left', lane: { from: 0.94, to: 0.05 } }), null);
 });
 
 test('pit road proposals: rules round the start/finish straight, AI suggestions checked', () => {

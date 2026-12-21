@@ -155,6 +155,12 @@ public sealed class LapRecorderTests
         Assert.True(laps[0].PitOut);
         Assert.False(laps[0].OutLap);
         Assert.False(laps[1].PitOut);
+        Assert.NotNull(laps[0].PitLaneEntryPct);
+        Assert.NotNull(laps[0].PitLaneExitPct);
+        Assert.InRange(laps[0].PitLaneEntryPct!.Value, 0.55, 0.65);
+        Assert.InRange(laps[0].PitLaneExitPct!.Value, 0.63, 0.73);
+        Assert.Null(laps[1].PitLaneEntryPct);
+        Assert.Null(laps[1].PitLaneExitPct);
     }
 
     [Fact]

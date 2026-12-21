@@ -6,6 +6,7 @@ import { readMapTrack } from '@/lib/liveMapTrack';
 import { ensureCatalog } from '@/lib/virtualCircuit/catalog';
 import { circuitById } from '@/lib/virtualCircuit/registry';
 import { checkStudioBuild, studioConfig } from '@/lib/virtualCircuit/studio';
+import { readMeasuredPit } from '@/lib/virtualCircuit/measuredPitStore';
 import { appendVersion, readVersion, studioHistory } from '@/lib/virtualCircuit/studioStore';
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -21,7 +22,11 @@ export async function GET(request: Request) {
   if (!Number.isSafeInteger(revision) || revision < 0 || revision > 2147483647) return fail('Invalid revision');
   const config = await readVersion(base.id, false, revision || undefined);
   const history = await studioHistory(base.id);
-  return Response.json({ config: config ?? base, history, expected: revision ? history[0]?.revision ?? 0 : config?.version ?? 0 }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const measuredPit = await readMeasuredPit(base.trackKeys[0]);
+  return Response.json({
+    config: config ?? base, history, measuredPit,
+    expected: revision ? history[0]?.revision ?? 0 : config?.version ?? 0,
+  }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 export async function PUT(request: Request) {

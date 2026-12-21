@@ -48,6 +48,13 @@ public sealed class AcSpaRecordingTests
     }
 
     [Fact]
+    public void Brake_bias_is_front_percent_from_the_0_1_fraction()
+    {
+        Assert.Contains(Frames, f => f.BrakeBias is not null);
+        Assert.All(Frames.Where(f => f.BrakeBias is not null), f => Assert.Equal(67f, f.BrakeBias!.Value, 2));
+    }
+
+    [Fact]
     public void AC_counts_the_lap_with_its_own_time()
     {
         var ended = Frames.Select(f => f.LapJustEnded).OfType<NativeLapEvent>().ToList();

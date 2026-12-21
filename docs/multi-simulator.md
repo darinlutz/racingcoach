@@ -140,6 +140,7 @@ The frame holds what the lap CSV holds. The other channels the request listed (p
 | Oil temperature, pressure | collected, documented | **no** | Not in the document |
 | Fuel level | collected | collected | Liters, though the document says kg: it matches `fuelXLap` and the Huracán's 120 L tank. ACC burned none in either Spa session |
 | ABS active | collected | collected | `abs`, only 0 or 1 |
+| Brake bias | collected | collected | ACC: dash % = physics `brakeBias` × 100 + `AccCars.BrakeBiasOffset` (Spa Huracán Evo: 0.76 → 62). AC: 0–1 front fraction stored as % (Spa/RBR: 0.67 → 67). Empty when missing, never 0. Optional trailing CSV column `BrakeBias` |
 | Air and track temperature | collected | collected | °C. Wind read 0 throughout, so it's left out |
 | Lap time, pit lane | collected | collected | |
 | Sector times | **no** | documented | |

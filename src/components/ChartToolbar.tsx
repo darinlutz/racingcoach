@@ -46,6 +46,10 @@ export default function ChartToolbar() {
       <Toggle on={settings.showDiff} onClick={() => flip('showDiff')}>{labels.diffShading}</Toggle>
       <Toggle on={settings.showGrid} onClick={() => flip('showGrid')}>{labels.grid}</Toggle>
       <Toggle on={settings.showCursor} onClick={() => flip('showCursor')}>{labels.cursor}</Toggle>
+      <Toggle on={settings.showBrakingWindow} onClick={() => flip('showBrakingWindow')}>{labels.brakingWindow}</Toggle>
+      {settings.showBrakingWindow && (
+        <span className="max-w-sm text-[10px] leading-snug text-muted-foreground">{labels.brakingWindowHint}</span>
+      )}
       <span className="ml-auto flex items-center gap-1.5">
         <button type="button" onClick={zoomToTurn} className={`${ACTION} text-foreground`}>
           {labels.zoomToTurn}

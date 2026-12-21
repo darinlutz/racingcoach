@@ -6,6 +6,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import TelemetryChart, { COMPARE_COLOR, LapLegend, niceLimit, Readout, signedValue, TARGET_COLOR, type Scales } from '@/components/TelemetryChart';
 import { useTelemetry } from '@/components/TelemetryCursor';
 import TelemetryEventMarkers, { MeasurementBracket } from '@/components/TelemetryEventMarkers';
+import { BrakingWindowShade } from '@/components/TelemetryPanels';
 import { gapLabel, positionLabel } from '@/lib/lapCharts';
 
 const PCT_TICKS = [0, 25, 50, 75, 100];
@@ -76,6 +77,7 @@ export default function BrakeTrace({ id, width }: { id: string; width: number })
           {comparePeak && <Readout label={fmt(labels.peakOf, { lap: labels.compareInitial })} value={percent(comparePeak.value * 100)} tone="compare" />}
         </>
       }
+      background={(s) => <BrakingWindowShade s={s} />}
       overlay={(s) => (
         <>
           <TelemetryEventMarkers

@@ -64,6 +64,27 @@ public static class AccConventions
     /// <summary>abs is "ABS in action" with no range; anything above this is taken as ABS working. Spa 18:36: only ever
     /// 0 or 1, in short bursts under heavy braking (99% of its samples with the brake on).</summary>
     public const float AbsActiveAbove = 0;
+
+    /// <summary>A value already in the dash's units: front % around a GT3's typical range. Unknown cars (no Appendix 4
+    /// offset) only store a raw reading that already looks like this, never a guessed offset.</summary>
+    public const float FrontPercentMin = 30;
+    public const float FrontPercentMax = 80;
+
+    public static bool LooksLikeFrontPercent(float value) => value > FrontPercentMin && value < FrontPercentMax;
+
+    /// <summary>Appendix 4: the dash's brake bias is physics brakeBias × 100 plus the car's BrakeBiasOffset. Spa
+    /// Huracán GT3 Evo recordings hold 0.76 throughout; with offset -14 that is 62% to the front. A 0 or non-finite
+    /// raw is missing (empty cell), never stored as 0. Unknown car: only a raw value already in front %.</summary>
+    public static float? DashBrakeBias(float raw, int? offset)
+    {
+        if (!float.IsFinite(raw) || raw == 0) return null;
+        if (offset is { } o)
+        {
+            if (raw > 0 && raw <= 1.0001f) return raw * 100f + o;
+            return LooksLikeFrontPercent(raw) ? raw : null;
+        }
+        return LooksLikeFrontPercent(raw) ? raw : null;
+    }
 }
 
 /// <summary>
@@ -82,12 +103,20 @@ public sealed class AccFrameBuilder(float? steeringRangeDegrees = null)
 
     // Half the driver's wheel rotation in radians, or null when it isn't set, so no angle is made
     private float? _halfRangeRadians = HalfRangeRadians(steeringRangeDegrees);
+    private AccCar? _car;
 
     /// <summary>The driver's wheel rotation, lock to lock in degrees (outside MinSteeringRange-MaxSteeringRange or null:
     /// no steering angle). Changeable while reading, e.g. from the collector's window; frames from then on use it.</summary>
     public float? SteeringRangeDegrees
     {
         set => _halfRangeRadians = HalfRangeRadians(value);
+    }
+
+    /// <summary>The static page's carModel, for Appendix 4's brake-bias offset. Unknown cars leave BrakeBias null
+    /// unless the raw shared-memory value is already a front %.</summary>
+    public string? CarModel
+    {
+        set => _car = AccCars.Find(value);
     }
 
     private static float? HalfRangeRadians(float? degrees) => degrees is >= MinSteeringRange and <= MaxSteeringRange
@@ -182,6 +211,7 @@ public sealed class AccFrameBuilder(float? steeringRangeDegrees = null)
             Gear = physics.Gear + AccConventions.GearOffset,
             Rpm = physics.Rpm,
             AbsActive = physics.Abs > AccConventions.AbsActiveAbove,
+            BrakeBias = AccConventions.DashBrakeBias(physics.BrakeBias, _car?.BrakeBiasOffset),
             FrontLeft = Wheel(physics.WheelPressure.FrontLeft),
             FrontRight = Wheel(physics.WheelPressure.FrontRight),
             RearLeft = Wheel(physics.WheelPressure.RearLeft),

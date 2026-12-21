@@ -6,6 +6,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import TelemetryChart, { COMPARE_COLOR, LapLegend, Readout, signedValue, TARGET_COLOR } from '@/components/TelemetryChart';
 import { useTelemetry } from '@/components/TelemetryCursor';
 import { useUnits } from '@/components/UnitsProvider';
+import { BrakingWindowShade } from '@/components/TelemetryPanels';
 import { SPEED_UNIT } from '@/lib/units';
 
 const HEIGHT = 190;
@@ -90,6 +91,7 @@ export default function SpeedTrace({ id, width }: { id: string; width: number })
         delta={{ values: deltas, range: limit, unit: speedUnit }}
         ariaLabel={fmt(labels.speedAria, { unit: speedUnit })}
         readout={readout}
+        background={(s) => <BrakingWindowShade s={s} />}
       />
     );
   }
@@ -109,6 +111,7 @@ export default function SpeedTrace({ id, width }: { id: string; width: number })
       diverging={{ values: deltas }}
       ariaLabel={fmt(labels.speedDeltaAria, { unit: speedUnit })}
       readout={readout}
+      background={(s) => <BrakingWindowShade s={s} />}
     />
   );
 }

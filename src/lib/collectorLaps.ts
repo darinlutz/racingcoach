@@ -21,6 +21,7 @@ import {
   trackNeedsOutline,
   type TrackOutline,
 } from './trackOutlines';
+import { learnMeasuredPit } from './virtualCircuit/measuredPitStore';
 import { ensureUserSchema } from './users';
 import { lapCompletedAt } from './lapRetentionRules';
 import { resolveSimulatorCar, resolveSimulatorTrack } from './simulatorMappings';
@@ -91,6 +92,9 @@ export const collectorLapSchema = z.object({
   // and the flags iRacing showed during it
   pitOut: z.boolean().nullish(),
   flags: z.array(z.enum(LAP_FLAGS)).max(LAP_FLAGS.length).nullish(),
+  // From collectors from 1.138.0: lap share where OnPitRoad (ACC/AC isInPitLane) became true and false
+  pitLaneEntryPct: z.number().min(0).max(1).nullish(),
+  pitLaneExitPct: z.number().min(0).max(1).nullish(),
   // From collectors from 1.110.0: each of the track's timing sectors' time in seconds, null for a sector the lap didn't
   // drive in full (the out lap's before it left the pit stall); none without the track's sectors
   sectorTimes: z.array(z.number().positive().max(3600).nullable()).min(1).max(20).nullish(),
@@ -670,6 +674,16 @@ export async function saveCollectorLap(
         await saveTrackLocation(lap.trackKey ?? null, lap.trackLatitude ?? null, lap.trackLongitude ?? null, trusted);
       }
       if (simulator === DEFAULT_SIMULATOR && hasPosition) await saveTrackShapeFromLap(lap.trackKey ?? null, csvGzip, !lap.pitRoad && !lap.offTrack);
+      if (simulator === DEFAULT_SIMULATOR) {
+        await learnMeasuredPit({
+          trackKey: lap.trackKey ?? null,
+          csv: gunzipCsv(csvGzip).toString('utf8'),
+          pitRoad: lap.pitRoad,
+          offTrack: lap.offTrack,
+          pitLaneEntryPct: lap.pitLaneEntryPct,
+          pitLaneExitPct: lap.pitLaneExitPct,
+        });
+      }
       return { id, duplicate: false, replaced: false };
     } catch (error) {
       // Another upload of the same lap got there first; carry on as a retry would
@@ -695,6 +709,16 @@ export async function saveCollectorLap(
     });
     if (replaced) {
       if (simulator === DEFAULT_SIMULATOR) await saveTrackShapeFromLap(lap.trackKey ?? null, csvGzip, !lap.pitRoad && !lap.offTrack);
+      if (simulator === DEFAULT_SIMULATOR) {
+        await learnMeasuredPit({
+          trackKey: lap.trackKey ?? null,
+          csv: gunzipCsv(csvGzip).toString('utf8'),
+          pitRoad: lap.pitRoad,
+          offTrack: lap.offTrack,
+          pitLaneEntryPct: lap.pitLaneEntryPct,
+          pitLaneExitPct: lap.pitLaneExitPct,
+        });
+      }
       return { id: replaced.id, duplicate: true, replaced: true };
     }
   }

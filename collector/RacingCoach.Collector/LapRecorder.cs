@@ -52,7 +52,11 @@ internal sealed record CompletedLap(
     IReadOnlyList<string>? Flags = null,
     // Each timing sector's time in seconds (SectorTimes.Of), null for a sector the lap didn't drive all of (the out
     // lap's before it left the pit stall); null without the track's sectors
-    IReadOnlyList<double?>? SectorTimes = null);
+    IReadOnlyList<double?>? SectorTimes = null,
+    // From 1.138.0: lap share where OnPitRoad (ACC/AC isInPitLane) became true and false; null when that edge is not
+    // in this lap. Pit road leaving the racing line is measured on the website from the car's position.
+    double? PitLaneEntryPct = null,
+    double? PitLaneExitPct = null);
 
 /// <summary>iRacing's session flags (SessionFlags, irsdk_Flags) a lap records, by the names the website shows them by.</summary>
 internal static class LapFlags
@@ -360,6 +364,7 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
         var first = samples[0];
         var last = samples[^1];
         var incidents = Math.Max(0, (last.PlayerCarMyIncidentCount ?? 0) - (first.PlayerCarMyIncidentCount ?? 0));
+        var pitLane = PitLaneExtents.Of(samples.Select(s => ((double?)s.LapDistPct, s.OnPitRoad)));
         return new CompletedLap(
             session,
             // The lap counter can lag the line by a sample, so take it from mid-lap.
@@ -377,7 +382,9 @@ internal sealed class LapRecorder(Action<CompletedLap> onLapCompleted, Action<st
             PitOut: outLap || LeftPitRoad(samples),
             OutLap: outLap,
             Flags: LapFlags.Names(samples.Aggregate(extraFlags, (bits, s) => bits | LapFlags.Bits(s))),
-            SectorTimes: SectorTimes.Of(session?.SectorStarts, samples, lapStart, lapTime, outLap));
+            SectorTimes: SectorTimes.Of(session?.SectorStarts, samples, lapStart, lapTime, outLap),
+            PitLaneEntryPct: pitLane.Entry,
+            PitLaneExitPct: pitLane.Exit);
     }
 
     private static bool LeftPitRoad(List<TelemetryData> samples)

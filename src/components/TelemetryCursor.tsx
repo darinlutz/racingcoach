@@ -43,6 +43,7 @@ export type ChartSettings = {
   showDiff: boolean;
   showGrid: boolean;
   showCursor: boolean;
+  showBrakingWindow: boolean;
   speedMode: 'overlay' | 'delta';
 };
 
@@ -54,6 +55,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   showDiff: true,
   showGrid: true,
   showCursor: true,
+  showBrakingWindow: true,
   speedMode: 'delta',
 };
 
@@ -91,6 +93,7 @@ export type LapChannels = {
   fuelKgPerHour: ChannelPair;
   tirePressures: Record<TireCorner, ChannelPair>;
   rideHeights: Record<TireCorner, ChannelPair>;
+  brakeBiases: ChannelPair;
 };
 
 const present = (values: number[] | null | undefined) => (values?.some(Number.isFinite) ? values : null);
@@ -121,6 +124,7 @@ function lapChannels(base: PedalTraceLap, compare: PedalTraceLap, pcts: number[]
     fuelKgPerHour: pair((lap) => lap.trace.engine.fuelKgPerHour),
     tirePressures: byCorner((lap, corner) => lap.trace.tirePressures?.[corner]),
     rideHeights: byCorner((lap, corner) => lap.trace.rideHeights?.[corner]),
+    brakeBiases: pair((lap) => lap.trace.brakeBiases, undefined, true),
   };
 }
 

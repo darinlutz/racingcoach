@@ -9,6 +9,7 @@ import { registerLandscape, type LandscapeSource } from '@/lib/virtualCircuit/la
 import type { UnbuiltStudioTrack } from '@/lib/virtualCircuit/circuitId';
 import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/virtualCircuit/generate';
 import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
+import { withMeasuredPit, type MeasuredPit } from '@/lib/virtualCircuit/measuredPit';
 import { laneWithinRoad, pitEdges, rulesPitRoad, withinRange } from '@/lib/virtualCircuit/pitRoad';
 import type { EnvironmentAssetId, PitRoadDef, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { createLiveCarsStore } from './liveCarsStore';
@@ -21,7 +22,10 @@ type Proposal = {
   plan: { featureCorners: number[]; angle: string; asset: string; pitSource: 'local' | 'rules' | null };
   pitRoad: PitRoadDef | null;
 };
-type Snapshot = { config: VirtualCircuitConfig; expected: number; history: { factory?: string; revision: number; status: string; created_at: string }[] };
+type Snapshot = {
+  config: VirtualCircuitConfig; expected: number; measuredPit?: MeasuredPit | null;
+  history: { factory?: string; revision: number; status: string; created_at: string }[];
+};
 const button = 'rounded-md border border-border bg-secondary px-3 py-2 font-semibold hover:text-primary disabled:opacity-40';
 const input = 'block w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground';
 const panel = 'space-y-3 rounded-xl border border-border bg-card p-4';
@@ -199,11 +203,14 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
       .then(([data, result]) => {
         if (!active) return;
         setSaved(data);
-        setConfig(data.config);
+        const measured = data.config.status === 'draft' && data.config.pitRoad && data.config.pitRoad.provenance !== 'measured' && data.measuredPit
+          ? withMeasuredPit(data.config.pitRoad, data.measuredPit)
+          : null;
+        setConfig(measured ? { ...data.config, pitRoad: measured, status: 'draft' } : data.config);
         const track = result.track;
         if (track?.outline?.kind === 'latlon' && !track.approximate) {
           setOutline(track.outline);
-          setMessage('');
+          setMessage(measured ? 'Pit road and pit lane filled from a driven lap. Save the draft to keep them.' : '');
         } else setMessage('No exact outline. Drafts can be saved, but preview and publication need Track Data.');
       }).catch(() => { if (active) setMessage('Unable to load Track Studio. Reload to retry.'); });
     return () => { active = false; };
@@ -483,7 +490,7 @@ function PitEditor({ config, update, pct, build, secondary }: {
   const atCursor = (label: string, set: () => void) => <button className="self-end text-left underline" onClick={set}>{label} = cursor</button>;
   const ok = laneWithinRoad(pit);
   return <>
-    <p>Pit road runs from where it leaves the track to where it rejoins it. The pit lane lies within it, from the yellow cone and line to the green cone and line, with a yellow dotted line down its middle. Moving cars use the half nearest the track; cars stopped in the pit lane sit on the far half. Ranges wrap through the start/finish line when the end is before the start.</p>
+    <p>Pit road runs from where it leaves the track to where it rejoins it. The pit lane lies within it, from the yellow cone and line to the green cone and line, with a yellow dotted line down its middle. Moving cars use the half nearest the track; cars stopped in the pit lane sit on the far half. Ranges wrap through the start/finish line when the end is before the start.{pit.provenance === 'measured' ? ' These percentages were measured from a driven pit lap (car position for pit road, OnPitRoad for the cones).' : ''}</p>
     <div className="grid grid-cols-2 gap-2">
       <strong className="col-span-2">Pit road</strong>
       {lapField('Entry · leaves track %', pit.from, from => change({ from }))}{atCursor('Entry', () => change({ from: pct }))}

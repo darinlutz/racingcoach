@@ -67,6 +67,11 @@ internal sealed class ManifestLap
     /// <summary>The lap left pit road: the out lap from the pit stall, or a lap with a pit stop. From 1.107.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PitOut { get; set; }
+    /// <summary>Lap share where OnPitRoad became true, then false. From 1.138.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitLaneEntryPct { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PitLaneExitPct { get; set; }
     /// <summary>The flags iRacing showed during the lap (green, white, checkered, black; blue from 1.110.0). From 1.107.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Flags { get; set; }

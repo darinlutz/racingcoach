@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import TelemetryChart, { COMPARE_COLOR, LapLegend, niceLimit, Readout, signedValue, TARGET_COLOR, type ChartSeries, type Scales } from '@/components/TelemetryChart';
 import { useTelemetry, type ChannelPair } from '@/components/TelemetryCursor';
+import { brakingWindowSpans } from '@/lib/brakingWindow';
 import { deltas, meanAbs, stats } from '@/lib/lapChannels';
 import { roundTicks } from '@/lib/lapCharts';
 
@@ -181,7 +182,42 @@ export function deltaFill(value: number | null | undefined, largestValue: number
 }
 
 export type ChartMarker = { pct: number; lap: 'target' | 'compare'; kind: 'up' | 'down' | 'reversal' | 'correction' };
-export type ChartRegion = { from: number; to: number; color: string };
+export type ChartRegion = { from: number; to: number; color: string; opacity?: number };
+
+const BRAKE_WINDOW_COLOR = { brake: '#64748b', trail: '#d97706' };
+
+export function useBrakingWindowRegions(): ChartRegion[] {
+  const { grid, settings } = useTelemetry();
+  return useMemo(() => {
+    if (!settings.showBrakingWindow) return [];
+    return brakingWindowSpans(grid.pcts, grid.brakes, grid.steerings).map((span) => ({
+      from: span.from,
+      to: span.to,
+      color: BRAKE_WINDOW_COLOR[span.kind],
+      opacity: span.kind === 'trail' ? 0.22 : 0.12,
+    }));
+  }, [grid.pcts, grid.brakes, grid.steerings, settings.showBrakingWindow]);
+}
+
+export function BrakingWindowShade({ s }: { s: Scales }) {
+  const regions = useBrakingWindowRegions();
+  if (regions.length === 0) return null;
+  return (
+    <g>
+      {regions.map((region, i) => (
+        <rect
+          key={i}
+          x={s.x(region.from)}
+          y={s.plotTop}
+          width={Math.max(1, s.x(region.to) - s.x(region.from))}
+          height={s.plotBottom - s.plotTop}
+          fill={region.color}
+          opacity={region.opacity ?? 0.12}
+        />
+      ))}
+    </g>
+  );
+}
 export type ChartReference = { value: number; label: string; color: string };
 
 const lapColor = (lap: 'target' | 'compare') => (lap === 'target' ? TARGET_COLOR : COMPARE_COLOR);
@@ -216,6 +252,7 @@ export function LapChannelChart({
   regions = [],
   references = [],
   caption,
+  brakingWindow = false,
 }: {
   id: string;
   title: string;
@@ -236,12 +273,14 @@ export function LapChannelChart({
   regions?: ChartRegion[];
   references?: ChartReference[];
   caption?: ReactNode;
+  brakingWindow?: boolean;
 }) {
   const { t, fmt, locale } = useLanguage();
   const labels = t.charts.telemetry;
   const { num, signed } = useNumbers();
   const { settings } = useTelemetry();
   const atCursor = useAtCursor();
+  const windowRegions = useBrakingWindowRegions();
 
   const delta = useMemo(() => deltas(target, compare), [target, compare]);
   const range = useMemo(() => niceLimit(Math.max(minSpan / 4, stats(delta?.map(Math.abs) ?? null)?.max ?? 0)), [delta, minSpan]);
@@ -300,8 +339,16 @@ export function LapChannelChart({
       caption={shownCaption}
       background={(s: Scales) => (
         <g>
-          {regions.map(({ from, to, color }, i) => (
-            <rect key={i} x={s.x(from)} y={s.plotTop} width={Math.max(1, s.x(to) - s.x(from))} height={s.plotBottom - s.plotTop} fill={color} opacity={0.12} />
+          {(brakingWindow ? [...windowRegions, ...regions] : regions).map((region, i) => (
+            <rect
+              key={i}
+              x={s.x(region.from)}
+              y={s.plotTop}
+              width={Math.max(1, s.x(region.to) - s.x(region.from))}
+              height={s.plotBottom - s.plotTop}
+              fill={region.color}
+              opacity={region.opacity ?? 0.12}
+            />
           ))}
         </g>
       )}

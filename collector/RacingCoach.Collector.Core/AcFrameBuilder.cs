@@ -59,6 +59,15 @@ public static class AcConventions
     /// <summary>numberOfTyresOut counts the wheels off the track; all 4 is off track, as iRacing's OffTrack. The
     /// recording's one off went to 3, then 4 for 1.2 s; kerbs give 1 or 2.</summary>
     public const int OffTrackTyres = 4;
+
+    /// <summary>physics brakeBias is a 0-1 front fraction (Spa and Red Bull Ring National recordings of 2026-11-10:
+    /// 0.67 throughout). The lap file stores front %, the same meaning as ACC's dash figure, with no per-car offset.</summary>
+    public static float? FrontBrakeBiasPercent(float raw)
+    {
+        if (!float.IsFinite(raw) || raw == 0) return null;
+        if (raw > 0 && raw <= 1.0001f) return raw * 100f;
+        return AccConventions.LooksLikeFrontPercent(raw) ? raw : null;
+    }
 }
 
 /// <summary>
@@ -164,6 +173,7 @@ public sealed class AcFrameBuilder(float? steeringRangeDegrees = null)
             Rpm = physics.Rpm,
             // abs is the ABS setting's slip ratio limit, not ABS working
             AbsActive = null,
+            BrakeBias = AcConventions.FrontBrakeBiasPercent(physics.BrakeBias),
             FrontLeft = Wheel(physics.WheelsPressure.FrontLeft),
             FrontRight = Wheel(physics.WheelsPressure.FrontRight),
             RearLeft = Wheel(physics.WheelsPressure.RearLeft),

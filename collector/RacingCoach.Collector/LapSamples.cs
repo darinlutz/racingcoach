@@ -112,8 +112,11 @@ internal sealed class IRacingLapSamples(List<TelemetryData> samples, ImpactDamag
 
     public override int Count => samples.Count;
     // Last, the car's fuel density from session info, the same on every row
+    private bool HasBrakeBias => samples.Any(s => s.dcBrakeBias is { } b && float.IsFinite((float)b));
+
     public override string Header => string.Join(',', Columns.Select(c => c.Name)) + ",FuelKgPerLtr"
-        + (HasDamage ? "," + LapCsvFormat.DamageHeader : "");
+        + (HasDamage ? "," + LapCsvFormat.DamageHeader : "")
+        + (HasBrakeBias ? "," + LapCsvFormat.BrakeBiasHeader : "");
     public override double? LastSessionTime => samples[^1].SessionTime;
     // Only played-back .ibt files have them already
     public override bool HasPosition => samples.All(s => s.Lat is { } lat && s.Lon is { } lon && (lat != 0 || lon != 0));
@@ -126,7 +129,14 @@ internal sealed class IRacingLapSamples(List<TelemetryData> samples, ImpactDamag
         for (var i = 0; i < samples.Count; i++)
         {
             var row = string.Join(',', Columns.Select(c => c.Value(samples[i]))) + "," + fuelKgPerLtr;
-            writer.WriteLine(damage is null ? row : row + "," + LapCsvFormat.DamageCells(damage[i]));
+            if (damage is not null)
+                row += "," + LapCsvFormat.DamageCells(damage[i]);
+            if (HasBrakeBias)
+            {
+                var bias = samples[i].dcBrakeBias;
+                row += "," + (bias is { } b && float.IsFinite((float)b) ? ((float)b).ToString(Inv) : "");
+            }
+            writer.WriteLine(row);
         }
     }
 
@@ -161,7 +171,10 @@ internal sealed class CanonicalLapSamples(IReadOnlyList<TelemetryFrame> rawFrame
     private bool? hasDamage;
 
     public override int Count => frames.Count;
-    public override string Header => LapCsvFormat.HeaderFor(HasWorld, HasDamage);
+    private bool HasBrakeBias => hasBrakeBias ??= LapCsvFormat.HasBrakeBias(frames);
+    private bool? hasBrakeBias;
+
+    public override string Header => LapCsvFormat.HeaderFor(HasWorld, HasDamage, HasBrakeBias);
     public override double? LastSessionTime => frames[^1].SessionTimeSeconds;
     public override bool HasPosition => frames.All(f => f.Latitude is { } lat && f.Longitude is { } lon && (lat != 0 || lon != 0));
     public override bool PositionsMayFollow => false;
@@ -169,7 +182,7 @@ internal sealed class CanonicalLapSamples(IReadOnlyList<TelemetryFrame> rawFrame
     public override void WriteRows(TextWriter writer, double? fuelKgPerLiter)
     {
         foreach (var frame in frames)
-            writer.WriteLine(LapCsvFormat.Row(frame, fuelKgPerLiter, HasWorld, HasDamage));
+            writer.WriteLine(LapCsvFormat.Row(frame, fuelKgPerLiter, HasWorld, HasDamage, HasBrakeBias));
     }
 
     public override LapConditions? Conditions(string? trackUsage, IReadOnlyDictionary<int, string>? tireTypes = null)

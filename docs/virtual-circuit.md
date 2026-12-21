@@ -387,3 +387,10 @@ track and blend, and draws them on the plan view. The AI Track Builder draws pit
 lane) or when the layout has none: the local model suggests the side and four lap percentages, which are checked
 (round the start/finish line, 3% to 24% of the lap, the lane inside pit road); otherwise geometry rules place it on the
 inside of the start/finish straight, between the corners either side.
+
+Exact percentages are learned from a driven pit lap (`measuredPit.ts`): pit road entry and exit from the car's Lat/Lon
+leaving and rejoining the racing line, pit lane from iRacing's OnPitRoad (ACC/AC `isInPitLane`) rising and falling
+edges, sent by the collector from 1.138.0. Those four values are stored on `"Tracks".pit_road` the first time they are
+complete. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
+together, so the next clean lap teaches the map again and a later pit lap can replace the percentages. Build Track and a
+Track Studio draft with provisional pit road use the measured values; a published layout is left as it is.

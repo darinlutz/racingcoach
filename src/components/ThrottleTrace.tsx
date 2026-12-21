@@ -6,6 +6,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import TelemetryChart, { COMPARE_COLOR, LapLegend, niceLimit, Readout, signedValue, TARGET_COLOR } from '@/components/TelemetryChart';
 import { useTelemetry } from '@/components/TelemetryCursor';
 import TelemetryEventMarkers, { MeasurementBracket } from '@/components/TelemetryEventMarkers';
+import { BrakingWindowShade } from '@/components/TelemetryPanels';
 import { gapLabel, positionLabel } from '@/lib/lapCharts';
 
 const PCT_TICKS = [0, 25, 50, 75, 100];
@@ -57,6 +58,7 @@ export default function ThrottleTrace({ id, width }: { id: string; width: number
           {gap !== null && <Readout label={labels.comparePickup} value={`${gapLabel(gap, axis)} ${gap >= 0 ? labels.later : labels.earlier}`} tone="neg" />}
         </>
       }
+      background={(s) => <BrakingWindowShade s={s} />}
       overlay={(s) => (
         <>
           <TelemetryEventMarkers

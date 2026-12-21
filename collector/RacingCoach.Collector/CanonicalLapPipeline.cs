@@ -71,14 +71,20 @@ internal sealed class CanonicalLapPipeline : ITelemetrySink
 
     public void OnError(string message) => _log($"{_adapter.DisplayName}: {message}", true);
 
-    private void OnLap(TrackedLap lap) => _save(new CompletedLap(
-        Volatile.Read(ref _session),
-        lap.LapNumber,
-        lap.SessionNumber,
-        lap.LapTimeSeconds,
-        new CanonicalLapSamples((_adapter as IShapesLapFiles)?.ForLapFile(lap.Frames) ?? lap.Frames),
-        lap.MissingFrames,
-        lap.Incidents,
-        lap.OnPitRoad,
-        lap.OffTrack));
+    private void OnLap(TrackedLap lap)
+    {
+        var pitLane = PitLaneExtents.Of(lap.Frames.Select(f => ((double?)f.LapDistancePct, f.OnPitRoad)));
+        _save(new CompletedLap(
+            Volatile.Read(ref _session),
+            lap.LapNumber,
+            lap.SessionNumber,
+            lap.LapTimeSeconds,
+            new CanonicalLapSamples((_adapter as IShapesLapFiles)?.ForLapFile(lap.Frames) ?? lap.Frames),
+            lap.MissingFrames,
+            lap.Incidents,
+            lap.OnPitRoad,
+            lap.OffTrack,
+            PitLaneEntryPct: pitLane.Entry,
+            PitLaneExitPct: pitLane.Exit));
+    }
 }

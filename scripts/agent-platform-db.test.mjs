@@ -35,6 +35,30 @@ describe('agent platform with a database', { skip }, () => {
     await client?.end();
   });
 
+  test('Circuit Factory loops: one job per checked objective, Road Atlanta-only objectives refused elsewhere, counts per circuit', async () => {
+    const loops = await import(new URL('../src/lib/agentPlatform/circuitLoops.ts', import.meta.url).href);
+    const { circuits, categories } = await loops.listFactoryCircuits();
+    assert.ok(categories.includes('Road Course'));
+    const other = circuits.find((c) => c.id !== 'road-atlanta-full');
+    assert.ok(other);
+    const before = await loops.circuitLoopStats(other.id);
+    assert.equal(before.groups.circuit.loops, 0);
+    const start = await loops.startImprovementLoop({ circuit: other.id, group: 'circuit',
+      objectives: ['vegetation', 'buildings', 'validate', 'cameras'], labels: {}, userId: adminId });
+    assert.deepEqual(start.queued.map((q) => q.objective), ['vegetation', 'buildings']);
+    assert.deepEqual(start.refused, [{ objective: 'validate', reason: 'roadAtlantaOnly' }]);
+    const again = await loops.startImprovementLoop({ circuit: other.id, group: 'circuit', objectives: ['vegetation'], labels: {}, userId: adminId });
+    assert.equal(again.loopId, null);
+    assert.equal(again.refused[0].reason, 'duplicate');
+    await loops.startImprovementLoop({ circuit: other.id, group: 'broadcast', objectives: ['cameras'], labels: {}, userId: adminId });
+    const after = await loops.circuitLoopStats(other.id);
+    assert.equal(after.groups.circuit.loops, 1);
+    assert.equal(after.groups.circuit.jobs.inProgress, 2);
+    assert.equal(after.groups.broadcast.loops, 1);
+    assert.equal(after.recent.length, 2);
+    await client.query(`UPDATE racingcoach."AgentJobs" SET status = 'canceled' WHERE status = 'queued'`);
+  });
+
   test('landscape approvals accumulate on Studio drafts and leave the published revision alone', async () => {
     const { readVersion, appendVersion, studioHistory } = await import('../src/lib/virtualCircuit/studioStore.ts');
     const { ROAD_ATLANTA: base } = await import('../src/lib/virtualCircuit/circuits/roadAtlanta.ts');
@@ -80,6 +104,42 @@ describe('agent platform with a database', { skip }, () => {
     const published = await readVersion(base.id, true);
     assert.equal(published.terrain.detail, 1);
     assert.deepEqual(published.vegetation, draft.vegetation);
+  });
+
+  test('Set Curb Colors: a Qwen3-VL answer becomes a draft, the same colors make none, approval saves them', async () => {
+    const { readVersion } = await import('../src/lib/virtualCircuit/studioStore.ts');
+    const { ROAD_ATLANTA: base } = await import('../src/lib/virtualCircuit/circuits/roadAtlanta.ts');
+    const { curbColorsFor, CURB_PAINT } = await import('../src/lib/virtualCircuit/curbColors.ts');
+    const run = async answer => {
+      const job = await store.enqueueJob({ agentId: 'circuit-supervisor', circuit: base.id, objective: 'Set Curb Colors',
+        payload: { pipeline: 'circuit', objective: 'curbs' }, userId: adminId });
+      assert.equal((await store.claimJob('mac', [5])).id, job.id);
+      await store.completeJob(job.id, 'mac', { findings: { curbAnswer: answer } }, false);
+      return store.getJob(job.id);
+    };
+    const before = curbColorsFor((await readVersion(base.id)) ?? base);
+    assert.deepEqual(before, [CURB_PAINT.blue, CURB_PAINT.yellow]);
+    const same = await run('{"colors":["yellow","blue"],"confidence":"high"}');
+    assert.equal(same.status, 'failed');
+    assert.match(same.error, /already blue and yellow/);
+    const unreadable = await run('no idea');
+    assert.equal(unreadable.status, 'failed');
+    const proposed = await run('{"colors":["green","white"],"confidence":"medium","notes":"striped"}');
+    assert.equal(proposed.status, 'awaiting_approval', proposed.error);
+    assert.deepEqual(proposed.result.colors, [CURB_PAINT.green, CURB_PAINT.white]);
+    assert.deepEqual(proposed.result.before, before);
+    const revision = (await readVersion(base.id))?.version ?? 0;
+    const approved = await store.decideJob(proposed.id, adminId, 'approve');
+    assert.equal(approved.status, 'completed');
+    const saved = await readVersion(base.id);
+    assert.equal(saved.version, revision + 1);
+    assert.deepEqual(saved.curbColors, [CURB_PAINT.green, CURB_PAINT.white]);
+    const stale = await run('{"colors":["red","white"],"confidence":"high"}');
+    assert.equal(stale.status, 'awaiting_approval', stale.error);
+    const { appendVersion } = await import('../src/lib/virtualCircuit/studioStore.ts');
+    await appendVersion({ ...saved, curbColors: [CURB_PAINT.orange, CURB_PAINT.white] }, saved.version, adminId);
+    await assert.rejects(store.decideJob(stale.id, adminId, 'approve'), /Curb colors changed/);
+    await store.decideJob(stale.id, adminId, 'reject');
   });
 
   test('enqueue, claim, complete records an unapproved shared note; schedules skip circuit agents', async () => {

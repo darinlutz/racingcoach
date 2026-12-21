@@ -229,6 +229,20 @@ describe('circuit factory scene ops', () => {
     assert.equal(planSceneOps('complete', { trackKey: 'limerock gp', points: outline.points }).error.includes('roadatlanta'), true);
   });
 
+  test('the Blender build and its QA use the circuit\'s real kerb colors, not red and white', () => {
+    const plan = planSceneOps('buildInitial', outline);
+    assert.equal('error' in plan, false);
+    if ('error' in plan) return;
+    assert.deepEqual(plan.curbColors, ['#1f4fb4', '#f2c81a']);
+    assert.match(plan.qa, /blue and yellow/);
+    assert.doesNotMatch(plan.qa, /red and white/);
+    const own = planSceneOps('buildInitial', outline, ['#2e8b3a', '#f4f4f0']);
+    if ('error' in own) return;
+    assert.match(own.qa, /green and white/);
+    assert.equal(validateScenePlan({ ...own, curbColors: ['red', 'white'] }).ok, false);
+    assert.equal(objectiveFromJob('Set Curb Colors · Lime Rock', { objective: 'curbs' }), 'curbs');
+  });
+
   test('validate-only skips Blender; geometry blockers fail a missing render', () => {
     const plan = planSceneOps('validate', outline);
     assert.equal('error' in plan, false);

@@ -29,8 +29,25 @@ def material(name, color):
 road = material('Asphalt', (0.068, 0.073, 0.079))
 grass = material('Grass', (0.115, 0.235, 0.037))
 gravel = material('Gravel', (0.46, 0.34, 0.215))
-red = material('Vermilion', (0.76, 0.018, 0.012))
 white = material('Chalk', (0.91, 0.91, 0.85))
+
+
+def linear(hex_color):
+    """'#rrggbb' (sRGB) to Blender's linear RGB."""
+    value = hex_color.lstrip('#')
+    assert len(value) == 6, 'Kerb colors must be #rrggbb'
+    out = []
+    for i in (0, 2, 4):
+        c = int(value[i:i + 2], 16) / 255
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return tuple(out)
+
+
+# The kerbs in the circuit's real paint colors (the scene's curbColors), red and white only when none are given
+kerb_colors = scene.get('curbColors') or ['#d4202a', '#f4f4f0']
+assert len(kerb_colors) == 2
+kerb_a = material('Kerb paint A', linear(kerb_colors[0]))
+kerb_b = material('Kerb paint B', linear(kerb_colors[1]))
 
 ring = [Vector((p['x'], p['y'], p['z'])) for p in points]
 n = len(ring)
@@ -77,7 +94,7 @@ strip('Racing surface', [(-half, 0), (half, 0)], [road])
 if ops.get('kerbs', {}).get('enabled'):
     for side in (-1, 1):
         strip('Edge stripe', sorted([(side * half, 0), (side * (half + 0.2), 0)]), [white])
-        strip('Raised kerb', sorted([(side * x, h) for x, h in [(half + 0.2, 0), (half + 0.55, 0.075), (half + 1.3, 0.025), (half + 1.4, 0)]]), [red, white])
+        strip('Raised kerb', sorted([(side * x, h) for x, h in [(half + 0.2, 0), (half + 0.55, 0.075), (half + 1.3, 0.025), (half + 1.4, 0)]]), [kerb_a, kerb_b])
 if ops.get('runoff', {}).get('enabled'):
     strip('Escape trap', [(-(half + 12), -0.16), (-(half + 4), -0.08), (-(half + 1.4 if ops.get('kerbs', {}).get('enabled') else half), 0)], [gravel])
 if ops.get('terrain_banks', {}).get('enabled') or ops.get('runoff', {}).get('enabled'):

@@ -464,6 +464,9 @@ export const NON_PERSONAL_TABLES = [
   // iRacing's numeric car and track IDs with the car folder or track key collectors saw beside them, and the Car Data
   // car or Track Data track an Admin picked for them (expertReferences/iracingIds.ts): no user or IP address
   'IRacingIds',
+  // Circuit Factory's improvement loops per circuit (agentPlatform/circuitLoops.ts): circuit, objectives and job IDs,
+  // no user or IP address
+  'CircuitImprovementLoops',
   'MarketingAds',
   'MarketingAdsSync',
   // The error monitor's kinds of server error (src/lib/errorMonitor.ts): scrubbed of email addresses, keys and query

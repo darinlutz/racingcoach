@@ -149,7 +149,7 @@ if __name__ == '__main__':
     parser.add_argument('--ratio', type=float, default=1)
     parser.add_argument('--timeout', type=int, default=120)
     parser.add_argument('--qa', nargs='?', const='Review racing bend surfaces, elevation, '
-                        'red and white kerbs, gravel, grass, gaps and camera framing. '
+                        'kerbs (in the colors the task names, if any), gravel, grass, gaps and camera framing. '
                         'Ignore intentionally finite terrain and missing scenery.')
     parser.add_argument('--scene', type=Path, help='Structured scene JSON copied into the job (autonomous Circuit Factory)')
     parser.add_argument('--autonomous', action='store_true',

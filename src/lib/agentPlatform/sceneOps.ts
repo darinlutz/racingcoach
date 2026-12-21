@@ -4,6 +4,7 @@
 
 import { outlineGeometry } from '../liveMap3d.ts';
 import { ROAD_ATLANTA } from '../virtualCircuit/circuits/roadAtlanta.ts';
+import { CURB_PAINT, curbColorsFor, validCurbColors, type CurbColors } from '../virtualCircuit/curbColors.ts';
 
 export const FIRST_CIRCUIT_ID = 'road-atlanta-full';
 export const FIRST_CIRCUIT_TRACK_KEY = 'roadatlanta full';
@@ -17,6 +18,7 @@ export const CIRCUIT_OBJECTIVES = [
   'surface',
   'pit',
   'trackside',
+  'curbs',
   'performance',
   'validate',
   'cameras',
@@ -53,6 +55,8 @@ export type ScenePlan = {
   widthMeters: number;
   ops: SceneOp[];
   notes: { text: string; provenance: Provenance }[];
+  // The painted kerbs' two colors, '#rrggbb': the layout's own (Track Studio), else the track's known ones
+  curbColors: CurbColors;
   qa: string;
   skipBlender: boolean;
 };
@@ -137,7 +141,15 @@ export function measuredCenterline(outline: MeasuredOutline, sampleCount = 160):
   };
 }
 
-export function planSceneOps(objective: CircuitObjective, outline: MeasuredOutline): ScenePlan | { error: string } {
+// A paint's name when it is one Qwen3-VL names, else its hex
+const paintName = (hex: string) => Object.entries(CURB_PAINT).find(([, value]) => value === hex.toLowerCase())?.[0] ?? hex;
+
+export function planSceneOps(
+  objective: CircuitObjective,
+  outline: MeasuredOutline,
+  curbColors: CurbColors = curbColorsFor(ROAD_ATLANTA)
+): ScenePlan | { error: string } {
+  const kerbs = validCurbColors(curbColors) ? curbColors : curbColorsFor(ROAD_ATLANTA);
   const centerline = measuredCenterline(outline, objective === 'performance' ? 96 : 160);
   if ('error' in centerline) return centerline;
   const { ops, skipBlender } = opsFor(objective);
@@ -161,8 +173,8 @@ export function planSceneOps(objective: CircuitObjective, outline: MeasuredOutli
     ops,
     notes,
     skipBlender,
-    qa:
-      'This is a draft of Michelin Raceway Road Atlanta from a measured driven line, not a survey. Check that a closed road is visible, materials are assigned, and kerbs (if present) are red and white. Do not invent missing buildings, trees or extra corners. Label uncertainty; empty frames and black materials are defects.',
+    curbColors: kerbs,
+    qa: `This is a draft of Michelin Raceway Road Atlanta from a measured driven line, not a survey. Check that a closed road is visible, materials are assigned, and kerbs (if present) are ${paintName(kerbs[0])} and ${paintName(kerbs[1])}, this circuit's real kerb colors. Do not invent missing buildings, trees or extra corners. Label uncertainty; empty frames and black materials are defects.`,
   };
 }
 
@@ -176,6 +188,7 @@ export function validateScenePlan(plan: unknown): { ok: true; plan: ScenePlan } 
   if (!Array.isArray(value.centerline?.points) || value.centerline.points.length < 32) blockers.push('Centerline is too short');
   const width = value.ops.find((op): op is Extract<SceneOp, { op: 'set_width' }> => op.op === 'set_width')?.meters ?? value.widthMeters;
   if (!(width >= 8 && width <= 20)) blockers.push('Track width must stay between 8 m and 20 m');
+  if (value.curbColors !== undefined && !validCurbColors(value.curbColors)) blockers.push('Kerb colors must be two #rrggbb colors');
   if (value.centerline?.points?.some((p) => ![p.x, p.y, p.z].every(Number.isFinite))) blockers.push('Centerline has non-finite points');
   if (blockers.length) return { ok: false, blockers };
   return { ok: true, plan: value };
@@ -224,6 +237,7 @@ export function objectiveFromJob(objective: string, payload: Record<string, unkn
     surface: 'surface',
     pit: 'pit',
     trackside: 'trackside',
+    curbs: 'curb',
     performance: 'performance',
     validate: 'validate',
     cameras: 'camera',

@@ -962,8 +962,10 @@ export default function LiveRacing({
                   )}
                   {mapView === '3d' && !show3d && <p className="mt-2 text-xs text-muted-foreground">{t.liveRacing.map3d.noCircuit}</p>}
                 </div>
+                {/* Only drivers whose collector is live: an offline driver's card was just their name and "Offline" */}
+                {group.some((d) => !d.offline) && (
                 <ul className="grid sm:grid-cols-2 border-t border-border divide-y sm:divide-y-0 divide-border">
-                  {group.map((d) => (
+                  {group.filter((d) => !d.offline).map((d) => (
                     <li
                       key={d.userId}
                       onClick={() => setPicked(d.userId)}
@@ -975,7 +977,6 @@ export default function LiveRacing({
                       <div className="flex items-center gap-2">
                         <span className="size-3 rounded-full shrink-0" style={{ backgroundColor: colors.get(d.userId) }} />
                         <span className="font-semibold text-foreground truncate">{d.driver}</span>
-                        {d.isMe && <span className="text-xs text-primary font-semibold">{t.liveRacing.you}</span>}
                         <span className="ml-auto text-xs text-muted-foreground">{status(d)}</span>
                       </div>
                       <p className="mt-0.5 text-sm text-muted-foreground truncate">
@@ -1027,6 +1028,7 @@ export default function LiveRacing({
                     </li>
                   ))}
                 </ul>
+                )}
               </div>
               <div className="order-2 xl:order-3 border-t xl:border-t-0 xl:border-l border-border divide-y divide-border">
                 {focusedHere ? (
@@ -1036,7 +1038,6 @@ export default function LiveRacing({
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="size-3 rounded-full shrink-0" style={{ backgroundColor: colors.get(focusedHere.userId) ?? COLORS[0] }} />
                         <h3 className="font-display text-2xl font-bold leading-none text-foreground truncate">{focusedHere.driver}</h3>
-                        {focusedHere.isMe && <span className="text-xs text-primary font-semibold">{t.liveRacing.you}</span>}
                         <span className="ml-auto text-xs text-muted-foreground truncate">{focusedHere.car}</span>
                       </div>
                       <DriverCarStatus

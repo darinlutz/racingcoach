@@ -6,7 +6,7 @@
 //
 //   GET  /lab/status              Ollama's version, installed and loaded models, Open WebUI's health, pulls, limits
 //   POST /lab/show                { name }: one model's details (context length, capabilities, family, quantization)
-//   POST /lab/chat                { model, system?, prompt, params, stream, think? }: one lab generation
+//   POST /lab/chat                { model, system?, prompt, images?, params, stream, think? }: one lab generation
 //   POST /lab/load | /lab/unload  { name, keepAlive? }: load a model into memory, or unload it
 //   POST /lab/remote-size         { name }: a registry model's download size, before pulling it
 //   POST /lab/pull                { name }: start a download in the background (one at a time); GET /lab/pulls
@@ -257,6 +257,11 @@ export function createLab(config: LabConfig, production: { active: () => number;
     const prompt = typeof request.prompt === 'string' ? request.prompt : '';
     const system = typeof request.system === 'string' ? request.system : '';
     if (!prompt.trim() || prompt.length > LAB_TEXT_LIMITS.prompt || system.length > LAB_TEXT_LIMITS.system) return send(res, 400, { error: 'badPrompt' });
+    // Optional pictures for a vision model (e.g. Qwen3-VL): at most 6 base64 JPEG/PNG images, 1 MB each
+    const images = Array.isArray(request.images) ? request.images : [];
+    if (images.length > 6 || images.some((image) => typeof image !== 'string' || image.length > 1_400_000 || !/^[A-Za-z0-9+/=]+$/.test(image))) {
+      return send(res, 400, { error: 'badImages' });
+    }
     if (active >= config.maxConcurrency) return send(res, 503, { error: 'labBusy' });
     if (production.active() >= production.max()) return send(res, 503, { error: 'productionBusy' });
 
@@ -266,7 +271,7 @@ export function createLab(config: LabConfig, production: { active: () => number;
     const stream = request.stream === true;
     const body: Json = {
       model: request.model,
-      messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }],
+      messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt, ...(images.length ? { images } : {}) }],
       stream: true,
       options: ollamaOptions(params),
     };

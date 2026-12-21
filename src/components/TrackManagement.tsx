@@ -11,6 +11,8 @@ import { DEFAULT_TRACK_CATEGORY, trackCategoriesOf } from '@/lib/trackCategories
 import type { TrackData } from '@/lib/tracks';
 
 const TrackCameraPreview = dynamic(() => import('@/components/TrackCameraPreview'), { ssr: false });
+// The four cameras on the track's published 3D Virtual Circuit, else TrackCameraPreview's elevated outline
+const TrackVirtualCameras = dynamic(() => import('@/components/virtualCircuit/TrackVirtualCameras'), { ssr: false });
 
 // Track Data's tracks and focus areas, the same for every user. Read only. The Track Type radio buttons
 // ("Tracks".track_category, Road Course by default) pick which tracks are listed.
@@ -181,7 +183,8 @@ export default function TrackManagement() {
                                 <button type="button" className="rounded border border-border px-3 py-1 hover:bg-card"
                                   onClick={() => setPreviewTrack(null)}>{dictionary.common.close}</button>
                               </div>
-                              <TrackCameraPreview key={track.id} trackKey={track.key} />
+                              <TrackVirtualCameras key={track.id} trackKey={track.key}
+                                fallback={<TrackCameraPreview trackKey={track.key} />} />
                             </section>
                           </td>
                         </tr>

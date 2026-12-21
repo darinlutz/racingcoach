@@ -6,7 +6,7 @@ const insertSchema = z.object({
   track_name: z.string().trim().min(1).max(300),
   config_name: z.string().trim().max(200).nullable().optional(),
   number_of_corners: z.number().int().min(0).max(200).nullable().optional(),
-  track_category: z.enum(['Road Course', 'Oval', 'Dirt']).nullable().optional(),
+  track_category: z.enum(['Road Course', 'Oval', 'Dirt', 'Rallycross']).nullable().optional(),
 }).strict();
 
 const globalForMcp = globalThis as typeof globalThis & { mcpDbPool?: Pool };
@@ -25,7 +25,7 @@ export const definitions = [
   { name: 'get_track', description: 'Find one track by exact track_key', inputSchema: { type: 'object', properties: { track_key: { type: 'string' } }, required: ['track_key'], additionalProperties: false } },
   { name: 'insert_track', description: 'Insert one new track; does not modify existing tracks', inputSchema: { type: 'object', properties: {
     track_key: { type: 'string' }, track_name: { type: 'string' }, config_name: { type: ['string', 'null'] },
-    number_of_corners: { type: ['integer', 'null'] }, track_category: { type: ['string', 'null'], enum: ['Road Course', 'Oval', 'Dirt', null] },
+    number_of_corners: { type: ['integer', 'null'] }, track_category: { type: ['string', 'null'], enum: ['Road Course', 'Oval', 'Dirt', 'Rallycross', null] },
   }, required: ['track_key', 'track_name'], additionalProperties: false } },
 ];
 export async function runTool(name: string, args: unknown, subject: string): Promise<unknown> {

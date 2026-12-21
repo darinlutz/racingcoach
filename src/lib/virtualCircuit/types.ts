@@ -169,6 +169,8 @@ export type VirtualCircuitConfig = {
   extraCurbs?: CurbDef[];
   extraRunoff?: RunoffDef[];
   extraBarriers?: BarrierDef[];
+  // The painted curbs' two colors, '#rrggbb' (curbColors.ts); red and white, or the track's known ones, when unset
+  curbColors?: [string, string];
   pitRoad?: PitRoadDef;
   secondaryPitRoad?: PitRoadDef; // separate backstretch lane on dual-pit ovals
   terrain: TerrainDef;

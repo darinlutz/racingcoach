@@ -5,6 +5,7 @@
 // Builder call, and scripts/virtual-circuit.test.mjs checks it with node. Nothing about any one circuit is written
 // here: Road Atlanta is only data (circuits/roadAtlanta.ts).
 
+import { curbColorsFor } from './curbColors.ts';
 import { autoBarriers, autoCurbs, autoRunoff, findCorners, type Corner } from './autoLayout.ts';
 import { autoTracksideCameras, type FixedCamera } from './cameras.ts';
 import { buildTrackLine, poseAt, sideSign, type TrackLine, type TrackSample, type Vec3 } from './centerline.ts';
@@ -104,6 +105,8 @@ export type CircuitBuild = {
   secondaryPit?: PitRoadDef;
   pitCones: PitCone[];
   curbs: CurbDef[];
+  // The curbs' two paint colors (curbColors.ts)
+  curbColors: [string, string];
   runoff: RunoffDef[];
   barriers: BarrierDef[];
   stats: { triangles: number; roadTriangles: number; terrainTriangles: number; trees: number; objects: number; samples: number; buildMs: number };
@@ -413,6 +416,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     secondaryPit: config.secondaryPitRoad,
     pitCones,
     curbs,
+    curbColors: curbColorsFor(config),
     runoff,
     barriers,
     stats: {

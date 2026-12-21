@@ -252,13 +252,18 @@ export default function VirtualCircuitTab({ store, preview }: { store: LiveCarsS
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3 text-sm">
         {inStudio && <label><input type="checkbox" checked={haze} onChange={event => setHaze(event.target.checked)} /> Hazy sky preview</label>}
         <Field label={tv.circuit}>
-          <select disabled={inStudio} className={SELECT} value={config.id} onChange={(e) => set('circuit', e.target.value)}>
-            {VIRTUAL_CIRCUITS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          {/* In Track Studio the circuit is the one picked in its Circuit box above, so it's only named here */}
+          {inStudio ? (
+            <span className="block py-1.5 font-semibold text-foreground">{config.name}</span>
+          ) : (
+            <select className={SELECT} value={config.id} onChange={(e) => set('circuit', e.target.value)}>
+              {VIRTUAL_CIRCUITS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
         </Field>
         <Field label={tv.source}>
           <select disabled={inStudio} className={SELECT} value={settings.source} onChange={(e) => set('source', e.target.value as Source)}>

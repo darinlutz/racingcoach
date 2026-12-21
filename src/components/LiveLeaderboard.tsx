@@ -136,7 +136,6 @@ export default function LiveLeaderboard({
                     {ours && !ours.isMe && ours.name !== details.name && (
                       <span className="text-muted-foreground truncate">({ours.name})</span>
                     )}
-                    {ours?.isMe && <span className="text-primary font-semibold">{t.liveRacing.you}</span>}
                     {car.onPitRoad && (
                       <span className="rounded bg-amber-500/20 px-1 font-semibold text-amber-500">{t.liveRacing.pit}</span>
                     )}

@@ -27,7 +27,7 @@ import { addAccCars, addTemerario, fixMazdaCars, mergeOwnerCars, recategorizeCar
 import { seedTrackAnalysis } from './defaultTrackAnalysis';
 import { seedDefaultTracks } from './defaultTracks';
 import { dropTrackLengthsTable } from './trackLengths';
-import { appendTrackCorners, categorizeTracks, fixTrackCategories, removeLegacyTracks, renameTrackIds, seedTrackCorners } from './trackCorners';
+import { addRallycrossCategory, appendTrackCorners, categorizeTracks, fixTrackCategories, removeLegacyTracks, renameTrackIds, seedTrackCorners } from './trackCorners';
 import { cleanCountry } from './countryCodes';
 import { DEFAULT_LANGUAGE, isLanguage, type Language } from './i18n/languages';
 import { DEFAULT_THEME, isTheme, type Theme } from './theme';
@@ -380,7 +380,7 @@ export function ensureUserSchema(): Promise<void> {
         track_name TEXT NOT NULL,
         config_name TEXT,
         number_of_corners INTEGER CHECK (number_of_corners > 0),
-        track_category TEXT CHECK (track_category IN ('Dirt', 'Oval', 'Road Course')),
+        track_category TEXT CHECK (track_category IN ('Dirt', 'Oval', 'Road Course', 'Rallycross')),
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
@@ -405,7 +405,7 @@ export function ensureUserSchema(): Promise<void> {
       );
       await client.query(
         `ALTER TABLE racingcoach."Tracks" ADD COLUMN IF NOT EXISTS track_category TEXT
-         CHECK (track_category IN ('Dirt', 'Oval', 'Road Course'))`
+         CHECK (track_category IN ('Dirt', 'Oval', 'Road Course', 'Rallycross'))`
       );
       // Racecar Analysis's details of the track (trackAnalysis.ts), kept by Coaches and Admins in Track and Focus
       // Area Maintenance: its average lap speed in mph, typical lap time in seconds and notes on its downforce level,
@@ -496,6 +496,8 @@ export function ensureUserSchema(): Promise<void> {
       if (tracksLackCategory) await categorizeTracks(client);
       // Tracks the corner count put in the wrong category (e.g. Concord Speedway's half mile, an oval)
       await fixTrackCategories(client);
+      // The Rallycross Track Type: once, the tracks with "rally" in their name or track ID move to it
+      await addRallycrossCategory(client);
       // Once, when Tracks gets its Racecar Analysis columns: the values Track_Information.xlsx had
       if (tracksLackAnalysis) await seedTrackAnalysis(client);
       // Each user's own iRacePlan API key (Settings > API Keys on iraceplan.com) and their iRacing

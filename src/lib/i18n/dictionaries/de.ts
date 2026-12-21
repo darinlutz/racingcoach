@@ -2004,6 +2004,7 @@ export const de: Dictionary = {
       'Road Course': 'Rundkurs',
       Oval: 'Oval (Asphalt)',
       Dirt: 'Dirt',
+      Rallycross: 'Rallycross',
     },
   },
 

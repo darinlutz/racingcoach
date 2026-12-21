@@ -178,7 +178,11 @@ function SceneContent({
 }: VirtualCircuitSceneProps) {
   const q = QUALITY[quality];
   const gl = useThree((s) => s.gl);
-  const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
+  const [curbA, curbB] = build.curbColors ?? [];
+  const materials = useMemo(
+    () => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy()), curbA && curbB ? [curbA, curbB] : undefined),
+    [q.textureSize, q.anisotropy, gl, curbA, curbB]
+  );
   useEffect(() => () => materials.dispose(), [materials]);
   const pose = useMemo(() => poser(build.racingLine), [build]);
   const pitPlace = useMemo(() => {

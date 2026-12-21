@@ -39,6 +39,7 @@ const editable = z.object({
   extraCurbs: z.array(z.object({ ...range, width: z.number().min(0.1).max(4), height: z.number().min(0).max(0.25) })).max(48).optional(),
   extraRunoff: z.array(z.object({ ...range, outer: z.number().min(1).max(100), surface: z.enum(['asphalt','grass','gravel','concrete','dirt']) })).max(48).optional(),
   extraBarriers: z.array(z.object({ ...range, offset: z.number().min(0).max(200), kind: z.enum(['armco','concrete','tires','fence']), height: z.number().min(0.2).max(8).optional() })).max(64).optional(),
+  curbColors: z.tuple([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).optional(),
   cameras: z.array(z.object({ id, kind: z.literal('trackside'), at: anchor, height: z.number().min(1).max(100), fov: z.number().min(10).max(100).optional(), provenance })).max(32),
 });
 

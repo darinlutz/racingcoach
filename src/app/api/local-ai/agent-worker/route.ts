@@ -1,5 +1,10 @@
 import { landscapeGoal } from '@/lib/agentPlatform/landscapePlan';
 import { landscapeContext } from '@/lib/agentPlatform/landscapeDraft';
+import { curbContext, curbGoal } from '@/lib/agentPlatform/curbDetect';
+import { ensureCatalog } from '@/lib/virtualCircuit/catalog';
+import { curbColorsFor } from '@/lib/virtualCircuit/curbColors';
+import { circuitById } from '@/lib/virtualCircuit/registry';
+import { readVersion } from '@/lib/virtualCircuit/studioStore';
 import { NextResponse } from 'next/server';
 import { agentWorkerRequest } from '@/lib/agentPlatform/workerAuth';
 import {
@@ -63,8 +68,16 @@ export async function POST(request: Request) {
       if (settings.emergencyStop || allowed.length === 0) return NextResponse.json({ job: null, reason: settings.emergencyStop ? 'emergencyStop' : 'paused' });
       const job = await claimJob(auth.serverId, allowed);
       const checkpoint = job ? await getCheckpoint(job.id) : null;
-      const landscape = job && landscapeGoal(job) ? await landscapeContext() : null;
-      return NextResponse.json({ job: landscape ? { ...job, landscape } : job, checkpoint });
+      const landscape = job?.circuit && landscapeGoal(job) ? await landscapeContext(job.circuit).catch(() => ({ circuit: job.circuit, name: job.circuit })) : null;
+      // A context that fails still routes the job to the landscape path, whose build then fails it with the reason.
+      if (job && curbGoal(job)) {
+        // Set Curb Colors: the corner photos and the request for Qwen3-VL on the Mac, or why there are none
+        const curbs = await curbContext(job.circuit!, job.createdBy ?? 0).catch((error) => ({ error: error instanceof Error ? error.message : 'Curb photos unavailable' }));
+        return NextResponse.json({ job: { ...job, curbs }, checkpoint });
+      }
+      // The Blender build's kerbs in the circuit's real colors (its Track Studio layout's, else the track's known ones)
+      const curbColors = job?.circuit && !landscape && job.payload.pipeline === 'circuit' ? await circuitCurbColors(job.circuit) : null;
+      return NextResponse.json({ job: landscape ? { ...job, landscape } : curbColors ? { ...job, curbColors } : job, checkpoint });
     }
     if (action === 'renew') {
       const jobId = String(auth.parsed.jobId ?? '');
@@ -108,6 +121,16 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : 'failed';
     const status = message === 'notClaimed' || message === 'canceled' ? 409 : 500;
     return NextResponse.json({ error: message }, { status });
+  }
+}
+
+async function circuitCurbColors(id: string) {
+  try {
+    await ensureCatalog();
+    const base = circuitById(id);
+    return base ? curbColorsFor((await readVersion(base.id)) ?? base) : null;
+  } catch {
+    return null;
   }
 }
 

@@ -100,4 +100,15 @@ export const AGENT_PLATFORM_SCHEMA = [
      detail JSONB
    )`,
   `CREATE INDEX IF NOT EXISTS agent_audit_at ON racingcoach."AgentAuditLog" (at DESC)`,
+  // Each Start improvement loop press in Circuit Factory, per circuit, kept so the page can say how many loops a
+  // circuit has had and what became of their jobs. No user: the jobs carry who queued them.
+  `CREATE TABLE IF NOT EXISTS racingcoach."CircuitImprovementLoops" (
+     id UUID PRIMARY KEY,
+     circuit TEXT NOT NULL,
+     grp TEXT NOT NULL CHECK (grp IN ('circuit','broadcast')),
+     objectives TEXT[] NOT NULL,
+     job_ids UUID[] NOT NULL,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS circuit_improvement_loops_circuit ON racingcoach."CircuitImprovementLoops" (circuit, created_at DESC)`,
 ];

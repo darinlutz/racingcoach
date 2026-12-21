@@ -4,7 +4,7 @@ export const landscapeGoals = ['vegetation', 'terrain', 'visual', 'complete', 'b
 export type LandscapeGoal = typeof landscapeGoals[number];
 
 export function landscapeGoal(job: { agentId: string; circuit: string | null; payload: Record<string, unknown> }) {
-  if (job.agentId !== 'circuit-supervisor' || job.circuit !== 'road-atlanta-full' || job.payload.pipeline !== 'circuit') return null;
+  if (job.agentId !== 'circuit-supervisor' || !job.circuit || job.payload.pipeline !== 'circuit') return null;
   return landscapeGoals.find(goal => goal === job.payload.objective) ?? null;
 }
 

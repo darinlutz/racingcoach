@@ -224,7 +224,11 @@ async function visionInfo(model: string) {
 }
 
 type Job = {
-  landscape?: LandscapeInputs & { revision: number };
+  landscape?: Partial<LandscapeInputs> & { revision?: number; circuit?: string; name?: string };
+  // Set Curb Colors: the corner photos and Qwen3-VL request the site prepared, or why it couldn't
+  curbs?: { error?: string; name?: string; model?: string; system?: string; prompt?: string; images?: string[] };
+  // The circuit's real kerb colors for the Blender build
+  curbColors?: [string, string];
   id: string;
   kind: string;
   status: JobStatus;
@@ -435,12 +439,46 @@ function loadRoadAtlantaOutline(): MeasuredOutline {
   return { trackKey: data.trackKey, points: data.points, alts: data.alts };
 }
 
+// Set Curb Colors: Qwen3-VL on this Mac looks at the satellite photos of the circuit's tightest corners and names the
+// curbs' two paint colors. The site reads the answer and makes it a Track Studio draft for an Admin to approve.
+async function detectCurbColors(
+  job: Job,
+  findings: Record<string, unknown>,
+  usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
+): Promise<{ note: string; fail: boolean }> {
+  const curbs = job.curbs!;
+  if (curbs.error || !curbs.images?.length || !curbs.model) return { note: curbs.error ?? 'No satellite photos of this circuit.', fail: true };
+  if (usage.modelCalls >= job.config.maxModelCalls) return { note: 'Model call budget exhausted before curb detection.', fail: true };
+  usage.modelCalls++;
+  try {
+    const response = await fetch(`${ollamaUrl}/api/chat`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(Math.min(180_000, job.config.maxRuntimeMs)),
+      body: JSON.stringify({
+        model: curbs.model, stream: false, format: 'json', options: { temperature: 0.1, num_predict: 200 },
+        messages: [{ role: 'system', content: curbs.system ?? '' }, { role: 'user', content: curbs.prompt ?? '', images: curbs.images }],
+      }),
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      return { note: response.status === 404 ? `${curbs.model} isn't installed on this Mac (ollama pull ${curbs.model}).` : `Ollama answered ${response.status}: ${text.slice(0, 200)}`, fail: true };
+    }
+    findings.curbAnswer = String((await response.json())?.message?.content ?? '');
+  } catch (error) {
+    return { note: `Curb detection failed: ${error instanceof Error ? error.message : 'Ollama unreachable'}`, fail: true };
+  }
+  await signed('checkpoint', { jobId: job.id, step: 'curbs', state: { objective: 'curbs', photos: curbs.images.length },
+    iteration: ++usage.iterations, modelCalls: usage.modelCalls, toolCalls: ++usage.toolCalls });
+  return { note: `Curb colors read from ${curbs.images.length} satellite photos of ${curbs.name ?? job.circuit}.`, fail: false };
+}
+
 async function runCircuitPipeline(
   job: Job,
   findings: Record<string, unknown>,
   usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
 ): Promise<{ note: string; fail: boolean }> {
   const objective = objectiveFromJob(job.objective, job.payload);
+  if (job.curbs) return detectCurbColors(job, findings, usage);
   if (job.landscape) {
     if (!toolAllowed(job.config, 'geometry_validate')) return { note: 'Enable geometry validation for this job.', fail: true };
     if (['vegetation', 'terrain', 'visual', 'complete'].includes(objective) && usage.modelCalls < job.config.maxModelCalls) {
@@ -451,7 +489,7 @@ async function runCircuitPipeline(
           signal: AbortSignal.timeout(Math.min(60000, job.config.maxRuntimeMs)),
           body: JSON.stringify({
             model: job.config.languageModel, stream: false, format: 'json', options: { num_predict: 180 },
-            prompt: `Plan a bounded ${objective} improvement at Road Atlanta. Current Studio settings: ${JSON.stringify(job.landscape)}.
+            prompt: `Plan a bounded ${objective} improvement at ${job.landscape.name ?? job.circuit ?? 'this circuit'}. Current Studio settings: ${JSON.stringify(job.landscape)}.
             The woodland mask and USGS elevation grid are fixed. Preserve road clearance. Avoid excessive foliage or exaggerated hills.
             Return JSON integers densityIncrease (15–80 trees/ha), coverIncrease (5–20 percentage points), detailIncrease (1–2 contour levels, max level 3).
             Return all three, only the requested layers are applied. Operator preferences: ${job.config.instructions}`,
@@ -464,7 +502,12 @@ async function runCircuitPipeline(
       iteration: ++usage.iterations, modelCalls: usage.modelCalls, toolCalls: ++usage.toolCalls });
     return { note: 'Build and measure the proposed Studio landscape.', fail: false };
   }
-  const planned = planSceneOps(objective, loadRoadAtlantaOutline());
+  // Build Initial Environment and Validate Circuit run the approved Blender script on Road Atlanta's bundled
+  // measured outline. Never build Road Atlanta in another circuit's name.
+  if (job.circuit && job.circuit !== FIRST_CIRCUIT_ID) {
+    return { note: `${objective} uses Road Atlanta's bundled Blender reference and is not available for ${job.circuit}.`, fail: true };
+  }
+  const planned = planSceneOps(objective, loadRoadAtlantaOutline(), job.curbColors);
   if ('error' in planned) return { note: planned.error, fail: true };
   findings.research = { circuit: planned.circuit, trackKey: planned.trackKey, notes: planned.notes, sources: planned.centerline.source };
   findings.scenePlan = planned;

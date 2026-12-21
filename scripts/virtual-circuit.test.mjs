@@ -270,6 +270,10 @@ test('Studio rejects unsafe edits and preserves the registered layout and source
   assert.equal(config.id, ROAD_ATLANTA.id);
   assert.deepEqual(config.trackKeys, ROAD_ATLANTA.trackKeys);
   assert.equal(config.sources.at(-1).provenance, 'provisional');
+  const dual = { ...ROAD_ATLANTA, secondaryPitRoad: { ...ROAD_ATLANTA.pitRoad, from: 0.4, to: 0.55, lane: { from: 0.42, to: 0.53 } } };
+  const withoutBack = { ...dual };
+  delete withoutBack.secondaryPitRoad;
+  assert.equal(studioConfig(dual, withoutBack).secondaryPitRoad, undefined, 'a save without a backstretch pit does not copy it from the built-in layout');
 });
 
 test('Studio moves the road and car together through the seam and clears banked terrain at every quality', () => {
@@ -858,11 +862,41 @@ test('measured pit road from car position and pit lane from OnPitRoad flags', ()
   assert.ok(exitOnly.to > 0.04 && exitOnly.to < 0.09, `out lap to ${exitOnly.to}`);
   const combined = mergeMeasuredPit(mergeMeasuredPit(exitOnly, pitLaneFromFlags({ exitPct: 0.045 })), mergeMeasuredPit(entryOnly, pitLaneFromFlags({ entryPct: 0.955 })));
   assert.equal(measuredPitComplete(combined), true);
-  assert.equal(measuredPitComplete({ ...combined, from: 0.5 }), false, 'pit road longer than a quarter of the lap');
+  assert.equal(measuredPitComplete({ ...combined, from: 0.5 }), false, 'pit road longer than half the lap');
+  assert.equal(measuredPitComplete({
+    from: 0.77, to: 0.25, side: 'left', lane: { from: 0.84, to: 0.25 },
+  }), true, 'short-oval pit road wrapping the start/finish line');
   assert.equal(circularMedian([0.98, 0.99, 0.01]), 0.99, 'median round the line');
   assert.equal(circularMedian([]), null);
   // A lap entirely beside the racing line says nothing
   assert.deepEqual(pitRoadFromPositions(outline, Array.from({ length: 100 }, (_, i) => sample(i / 100, 12))), {});
+
+  // An in-lap that also runs wide on the backstretch: the mid-lap run is not pit road
+  const inLapWide = [];
+  for (let i = 0; i <= 400; i++) {
+    const pct = 0.001 + (i / 400) * 0.998;
+    const wide = (pct >= 0.56 && pct <= 0.69) || pct >= 0.77;
+    inLapWide.push(sample(pct, wide ? 12 : 0));
+  }
+  const wideIgnored = pitRoadFromPositions(outline, inLapWide, { from: 0.84 });
+  assert.ok(wideIgnored.from > 0.75 && wideIgnored.from < 0.80, `in-lap wide from ${wideIgnored.from}`);
+  assert.equal(wideIgnored.to, undefined, 'the backstretch run is not the pit road exit');
+
+  // An out lap that stays wide long after the green cone: the cone is the pit road exit
+  const outLapWide = [];
+  for (let i = 0; i <= 400; i++) {
+    const pct = 0.23 + (i / 400) * 0.77;
+    outLapWide.push(sample(pct, pct < 0.68 ? 12 : 0));
+  }
+  const coneExit = pitRoadFromPositions(outline, outLapWide, { to: 0.25 });
+  assert.equal(coneExit.from, undefined, 'the pit stall is not the pit road entry');
+  assert.equal(coneExit.to, 0.25);
+  const richmond = mergeMeasuredPit(
+    mergeMeasuredPit(coneExit, pitLaneFromFlags({ exitPct: 0.25 })),
+    mergeMeasuredPit(wideIgnored, pitLaneFromFlags({ entryPct: 0.84 })),
+  );
+  assert.equal(measuredPitComplete(richmond), true);
+  assert.equal(mergeMeasuredPit({ from: 0.56, to: 0.69, side: 'left', lane: { from: 0.84, to: 0.25 } }, richmond).from, richmond.from);
 });
 
 test('pit road proposals: rules round the start/finish straight, AI suggestions checked', () => {

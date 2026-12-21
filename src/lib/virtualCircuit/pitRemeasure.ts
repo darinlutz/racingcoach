@@ -64,7 +64,11 @@ export async function remeasurePitRoads(): Promise<PitRemeasureReport> {
     const outline = track.row?.track_outline ? closedTrackOutline(track.row.track_outline) : null;
     if (outline?.kind !== 'latlon' || outline.points.length < 10) return;
     const { pcts, lats, lons } = lapSamplesFromText(lap.csv);
-    const road = pitRoadFromPositions(outline.points, pcts.map((pct, i) => ({ pct, lat: lats[i], lon: lons[i] })));
+    const road = pitRoadFromPositions(
+      outline.points,
+      pcts.map((pct, i) => ({ pct, lat: lats[i], lon: lons[i] })),
+      track.row?.pit_road?.lane,
+    );
     if (road.from != null) track.froms.push(road.from);
     if (road.to != null) track.tos.push(road.to);
     if (road.side === 'left') track.left++;

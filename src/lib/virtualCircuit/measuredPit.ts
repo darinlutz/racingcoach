@@ -5,8 +5,8 @@
 // sent by the collector. PlayerCarInPitStall / isInPit is the box and is not these four percentages.
 
 import { headingAt, outlineGeometry, pointAt, toLocal, type LatLon } from '../liveMap3d.ts';
-import { laneWithinRoad, rangeSpan, wrapPct } from './pitRoad.ts';
-import type { PitRoadDef } from './types.ts';
+import { laneWithinRoad, rangeSpan, withinRange, wrapPct } from './pitRoad.ts';
+import type { LapRange, PitRoadDef } from './types.ts';
 
 const round = (pct: number) => Number(wrapPct(pct).toFixed(4));
 
@@ -22,7 +22,11 @@ export type MeasuredPit = {
 export type PitSample = { pct: number; lat: number; lon: number };
 
 const MIN_ROAD = 0.03;
-const MAX_ROAD = 0.24;
+// Track Studio refuses a pit road longer than half the lap; short ovals such as Richmond wrap pit road through
+// the start/finish line for more than a quarter of the lap
+const MAX_ROAD = 0.5;
+// How far pit road may start before the yellow cone or end after the green cone
+const NEAR_CONE = 0.12;
 const ENTER_METERS = 7;
 const EXIT_METERS = 4.5;
 
@@ -44,10 +48,15 @@ export function measuredPitComplete(pit: MeasuredPit | null | undefined): pit is
 }
 
 export function mergeMeasuredPit(existing: MeasuredPit | null | undefined, incoming: MeasuredPit): MeasuredPit {
+  if (measuredPitComplete(existing)) {
+    return { from: existing.from, to: existing.to, side: existing.side, lane: existing.lane };
+  }
+  // An incomplete measurement can still hold a wrong pit-road end (a mid-lap wide run). A later lap's ends replace
+  // those; the pit lane cones stay the first ones recorded.
   const next: MeasuredPit = {
-    from: existing?.from ?? incoming.from,
-    to: existing?.to ?? incoming.to,
-    side: existing?.side ?? incoming.side,
+    from: incoming.from ?? existing?.from,
+    to: incoming.to ?? existing?.to,
+    side: incoming.side ?? existing?.side,
     lane: {
       from: existing?.lane?.from ?? incoming.lane?.from,
       to: existing?.lane?.to ?? incoming.lane?.to,
@@ -79,8 +88,14 @@ export function lateralOffsetMeters(origin: LatLon, points: [number, number][], 
 // out lap starts there (only its exit is real; its start is the pit stall or the line). So a run of samples off the
 // racing line gives both ends only when it starts and ends inside the lap (or wraps: a lap that both starts and ends
 // in the pits); one ending with the lap gives the entry alone, one starting with it the exit alone
-// (mergeMeasuredPit puts the two together).
-export function pitRoadFromPositions(outline: LatLon[], samples: PitSample[]): MeasuredPit {
+// (mergeMeasuredPit puts the two together). A mid-lap run away from the racing line is ignored when the lap also
+// starts or ends in the pits, and when pit lane cones are known a run must sit by those cones. An out lap that stays
+// wide of the racing line long after the green cone takes the cone as the pit road exit.
+export function pitRoadFromPositions(
+  outline: LatLon[],
+  samples: PitSample[],
+  lane?: { from?: number; to?: number } | null,
+): MeasuredPit {
   const geometry = outlineGeometry(outline);
   if (!geometry) return {};
   const flags: Flag[] = [];
@@ -97,27 +112,58 @@ export function pitRoadFromPositions(outline: LatLon[], samples: PitSample[]): M
     flags.push({ pct, off, left });
   }
   if (flags.filter((f) => f.off).length < 8) return {};
-  const runs = offRuns(flags);
+  const window = laneWindow(lane);
+  const runs = offRuns(flags).filter((run) => run.span <= MAX_ROAD && runNearLane(run, window));
   const sideOf = (run: Run): 'left' | 'right' => (run.leftSum >= 0 ? 'left' : 'right');
-  const whole = runs.filter((run) => !run.atStart && !run.atEnd && run.span >= MIN_ROAD && run.span <= MAX_ROAD);
+  const pitBoundary = runs.some((run) => run.atStart || run.atEnd);
+  const whole = pitBoundary ? [] : runs.filter((run) => !run.atStart && !run.atEnd && run.span >= MIN_ROAD);
   if (whole.length) {
     const best = whole.reduce((a, b) => (b.span > a.span ? b : a));
-    return { from: round(best.from), to: round(best.to), side: sideOf(best) };
+    return clipToLane({ from: round(best.from), to: round(best.to), side: sideOf(best) }, lane);
   }
   const result: MeasuredPit = {};
   // In-lap: from where it left the racing line to the end of the lap, which can't be longer than pit road
-  const entry = runs.find((run) => run.atEnd && !run.atStart && run.span <= MAX_ROAD);
+  const entry = runs.find((run) => run.atEnd && !run.atStart);
   if (entry) {
     result.from = round(entry.from);
     result.side = sideOf(entry);
   }
   // Out lap: from the start of the lap (the stall or the line) to where it rejoined
-  const exit = runs.find((run) => run.atStart && !run.atEnd && run.span <= MAX_ROAD);
+  const exit = runs.find((run) => run.atStart && !run.atEnd);
   if (exit) {
     result.to = round(exit.to);
     result.side ??= sideOf(exit);
   }
-  return result;
+  return clipToLane(result, lane);
+}
+
+function laneWindow(lane?: { from?: number; to?: number } | null): LapRange | null {
+  const from = pctOk(lane?.from) ? lane.from : null;
+  const to = pctOk(lane?.to) ? lane.to : null;
+  if (from == null && to == null) return null;
+  if (from != null && to != null) return { from: wrapPct(from - NEAR_CONE), to: wrapPct(to + NEAR_CONE) };
+  if (from != null) return { from: wrapPct(from - NEAR_CONE), to: wrapPct(from + MAX_ROAD) };
+  return { from: wrapPct(to! - MAX_ROAD), to: wrapPct(to! + NEAR_CONE) };
+}
+
+function rangesOverlap(a: LapRange, b: LapRange): boolean {
+  return withinRange(a.from, b) || withinRange(a.to, b) || withinRange(b.from, a) || withinRange(b.to, a)
+    || (rangeSpan(a) === 0 && withinRange(a.from, b));
+}
+
+function runNearLane(run: Run, window: LapRange | null): boolean {
+  return !window || rangesOverlap({ from: run.from, to: run.to }, window);
+}
+
+function clipToLane(road: MeasuredPit, lane?: { from?: number; to?: number } | null): MeasuredPit {
+  const next = { ...road };
+  if (next.from != null && pctOk(lane?.from) && wrapPct(lane.from - next.from) > NEAR_CONE) next.from = round(lane.from);
+  if (next.to != null && pctOk(lane?.to) && wrapPct(next.to - lane.to) > NEAR_CONE) next.to = round(lane.to);
+  if (next.from != null && next.to != null) {
+    const span = rangeSpan({ from: next.from, to: next.to });
+    if (span < MIN_ROAD || span > MAX_ROAD) return next.side ? { side: next.side } : {};
+  }
+  return next;
 }
 
 type Flag = { pct: number; off: boolean; left: number };

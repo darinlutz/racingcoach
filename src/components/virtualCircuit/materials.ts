@@ -1,5 +1,6 @@
 'use client';
 
+import { DEFAULT_CURB_COLORS } from '@/lib/virtualCircuit/curbColors';
 import * as THREE from 'three';
 import { generateSurfaceTexture, type SurfaceTextureKind } from '@/lib/virtualCircuit/proceduralTextures';
 import type { BarrierKind, SurfaceKind } from '@/lib/virtualCircuit/types';
@@ -145,7 +146,7 @@ function canvasTexture(width: number, height: number, draw: (ctx: CanvasRenderin
 const ROAD_OFFSET = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
 const PAINT_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
 
-export function createMaterials(textureSize: number, anisotropy: number): MaterialSet {
+export function createMaterials(textureSize: number, anisotropy: number, curbColors: [string, string] = DEFAULT_CURB_COLORS): MaterialSet {
   const textures: THREE.Texture[] = [];
   const keep = <T extends THREE.Texture>(t: T) => {
     textures.push(t);
@@ -227,15 +228,15 @@ export function createMaterials(textureSize: number, anisotropy: number): Materi
   dirtRoad.normalScale.set(0.45, 0.45);
 
   const paint = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6, ...PAINT_OFFSET });
-  // Red and white blocks along the curb (v), one texel each
+  // The curb's two colors in blocks along it (v), one texel each: red and white unless the layout says otherwise
   const curbTexture = keep(
     canvasTexture(
       1,
       2,
       (ctx) => {
-        ctx.fillStyle = '#d4202a';
+        ctx.fillStyle = curbColors[0];
         ctx.fillRect(0, 0, 1, 1);
-        ctx.fillStyle = '#f4f4f0';
+        ctx.fillStyle = curbColors[1];
         ctx.fillRect(0, 1, 1, 1);
       },
       true

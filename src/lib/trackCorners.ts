@@ -522,6 +522,27 @@ export async function fixTrackCategories(client: PoolClient): Promise<void> {
   }
 }
 
+// Adds the Rallycross Track Type, on the caller's transaction: widens the track_category CHECK to allow it and,
+// once (when the CHECK didn't allow it yet), moves every track with "rally" in its name, layout or track ID
+// (track_key, iRacing's WeekendInfo.TrackName) to it. Later changes a Coach makes are left alone.
+export async function addRallycrossCategory(client: PoolClient): Promise<void> {
+  const { rows } = await client.query<{ name: string; def: string }>(
+    `SELECT conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
+     WHERE conrelid = 'racingcoach."Tracks"'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%track_category%'`
+  );
+  if (rows.some((row) => row.def.includes('Rallycross'))) return;
+  for (const row of rows) await client.query(`ALTER TABLE racingcoach."Tracks" DROP CONSTRAINT "${row.name.replace(/"/g, '""')}"`);
+  await client.query(
+    `ALTER TABLE racingcoach."Tracks" ADD CONSTRAINT "Tracks_track_category_check"
+     CHECK (track_category IN ('Dirt', 'Oval', 'Road Course', 'Rallycross'))`
+  );
+  await client.query(
+    `UPDATE racingcoach."Tracks" SET track_category = 'Rallycross', updated_at = now()
+     WHERE (track_name ~* 'rally' OR coalesce(config_name, '') ~* 'rally' OR coalesce(track_key, '') ~* 'rally')
+       AND track_category IS DISTINCT FROM 'Rallycross'`
+  );
+}
+
 // Deletes iRacing's retired "[Legacy]" tracks (e.g. "[Legacy] Phoenix Raceway - 2008 (Oval)") from
 // racingcoach."Tracks", on the caller's transaction, with their TrackFocusAreas. Tracks that were
 // appended before appendTrackCorners skipped them. They stay in TracksNumberOfCorners.
@@ -529,15 +550,16 @@ export async function removeLegacyTracks(client: PoolClient): Promise<void> {
   await client.query(`DELETE FROM racingcoach."Tracks" WHERE strpos(track_name, '[Legacy]') > 0`);
 }
 
-// Sets every track's track_category in racingcoach."Tracks", on the caller's transaction: "Dirt" when its
-// track_name or config_name contains "dirt" or "rally" (any case), otherwise "Oval" with 4 corners or
+// Sets every track's track_category in racingcoach."Tracks", on the caller's transaction: "Rallycross" when its
+// track_name, config_name or track_key contains "rally" (any case), "Dirt" when its name or layout has "dirt", otherwise "Oval" with 4 corners or
 // fewer, otherwise "Road Course" (including tracks whose number_of_corners isn't known). Runs once, when
 // Tracks gets its track_category column.
 export async function categorizeTracks(client: PoolClient): Promise<void> {
   await client.query(
     `UPDATE racingcoach."Tracks"
      SET track_category = CASE
-           WHEN track_name ~* '(dirt|rally)' OR coalesce(config_name, '') ~* '(dirt|rally)' THEN 'Dirt'
+           WHEN track_name ~* 'rally' OR coalesce(config_name, '') ~* 'rally' OR track_key ~* 'rally' THEN 'Rallycross'
+           WHEN track_name ~* 'dirt' OR coalesce(config_name, '') ~* 'dirt' THEN 'Dirt'
            WHEN number_of_corners <= 4 THEN 'Oval'
            ELSE 'Road Course' END,
          updated_at = now()`

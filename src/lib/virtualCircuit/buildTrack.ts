@@ -25,7 +25,7 @@ export type BuildTrackInput = {
 };
 
 export function draftBuiltCircuit(input: BuildTrackInput): VirtualCircuitConfig {
-  const dirt = input.category === 'Dirt';
+  const dirt = input.category === 'Dirt' || input.category === 'Rallycross';
   const oval = input.category === 'Oval';
   const width = oval ? 18 : dirt ? 14 : 12;
   const line = buildTrackLine(input.points, input.alts, { width, smoothing: 1, spacing: 2.5 });
@@ -40,7 +40,7 @@ export function draftBuiltCircuit(input: BuildTrackInput): VirtualCircuitConfig 
     name: input.name,
     trackKeys: [input.key],
     status: 'draft',
-    surface: dirt && !input.name.toLowerCase().includes('rally') ? 'dirt' : 'asphalt',
+    surface: dirt && input.category !== 'Rallycross' && !input.name.toLowerCase().includes('rally') ? 'dirt' : 'asphalt',
     width,
     smoothing: 1,
     edgeLines: !(dirt && oval),

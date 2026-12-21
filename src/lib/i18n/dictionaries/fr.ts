@@ -1964,6 +1964,7 @@ export const fr: Dictionary = {
       'Road Course': 'Circuit routier',
       Oval: 'Ovale (asphalte)',
       Dirt: 'Terre',
+      Rallycross: 'Rallycross',
     } as Record<string, string>,
   },
 

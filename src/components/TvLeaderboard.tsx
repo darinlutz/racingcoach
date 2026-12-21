@@ -78,7 +78,6 @@ const Row = memo(
                 <Timer className="size-[24px]" color={row.isFocus ? '#fff' : FASTEST} strokeWidth={2.5} aria-hidden />
               </span>
             )}
-            {row.isMe && <span className="shrink-0 font-bold text-[#ffd400]">{t.liveRacing.you}</span>}
             {row.onPitRoad && <span className="shrink-0 rounded bg-[#ffd400] px-2 text-[18px] font-bold text-black">{t.tv.pit}</span>}
             {row.offTrack && !row.onPitRoad && (
               <span className="shrink-0 rounded bg-[#ff8a00] px-2 text-[18px] font-bold text-black">{t.tv.offTrack}</span>

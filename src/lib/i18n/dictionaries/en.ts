@@ -2015,6 +2015,7 @@ export const en = {
       'Road Course': 'Road Course',
       Oval: 'Oval (Asphalt)',
       Dirt: 'Dirt',
+      Rallycross: 'Rallycross',
     } as Record<string, string>,
   },
 

@@ -95,7 +95,8 @@ export async function createTrack(input: TrackInput): Promise<MaintenanceTrack> 
     const [row] = await query(
       `INSERT INTO racingcoach."Tracks" (track_key, track_name, number_of_corners, track_category)
        VALUES ($1, $2, $3::int, COALESCE($4, CASE
-         WHEN $2 ~* '(dirt|rally)' THEN 'Dirt'
+         WHEN $2 ~* 'rally' OR $1 ~* 'rally' THEN 'Rallycross'
+         WHEN $2 ~* 'dirt' THEN 'Dirt'
          WHEN $3::int <= 4 THEN 'Oval'
          ELSE 'Road Course' END))
        RETURNING ${TRACK_COLUMNS}`,

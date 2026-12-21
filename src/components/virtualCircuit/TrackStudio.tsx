@@ -11,6 +11,7 @@ import { ASSET_SIZES, buildCircuit, footprint, type OutlineInput } from '@/lib/v
 import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
 import { withMeasuredPit, type MeasuredPit } from '@/lib/virtualCircuit/measuredPit';
 import { laneWithinRoad, pitEdges, rulesPitRoad, withinRange } from '@/lib/virtualCircuit/pitRoad';
+import { curbColorsFor, DEFAULT_CURB_COLORS, type CurbColors } from '@/lib/virtualCircuit/curbColors';
 import type { EnvironmentAssetId, PitRoadDef, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { createLiveCarsStore } from './liveCarsStore';
 import Link from 'next/link';
@@ -84,7 +85,12 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
     : [];
   const selectedCircuit = visibleCircuits.find(circuit => circuit.id === id);
   const selectedUnbuilt = visibleUnbuilt.find(track => track.id === id);
-  const selectedId = selectedCircuit?.id ?? selectedUnbuilt?.id ?? visibleCircuits[0]?.id ?? visibleUnbuilt[0]?.id;
+  // Built and not-yet-built layouts together, in alphabetical order
+  const circuitOptions = [
+    ...visibleCircuits.map(base => ({ id: base.id, name: base.name, label: `${base.name} · ${published.has(base.id) ? 'Published' : 'Unpublished'}` })),
+    ...visibleUnbuilt.map(track => ({ id: track.id, name: track.name, label: `${track.name} · No Track Yet` })),
+  ].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  const selectedId = selectedCircuit?.id ?? selectedUnbuilt?.id ?? circuitOptions[0]?.id;
   function filter(type: string, live: boolean, unpublished: boolean) {
     const current = selectedCircuit;
     if (current && !matches(current, type, live, unpublished) && !canLeave()) return;
@@ -115,8 +121,7 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
       <RoadVenueReview references={references} />}
     {selectedId ? <>
       <label className="block max-w-lg">Circuit<select className={input} value={selectedId} onChange={event => { if (canLeave()) setId(event.target.value); }}>
-        {visibleCircuits.map(base => <option key={base.id} value={base.id}>{base.name} · {published.has(base.id) ? 'Published' : 'Unpublished'}</option>)}
-        {visibleUnbuilt.map(track => <option key={track.id} value={track.id}>{track.name} · No Track Yet</option>)}
+        {circuitOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select></label>
       {selectedUnbuilt ? <BuildTrackPanel track={selectedUnbuilt} onBuilt={(config, landscape) => {
         registerLandscape(config.id, landscape);
@@ -537,6 +542,7 @@ function RoadEditor({ config, update, pct }: { config: VirtualCircuitConfig; upd
   return <>
     <p>Width and banking interpolate between markers. East, north and elevation corrections fade over 60 m on either side. Track Data remains unchanged.</p>
     <label><input type="checkbox" checked={config.edgeLines} onChange={event => update({ edgeLines: event.target.checked })} /> Paint boundary lines</label>
+    <CurbColorsEditor config={config} update={update} />
     <div className="flex flex-wrap gap-2">
       <button className={button} onClick={() => update({ width: [...widths, { pct, width: widths[0].width }] })}>+ Width</button>
       <button className={button} onClick={() => update({ banking: [...banking, { pct, degrees: 0 }] })}>+ Banking</button>
@@ -555,4 +561,44 @@ function RoadEditor({ config, update, pct }: { config: VirtualCircuitConfig; upd
       </div>;
     })}
   </>;
+}
+
+// The curbs' two paint colors (curbColors.ts): red and white by default, or the track's own, picked by hand or read
+// from the satellite imagery by Qwen3-VL on the Mac (POST /api/admin/track-studio/curb-colors). Part of the draft:
+// saved, validated and published with the rest of the layout.
+function CurbColorsEditor({ config, update }: { config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void }) {
+  const colors = curbColorsFor(config);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const set = (index: 0 | 1, value: string) => {
+    const next: CurbColors = [...colors];
+    next[index] = value.toLowerCase();
+    update({ curbColors: next });
+  };
+  async function detect() {
+    setBusy(true);
+    setNote('Asking Qwen3-VL to read the curbs from the satellite imagery…');
+    try {
+      const response = await fetch(`${api}/curb-colors`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: config.id }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Curb color detection failed');
+      update({ curbColors: result.colors });
+      setNote(`Qwen3-VL (${result.confidence} confidence, ${result.images} corner photos)${result.notes ? `: ${result.notes}` : ''}. Check the preview, then save.`);
+    } catch (error) { setNote(error instanceof Error ? error.message : 'Curb color detection failed'); }
+    finally { setBusy(false); }
+  }
+  return <fieldset className="space-y-2 rounded-md border border-border p-3">
+    <legend className="px-1 font-semibold">Curb colors</legend>
+    <div className="flex flex-wrap items-center gap-4">
+      {([0, 1] as const).map(index => <label key={index} className="flex items-center gap-2">
+        {index === 0 ? 'First' : 'Second'}
+        <input type="color" aria-label={`Curb color ${index + 1}`} value={colors[index]} onChange={event => set(index, event.target.value)}
+          className="h-8 w-12 cursor-pointer rounded border border-border bg-transparent" />
+        <span className="font-mono text-xs text-muted-foreground">{colors[index]}</span>
+      </label>)}
+      <button className={button} onClick={() => update({ curbColors: [...DEFAULT_CURB_COLORS] })}>Red and white</button>
+      <button className={button} disabled={busy} onClick={detect}>{busy ? 'Detecting…' : 'Detect from satellite map (Qwen3-VL)'}</button>
+    </div>
+    {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+  </fieldset>;
 }

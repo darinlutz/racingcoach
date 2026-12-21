@@ -1526,7 +1526,6 @@ export const OVAL_TRACK_SPECS: DirtTrackSpec[] = [
     trees: 60,
     wall: {offset: 1, fence: true},
     pit: {from: 0.9, to: 0.13, side: "inside", offset: 12, width: 14, blend: 120, lane: [0.93, 0.1]},
-    secondaryPit: {from: 0.45, to: 0.65, side: "inside", offset: 12, width: 14, blend: 120, lane: [0.48, 0.62]},
     objects: [
       {id: "front-stand-1", asset: "grandstand", at: {pct: 0.92, side: "outside", offset: 14}, scale: [1.4, 1.5, 1.6], label: "Front grandstand"},
       {id: "front-stand-2", asset: "grandstand", at: {pct: 0, side: "outside", offset: 14}, scale: [1.4, 1.5, 1.6]},

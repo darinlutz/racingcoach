@@ -102,7 +102,7 @@ A positive bank raises the road's left edge as driven, so counter-clockwise oval
 the right, higher) and the clockwise ones (Monza Oval, Monza Junior, Tsukuba 1K Outer) positive.
 On paved ovals the car follows one arc per end, from the outside third to the inside third and back out.
 The ends are the extremes along the layout’s long axis. Figure eights and dirt tracks keep the corner-based line.
-Tracks with pit stalls on both straights (Bristol, Martinsville, North Wilkesboro, Richmond) have a second pit road,
+Tracks with pit stalls on both straights (Bristol, Martinsville, North Wilkesboro) have a second pit road,
 `secondaryPitRoad`, edited in Track Studio's Pit road tool under Backstretch pit road; it must not overlap the main one.
 Stands next to steep banking sit further from the wall than the real ones where closer placement needed concrete
 foundations deeper than 6 m (Talladega, Texas, Kansas, Kentucky, Rockingham): move them in Track Studio when reviewing.
@@ -394,7 +394,10 @@ edges, sent by the collector from 1.138.0. Those four values are stored on `"Tra
 complete. Pit road usually crosses the start/finish line, so a stop is split over two lap files: an in-lap (it ends in
 the pits) gives only the pit road entry, an out lap (it starts in the pit stall or at the line) only the exit, and a lap
 that passes all the way through pit road gives both; a lap's own start or end is never taken as an end of pit road. A
-complete measurement also needs pit road to span 3-24% of the lap. Ends measured before this rule were re-measured once
+mid-lap stretch away from the racing line is ignored when the lap also starts or ends in the pits, and when the pit
+lane cones are known a run must sit by those cones. An out lap that stays wide of the racing line long after the green
+cone takes the cone as the pit road exit. A complete measurement also needs pit road to span 3-50% of the lap, so a
+short oval whose pit road wraps the start/finish line can be stored. Ends measured before this rule were re-measured once
 from the owner's stored pit laps (`pitRemeasure.ts`, run once by the live server; its report is `"SiteSettings"` key
 `pit_remeasure_report`), keeping the pit lane cones; the cones only come from a lap driven with collector 1.138.0 or later. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
 together, so the next clean lap teaches the map again and a later pit lap can replace the percentages. Build Track and a

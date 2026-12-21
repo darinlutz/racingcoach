@@ -54,16 +54,18 @@ export async function learnMeasuredPit(input: {
     if (outline?.kind === 'latlon' && outline.points.length >= 10 && input.pitRoad && !input.offTrack) {
       const { pcts, lats, lons } = lapSamplesFromText(input.csv);
       const samples = pcts.map((pct, i) => ({ pct, lat: lats[i], lon: lons[i] }));
-      incoming = mergeMeasuredPit(incoming, pitRoadFromPositions(outline.points, samples));
+      const lane = {
+        from: incoming.lane?.from ?? track.pit_road?.lane?.from,
+        to: incoming.lane?.to ?? track.pit_road?.lane?.to,
+      };
+      incoming = mergeMeasuredPit(incoming, pitRoadFromPositions(outline.points, samples, lane));
     }
     if (!incoming.from && !incoming.to && !incoming.lane) return;
     const merged = mergeMeasuredPit(track.pit_road, incoming);
+    if (measuredPitComplete(track.pit_road)) return;
     await query(
       `UPDATE racingcoach."Tracks" SET pit_road = $2::jsonb, updated_at = now()
-       WHERE lower(track_key) = lower($1) AND (pit_road IS NULL OR pit_road IS DISTINCT FROM $2::jsonb)
-         AND (pit_road IS NULL OR NOT (
-           pit_road ? 'from' AND pit_road ? 'to' AND pit_road ? 'side'
-           AND pit_road->'lane' ? 'from' AND pit_road->'lane' ? 'to'))`,
+       WHERE lower(track_key) = lower($1) AND (pit_road IS NULL OR pit_road IS DISTINCT FROM $2::jsonb)`,
       [key, JSON.stringify(merged)],
     );
   } catch (error) {

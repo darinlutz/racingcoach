@@ -60,6 +60,10 @@ export function studioConfig(base: VirtualCircuitConfig, input: unknown): Virtua
     ...base, ...data, status: 'draft', terrain: { ...base.terrain, ...data.terrain }, vegetation: { ...base.vegetation, ...data.vegetation },
     sources: [...base.sources, { what: 'Manual layout edits', source: 'Track Studio', provenance: 'provisional' }],
   };
+  // Optional layout fields omitted from the save must not come back from the built-in layout
+  for (const key of ['pitRoad', 'secondaryPitRoad', 'banking', 'adjustments', 'extraCurbs', 'extraRunoff', 'extraBarriers', 'curbColors', 'rubberDetail', 'pitBoxes', 'builderSource'] as const) {
+    if (data[key] == null) delete config[key];
+  }
   if (data.builderSource) config.sources.push({ what: 'Generated camera and scenery proposals', source: data.builderSource === 'local' ? 'AI Track Builder · local AI' : 'Track Builder · geometry rules', provenance: 'provisional' });
   return validateConfig(config).length ? null : config;
 }

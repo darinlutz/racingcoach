@@ -20,6 +20,42 @@ public sealed class LapRecorderTests
         return (laps, discarded);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1f)]
+    [InlineData(0.999f)]
+    public void Official_finish_before_distance_reset_saves_once_and_starts_the_next_lap(float? delayedPosition)
+    {
+        var recovered = new List<string>();
+        var laps = new List<CompletedLap>();
+        var recorder = new LapRecorder(laps.Add, reason => Assert.Fail(reason), recovered.Add);
+        for (var tick = 0; tick <= 2 * Lap + 35; tick++)
+        {
+            var sample = Sample(tick);
+            recorder.OnSample(sample with
+            {
+                LapDistPct = tick is >= Lap + 30 and < Lap + 38 ? delayedPosition : sample.LapDistPct,
+                LapLastLapTime = tick >= Lap + 33 ? 20f : 21f,
+            });
+        }
+        Assert.Single(recovered);
+        Assert.Equal([1, 2], laps.Select(lap => lap.LapNumber));
+        Assert.All(laps, lap => Assert.Equal(20, lap.LapTimeSeconds, 3));
+    }
+
+    [Theory]
+    [InlineData(1, 20f)]
+    [InlineData(3, 20f)]
+    [InlineData(2, 21f)]
+    [InlineData(2, 12f)]
+    public void A_stuck_position_requires_one_lap_advance_and_a_new_matching_time(int counter, float official)
+    {
+        var samples = Enumerable.Range(0, Lap + 40).Select(tick => tick < Lap + 30
+            ? Sample(tick) with { LapLastLapTime = 21f }
+            : Sample(tick) with { Lap = counter, LapDistPct = 0.999f, LapLastLapTime = official });
+        Assert.Empty(Record(samples).Laps);
+    }
+
     [Fact]
     public void The_drive_out_of_the_pit_stall_is_an_out_lap()
     {

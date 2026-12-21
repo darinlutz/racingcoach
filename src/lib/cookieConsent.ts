@@ -6,12 +6,12 @@
 // The Cookie Policy (/cookies, src/lib/legal.ts) version and the banner/preference center wording version, both
 // stored with every consent record as evidence of what was shown. Change COOKIE_POLICY_VERSION with the policy's
 // effective date, and CONSENT_BANNER_VERSION whenever the banner or preference center text changes.
-export const COOKIE_POLICY_VERSION = '2026-10-30';
-export const CONSENT_BANNER_VERSION = '2026-10-30';
+export const COOKIE_POLICY_VERSION = '2026-12-12';
+export const CONSENT_BANNER_VERSION = '2026-12-12';
 
 // Bump this when a material change is made to what optional cookies do (a new technology, category or purpose):
 // every earlier choice stops counting and the banner asks again. Wording fixes don't need it.
-export const CONSENT_PURPOSES_VERSION = 1;
+export const CONSENT_PURPOSES_VERSION = 2;
 
 // How long a choice lasts before the banner asks again (CONSENT_REVIEW_DAYS overrides it on the server). No law sets
 // one period; 180 days follows the CNIL's recommendation to keep both acceptances and refusals for about 6 months,
@@ -29,7 +29,7 @@ export type ConsentCategory = 'necessary' | OptionalCategory;
 
 // The optional categories RacingCoach.app actually uses (src/lib/cookieInventory.ts); only these are shown and
 // recorded. Add one here when a technology in it is added to the inventory.
-export const OFFERED_CATEGORIES: readonly OptionalCategory[] = ['analytics'];
+export const OFFERED_CATEGORIES: readonly OptionalCategory[] = ['analytics', 'marketing'];
 
 export type ConsentChoices = Partial<Record<OptionalCategory, boolean>>;
 
@@ -63,7 +63,8 @@ export function isUuid(value: unknown): value is string {
 // Only the offered categories, each true or false (anything missing is false)
 export function normalizeChoices(choices: unknown): ConsentChoices {
   const source = choices && typeof choices === 'object' ? (choices as Record<string, unknown>) : {};
-  return Object.fromEntries(OFFERED_CATEGORIES.map((category) => [category, source[category] === true]));
+  const analytics = source.analytics === true;
+  return { analytics, marketing: analytics && source.marketing === true };
 }
 
 export function allChoices(granted: boolean): ConsentChoices {
@@ -114,15 +115,15 @@ export function isConsentCurrent(consent: StoredConsent | null, now: number, rev
   return age >= -24 * 60 * 60 * 1000 && age < reviewDays * 24 * 60 * 60 * 1000;
 }
 
-// Whether a category may run. A current choice decides. Without one, an earlier refusal still stands (a refusal is
-// never turned into consent by time or a policy change), and otherwise it's off where opt-in consent is required
-// and on where it isn't.
 export function isGranted(
   category: OptionalCategory,
   consent: StoredConsent | null,
   current: boolean,
   optIn: boolean
 ): boolean {
+  if (category === 'analytics' || category === 'marketing') {
+    return current && normalizeChoices(consent?.choices)[category] === true;
+  }
   if (consent && current) return consent.choices[category] === true;
   if (consent && consent.choices[category] !== true) return false;
   return !optIn;

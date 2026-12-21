@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCollector } from '@/lib/collectorKeys';
+import { milestone } from '@/lib/marketing/events';
 import { hasAcceptedCurrentPolicies } from '@/lib/policyAcceptances';
 import { getUserById } from '@/lib/users';
 
@@ -18,13 +19,15 @@ export async function GET(request: Request) {
     if (!user) {
       return NextResponse.json({ error: 'Missing or unknown upload key' }, { status: 401 });
     }
+    const policiesAccepted = await hasAcceptedCurrentPolicies(user.id);
+    await milestone(user.id, 'collector_connected');
     return NextResponse.json({
       userName: user.userName,
       units: user.units,
       language: user.preferredLanguage,
       brakeBeeps: user.brakeBeeps,
       brakeBeepsVolume: user.brakeBeepsVolume,
-      policiesAccepted: await hasAcceptedCurrentPolicies(user.id),
+      policiesAccepted,
       role: user.role,
     });
   } catch (error) {

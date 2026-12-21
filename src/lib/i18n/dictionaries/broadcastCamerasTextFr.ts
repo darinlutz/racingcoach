@@ -47,6 +47,7 @@ export const broadcastCamerasFr: BroadcastCamerasText = {
   capture: 'Capturer la vue actuelle',
   captureHelp: 'Placer la caméra sélectionnée là d’où l’aperçu regarde maintenant',
   previewDefault: 'Voir le réglage par défaut',
+  setCameraStart: 'Placer les caméras au départ',
   previewDefaultHelp: 'Montrer ce que serait la caméra sélectionnée avec les réglages par défaut',
   previewingDefault: 'Réglage par défaut de la Cam {n} affiché. Ses propres réglages ne changent pas.',
   hills: 'Relief',

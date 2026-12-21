@@ -1,0 +1,188 @@
+'use client';
+
+import * as THREE from 'three';
+import { generateSurfaceTexture, type SurfaceTextureKind } from '@/lib/virtualCircuit/proceduralTextures';
+import type { BarrierKind, SurfaceKind } from '@/lib/virtualCircuit/types';
+
+// The 3D Virtual Circuit's materials (docs/virtual-circuit.md): physically based, from textures made in the browser
+// (proceduralTextures.ts, so nothing is downloaded and there's no licence to track), plus the painted curbs,
+// start/finish checker, fencing and tire walls drawn on small canvases. One set per graphics quality, shared by every
+// mesh and disposed of together (disposeMaterials) when the tab goes, so GPU memory is given back.
+//
+// Layers on the road are drawn over it with polygon offsets rather than lifted far above it, so nothing floats.
+
+export type MaterialSet = {
+  surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial>;
+  terrain: THREE.MeshStandardMaterial;
+  paint: THREE.MeshStandardMaterial;
+  curb: THREE.MeshStandardMaterial;
+  checker: THREE.MeshStandardMaterial;
+  barriers: Record<BarrierKind, THREE.MeshStandardMaterial>;
+  dispose: () => void;
+};
+
+function dataTexture(bytes: Uint8ClampedArray, size: number, srgb: boolean, anisotropy: number): THREE.DataTexture {
+  const texture = new THREE.DataTexture(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), size, size, THREE.RGBAFormat);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = anisotropy;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function canvasTexture(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void, nearest = false): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) draw(ctx);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  if (nearest) {
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+  }
+  return texture;
+}
+
+const ROAD_OFFSET = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
+const PAINT_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
+
+export function createMaterials(textureSize: number, anisotropy: number): MaterialSet {
+  const textures: THREE.Texture[] = [];
+  const keep = <T extends THREE.Texture>(t: T) => {
+    textures.push(t);
+    return t;
+  };
+  const surface = (kind: SurfaceTextureKind, seed: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+    const size = kind === 'grass' || kind === 'dirt' ? Math.min(512, textureSize) : textureSize;
+    const t = generateSurfaceTexture(kind, size, seed);
+    return new THREE.MeshStandardMaterial({
+      map: keep(dataTexture(t.albedo, t.size, true, anisotropy)),
+      roughnessMap: keep(dataTexture(t.roughness, t.size, false, anisotropy)),
+      normalMap: keep(dataTexture(t.normal, t.size, false, anisotropy)),
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughness: 1,
+      metalness: 0,
+      ...extra,
+    });
+  };
+  const surfaces: Record<SurfaceKind, THREE.MeshStandardMaterial> = {
+    asphalt: surface('asphalt', 1, ROAD_OFFSET),
+    pitAsphalt: surface('pitAsphalt', 2, ROAD_OFFSET),
+    grass: surface('grass', 3, PAINT_OFFSET),
+    gravel: surface('gravel', 4, PAINT_OFFSET),
+    concrete: surface('concrete', 5, PAINT_OFFSET),
+    dirt: surface('dirt', 6, PAINT_OFFSET),
+  };
+  const terrain = surface('grass', 7, { vertexColors: true });
+
+  const paint = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.6, ...PAINT_OFFSET });
+  // Red and white blocks along the curb (v), one texel each
+  const curbTexture = keep(
+    canvasTexture(
+      1,
+      2,
+      (ctx) => {
+        ctx.fillStyle = '#d4202a';
+        ctx.fillRect(0, 0, 1, 1);
+        ctx.fillStyle = '#f4f4f0';
+        ctx.fillRect(0, 1, 1, 1);
+      },
+      true
+    )
+  );
+  const curb = new THREE.MeshStandardMaterial({ map: curbTexture, roughness: 0.55, ...PAINT_OFFSET });
+  const checkerTexture = keep(
+    canvasTexture(
+      12,
+      2,
+      (ctx) => {
+        for (let x = 0; x < 12; x++) {
+          for (let y = 0; y < 2; y++) {
+            ctx.fillStyle = (x + y) % 2 ? '#111111' : '#f5f5f5';
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      },
+      true
+    )
+  );
+  const checker = new THREE.MeshStandardMaterial({ map: checkerTexture, roughness: 0.6, ...PAINT_OFFSET });
+
+  // Catch fencing: chain-link diamonds, cut out with alphaTest
+  const fenceTexture = keep(
+    canvasTexture(64, 64, (ctx) => {
+      ctx.clearRect(0, 0, 64, 64);
+      ctx.strokeStyle = '#c9cdd1';
+      ctx.lineWidth = 2;
+      for (let k = -64; k <= 64; k += 16) {
+        ctx.beginPath();
+        ctx.moveTo(k, 0);
+        ctx.lineTo(k + 64, 64);
+        ctx.moveTo(k + 64, 0);
+        ctx.lineTo(k, 64);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#8a9096';
+      ctx.fillRect(0, 0, 3, 64);
+    })
+  );
+  // Tire walls: stacked tires seen from the side, a band of color every few stacks
+  const tireTexture = keep(
+    canvasTexture(64, 32, (ctx) => {
+      ctx.fillStyle = '#18191b';
+      ctx.fillRect(0, 0, 64, 32);
+      for (let x = 0; x < 64; x += 8) {
+        for (let y = 0; y < 32; y += 8) {
+          ctx.fillStyle = '#2a2b2e';
+          ctx.beginPath();
+          ctx.arc(x + 4, y + 4, 3.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = '#e8e8e8';
+      ctx.fillRect(0, 12, 64, 3);
+      ctx.fillStyle = '#c81e1e';
+      ctx.fillRect(32, 12, 32, 3);
+    })
+  );
+  const armcoTexture = keep(
+    canvasTexture(32, 32, (ctx) => {
+      ctx.fillStyle = '#3d4247';
+      ctx.fillRect(0, 0, 32, 32);
+      const g = ctx.createLinearGradient(0, 6, 0, 26);
+      g.addColorStop(0, '#9aa3ab');
+      g.addColorStop(0.5, '#e3e7ea');
+      g.addColorStop(1, '#868f97');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 6, 32, 20);
+      ctx.fillStyle = '#4b5157';
+      ctx.fillRect(14, 0, 4, 32);
+    })
+  );
+  const barriers: Record<BarrierKind, THREE.MeshStandardMaterial> = {
+    armco: new THREE.MeshStandardMaterial({ map: armcoTexture, metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }),
+    concrete: new THREE.MeshStandardMaterial({ color: '#c9c7c0', roughness: 0.85, side: THREE.DoubleSide }),
+    tires: new THREE.MeshStandardMaterial({ map: tireTexture, roughness: 0.95, side: THREE.DoubleSide }),
+    fence: new THREE.MeshStandardMaterial({ map: fenceTexture, alphaTest: 0.4, transparent: false, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }),
+  };
+  const all = [...Object.values(surfaces), terrain, paint, curb, checker, ...Object.values(barriers)];
+  return {
+    surfaces,
+    terrain,
+    paint,
+    curb,
+    checker,
+    barriers,
+    dispose() {
+      for (const m of all) m.dispose();
+      for (const t of textures) t.dispose();
+    },
+  };
+}

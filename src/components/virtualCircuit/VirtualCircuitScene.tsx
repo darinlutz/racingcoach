@@ -1,0 +1,560 @@
+'use client';
+
+import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer, OrbitControls, Sky } from '@react-three/drei';
+import * as THREE from 'three';
+import { CANONICAL_TO_THREE } from '@/lib/carModels/matrix';
+import { poser, type LinePose, type Vec3 } from '@/lib/virtualCircuit/centerline';
+import { demoPositions, stepLivePositions, type DemoCar, type LiveCarInput, type SpeedProfile } from '@/lib/virtualCircuit/carMotion';
+import {
+  blimpShot,
+  chaseShot,
+  follow,
+  followScalar,
+  helicopterShot,
+  overviewShot,
+  toThree,
+  tracksideShot,
+  type CameraKind,
+  type CameraShot,
+  type FixedCamera,
+} from '@/lib/virtualCircuit/cameras';
+import { QUALITY, type CircuitBuild } from '@/lib/virtualCircuit/generate';
+import { sunAt } from '@/lib/virtualCircuit/lighting';
+import type { GraphicsQuality } from '@/lib/virtualCircuit/types';
+import { EnvironmentObjects, Trees } from './EnvironmentAssets';
+import { createMaterials } from './materials';
+import { TrackMeshes } from './TrackMeshes';
+import { VirtualCars, type CarPosition, type ModelStatus, type SceneCar } from './VirtualCars';
+
+// The 3D Virtual Circuit's scene (docs/virtual-circuit.md), loaded only in the browser (VirtualCircuitTab, through
+// next/dynamic). Everything is built in the circuit's frame (meters east, north, up) inside one group turned into
+// three.js' y-up frame (CANONICAL_TO_THREE, the same matrix the car models use), so the generator, the cars and the
+// cameras share one set of numbers. Per frame, in order: the motion step (where every car is: live, eased between the
+// page's updates, or the simulated field at the playback clock), the camera rig, then the cars; none of it goes
+// through React state. GPU resources (geometry, materials, textures) are disposed of when the scene unmounts or the
+// quality changes.
+
+export type DemoClock = { seconds: number; playing: boolean; speed: number };
+// Live: the cars the page last published (liveCarsRef). Demo: the simulated field round the speed profile, at the
+// playback clock (clockRef), which the scene advances
+export type MotionSource = { kind: 'live' } | { kind: 'demo'; profile: SpeedProfile; field: DemoCar[] };
+
+export type SceneStats = {
+  fps: number;
+  frameMs: number;
+  triangles: number;
+  drawCalls: number;
+  geometries: number;
+  textures: number;
+  programs: number;
+  pixelRatio: number;
+  cameraLabel: string;
+  carsOnTrack: number;
+};
+
+export type VirtualCircuitSceneProps = {
+  build: CircuitBuild;
+  quality: GraphicsQuality;
+  cars: SceneCar[];
+  motion: MotionSource;
+  liveCarsRef: React.RefObject<LiveCarInput[]>;
+  clockRef: React.RefObject<DemoClock>;
+  camera: CameraKind;
+  selectedId: string | null;
+  resetToken: number;
+  labels: boolean;
+  environment: boolean;
+  timeOfDay: number;
+  broadcastCameras: FixedCamera[];
+  onStats: (stats: SceneStats) => void;
+  onModelStatus: (id: string, status: ModelStatus) => void;
+  onLeader: (id: string | null) => void;
+  onContextLost: () => void;
+};
+
+const ROOT = new THREE.Matrix4().fromArray(CANONICAL_TO_THREE);
+
+// Canvases being unmounted: R3F calls forceContextLoss on them, which is not the graphics card resetting
+const retiring = new WeakSet<HTMLCanvasElement>();
+
+function MarkRetiringOnUnmount() {
+  const gl = useThree((state) => state.gl);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    return () => {
+      retiring.add(canvas);
+    };
+  }, [gl]);
+  return null;
+}
+
+export default function VirtualCircuitScene(props: VirtualCircuitSceneProps) {
+  const q = QUALITY[props.quality];
+  const { onContextLost } = props;
+  return (
+    <Canvas
+      // A new canvas per quality: shadows and antialiasing are fixed when the renderer is made
+      key={props.quality}
+      shadows={q.shadows ? 'soft' : false}
+      dpr={[1, q.maxDpr]}
+      gl={{ antialias: q.antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: false }}
+      camera={{ fov: 40, near: 0.5, far: 12000, position: [0, 900, 900] }}
+      onCreated={({ gl }) => {
+        gl.toneMapping = THREE.ACESFilmicToneMapping;
+        gl.toneMappingExposure = 0.9;
+        const canvas = gl.domElement;
+        canvas.addEventListener('webglcontextlost', (event) => {
+          event.preventDefault();
+          if (!retiring.has(canvas)) onContextLost();
+        });
+      }}
+      style={{ width: '100%', height: '100%', display: 'block' }}
+    >
+      <MarkRetiringOnUnmount />
+      <SceneContent {...props} />
+    </Canvas>
+  );
+}
+
+function SceneContent({
+  build,
+  quality,
+  cars,
+  motion,
+  liveCarsRef,
+  clockRef,
+  camera,
+  selectedId,
+  resetToken,
+  labels,
+  environment,
+  timeOfDay,
+  broadcastCameras,
+  onStats,
+  onModelStatus,
+  onLeader,
+}: VirtualCircuitSceneProps) {
+  const q = QUALITY[quality];
+  const gl = useThree((s) => s.gl);
+  const materials = useMemo(() => createMaterials(q.textureSize, Math.min(q.anisotropy, gl.capabilities.getMaxAnisotropy())), [q.textureSize, q.anisotropy, gl]);
+  useEffect(() => () => materials.dispose(), [materials]);
+  const pose = useMemo(() => poser(build.line), [build]);
+  const positionsRef = useRef(new Map<string, CarPosition>());
+  const followedRef = useRef<string | null>(null);
+  const sun = useMemo(() => sunAt(timeOfDay), [timeOfDay]);
+  const targetRef = useRef<Vec3>([0, 0, 0]);
+
+  return (
+    <>
+      <Motion build={build} motion={motion} liveCarsRef={liveCarsRef} clockRef={clockRef} positionsRef={positionsRef} selectedId={selectedId} followedRef={followedRef} onLeader={onLeader} />
+      <CameraRig
+        build={build}
+        kind={camera}
+        pose={pose}
+        positionsRef={positionsRef}
+        followedRef={followedRef}
+        resetToken={resetToken}
+        broadcastCameras={broadcastCameras}
+        targetRef={targetRef}
+      />
+      <Lighting sun={sun} shadows={q.shadows} shadowMapSize={q.shadowMapSize} targetRef={targetRef} />
+      <SkyDome sun={sun} />
+      <fog attach="fog" args={[sun.elevation > 0 ? '#b9c8d4' : '#1b2330', 1800, 9000]} />
+      {/* Reflections for the cars' paint: a few soft lights rendered once, no image files (and no Drei presets) */}
+      <Environment resolution={64} frames={1}>
+        <Lightformer form="rect" intensity={1.2} position={[0, 8, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} />
+        <Lightformer form="rect" intensity={0.6} position={[10, 2, 0]} rotation={[0, -Math.PI / 2, 0]} scale={[10, 4, 1]} />
+        <Lightformer form="rect" intensity={0.6} position={[-10, 2, 0]} rotation={[0, Math.PI / 2, 0]} scale={[10, 4, 1]} />
+      </Environment>
+      <group matrixAutoUpdate={false} matrix={ROOT}>
+        <GroundBeyond build={build} material={materials.terrain} />
+        <TrackMeshes build={build} materials={materials} shadows={q.shadows} />
+        {environment && <EnvironmentObjects objects={build.objects} />}
+        {environment && <Trees trees={build.trees} shadows={q.shadows && quality !== 'medium'} />}
+        <VirtualCars
+          cars={cars}
+          positionsRef={positionsRef}
+          poser={pose}
+          labels={labels}
+          shadows={q.shadows}
+          selectedId={selectedId}
+          onModelStatus={onModelStatus}
+        />
+      </group>
+      {camera === 'orbit' && <OrbitControlsFollow pose={pose} positionsRef={positionsRef} followedRef={followedRef} resetToken={resetToken} />}
+      <StatsProbe onStats={onStats} positionsRef={positionsRef} cameraLabel={camera} />
+    </>
+  );
+}
+
+// The sky, never fogged (the fog is for the land: a fogged sky dome is a white wall)
+function SkyDome({ sun }: { sun: ReturnType<typeof sunAt> }) {
+  const ref = useRef<ComponentRef<typeof Sky>>(null);
+  useEffect(() => {
+    const m = (ref.current as unknown as THREE.Mesh | null)?.material as THREE.ShaderMaterial | undefined;
+    if (m) m.fog = false;
+  });
+  return (
+    <Sky
+      ref={ref}
+      distance={9500}
+      sunPosition={toThree([sun.direction[0] * 1000, sun.direction[1] * 1000, sun.direction[2] * 1000])}
+      turbidity={4}
+      rayleigh={sun.elevation > 0 ? 0.8 : 0.3}
+      mieCoefficient={0.003}
+      mieDirectionalG={0.8}
+    />
+  );
+}
+
+// Flat land out to the horizon beyond the modelled terrain, at the level of its lowest edge, with a skirt from the
+// terrain's edges down to it, so the circuit never sits on a slab. Decorative, and fades into the fog
+function GroundBeyond({ build, material }: { build: CircuitBuild; material: THREE.Material }) {
+  const { ground, skirt, z } = useMemo(() => {
+    const t = build.terrain;
+    const edge: [number, number, number][] = [];
+    const node = (i: number, j: number): [number, number, number] => [t.minX + i * t.cell, t.minY + j * t.cell, t.heights[j * t.cols + i]];
+    for (let i = 0; i < t.cols - 1; i++) edge.push(node(i, 0));
+    for (let j = 0; j < t.rows - 1; j++) edge.push(node(t.cols - 1, j));
+    for (let i = t.cols - 1; i > 0; i--) edge.push(node(i, t.rows - 1));
+    for (let j = t.rows - 1; j > 0; j--) edge.push(node(0, j));
+    const low = Math.min(...edge.map((p) => p[2])) - 0.5;
+    const tint = [0.86, 0.9, 0.84];
+    // The skirt: a quad per edge step, from the terrain's edge straight down to the ground, facing out
+    const n = edge.length;
+    const positions = new Float32Array(n * 2 * 3);
+    const colors = new Float32Array(n * 2 * 3);
+    const uvs = new Float32Array(n * 2 * 2);
+    const indices: number[] = [];
+    edge.forEach(([x, y, h], k) => {
+      positions.set([x, y, h, x, y, low], k * 6);
+      colors.set([...tint, ...tint], k * 6);
+      uvs.set([k * 0.5, h / 6, k * 0.5, low / 6], k * 4);
+      const a = k * 2;
+      const b = ((k + 1) % n) * 2;
+      indices.push(a, a + 1, b, b, a + 1, b + 1);
+    });
+    const skirt = new THREE.BufferGeometry();
+    skirt.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    skirt.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    skirt.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    skirt.setIndex(indices);
+    // Lit like the ground around it, not as a wall facing away from the sun
+    skirt.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 2 * 3).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+    const ground = new THREE.CircleGeometry(20000, 48);
+    const groundColors = new Float32Array(ground.attributes.position.count * 3);
+    for (let i = 0; i < groundColors.length; i += 3) groundColors.set(tint, i);
+    ground.setAttribute('color', new THREE.BufferAttribute(groundColors, 3));
+    const uv = ground.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6000, uv.getY(i) * 6000);
+    return { ground, skirt, z: low };
+  }, [build]);
+  useEffect(
+    () => () => {
+      ground.dispose();
+      skirt.dispose();
+    },
+    [ground, skirt]
+  );
+  const t = build.terrain;
+  const cx = t.minX + ((t.cols - 1) * t.cell) / 2;
+  const cy = t.minY + ((t.rows - 1) * t.cell) / 2;
+  return (
+    <>
+      <mesh geometry={ground} material={material} position={[cx, cy, z]} receiveShadow />
+      <mesh geometry={skirt} material={material} />
+    </>
+  );
+}
+
+// Every car's place this frame: the live field eased between the page's updates, or the simulated field at the
+// playback clock. Also which car the cameras follow: the selected one, else the leader (simulated) or the first car
+function Motion({
+  build,
+  motion,
+  liveCarsRef,
+  clockRef,
+  positionsRef,
+  selectedId,
+  followedRef,
+  onLeader,
+}: {
+  build: CircuitBuild;
+  motion: MotionSource;
+  liveCarsRef: React.RefObject<LiveCarInput[]>;
+  clockRef: React.RefObject<DemoClock>;
+  positionsRef: React.RefObject<Map<string, CarPosition>>;
+  selectedId: string | null;
+  followedRef: React.RefObject<string | null>;
+  onLeader: (id: string | null) => void;
+}) {
+  const livePcts = useRef(new Map<string, number>());
+  const lastLeader = useRef<string | null>(null);
+  useFrame((_, delta) => {
+    const map = positionsRef.current;
+    const dt = Math.min(delta, 0.1);
+    let leader: string | null = null;
+    if (motion.kind === 'demo') {
+      const clock = clockRef.current;
+      if (clock.playing) clock.seconds += dt * clock.speed;
+      const seconds = clock.seconds;
+      map.clear();
+      let best = -Infinity;
+      for (const p of demoPositions(motion.profile, motion.field, seconds)) {
+        map.set(p.id, { pct: p.pct, speed: p.speed });
+        if (p.lap + p.pct > best) {
+          best = p.lap + p.pct;
+          leader = p.id;
+        }
+      }
+    } else {
+      const cars = liveCarsRef.current;
+      stepLivePositions(livePcts.current, cars, performance.now(), dt, build.line.length);
+      map.clear();
+      for (const car of cars) {
+        const pct = livePcts.current.get(car.id);
+        if (pct != null) map.set(car.id, { pct, speed: car.speed });
+      }
+      leader = cars.find((c) => map.has(c.id))?.id ?? null;
+    }
+    followedRef.current = selectedId && map.has(selectedId) ? selectedId : leader;
+    if (leader !== lastLeader.current) {
+      lastLeader.current = leader;
+      onLeader(leader);
+    }
+  }, -3);
+  return null;
+}
+
+// The camera: each kind's shot (cameras.ts) for the followed car, eased towards every frame so a change of shot or
+// of car glides; trackside and broadcast cameras cut between cameras, as TV does. Orbit is the user's, with
+// OrbitControls following the car (OrbitControlsFollow)
+function CameraRig({
+  build,
+  kind,
+  pose,
+  positionsRef,
+  followedRef,
+  resetToken,
+  broadcastCameras,
+  targetRef,
+}: {
+  build: CircuitBuild;
+  kind: CameraKind;
+  pose: (pct: number) => LinePose;
+  positionsRef: React.RefObject<Map<string, CarPosition>>;
+  followedRef: React.RefObject<string | null>;
+  resetToken: number;
+  broadcastCameras: FixedCamera[];
+  targetRef: React.RefObject<Vec3>;
+}) {
+  const rigRef = useRef<{ eye: Vec3 | null; target: Vec3; fov: number; kind: CameraKind | null; since: number; fixedId: string | null; reset: number; seconds: number }>({
+    eye: null,
+    target: [0, 0, 0],
+    fov: 40,
+    kind: null,
+    since: 0,
+    fixedId: null,
+    reset: -1,
+    seconds: 0,
+  });
+  useFrame((state, delta) => {
+    const camera = state.camera as THREE.PerspectiveCamera;
+    const size = state.size;
+    const s = rigRef.current;
+    const dt = Math.min(delta, 0.1);
+    s.seconds += dt;
+    const id = followedRef.current;
+    const at = id ? positionsRef.current.get(id) : undefined;
+    const carPose = pose(at?.pct ?? 0);
+    const snap = s.eye === null || s.reset !== resetToken;
+    s.reset = resetToken;
+    if (s.kind !== kind) {
+      s.kind = kind;
+      s.since = s.seconds;
+      s.fixedId = null;
+    }
+    if (kind === 'orbit') {
+      // OrbitControls has the camera; the shadows still follow what it looks at
+      targetRef.current = carPose.position;
+      s.eye = null;
+      return;
+    }
+    let shot: CameraShot | null = null;
+    let cut = false;
+    if (kind === 'overview') shot = overviewShot(build.line, s.seconds, size.width / Math.max(1, size.height));
+    else if (kind === 'helicopter') shot = helicopterShot(carPose, s.seconds);
+    else if (kind === 'blimp') shot = blimpShot(build.line, carPose);
+    else if (kind === 'chase') shot = chaseShot(carPose);
+    else if (kind === 'trackside') {
+      shot = tracksideShot(build.cameras, carPose);
+      if (shot && shot.label !== s.fixedId) {
+        cut = s.fixedId !== null;
+        s.fixedId = shot.label ?? null;
+      }
+    } else if (kind === 'broadcast') {
+      // The 3D Camera Manager's camera for the quarter of the lap the car is in, pointed at the car
+      const cam = broadcastCameras[Math.min(broadcastCameras.length - 1, Math.floor((at?.pct ?? 0) * broadcastCameras.length))];
+      if (cam) {
+        const d = Math.hypot(cam.eye[0] - carPose.position[0], cam.eye[1] - carPose.position[1], cam.eye[2] - carPose.position[2]);
+        const fov = Math.min(cam.fov ?? 40, Math.max(6, (2 * Math.atan(18 / Math.max(1, d)) * 180) / Math.PI));
+        shot = { eye: cam.eye, target: [carPose.position[0], carPose.position[1], carPose.position[2] + 0.8], fov, label: cam.label };
+        if (cam.id !== s.fixedId) {
+          cut = s.fixedId !== null;
+          s.fixedId = cam.id;
+        }
+      } else shot = chaseShot(carPose);
+    }
+    if (!shot) shot = chaseShot(carPose);
+    // A change of kind glides for about two seconds; within a kind each eases at its own pace
+    const gliding = s.seconds - s.since < 2.2;
+    const eyeRate = gliding ? 2.2 : kind === 'chase' ? 9 : kind === 'overview' ? 1.2 : 3.5;
+    const targetRate = gliding ? 2.8 : kind === 'chase' ? 14 : 6;
+    if (snap || cut || !s.eye) {
+      s.eye = shot.eye;
+      if (snap || !s.eye) s.target = shot.target;
+      s.fov = shot.fov;
+    } else {
+      s.eye = follow(s.eye, shot.eye, eyeRate, dt);
+      s.fov = followScalar(s.fov, shot.fov, 3, dt);
+    }
+    s.target = snap ? shot.target : follow(s.target, shot.target, targetRate, dt);
+    targetRef.current = s.target;
+    const [ex, ey, ez] = toThree(s.eye);
+    const [tx, ty, tz] = toThree(s.target);
+    camera.position.set(ex, ey, ez);
+    camera.lookAt(tx, ty, tz);
+    // The near plane in step with how far away things are, so depth stays precise close up and far away
+    const distance = Math.hypot(ex - tx, ey - ty, ez - tz);
+    const near = Math.min(5, Math.max(0.1, distance / 400));
+    if (Math.abs(camera.near - near) > near * 0.2 || Math.abs(camera.fov - s.fov) > 0.01) {
+      camera.near = near;
+      camera.fov = s.fov;
+      camera.updateProjectionMatrix();
+    }
+  }, -2);
+  return null;
+}
+
+// Orbit: the user turns and zooms round the followed car with the mouse or touch, and the camera is carried along
+// with the car as it drives
+function OrbitControlsFollow({
+  pose,
+  positionsRef,
+  followedRef,
+  resetToken,
+}: {
+  pose: (pct: number) => LinePose;
+  positionsRef: React.RefObject<Map<string, CarPosition>>;
+  followedRef: React.RefObject<string | null>;
+  resetToken: number;
+}) {
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const placedRef = useRef<number | null>(null);
+  useFrame((state) => {
+    const camera = state.camera as THREE.PerspectiveCamera;
+    const c = controls.current;
+    if (!c) return;
+    const id = followedRef.current;
+    const at = id ? positionsRef.current.get(id) : undefined;
+    const p = pose(at?.pct ?? 0);
+    const [x, y, z] = toThree([p.position[0], p.position[1], p.position[2] + 0.8]);
+    if (placedRef.current !== resetToken) {
+      placedRef.current = resetToken;
+      const back = toThree([p.position[0] - p.tangent[0] * 14 + p.left[0] * 6, p.position[1] - p.tangent[1] * 14 + p.left[1] * 6, p.position[2] + 5]);
+      camera.position.set(...back);
+      camera.near = 0.1;
+      camera.fov = 45;
+      camera.updateProjectionMatrix();
+      c.target.set(x, y, z);
+    } else {
+      camera.position.add(new THREE.Vector3(x - c.target.x, y - c.target.y, z - c.target.z));
+      c.target.set(x, y, z);
+    }
+    c.update();
+  }, -1);
+  return <OrbitControls ref={controls} enableDamping dampingFactor={0.12} minDistance={4} maxDistance={900} maxPolarAngle={Math.PI * 0.49} makeDefault />;
+}
+
+// The sun and sky light. The sun's shadows cover about 300 m round what the camera looks at, moved with it, so
+// they stay sharp wherever the camera goes
+function Lighting({ sun, shadows, shadowMapSize, targetRef }: { sun: ReturnType<typeof sunAt>; shadows: boolean; shadowMapSize: number; targetRef: React.RefObject<Vec3> }) {
+  const light = useRef<THREE.DirectionalLight>(null);
+  const aim = useMemo(() => new THREE.Object3D(), []);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    scene.add(aim);
+    return () => {
+      scene.remove(aim);
+    };
+  }, [scene, aim]);
+  useEffect(() => {
+    if (light.current) light.current.target = aim;
+  }, [aim]);
+  useFrame(() => {
+    const l = light.current;
+    if (!l) return;
+    const t = targetRef.current;
+    // Snapped to a 4 m grid so the shadows don't shimmer as the camera moves
+    const snapped: Vec3 = [Math.round(t[0] / 4) * 4, Math.round(t[1] / 4) * 4, t[2]];
+    const [ax, ay, az] = toThree(snapped);
+    const [dx, dy, dz] = toThree(sun.direction);
+    aim.position.set(ax, ay, az);
+    l.position.set(ax + dx * 600, ay + Math.max(0.05, dy) * 600, az + dz * 600);
+    aim.updateMatrixWorld();
+  });
+  const sunColor = sun.elevation < 12 ? '#ffc58a' : '#fff4e2';
+  return (
+    <>
+      <hemisphereLight args={['#cfe3ff', '#4a5a3a', sun.ambient]} />
+      <directionalLight
+        ref={light}
+        color={sunColor}
+        intensity={sun.intensity}
+        castShadow={shadows && sun.intensity > 0}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
+        shadow-camera-left={-160}
+        shadow-camera-right={160}
+        shadow-camera-top={160}
+        shadow-camera-bottom={-160}
+        shadow-camera-near={1}
+        shadow-camera-far={1400}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.6}
+      />
+    </>
+  );
+}
+
+// What the diagnostics panel shows, measured over half a second: frames per second, the renderer's own counts
+function StatsProbe({ onStats, positionsRef, cameraLabel }: { onStats: (s: SceneStats) => void; positionsRef: React.RefObject<Map<string, CarPosition>>; cameraLabel: string }) {
+  const acc = useRef({ frames: 0, since: 0, worst: 0 });
+  useFrame((state, delta) => {
+    const gl = state.gl;
+    const a = acc.current;
+    if (a.since === 0) a.since = performance.now();
+    a.frames++;
+    a.worst = Math.max(a.worst, delta);
+    const now = performance.now();
+    if (now - a.since < 500) return;
+    const seconds = (now - a.since) / 1000;
+    onStats({
+      fps: a.frames / seconds,
+      frameMs: (seconds * 1000) / a.frames,
+      triangles: gl.info.render.triangles,
+      drawCalls: gl.info.render.calls,
+      geometries: gl.info.memory.geometries,
+      textures: gl.info.memory.textures,
+      programs: gl.info.programs?.length ?? 0,
+      pixelRatio: gl.getPixelRatio(),
+      cameraLabel,
+      carsOnTrack: positionsRef.current.size,
+    });
+    a.frames = 0;
+    a.worst = 0;
+    a.since = now;
+  });
+  return null;
+}

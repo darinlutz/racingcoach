@@ -47,6 +47,7 @@ export const broadcastCamerasDe: BroadcastCamerasText = {
   capture: 'Aktuelle Ansicht übernehmen',
   captureHelp: 'Die gewählte Kamera dorthin stellen, von wo die Vorschau gerade schaut',
   previewDefault: 'Vorgabe ansehen',
+  setCameraStart: 'Kamerastartpositionen festlegen',
   previewDefaultHelp: 'Zeigen, wie die gewählte Kamera mit den Vorgaben wäre',
   previewingDefault: 'Vorgabe von Kam {n} wird gezeigt. Ihre eigenen Einstellungen bleiben unverändert.',
   hills: 'Hügel',

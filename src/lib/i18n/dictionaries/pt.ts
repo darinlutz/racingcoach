@@ -4,6 +4,7 @@ import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
+import { virtualCircuitPt } from './virtualCircuitTextPt.ts';
 import { expertReferencesPt } from './expertReferencesTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
@@ -215,7 +216,7 @@ export const pt: Dictionary = {
     bannerLabel: 'Consentimento de cookies',
     title: 'Suas escolhas de cookies',
     reconsentTitle: 'Nosso uso de cookies mudou',
-    body: 'O RacingCoach.app usa cookies essenciais para operar nosso site e cookies opcionais para entender o uso do site e melhorar sua experiência. Você pode aceitar todos os cookies opcionais, rejeitá-los ou personalizar suas preferências. Você pode alterar suas escolhas a qualquer momento.',
+    body: 'Usamos cookies essenciais para o site. Com sua permissão, medimos o uso com nosso registro e o Google Analytics e os resultados dos anúncios com o Google Ads. Altere suas escolhas nas configurações de cookies.',
     reconsentBody: 'Mudamos a forma como usamos cookies opcionais, ou sua escolha anterior expirou, então escolha novamente. Os cookies opcionais permanecem desativados até lá.',
     links: 'Leia nossa {privacy} e nossa {cookies}.',
     privacyLink: 'Política de Privacidade',
@@ -241,9 +242,9 @@ export const pt: Dictionary = {
       functional: { name: 'Funcionais', description: 'Conveniências e personalização opcionais.' },
       analytics: {
         name: 'Análise',
-        description: 'Nosso próprio registro de atividades das páginas que você visita e dos links e botões em que você clica, usado para entender como o site é usado e melhorá-lo. Nunca registra o que você digita, fica em nossos servidores e não é compartilhado com anunciantes.',
+        description: 'Registramos visitas e cliques. O Google Analytics mede visitas, campanhas, cadastros e compras com identificadores do navegador.',
       },
-      marketing: { name: 'Marketing', description: 'Publicidade, remarketing e rastreamento em outros sites.' },
+      marketing: { name: 'Marketing', description: 'Requer análise. O Google Ads usa identificadores de cliques para medir cadastros e compras de anúncios, sem publicidade personalizada.' },
     },
   },
 
@@ -4526,6 +4527,8 @@ export const pt: Dictionary = {
   ptzCamera: ptzCameraPt,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasPt,
+  // Live Racing's 3D Virtual Circuit tab (virtualCircuitText.ts)
+  virtualCircuit: virtualCircuitPt,
   // Expert References (expertReferencesText.ts)
   expertReferences: expertReferencesPt,
   // Broadcast Intelligence (broadcastIntelText.ts)

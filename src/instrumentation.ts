@@ -12,6 +12,10 @@ export async function register() {
   if (!backgroundJobsEnabled()) {
     console.log('Background jobs are off: not the live server (BACKGROUND_JOBS=on turns them on)');
   } else {
+    const { startMarketingJobs } = await import('./lib/marketing/delivery');
+    const { startAdsSync } = await import('./lib/marketing/adsSync');
+    startMarketingJobs();
+    startAdsSync();
     const { startLapRetentionSchedule } = await import('./lib/lapRetention');
     startLapRetentionSchedule();
     const { startConsentRecordPurge } = await import('./lib/cookieConsentRecords');

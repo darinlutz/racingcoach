@@ -3,7 +3,8 @@ import Stripe from 'stripe';
 import { getCurrentUser } from '@/lib/session';
 import { getPublicSiteUrl } from '@/lib/siteOrigin';
 import { getPlanPrice, getStripeConfig, STRIPE_APP } from '@/lib/stripePlans';
-import { ACCOUNT_STATUS, isPlan } from '@/lib/accountStatus';
+import { ACCOUNT_STATUS, isPlan, PLANS } from '@/lib/accountStatus';
+import { recordBrowserEvent } from '@/lib/marketing/events';
 import { canBuy } from '@/lib/users';
 import { JSON_BODY_LIMIT, readFormDataLimited } from '@/lib/requestBody';
 import { apiText } from '@/lib/i18n/server';
@@ -102,6 +103,16 @@ export async function POST(request: Request) {
       );
     }
 
+    if (session.livemode) {
+      await recordBrowserEvent({
+        userId: user.id,
+        name: 'begin_checkout',
+        key: `stripe:checkout:${session.id}`,
+        tier: PLANS[plan].level,
+        amountMinor: session.amount_total ?? undefined,
+        currency: session.currency?.toUpperCase(),
+      }).catch((error: unknown) => console.error('Checkout tracking failed:', error));
+    }
     return NextResponse.redirect(session.url, 303);
   } catch (error) {
     console.error('Stripe checkout error:', error);

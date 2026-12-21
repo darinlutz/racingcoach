@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { CONSENT_COOKIE, parseConsent } from './cookieConsent';
 import { linkConsentToUser } from './cookieConsentRecords';
+import { bindMarketingSession } from './marketing/events';
 import { query } from './db';
 import { ensureUserSchema, getUserById, type User } from './users';
 
@@ -15,7 +16,7 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createSession(userId: number): Promise<void> {
+export async function createSession(userId: number, created = false): Promise<void> {
   await ensureUserSchema();
   const token = randomBytes(32).toString('hex');
   const expiresAt = Date.now() + SESSION_TTL_MS;
@@ -39,6 +40,7 @@ export async function createSession(userId: number): Promise<void> {
   const consent = parseConsent(cookieStore.get(CONSENT_COOKIE)?.value);
   if (consent) {
     await linkConsentToUser(consent.browserId, userId).catch((error) => console.error('Consent link error:', error));
+    if (consent.choices.analytics) await bindMarketingSession(consent, userId, created).catch(() => console.error('Attribution link failed'));
   }
 }
 

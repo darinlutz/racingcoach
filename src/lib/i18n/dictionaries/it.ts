@@ -4,6 +4,7 @@ import { setupsIt } from './setupsTextIt.ts';
 import { lightingIt } from './lightingTextIt.ts';
 import { ptzCameraIt } from './ptzCameraTextIt.ts';
 import { broadcastCamerasIt } from './broadcastCamerasTextIt.ts';
+import { virtualCircuitIt } from './virtualCircuitTextIt.ts';
 import { expertReferencesIt } from './expertReferencesTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
@@ -215,7 +216,7 @@ export const it: Dictionary = {
     bannerLabel: 'Consenso ai cookie',
     title: 'Le tue scelte sui cookie',
     reconsentTitle: 'Il nostro uso dei cookie è cambiato',
-    body: 'RacingCoach.app usa cookie essenziali per far funzionare il sito e cookie facoltativi per capire come viene usato e migliorare la tua esperienza. Puoi accettare tutti i cookie facoltativi, rifiutarli o personalizzare le tue preferenze. Puoi cambiare le tue scelte in qualsiasi momento.',
+    body: 'Usiamo cookie essenziali per il sito. Con il tuo consenso, il nostro registro e Google Analytics misurano le visite e Google Ads i risultati pubblicitari. Puoi modificare le scelte nelle impostazioni dei cookie.',
     reconsentBody: 'Abbiamo cambiato il modo in cui usiamo i cookie facoltativi, oppure la tua scelta precedente è scaduta: scegli di nuovo. I cookie facoltativi restano disattivati finché non lo fai.',
     links: 'Leggi la nostra {privacy} e la nostra {cookies}.',
     privacyLink: 'Informativa sulla privacy',
@@ -241,9 +242,9 @@ export const it: Dictionary = {
       functional: { name: 'Funzionali', description: 'Comodità e personalizzazioni facoltative.' },
       analytics: {
         name: 'Statistiche',
-        description: 'Il nostro registro delle attività con le pagine che visiti e i link e pulsanti su cui clicchi, usato per capire come viene usato il sito e migliorarlo. Non registra mai quello che scrivi, resta sui nostri server e non viene condiviso con inserzionisti.',
+        description: 'Registriamo visite e clic. Google Analytics misura visite, campagne, iscrizioni e acquisti con identificatori del browser.',
       },
-      marketing: { name: 'Marketing', description: 'Pubblicità, remarketing e tracciamento su altri siti web.' },
+      marketing: { name: 'Marketing', description: 'Richiede analisi. Google Ads usa identificatori di clic per misurare iscrizioni e acquisti dagli annunci, senza pubblicità personalizzata.' },
     },
   },
 
@@ -4488,6 +4489,8 @@ export const it: Dictionary = {
   ptzCamera: ptzCameraIt,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasIt,
+  // Live Racing's 3D Virtual Circuit tab (virtualCircuitText.ts)
+  virtualCircuit: virtualCircuitIt,
   // Expert References (expertReferencesText.ts)
   expertReferences: expertReferencesIt,
   // Broadcast Intelligence (broadcastIntelText.ts)

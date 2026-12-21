@@ -12,6 +12,7 @@ import {
 } from '@/lib/collectorLaps';
 import { retentionClass, retentionDays } from '@/lib/lapRetentionRules';
 import { lapRefusal } from '@/lib/simulators';
+import { milestone } from '@/lib/marketing/events';
 import { recordedStintLimit } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 import { readFormDataLimited } from '@/lib/requestBody';
@@ -125,6 +126,7 @@ export async function POST(request: Request) {
     const { csvBytes, hasPosition } = checkLapCsv(csvGzip, parsed.data.samples);
 
     const { id, duplicate, replaced } = await saveCollectorLap(userId, parsed.data, csvGzip, csvBytes, hasPosition);
+    if (!duplicate && !replaced) await milestone(userId, 'first_lap_uploaded', parsed.data.simulator ?? 'iracing');
     return NextResponse.json({ success: true, id, duplicate, replaced }, { status: duplicate ? 200 : 201 });
   } catch (error) {
     if (error instanceof InvalidLapCsvError) {

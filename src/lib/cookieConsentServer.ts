@@ -72,8 +72,8 @@ export async function getConsentState(): Promise<ConsentState> {
     optIn,
     region,
     country,
-    needsChoice: optIn && !current,
-    reconsent: optIn && !current && stored !== null,
+    needsChoice: !current,
+    reconsent: !current && stored !== null,
     granted,
   };
 }
@@ -99,6 +99,12 @@ export async function deleteRefusedCookies(granted: ConsentChoices): Promise<voi
   const store = await cookies();
   for (const item of COOKIE_INVENTORY) {
     if (item.kind !== 'cookie' || item.category === 'necessary' || granted[item.category] === true) continue;
-    store.delete(item.name);
+    for (const pattern of item.name.split(', ')) {
+      if (pattern.endsWith('*')) {
+        for (const { name } of store.getAll()) {
+          if (name.startsWith(pattern.slice(0, -1))) store.delete(name);
+        }
+      } else store.delete(pattern);
+    }
   }
 }

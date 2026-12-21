@@ -1,0 +1,344 @@
+// The 3D Virtual Circuit's engine (src/lib/virtualCircuit/, docs/virtual-circuit.md): npm run test:virtual-circuit.
+// Pure: no database, browser or GPU. Road Atlanta's Track Data outline is in scripts/fixtures/road-atlanta-outline.json
+// (Track Data is shared, non-personal data); the rest uses made-up circuits whose answers are known exactly.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { toLocal } from '../src/lib/liveMap3d.ts';
+import { buildTrackLine, distanceAt, pctAtDistance, poseAt, poser, sideSign, sampleIndexAt } from '../src/lib/virtualCircuit/centerline.ts';
+import { buildStrip, mergeMeshes, roadHeight, safeOffset, triangleCount } from '../src/lib/virtualCircuit/meshes.ts';
+import { buildTerrainField, trackIndex, UNDER_ROAD } from '../src/lib/virtualCircuit/terrain.ts';
+import { findCorners } from '../src/lib/virtualCircuit/autoLayout.ts';
+import { demoField, demoPositions, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
+import { broadcastFixedCameras, chaseShot, follow, overviewShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
+import { buildCircuit, GRAPHICS_QUALITIES } from '../src/lib/virtualCircuit/generate.ts';
+import { sunAt } from '../src/lib/virtualCircuit/lighting.ts';
+import { fbm, generateSurfaceTexture, SURFACE_TEXTURE_KINDS, tileableNoise } from '../src/lib/virtualCircuit/proceduralTextures.ts';
+import { circuitById, circuitForTrackKey } from '../src/lib/virtualCircuit/registry.ts';
+import { validateBuild, validateConfig } from '../src/lib/virtualCircuit/validate.ts';
+import { ROAD_ATLANTA } from '../src/lib/virtualCircuit/circuits/roadAtlanta.ts';
+import { outlineGeometry } from '../src/lib/liveMap3d.ts';
+import { CANONICAL_TO_THREE, transformPoint } from '../src/lib/carModels/matrix.ts';
+
+const fixture = JSON.parse(readFileSync(new URL('./fixtures/road-atlanta-outline.json', import.meta.url), 'utf8'));
+const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message ?? ''} ${a} vs ${b} (±${tolerance})`);
+
+// A circle of radius r m round (34, -83), 500 points, anticlockwise from the east unless clockwise; heights a slow
+// sine of amplitude `hill` m
+function circle({ r = 300, clockwise = false, hill = 0, n = 500 } = {}) {
+  const [lat0, lon0] = [34, -83];
+  const points = [];
+  const alts = [];
+  for (let i = 0; i < n; i++) {
+    const a = ((clockwise ? -1 : 1) * 2 * Math.PI * i) / n;
+    const east = r * Math.cos(a);
+    const north = r * Math.sin(a);
+    points.push([lat0 + north / 110_540, lon0 + east / (111_320 * Math.cos((lat0 * Math.PI) / 180))]);
+    alts.push(250 + hill * Math.sin((2 * Math.PI * i) / n));
+  }
+  return { points, alts };
+}
+
+const roadAtlanta = () => buildTrackLine(fixture.points, fixture.alts, { width: ROAD_ATLANTA.width, smoothing: ROAD_ATLANTA.smoothing, spacing: 2.5 });
+
+test('coordinate transform: the same local frame as the Live Racing 3D map, and three.js y-up', () => {
+  const [east, north] = toLocal([34, -83], [34 + 100 / 110_540, -83]);
+  near(east, 0, 1e-9);
+  near(north, 100, 1e-9);
+  // ENU (east, north, up) to three.js (x, y up, z towards the viewer): the car models' matrix, the same mapping
+  assert.deepEqual(toThree([1, 2, 3]), [1, 3, -2]);
+  const p = transformPoint(CANONICAL_TO_THREE, [1, 2, 3]);
+  [1, 3, -2].forEach((v, i) => near(p[i], v, 1e-12));
+});
+
+test('track line: a closed loop of the right length, direction and sampling', () => {
+  const { points, alts } = circle({ r: 300 });
+  const line = buildTrackLine(points, alts, { width: 12, spacing: 2 });
+  assert.ok(line);
+  near(line.length, 2 * Math.PI * 300, 2 * Math.PI * 300 * 0.002, 'circumference');
+  assert.equal(line.clockwise, false);
+  const cw = buildTrackLine(circle({ clockwise: true }).points, null, { width: 12 });
+  assert.equal(cw.clockwise, true);
+  // Closed: the last sample leads back to the first at the same spacing as the others
+  const s = line.samples;
+  const step = line.length / s.length;
+  const gap = Math.hypot(s[0].position[0] - s.at(-1).position[0], s[0].position[1] - s.at(-1).position[1]);
+  near(gap, step, step * 0.1, 'closing gap');
+  // Curvature of a circle is 1/r
+  near(Math.abs(s[100].curvature), 1 / 300, 0.0002, 'curvature');
+  // Inside is the left of travel when anticlockwise, right when clockwise
+  assert.equal(sideSign(line, 'inside'), 1);
+  assert.equal(sideSign(cw, 'inside'), -1);
+});
+
+test('track line: invalid or missing outlines give null, never a partial circuit', () => {
+  assert.equal(buildTrackLine([], null, { width: 12 }), null);
+  assert.equal(buildTrackLine([[34, -83], [34, -83]], null, { width: 12 }), null);
+  const bad = circle().points.map((p, i) => (i === 7 ? [Number.NaN, p[1]] : p));
+  assert.equal(buildTrackLine(bad, null, { width: 12 }), null);
+  // Too small to be a circuit (under 100 m round)
+  assert.equal(buildTrackLine(circle({ r: 10 }).points, null, { width: 12 }), null);
+});
+
+test('distance and lap position map onto each other both ways, round the line too', () => {
+  const line = roadAtlanta();
+  for (const pct of [0, 0.001, 0.25, 0.5, 0.731, 0.999]) near(pctAtDistance(line, distanceAt(line, pct)), pct, 1e-4, `pct ${pct}`);
+  near(distanceAt(line, 0), 0, 1e-9);
+  near(pctAtDistance(line, line.length + 10), pctAtDistance(line, 10), 1e-6, 'wraps');
+  near(pctAtDistance(line, -10), pctAtDistance(line, line.length - 10), 1e-6, 'negative wraps');
+  assert.equal(sampleIndexAt(line, 1), 0);
+});
+
+test('elevation: heights follow the outline altitudes, interpolated smoothly between points', () => {
+  const hill = 20;
+  const line = buildTrackLine(circle({ hill }).points, circle({ hill }).alts, { width: 12 });
+  assert.equal(line.hasAltitudes, true);
+  near(line.baseAltitude, 250 - hill, 0.5, 'base altitude');
+  // Heights above the lowest point: the sine's top at a quarter lap is 2 × hill above its bottom at three quarters
+  near(poseAt(line, 0.25).position[2], 2 * hill, 0.6, 'top');
+  near(poseAt(line, 0.75).position[2], 0, 0.6, 'bottom');
+  // Between two outline points, halfway between their heights
+  const a = poseAt(line, 100 / 500).position[2];
+  const b = poseAt(line, 101 / 500).position[2];
+  const mid = poseAt(line, 100.5 / 500).position[2];
+  near(mid, (a + b) / 2, 0.01, 'midpoint');
+  // Pitched up the slope at the start, down after the top
+  assert.ok(poseAt(line, 0.05).pitch > 0);
+  assert.ok(poseAt(line, 0.45).pitch < 0);
+  // No altitudes: flat, and said so
+  const flat = buildTrackLine(circle().points, null, { width: 12 });
+  assert.equal(flat.hasAltitudes, false);
+  assert.ok(flat.samples.every((s) => s.position[2] === 0));
+});
+
+test('car pose: along the road, heading the way it drives, left of it to the left', () => {
+  const line = buildTrackLine(circle().points, null, { width: 12 });
+  const pose = poser(line);
+  // Anticlockwise from the east: at the start the car is east of the middle heading north
+  const p = pose(0);
+  near(p.position[0], 300, 1, 'east');
+  near(p.heading, Math.PI / 2, 0.01, 'heading north');
+  near(p.left[0], -1, 1e-6, 'left points to the middle');
+  // A quarter lap on: north of the middle heading west
+  near(pose(0.25).heading, Math.PI, 0.01);
+  // The car frame (+x forward, +y left) turned by the heading lines up with the tangent
+  const [fx, fy] = [Math.cos(p.heading), Math.sin(p.heading)];
+  near(fx, p.tangent[0], 1e-9);
+  near(fy, p.tangent[1], 1e-9);
+  // Wraps
+  near(pose(1.25).heading, pose(0.25).heading, 1e-9);
+});
+
+test('meshes: a closed road strip with no folds, facing up, the right width', () => {
+  const line = roadAtlanta();
+  const road = buildStrip(line, { columns: (s) => [-s.width / 2, s.width / 2], repeatAlong: 10, repeatAcross: 12 });
+  const n = line.samples.length;
+  assert.equal(triangleCount(road), n * 2, 'two triangles per sample, closed round');
+  assert.ok(road.positions.every(Number.isFinite));
+  let down = 0;
+  for (let i = 0; i < road.indices.length; i += 3) {
+    const [a, b, c] = [road.indices[i], road.indices[i + 1], road.indices[i + 2]].map((k) => [road.positions[k * 3], road.positions[k * 3 + 1]]);
+    // Anticlockwise seen from above (positive area) means the face points up: a fold would flip one
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (area <= 0) down++;
+  }
+  assert.equal(down, 0, 'triangles facing down (folds)');
+  for (let k = 0; k < road.normals.length; k += 3) assert.ok(road.normals[k + 2] > 0.5, 'normals point up');
+  // Width across each pair of vertices
+  const w = Math.hypot(road.positions[0] - road.positions[3], road.positions[1] - road.positions[4]);
+  near(w, ROAD_ATLANTA.width, 0.5, 'width');
+  // An offset on a corner's inside is limited, so a strip never crosses itself
+  assert.equal(safeOffset(1 / 10, 50), 9);
+  assert.equal(safeOffset(1 / 10, -50), -50);
+  assert.equal(safeOffset(0, 50), 50);
+  const merged = mergeMeshes([road, road]);
+  assert.equal(triangleCount(merged), 2 * triangleCount(road));
+  assert.ok(merged.indices.every((i) => i < merged.positions.length / 3));
+  assert.equal(roadHeight(0, 0, line.samples[0], 5), line.samples[0].position[2]);
+});
+
+test('terrain: never above the road, under it by a little, and heightAt matches the mesh', () => {
+  const line = roadAtlanta();
+  const field = buildTerrainField(line, ROAD_ATLANTA.terrain, 9, trackIndex(line), 1);
+  for (let k = 0; k < line.samples.length; k += 7) {
+    const s = line.samples[k];
+    const h = field.heightAt(s.position[0], s.position[1]);
+    assert.ok(h <= s.position[2] + 1e-6, `land over the road at sample ${k}: ${h} > ${s.position[2]}`);
+    assert.ok(h >= s.position[2] - 3, `land far under the road at sample ${k}`);
+  }
+  // At a grid node heightAt is exactly the node's height
+  const [i, j] = [10, 12];
+  near(field.heightAt(field.minX + i * field.cell, field.minY + j * field.cell), field.heights[j * field.cols + i], 1e-6);
+  assert.ok(UNDER_ROAD > 0);
+  assert.ok(field.heights.every(Number.isFinite));
+});
+
+test('auto layout: Road Atlanta has twelve corners, each on a consistent side', () => {
+  const line = roadAtlanta();
+  const corners = findCorners(line);
+  assert.equal(corners.length, 12);
+  for (const c of corners) {
+    assert.ok(c.minRadius < 160 && c.lengthMeters >= 18);
+    assert.ok(c.sign === 1 || c.sign === -1);
+  }
+});
+
+test('live positions: moved on at the last pace, eased to updates, snapped after a jump, dropped when gone', () => {
+  const positions = new Map();
+  const lap = 4000;
+  const car = { id: 'a', pct: 0.5, speed: 40, sampledAt: 0, moving: true };
+  stepLivePositions(positions, [car], 0, 0.016, lap);
+  assert.equal(positions.get('a'), 0.5);
+  // A second later with no new update: predicted 40 m on
+  stepLivePositions(positions, [car], 1000, 1, lap);
+  near(positions.get('a'), 0.5 + 40 / lap, 1e-9, 'predicted');
+  // Never more than 2 s ahead of the last update
+  stepLivePositions(positions, [car], 60_000, 1, lap);
+  near(positions.get('a'), 0.5 + (2 * 40) / lap, 1e-9, 'capped');
+  // A small correction is eased, not jumped
+  const p0 = positions.get('a');
+  stepLivePositions(positions, [{ ...car, pct: p0 + 0.002, sampledAt: 60_000 }], 60_000, 0.016, lap);
+  const p1 = positions.get('a');
+  assert.ok(p1 > p0 && p1 < p0 + 0.002);
+  // A big one (a tow, a reset) snaps
+  stepLivePositions(positions, [{ ...car, pct: 0.1, sampledAt: 60_000 }], 60_000, 0.016, lap);
+  near(positions.get('a'), 0.1, 1e-12, 'snapped');
+  // Across the line the short way round
+  near(wrapDelta(0.99, 0.01), 0.02, 1e-12);
+  near(wrapDelta(0.01, 0.99), -0.02, 1e-12);
+  // Off track or gone: removed
+  stepLivePositions(positions, [{ ...car, pct: null }], 60_000, 0.016, lap);
+  assert.equal(positions.has('a'), false);
+  // The rate round the lap wins over speed when given
+  stepLivePositions(positions, [{ id: 'b', pct: 0, speed: 0, rate: 0.01, sampledAt: 0, moving: true }], 1000, 1, lap);
+  near(positions.get('b'), 0.01, 1e-12);
+});
+
+test('demo: a believable GT3 lap of Road Atlanta, cars a pure function of time', () => {
+  const line = roadAtlanta();
+  const profile = speedProfile(line);
+  assert.ok(profile.lapTime > 75 && profile.lapTime < 95, `lap ${profile.lapTime}`);
+  const speeds = [...profile.speeds];
+  assert.ok(Math.max(...speeds) <= 74.0001 && Math.min(...speeds) > 15);
+  // Times only go forward
+  for (let k = 1; k < profile.times.length; k++) assert.ok(profile.times[k] > profile.times[k - 1]);
+  const field = demoField(12);
+  assert.equal(field.length, 12);
+  assert.ok(field.every((c) => /^Sim \d\d$/.test(c.name)), 'never real drivers');
+  assert.equal(new Set(field.map((c) => c.id)).size, 12);
+  const a = demoPositions(profile, field, 123.4);
+  const b = demoPositions(profile, field, 123.4);
+  assert.deepEqual(a, b, 'deterministic');
+  for (const p of a) assert.ok(p.pct >= 0 && p.pct < 1);
+  // A lap later the leader car (pace 1 would be exactly a lap) has moved on about a lap
+  const one = [{ ...field[0], pace: 1, start: 0 }];
+  near(demoPositions(profile, one, 10).find(() => true).pct, demoPositions(profile, one, 10 + profile.lapTime)[0].pct, 1e-6);
+});
+
+test('cameras: shots look at the car, glide frame-rate independently, broadcast cameras come from the Camera Manager', () => {
+  const line = roadAtlanta();
+  const pose = poseAt(line, 0.3);
+  const chase = chaseShot(pose);
+  // Behind the car (against its direction of travel) and above it
+  const back = (chase.eye[0] - pose.position[0]) * pose.tangent[0] + (chase.eye[1] - pose.position[1]) * pose.tangent[1];
+  assert.ok(back < -5);
+  assert.ok(chase.eye[2] > pose.position[2]);
+  const overview = overviewShot(line, 0, 16 / 9);
+  assert.ok(overview.eye[2] > 300);
+  assert.equal(tracksideShot([], pose), null);
+  const shot = tracksideShot([{ id: 'x', eye: [pose.position[0] + 30, pose.position[1], pose.position[2] + 8], label: 'TV 1' }], pose);
+  assert.equal(shot.label, 'TV 1');
+  assert.ok(shot.fov > 4 && shot.fov <= 55);
+  // follow: two half-steps equal one whole step
+  const one = follow([0, 0, 0], [10, 0, 0], 3, 0.2);
+  const two = follow(follow([0, 0, 0], [10, 0, 0], 3, 0.1), [10, 0, 0], 3, 0.1);
+  near(one[0], two[0], 1e-9);
+  // Four broadcast cameras, built in when the track has none of its own
+  const geometry = outlineGeometry(fixture.points, fixture.alts);
+  const cams = broadcastFixedCameras(geometry, null);
+  assert.equal(cams.length, 4);
+  for (const c of cams) {
+    assert.ok(c.eye.every(Number.isFinite));
+    near(Math.hypot(...c.direction), 1, 1e-9);
+  }
+});
+
+test('daylight: rises in the east, highest at midday in the south, sets in the west', () => {
+  assert.equal(Math.round(sunAt(6).azimuth), 90);
+  assert.equal(Math.round(sunAt(13).azimuth), 180);
+  assert.equal(Math.round(sunAt(20).azimuth), 270);
+  near(sunAt(13, 60).elevation, 60, 1e-9);
+  assert.ok(sunAt(5).elevation < 0 && sunAt(5).intensity === 0);
+  near(Math.hypot(...sunAt(15).direction), 1, 1e-9);
+});
+
+test('procedural textures: tileable, deterministic, every surface', () => {
+  const noise = tileableNoise(32, 8, 3);
+  assert.equal(noise.length, 32 * 32);
+  // Tileable: the noise is periodic, so the left column continues from the right one as within the image
+  const edge = Math.abs(noise[0] - noise[31]);
+  assert.ok(edge < 0.5);
+  const f = fbm(32, 1, 4, 4);
+  assert.ok(Math.min(...f) >= 0 && Math.max(...f) <= 1);
+  for (const kind of SURFACE_TEXTURE_KINDS) {
+    const t = generateSurfaceTexture(kind, 64, 5);
+    assert.equal(t.albedo.length, 64 * 64 * 4);
+    assert.deepEqual(t.albedo, generateSurfaceTexture(kind, 64, 5).albedo);
+  }
+  assert.throws(() => generateSurfaceTexture('asphalt', 100), RangeError);
+  assert.throws(() => generateSurfaceTexture('asphalt', 8), RangeError);
+});
+
+test('configuration: Road Atlanta is valid, and bad configurations are refused with reasons', () => {
+  assert.deepEqual(validateConfig(ROAD_ATLANTA), []);
+  assert.equal(circuitById('road-atlanta-full'), ROAD_ATLANTA);
+  assert.equal(circuitForTrackKey('roadatlanta full'), ROAD_ATLANTA);
+  // Only the exact layout: the short course is another circuit
+  assert.equal(circuitForTrackKey('roadatlanta short'), null);
+  assert.equal(circuitForTrackKey(null), null);
+  const codes = (c) => validateConfig(c).map((p) => p.code);
+  assert.ok(codes({ ...ROAD_ATLANTA, format: 2 }).includes('format'));
+  assert.ok(codes({ ...ROAD_ATLANTA, id: 'Road Atlanta!' }).includes('id'));
+  assert.ok(codes({ ...ROAD_ATLANTA, trackKeys: [] }).includes('trackKeys'));
+  assert.ok(codes({ ...ROAD_ATLANTA, width: 2 }).includes('width'));
+  assert.ok(codes({ ...ROAD_ATLANTA, banking: [{ pct: 0.2, degrees: 60 }] }).includes('banking'));
+  assert.ok(codes({ ...ROAD_ATLANTA, sources: [] }).includes('sources'));
+  assert.ok(codes({ ...ROAD_ATLANTA, objects: [...ROAD_ATLANTA.objects, ROAD_ATLANTA.objects[0]] }).includes('duplicateId'));
+  const other = { ...ROAD_ATLANTA.objects[0], id: 'x', assetUrl: 'https://example.com/a.glb' };
+  assert.ok(codes({ ...ROAD_ATLANTA, objects: [other] }).includes('assetUrl'), 'assets only through the site');
+  assert.ok(codes({ ...ROAD_ATLANTA, terrain: { ...ROAD_ATLANTA.terrain, mode: 'heightmap' } }).includes('heightmap'));
+  assert.ok(codes({ ...ROAD_ATLANTA, curbs: [{ from: 0.1, to: 1.5, side: 'left', provenance: 'measured' }] }).includes('range'));
+});
+
+test('build: Road Atlanta at every quality, sound and within budget', () => {
+  let previous = 0;
+  for (const quality of GRAPHICS_QUALITIES) {
+    const build = buildCircuit(ROAD_ATLANTA, fixture, quality);
+    assert.ok(build, quality);
+    assert.deepEqual(validateBuild(build), [], quality);
+    // The line is Track Data's, within half a percent of iRacing's own length
+    near(build.line.length, fixture.lengthFeet * 0.3048, fixture.lengthFeet * 0.3048 * 0.005, `${quality} length`);
+    assert.equal(build.corners.length, 12);
+    assert.ok(build.stats.triangles > previous, 'more detail at each step');
+    previous = build.stats.triangles;
+    assert.ok(build.stats.triangles < 1_000_000, `${quality} ${build.stats.triangles} triangles`);
+    assert.ok(build.objects.every((o) => o.position.every(Number.isFinite)));
+    // Provenance: the line and elevation are measured; everything generated says it's provisional
+    assert.equal(build.provenance.geometry, 'measured');
+    assert.equal(build.provenance.elevation, 'measured');
+    assert.equal(build.provenance.curbs, 'provisional');
+    assert.equal(build.provenance.runoff, 'provisional');
+    // No object stands on the road
+    for (const o of build.objects) {
+      if (o.asset === 'bridge' || o.asset === 'gantry') continue;
+      for (const s of build.line.samples) assert.ok(Math.hypot(o.position[0] - s.position[0], o.position[1] - s.position[1]) > s.width / 2, `${o.id} on the road`);
+    }
+    assert.ok(build.trees.length > 0);
+  }
+  // A bad outline builds nothing
+  assert.equal(buildCircuit(ROAD_ATLANTA, { points: [], alts: null }, 'low'), null);
+  // No altitudes: built flat, and said so
+  const flat = buildCircuit(ROAD_ATLANTA, { points: fixture.points, alts: null }, 'low');
+  assert.equal(flat.provenance.elevation, 'none');
+});

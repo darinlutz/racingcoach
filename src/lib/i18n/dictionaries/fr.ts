@@ -4,6 +4,7 @@ import { setupsFr } from './setupsTextFr.ts';
 import { lightingFr } from './lightingTextFr.ts';
 import { ptzCameraFr } from './ptzCameraTextFr.ts';
 import { broadcastCamerasFr } from './broadcastCamerasTextFr.ts';
+import { virtualCircuitFr } from './virtualCircuitTextFr.ts';
 import { expertReferencesFr } from './expertReferencesTextFr.ts';
 import { aiLabFr } from './aiLabTextFr.ts';
 import { aiMemoryFr } from './aiMemoryTextFr.ts';
@@ -215,7 +216,7 @@ export const fr: Dictionary = {
     bannerLabel: 'Consentement aux cookies',
     title: 'Tes choix de cookies',
     reconsentTitle: 'Notre utilisation des cookies a changé',
-    body: 'RacingCoach.app utilise des cookies essentiels au fonctionnement de notre site et des cookies facultatifs pour comprendre l’utilisation du site et améliorer ton expérience. Tu peux accepter tous les cookies facultatifs, les refuser ou personnaliser tes préférences. Tu peux modifier tes choix à tout moment.',
+    body: 'Nous utilisons des cookies essentiels au site. Avec votre accord, notre journal et Google Analytics mesurent les visites, et Google Ads les résultats publicitaires. Vous pouvez modifier vos choix dans les paramètres des cookies.',
     reconsentBody: 'Nous avons changé notre façon d’utiliser les cookies facultatifs, ou ton choix précédent a expiré : merci de choisir à nouveau. Les cookies facultatifs restent désactivés tant que tu ne l’as pas fait.',
     links: 'Lis notre {privacy} et notre {cookies}.',
     privacyLink: 'Politique de confidentialité',
@@ -241,9 +242,9 @@ export const fr: Dictionary = {
       functional: { name: 'Fonctionnels', description: 'Commodités et personnalisation facultatives.' },
       analytics: {
         name: 'Statistiques',
-        description: 'Notre propre journal d’activité des pages que tu consultes et des liens et boutons sur lesquels tu cliques, utilisé pour comprendre comment le site est utilisé et l’améliorer. Il n’enregistre jamais ce que tu tapes, reste sur nos serveurs et n’est pas partagé avec des annonceurs.',
+        description: 'Nous enregistrons les visites et les clics. Google Analytics mesure les visites, campagnes, inscriptions et achats avec des identifiants du navigateur.',
       },
-      marketing: { name: 'Marketing', description: 'Publicité, reciblage et suivi sur d’autres sites web.' },
+      marketing: { name: 'Marketing', description: 'Nécessite les statistiques. Google Ads utilise des identifiants de clic pour mesurer les inscriptions et achats issus des annonces, sans publicité personnalisée.' },
     },
   },
 
@@ -4488,6 +4489,8 @@ export const fr: Dictionary = {
   ptzCamera: ptzCameraFr,
   // 3D Camera Manager (broadcastCamerasText.ts)
   broadcastCameras: broadcastCamerasFr,
+  // Live Racing's 3D Virtual Circuit tab (virtualCircuitText.ts)
+  virtualCircuit: virtualCircuitFr,
   // Expert References (expertReferencesText.ts)
   expertReferences: expertReferencesFr,
   // Broadcast Intelligence (broadcastIntelText.ts)

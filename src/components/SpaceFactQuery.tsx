@@ -4,6 +4,7 @@ import { useState } from 'react';
 import AnalysisAnswer from '@/components/AnalysisAnswer';
 import { useLanguage } from '@/components/LanguageProvider';
 import MembershipRequiredDialog from '@/components/MembershipRequiredDialog';
+import ThinkingProgress from '@/components/ThinkingProgress';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 
 interface SpaceFactQueryProps {
@@ -23,7 +24,6 @@ export default function SpaceFactQuery({
   const t = dictionary.qa;
   const [query, setQuery] = useState('');
   const [response, setResponse] = useState('');
-  const [references, setReferences] = useState<string[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [message, setMessage] = useState('');
   // Set when the route refused the member (createRagRoute's notForBronze, not used by Racecar Analysis now): whether
@@ -59,7 +59,6 @@ export default function SpaceFactQuery({
       }
 
       setResponse(data.response);
-      setReferences(data.references ?? []);
       setStatus('idle');
     } catch (error) {
       setStatus('error');
@@ -102,6 +101,10 @@ export default function SpaceFactQuery({
         )}
       </button>
 
+      {status !== 'error' && !membershipRequired && (
+        <ThinkingProgress active={status === 'loading'} expectedMs={30000} className="mt-4" />
+      )}
+
       {message && (
         <div className="mt-4 p-4 rounded-lg bg-primary/15 border border-primary/40 text-red-300">
           {message}
@@ -112,22 +115,6 @@ export default function SpaceFactQuery({
         <div className="mt-6">
           <h3 className="text-sm font-medium text-foreground mb-2">{t.response}</h3>
           <AnalysisAnswer text={response} />
-        </div>
-      )}
-
-      {references.length > 0 && (
-        <div className="mt-6">
-          <h3 className="text-sm font-medium text-foreground mb-2">{t.references}</h3>
-          <ul className="space-y-2">
-            {references.map((ref, index) => (
-              <li
-                key={index}
-                className="p-3 rounded-lg bg-card border border-border text-foreground text-sm"
-              >
-                {ref}
-              </li>
-            ))}
-          </ul>
         </div>
       )}
     </div>

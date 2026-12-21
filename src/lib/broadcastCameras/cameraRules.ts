@@ -341,6 +341,55 @@ export function areaFrame(geometry: OutlineGeometry, n: CameraNumber): AreaFrame
   return { origin, forward: [fx / norm, fy / norm], scale };
 }
 
+export function cameraStart(geometry: OutlineGeometry, number: CameraNumber, heightScale = 1): CustomCamera {
+  const path = areaPath(geometry, number, heightScale);
+  const frame = areaFrame(geometry, number);
+  const inward = Math.atan2(-frame.forward[0], -frame.forward[1]) / RAD;
+  const highest = Math.max(...path.map((point) => point[2]));
+  const preferredTilt = clamp(56 - 8 * Math.log2(frame.scale / 450), { min: 45, max: 64 });
+  let bestScore = Infinity;
+  let best = defaultCamera(geometry, number, BUILT_IN_DEFAULT, REFERENCE_VIEW, heightScale);
+  for (const fov of [BUILT_IN_DEFAULT.fovDeg, 50, 65, 85]) {
+    const vertical = Math.tan(fov * RAD / 2) * 0.9;
+    const horizontal = vertical * REFERENCE_ASPECT;
+    for (let offset = -180; offset < 180; offset += 10) {
+      const heading = normalizeHeading(inward + offset);
+      for (const tilt of [42, 50, 56, 60, 66]) {
+        const { right, up, forward } = cameraBasis({ heading, tilt });
+        let leftEdge = Infinity, rightEdge = -Infinity, bottomEdge = Infinity, topEdge = -Infinity;
+        for (const [east, north, height] of path) {
+          const across = east * right[0] + north * right[1];
+          const rise = east * up[0] + north * up[1] + height * up[2];
+          const depth = east * forward[0] + north * forward[1] + height * forward[2];
+          leftEdge = Math.min(leftEdge, across + horizontal * depth);
+          rightEdge = Math.max(rightEdge, across - horizontal * depth);
+          bottomEdge = Math.min(bottomEdge, rise + vertical * depth);
+          topEdge = Math.max(topEdge, rise - vertical * depth);
+        }
+        const across = (leftEdge + rightEdge) / 2;
+        const rise = (bottomEdge + topEdge) / 2;
+        const depth = Math.min(
+          (leftEdge - rightEdge) / (2 * horizontal),
+          (bottomEdge - topEdge) / (2 * vertical),
+          (highest + 15 - rise * up[2]) / forward[2]
+        );
+        const coordinate = (axis: number) => across * right[axis] + rise * up[axis] + depth * forward[axis];
+        const altitude = coordinate(2);
+        if (altitude > RANGES.altitude.max) continue;
+        const eye: [number, number] = [coordinate(0), coordinate(1)];
+        const distance = Math.hypot(eye[0] - frame.origin[0], eye[1] - frame.origin[1]);
+        const score = Math.hypot(distance, altitude - highest) / frame.scale + Math.abs(offset) / 240 + Math.abs(tilt - preferredTilt) / 35;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { eye, altitude, heading, tilt, fov };
+        }
+      }
+    }
+    if (bestScore < Infinity) break;
+  }
+  return fromLocalCamera(geometry, best);
+}
+
 // A camera in its quarter's frame: along and across it and its altitude, in the quarter's size; its heading from the
 // frame's; tilt and field of view as they are
 export type RelativeCamera = { along: number; across: number; altitude: number; heading: number; tilt: number; fov: number };

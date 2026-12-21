@@ -559,6 +559,115 @@ export async function readCollectorLapsByClientId(
   });
 }
 
+// One unexpired lap's details for the Driver Rating's session finder (src/lib/driverRating/evidence.ts), no CSV
+export type RatingLapRow = {
+  id: number;
+  track: string;
+  trackKey: string | null;
+  simulator: string;
+  car: string;
+  subsessionId: number;
+  sessionNum: number;
+  sessionType: string;
+  lapNumber: number;
+  lapTimeSeconds: number;
+  samples: number;
+  missingSamples: number;
+  incidents: number;
+  pitRoad: boolean;
+  offTrack: boolean;
+  pitOut: boolean;
+  flags: string[];
+  setupFixed: boolean | null;
+  hasPosition: boolean;
+  conditions: LapConditions | null;
+  completedAt: Date;
+  uploadedAt: Date;
+  expiresAt: Date;
+};
+
+// The user's unexpired laps completed at or after `since` (all of them without), oldest first. Uses the
+// (user_id, recorded_at) index: recorded_at is never later than completed_at by more than the upload's delay
+export async function readRatingLaps(userId: number, since: Date | null): Promise<RatingLapRow[]> {
+  await ensureUserSchema();
+  const rows = await query<{
+    id: number;
+    track: string;
+    track_key: string | null;
+    simulator: string;
+    car: string;
+    iracing_subsession_id: string;
+    session_num: number;
+    session_type: string;
+    lap_number: number;
+    lap_time_seconds: number;
+    sample_count: number;
+    missing_samples: number;
+    incidents: number;
+    pit_road: boolean;
+    off_track: boolean;
+    pit_out: boolean;
+    flags: string[] | null;
+    setup_fixed: boolean | null;
+    has_position: boolean;
+    conditions: LapConditions | null;
+    completed_at: Date;
+    uploaded_at: Date;
+    expires_at: Date;
+  }>(
+    `SELECT l.id, l.track, l.track_key, l.simulator, l.car, l.iracing_subsession_id, l.session_num, l.session_type,
+            l.lap_number, l.lap_time_seconds, l.sample_count, l.missing_samples, l.incidents, l.pit_road, l.off_track,
+            l.pit_out, l.flags, l.setup_fixed, l.has_position, l.conditions, l.completed_at, l.uploaded_at, l.expires_at
+     FROM racingcoach."CollectorLaps" l
+     WHERE l.user_id = $1 AND l.expires_at > now() AND ($2::timestamptz IS NULL OR l.completed_at >= $2)
+     ORDER BY l.completed_at, l.id`,
+    [userId, since]
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    track: row.track,
+    trackKey: row.track_key,
+    simulator: row.simulator ?? DEFAULT_SIMULATOR,
+    car: row.car,
+    subsessionId: Number(row.iracing_subsession_id),
+    sessionNum: row.session_num,
+    sessionType: row.session_type,
+    lapNumber: row.lap_number,
+    lapTimeSeconds: Number(row.lap_time_seconds),
+    samples: row.sample_count,
+    missingSamples: row.missing_samples,
+    incidents: row.incidents,
+    pitRoad: row.pit_road,
+    offTrack: row.off_track,
+    pitOut: row.pit_out,
+    flags: row.flags ?? [],
+    setupFixed: row.setup_fixed,
+    hasPosition: row.has_position,
+    conditions: row.conditions,
+    completedAt: row.completed_at,
+    uploadedAt: row.uploaded_at,
+    expiresAt: row.expires_at,
+  }));
+}
+
+// The CSVs of the user's unexpired laps with these ids (as analysis reads them), by id; a lap whose object is gone
+// is left out
+export async function readRatingLapCsvs(userId: number, ids: number[]): Promise<Map<number, string>> {
+  await ensureUserSchema();
+  if (ids.length === 0) return new Map();
+  const rows = await query<StorageRow & { id: number }>(
+    `SELECT l.id, ${STORAGE_COLUMNS} FROM racingcoach."CollectorLaps" l
+     WHERE l.user_id = $1 AND l.id = ANY($2::integer[]) AND l.expires_at > now()`,
+    [userId, ids]
+  );
+  const csvs = await mapLimited(rows, READ_CONCURRENCY, lapCsvText);
+  const byId = new Map<number, string>();
+  rows.forEach((row, i) => {
+    if (csvs[i]) byId.set(row.id, csvs[i]!);
+  });
+  return byId;
+}
+
 // A driver whose laps a Coach or Admin can open in Debrief Coach
 export type LapOwner = { userId: number; userName: string; lapCount: number };
 
@@ -725,7 +834,17 @@ export async function saveCollectorLap(
          RETURNING id`,
         [userId, lap.clientLapId, storage.csvGzip, csvBytes, ...storage.params]
       );
-      if (rows[0]) await clearPendingEntry(client, object);
+      if (rows[0]) {
+        await clearPendingEntry(client, object);
+        // A position upgrade retains the original ID, so the new-lap scan cannot discover it.
+        await client.query(
+          `INSERT INTO racingcoach."DriverRatingQueue" (user_id, touched_at)
+           SELECT $1, now() WHERE EXISTS (SELECT 1 FROM racingcoach."SiteSettings"
+             WHERE key='driver_rating' AND value::jsonb->>'mode' IN ('admins','everyone'))
+           ON CONFLICT (user_id) DO UPDATE SET touched_at=now()`,
+          [userId]
+        );
+      }
       return rows[0] ?? null;
     });
     if (replaced) {

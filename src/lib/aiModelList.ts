@@ -25,6 +25,8 @@ export const AI_FEATURES = {
   setupEngineer: 'gpt-6-luna',
   // Driver Radio's Race Strategist (src/lib/raceStrategist.ts): pit strategy and fuel, the Setup Engineer's default
   raceStrategist: 'gpt-6-luna',
+  // My Dashboard's Driver Rating: the Coach's Assessment of a rating that changed (src/lib/driverRating/coach.ts)
+  driverRating: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;

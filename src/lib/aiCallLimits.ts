@@ -28,6 +28,8 @@ export const AI_CALL_LIMITS = {
   raceEngineer: { maxOutputTokens: 2500, timeoutMs: 25_000, maxRetries: 0 },
   setupEngineer: { maxOutputTokens: 2000, timeoutMs: 25_000, maxRetries: 0 },
   raceStrategist: { maxOutputTokens: 2000, timeoutMs: 25_000, maxRetries: 0 },
+  // A short assessment once per rating change; nobody waits on it
+  driverRating: { maxOutputTokens: 1500, timeoutMs: 60_000, maxRetries: 1 },
   // The Admin page's Local AI Test Console (not an AI feature: no AI Model Control row). Long, as a local model may
   // have to load first; no retry, so a test shows what happened
   localAiTest: { maxOutputTokens: 1500, timeoutMs: 120_000, maxRetries: 0 },

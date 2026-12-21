@@ -2,11 +2,13 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Car, ChevronRight, Clock, Flag, Gauge, MapPin, Route, Settings, type LucideIcon } from 'lucide-react';
 import LocalTime from '@/components/LocalTime';
+import DriverRatingCard from '@/components/DriverRatingCard';
 import ProfilePicture from '@/components/ProfilePicture';
 import { MEMBERSHIP_LEVEL, MEMBERSHIP_LEVEL_VALUES } from '@/lib/accountStatus';
 import { carPictureUrl } from '@/lib/carPictures';
 import { countryFlagClass, countryName } from '@/lib/countryCodes';
 import type { DashboardData } from '@/lib/dashboard';
+import type { DriverRatingView } from '@/lib/driverRating/view';
 import { hasManageableSubscription, longDistance, maskEmail, splitDriverName, TRACK_MAP_VIEW_BOX, type SubscriptionState } from '@/lib/dashboardRules';
 import { fmt, LANGUAGE_LOCALES, LANGUAGE_NAMES, plural } from '@/lib/i18n/languages';
 import { getDictionary } from '@/lib/i18n/server';
@@ -64,7 +66,7 @@ function StatCard({ icon: Icon, label, value, unit, note }: { icon: LucideIcon; 
 }
 
 // The page's sections, from what src/lib/dashboard.ts read for the signed-in user
-export default function MyDashboard({ user, data, viewPlans, pictureVersion }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null }) {
+export default function MyDashboard({ user, data, viewPlans, pictureVersion, driverRating }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null; driverRating: DriverRatingView | null }) {
   const language = user.preferredLanguage;
   const dictionary = getDictionary(language);
   const t = dictionary.myDashboard;
@@ -170,6 +172,13 @@ export default function MyDashboard({ user, data, viewPlans, pictureVersion }: {
             </div>
           )}
         </section>
+
+        {driverRating && (
+          <section aria-labelledby="dashboard-rating">
+            <SectionTitle id="dashboard-rating">{dictionary.driverRating.title}</SectionTitle>
+            <DriverRatingCard view={driverRating} t={dictionary.driverRating} locale={locale} units={user.units} />
+          </section>
+        )}
 
         <section aria-labelledby="dashboard-stats">
           <SectionTitle id="dashboard-stats">{t.statistics}</SectionTitle>

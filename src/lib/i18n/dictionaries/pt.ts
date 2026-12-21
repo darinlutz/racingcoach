@@ -3,6 +3,7 @@ import { broadcastIntelPt } from './broadcastIntelTextPt.ts';
 import { reporterAdminPt } from './reporterAdminTextPt.ts';
 import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
+import { driverRatingPt } from './driverRatingTextPt.ts';
 import { liveRadioPt } from './liveRadioTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
@@ -2346,6 +2347,7 @@ export const pt: Dictionary = {
         lighting: 'Controle de iluminação',
         trackMaps: 'Gerenciador de Mapas de Pista',
         broadcastCameras: 'Gerenciador de Câmeras 3D',
+        driverRating: 'Avaliação do piloto',
         expertReferences: 'Referências de Especialistas',
         broadcastIntelligence: 'Inteligência de Transmissão',
         liveRadio: 'Live Radio',
@@ -3024,6 +3026,7 @@ export const pt: Dictionary = {
       raceEngineer: 'Corridas ao vivo: engenheiro de corrida (respostas no rádio)',
       setupEngineer: 'Corridas ao vivo: engenheiro de acerto (dicas de acerto no rádio)',
       raceStrategist: 'Corridas ao vivo: estrategista de corrida (estratégia de pit e combustível no rádio)',
+      driverRating: 'Meu painel: avaliação do piloto (a avaliação do coach)',
       liveRadio: 'Corridas ao vivo: Rádio ao vivo (conexões com o engenheiro de corrida IA)',
       broadcastDirector: 'Transmissão na TV: falas dos clipes do diretor de transmissão (site)',
     } as Record<string, string>,
@@ -4597,6 +4600,7 @@ export const pt: Dictionary = {
   setups: setupsPt,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingPt,
+  driverRating: driverRatingPt,
   liveRadio: liveRadioPt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraPt,

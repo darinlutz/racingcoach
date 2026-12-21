@@ -6,6 +6,7 @@ import { broadcastIntelEn } from './broadcastIntelText.ts';
 import { reporterAdminEn } from './reporterAdminText.ts';
 import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
+import { driverRatingEn } from './driverRatingText.ts';
 import { liveRadioEn } from './liveRadioText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
@@ -2387,6 +2388,7 @@ export const en = {
         lighting: 'Lighting Control',
         trackMaps: 'Track Map Manager',
         broadcastCameras: '3D Camera Manager',
+        driverRating: 'Driver Rating',
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
@@ -3065,6 +3067,7 @@ export const en = {
       raceEngineer: 'Live Racing: Race Engineer (radio answers)',
       setupEngineer: 'Live Racing: Setup Engineer (setup advice on the radio)',
       raceStrategist: 'Live Racing: Race Strategist (pit strategy and fuel on the radio)',
+      driverRating: "My Dashboard: Driver Rating (the Coach's Assessment)",
       liveRadio: 'Live Racing: Live Radio (AI Race Engineer connections)',
       broadcastDirector: 'TV Broadcast: Broadcast Director clip lines (site)',
     } as Record<string, string>,
@@ -4666,6 +4669,7 @@ export const en = {
   setups: setupsEn,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingEn,
+  driverRating: driverRatingEn,
   // RacingCoach Live Radio, the Live Racing page's AI Race Engineer tab (liveRadioText.ts)
   liveRadio: liveRadioEn,
   // PTZ camera (ptzCameraText.ts)

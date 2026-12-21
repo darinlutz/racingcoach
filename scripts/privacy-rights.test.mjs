@@ -145,9 +145,14 @@ describe('personal data inventory', () => {
   // Every racingcoach table the code creates
   const tables = new Set();
   const userTables = new Set();
-  for (const file of fs.readdirSync(new URL('src/lib/', root))) {
+  // src/lib and the feature folders whose schema files create racingcoach tables
+  const files = [
+    ...fs.readdirSync(new URL('src/lib/', root)).map((file) => `src/lib/${file}`),
+    ...fs.readdirSync(new URL('src/lib/driverRating/', root)).map((file) => `src/lib/driverRating/${file}`),
+  ];
+  for (const file of files) {
     if (!file.endsWith('.ts')) continue;
-    const source = read(`src/lib/${file}`);
+    const source = read(file);
     for (const match of source.matchAll(/CREATE TABLE IF NOT EXISTS racingcoach\."(\w+)" \(([\s\S]*?)\n\s*\)`/g)) {
       tables.add(match[1]);
       if (/REFERENCES racingcoach\."Users"|\buser_id\b/.test(match[2])) userTables.add(match[1]);

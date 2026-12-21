@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import MyDashboard from '@/components/MyDashboard';
 import { readDashboard } from '@/lib/dashboard';
+import { readDriverRatingView } from '@/lib/driverRating/view';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { getProfilePictureVersion } from '@/lib/profilePictures';
 import { withReturnTo } from '@/lib/returnTo';
@@ -21,6 +22,15 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MyDashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/my-dashboard'));
-  const [data, showPricing, pictureVersion] = await Promise.all([readDashboard(user), getShowPricing(), getProfilePictureVersion(user.id)]);
-  return <MyDashboard user={user} data={data} viewPlans={showPricing && canBuyAnything(user)} pictureVersion={pictureVersion} />;
+  // The Driver Rating is read from its precomputed state; a failure there never stops the rest of the page.
+  const [data, showPricing, pictureVersion, driverRating] = await Promise.all([
+    readDashboard(user),
+    getShowPricing(),
+    getProfilePictureVersion(user.id),
+    readDriverRatingView(user).catch((error) => {
+      console.error('Driver Rating view failed:', error);
+      return null;
+    }),
+  ]);
+  return <MyDashboard user={user} data={data} viewPlans={showPricing && canBuyAnything(user)} pictureVersion={pictureVersion} driverRating={driverRating} />;
 }

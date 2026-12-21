@@ -3,6 +3,7 @@ import { broadcastIntelDe } from './broadcastIntelTextDe.ts';
 import { reporterAdminDe } from './reporterAdminTextDe.ts';
 import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
+import { driverRatingDe } from './driverRatingTextDe.ts';
 import { liveRadioDe } from './liveRadioTextDe.ts';
 import { ptzCameraDe } from './ptzCameraTextDe.ts';
 import { broadcastCamerasDe } from './broadcastCamerasTextDe.ts';
@@ -2375,6 +2376,7 @@ export const de: Dictionary = {
         lighting: 'Lichtsteuerung',
         trackMaps: 'Streckenkarten-Manager',
         broadcastCameras: '3D-Kameramanager',
+        driverRating: 'Fahrerbewertung',
         expertReferences: 'Expertenreferenzen',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
@@ -3053,6 +3055,7 @@ export const de: Dictionary = {
       raceEngineer: 'Live Racing: Renningenieur (Funkantworten)',
       setupEngineer: 'Live Racing: Setup-Ingenieur (Setup-Tipps per Funk)',
       raceStrategist: 'Live Racing: Rennstratege (Boxenstrategie und Benzin per Funk)',
+      driverRating: 'Mein Dashboard: Fahrerbewertung (die Einschätzung des Coachs)',
       liveRadio: 'Live Racing: Live-Funk (Verbindungen zum KI-Renningenieur)',
       broadcastDirector: 'TV-Übertragung: Clip-Sätze des Broadcast Directors (Website)',
     },
@@ -4649,6 +4652,7 @@ export const de: Dictionary = {
   setups: setupsDe,
   // Lighting Control (lightingText.ts)
   lightingControl: lightingDe,
+  driverRating: driverRatingDe,
   liveRadio: liveRadioDe,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraDe,

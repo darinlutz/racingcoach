@@ -58,7 +58,7 @@ import { planRacingLine } from '../src/lib/virtualCircuit/racingLine.ts';
 import { demoField, demoPitStops, demoPositions, PIT_LIMIT, speedProfile, stepLivePositions, wrapDelta } from '../src/lib/virtualCircuit/carMotion.ts';
 import { laneWithinRoad, pitCarOffset, pitEdges, rulesPitRoad, suggestedPitRoad, withPitRoad, withinRange } from '../src/lib/virtualCircuit/pitRoad.ts';
 import {
-  mergeMeasuredPit, measuredPitComplete, pitDefFromMeasured, pitLaneFromFlags, pitRoadFromPositions, withMeasuredPit,
+  circularMedian, mergeMeasuredPit, measuredPitComplete, pitDefFromMeasured, pitLaneFromFlags, pitRoadFromPositions, withMeasuredPit,
 } from '../src/lib/virtualCircuit/measuredPit.ts';
 import { battleShot, broadcastFixedCameras, chaseShot, cinematicShot, fixedShot, follow, onboardShot, overviewShot, pitLaneCameras, pitLaneShot, pitShot, toThree, tracksideShot } from '../src/lib/virtualCircuit/cameras.ts';
 import { proposeLayout } from '../src/lib/virtualCircuit/builder.ts';
@@ -836,6 +836,33 @@ test('measured pit road from car position and pit lane from OnPitRoad flags', ()
   assert.equal(applied.provenance, 'measured');
   assert.equal(applied.side, 'left');
   assert.equal(withMeasuredPit(rules, { from: 0.96, to: 0.05, side: 'left', lane: { from: 0.94, to: 0.05 } }), null);
+
+  // Pit road across the start/finish line is split over two lap files. The in-lap ends inside pit road: only its
+  // entry is real. The out lap starts in the pit stall: only its exit is real (never the stall as the entry).
+  const inLap = [];
+  for (let i = 0; i <= 400; i++) {
+    const pct = 0.001 + (i / 400) * 0.998;
+    inLap.push(sample(pct, pct >= 0.94 ? 12 : 0));
+  }
+  const entryOnly = pitRoadFromPositions(outline, inLap);
+  assert.ok(entryOnly.from > 0.92 && entryOnly.from < 0.97, `in-lap from ${entryOnly.from}`);
+  assert.equal(entryOnly.to, undefined, 'the in-lap ending is not the pit road exit');
+  assert.equal(entryOnly.side, 'left');
+  const outLap = [];
+  for (let i = 0; i <= 400; i++) {
+    const pct = 0.985 + (i / 400) * 1.01; // starts in the stall before the line
+    outLap.push(sample(pct % 1, (pct % 1 >= 0.985 || pct % 1 <= 0.06) && pct < 1.5 ? 12 : 0));
+  }
+  const exitOnly = pitRoadFromPositions(outline, outLap);
+  assert.equal(exitOnly.from, undefined, 'the pit stall is not the pit road entry');
+  assert.ok(exitOnly.to > 0.04 && exitOnly.to < 0.09, `out lap to ${exitOnly.to}`);
+  const combined = mergeMeasuredPit(mergeMeasuredPit(exitOnly, pitLaneFromFlags({ exitPct: 0.045 })), mergeMeasuredPit(entryOnly, pitLaneFromFlags({ entryPct: 0.955 })));
+  assert.equal(measuredPitComplete(combined), true);
+  assert.equal(measuredPitComplete({ ...combined, from: 0.5 }), false, 'pit road longer than a quarter of the lap');
+  assert.equal(circularMedian([0.98, 0.99, 0.01]), 0.99, 'median round the line');
+  assert.equal(circularMedian([]), null);
+  // A lap entirely beside the racing line says nothing
+  assert.deepEqual(pitRoadFromPositions(outline, Array.from({ length: 100 }, (_, i) => sample(i / 100, 12))), {});
 });
 
 test('pit road proposals: rules round the start/finish straight, AI suggestions checked', () => {

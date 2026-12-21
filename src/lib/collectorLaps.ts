@@ -444,6 +444,27 @@ export async function readOwnLapCsvBytes(userId: number, lapId: number): Promise
   return gzip ? gunzipCsv(gzip) : null;
 }
 
+// Every unexpired iRacing lap of these users that touched pit road (not off track) and has track positions, oldest
+// first, with its CSV, for re-measuring Track Data's pit road (src/lib/virtualCircuit/pitRemeasure.ts). A lap whose
+// object is gone is skipped.
+export async function forEachPitLapCsv(
+  userIds: number[],
+  visit: (lap: { id: number; trackKey: string; csv: string }) => Promise<void> | void,
+): Promise<void> {
+  await ensureUserSchema();
+  const rows = await query<StorageRow & { id: number; track_key: string }>(
+    `SELECT l.id, l.track_key, ${STORAGE_COLUMNS} FROM racingcoach."CollectorLaps" l
+     WHERE l.user_id = ANY($1::int[]) AND l.simulator = '${DEFAULT_SIMULATOR}' AND l.pit_road AND NOT l.off_track
+       AND l.has_position AND l.track_key IS NOT NULL AND l.expires_at > now()
+     ORDER BY l.completed_at`,
+    [userIds]
+  );
+  for (const row of rows) {
+    const csv = await lapCsvText(row);
+    if (csv) await visit({ id: row.id, trackKey: row.track_key, csv });
+  }
+}
+
 // Laps by id with their car and CSV, in the order asked for (ids that don't exist, or that the viewer can't see,
 // see LapViewer, are left out)
 export async function readCollectorLapsById(

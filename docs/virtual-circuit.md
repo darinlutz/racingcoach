@@ -391,6 +391,11 @@ inside of the start/finish straight, between the corners either side.
 Exact percentages are learned from a driven pit lap (`measuredPit.ts`): pit road entry and exit from the car's Lat/Lon
 leaving and rejoining the racing line, pit lane from iRacing's OnPitRoad (ACC/AC `isInPitLane`) rising and falling
 edges, sent by the collector from 1.138.0. Those four values are stored on `"Tracks".pit_road` the first time they are
-complete. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
+complete. Pit road usually crosses the start/finish line, so a stop is split over two lap files: an in-lap (it ends in
+the pits) gives only the pit road entry, an out lap (it starts in the pit stall or at the line) only the exit, and a lap
+that passes all the way through pit road gives both; a lap's own start or end is never taken as an end of pit road. A
+complete measurement also needs pit road to span 3-24% of the lap. Ends measured before this rule were re-measured once
+from the owner's stored pit laps (`pitRemeasure.ts`, run once by the live server; its report is `"SiteSettings"` key
+`pit_remeasure_report`), keeping the pit lane cones; the cones only come from a lap driven with collector 1.138.0 or later. An outline that is already saved is never rewritten. Reset Learned Map clears the outline and the measured pit
 together, so the next clean lap teaches the map again and a later pit lap can replace the percentages. Build Track and a
 Track Studio draft with provisional pit road use the measured values; a published layout is left as it is.

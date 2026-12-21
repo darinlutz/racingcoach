@@ -6,7 +6,7 @@
 
 import { headingAt, outlineGeometry, pointAt, toLocal, type LatLon } from '../liveMap3d.ts';
 import { laneWithinRoad, rangeSpan, wrapPct } from './pitRoad.ts';
-import type { PitRoadDef, Side } from './types.ts';
+import type { PitRoadDef } from './types.ts';
 
 const round = (pct: number) => Number(wrapPct(pct).toFixed(4));
 
@@ -33,6 +33,8 @@ export function measuredPitComplete(pit: MeasuredPit | null | undefined): pit is
   from: number; to: number; side: 'left' | 'right'; lane: { from: number; to: number };
 } {
   if (!pit || !pctOk(pit.from) || !pctOk(pit.to) || (pit.side !== 'left' && pit.side !== 'right')) return false;
+  const span = rangeSpan({ from: pit.from, to: pit.to });
+  if (span < MIN_ROAD || span > MAX_ROAD) return false;
   const lane = pit.lane;
   if (!lane || !pctOk(lane.from) || !pctOk(lane.to)) return false;
   return laneWithinRoad({
@@ -72,10 +74,15 @@ export function lateralOffsetMeters(origin: LatLon, points: [number, number][], 
   return (x - tx) * leftX + (y - ty) * leftY;
 }
 
+// A lap's pit road from the car's position. Pit road often crosses the start/finish line, so a pit stop is split
+// over two lap files: the in-lap ends inside pit road (only its entry is real; its end is where the lap ended) and the
+// out lap starts there (only its exit is real; its start is the pit stall or the line). So a run of samples off the
+// racing line gives both ends only when it starts and ends inside the lap (or wraps: a lap that both starts and ends
+// in the pits); one ending with the lap gives the entry alone, one starting with it the exit alone
+// (mergeMeasuredPit puts the two together).
 export function pitRoadFromPositions(outline: LatLon[], samples: PitSample[]): MeasuredPit {
   const geometry = outlineGeometry(outline);
   if (!geometry) return {};
-  type Flag = { pct: number; off: boolean; left: number };
   const flags: Flag[] = [];
   let off = false;
   for (const sample of samples) {
@@ -91,36 +98,55 @@ export function pitRoadFromPositions(outline: LatLon[], samples: PitSample[]): M
   }
   if (flags.filter((f) => f.off).length < 8) return {};
   const runs = offRuns(flags);
-  if (!runs.length) return {};
-  const best = runs.reduce((a, b) => (b.span > a.span ? b : a));
-  if (best.span < MIN_ROAD || best.span > MAX_ROAD) return {};
-  const side: Side = best.leftSum >= 0 ? 'left' : 'right';
-  return { from: round(best.from), to: round(best.to), side };
+  const sideOf = (run: Run): 'left' | 'right' => (run.leftSum >= 0 ? 'left' : 'right');
+  const whole = runs.filter((run) => !run.atStart && !run.atEnd && run.span >= MIN_ROAD && run.span <= MAX_ROAD);
+  if (whole.length) {
+    const best = whole.reduce((a, b) => (b.span > a.span ? b : a));
+    return { from: round(best.from), to: round(best.to), side: sideOf(best) };
+  }
+  const result: MeasuredPit = {};
+  // In-lap: from where it left the racing line to the end of the lap, which can't be longer than pit road
+  const entry = runs.find((run) => run.atEnd && !run.atStart && run.span <= MAX_ROAD);
+  if (entry) {
+    result.from = round(entry.from);
+    result.side = sideOf(entry);
+  }
+  // Out lap: from the start of the lap (the stall or the line) to where it rejoined
+  const exit = runs.find((run) => run.atStart && !run.atEnd && run.span <= MAX_ROAD);
+  if (exit) {
+    result.to = round(exit.to);
+    result.side ??= sideOf(exit);
+  }
+  return result;
 }
 
-type Run = { from: number; to: number; span: number; leftSum: number };
+type Flag = { pct: number; off: boolean; left: number };
+type Run = { from: number; to: number; span: number; leftSum: number; atStart: boolean; atEnd: boolean };
 
-function offRuns(flags: { pct: number; off: boolean; left: number }[]): Run[] {
+function offRuns(flags: Flag[]): Run[] {
   const runs: Run[] = [];
   let start: number | null = null;
+  let startIndex = 0;
   let leftSum = 0;
-  const close = (end: number) => {
+  const close = (end: number, atEnd: boolean) => {
     if (start == null) return;
-    const from = start;
-    const to = end;
-    runs.push({ from, to, span: rangeSpan({ from, to }), leftSum });
+    runs.push({ from: start, to: end, span: rangeSpan({ from: start, to: end }), leftSum, atStart: startIndex === 0, atEnd });
     start = null;
     leftSum = 0;
   };
   for (let i = 0; i < flags.length; i++) {
     const previous = i === 0 ? false : flags[i - 1].off;
     if (flags[i].off) {
-      if (!previous) start = flags[i].pct;
+      if (!previous) {
+        start = flags[i].pct;
+        startIndex = i;
+      }
       leftSum += flags[i].left;
-    } else if (previous) close(flags[i].pct);
+    } else if (previous) close(flags[i].pct, false);
   }
-  if (start != null) close(flags[flags.length - 1].pct);
-  if (flags.length >= 2 && flags[0].off && flags[flags.length - 1].off && runs.length >= 2) {
+  if (start != null) close(flags[flags.length - 1].pct, true);
+  // A lap that starts and ends in the pits: its last run and its first are one pass through pit road
+  if (runs.length >= 2 && runs[0].atStart && runs[runs.length - 1].atEnd) {
     const first = runs[0];
     const last = runs[runs.length - 1];
     const merged: Run = {
@@ -128,6 +154,8 @@ function offRuns(flags: { pct: number; off: boolean; left: number }[]): Run[] {
       to: first.to,
       span: rangeSpan({ from: last.from, to: first.to }),
       leftSum: first.leftSum + last.leftSum,
+      atStart: false,
+      atEnd: false,
     };
     return [merged, ...runs.slice(1, -1)];
   }
@@ -153,4 +181,17 @@ export function pitDefFromMeasured(lineLength: number, measured: MeasuredPit | n
     blend: Math.round(Math.max(20, Math.min(140, rangeSpan(fallback) * lineLength * 0.3))),
   }, measured) : null;
   return applied ?? fallback;
+}
+
+// The median of lap percentages near one another, taken round the start/finish line
+export function circularMedian(values: number[]): number | null {
+  if (!values.length) return null;
+  const anchor = values[0];
+  const offsets = values.map((v) => {
+    const d = wrapPct(v - anchor);
+    return d > 0.5 ? d - 1 : d;
+  }).sort((a, b) => a - b);
+  const mid = offsets.length >> 1;
+  const median = offsets.length % 2 ? offsets[mid] : (offsets[mid - 1] + offsets[mid]) / 2;
+  return Number(wrapPct(anchor + median).toFixed(4));
 }

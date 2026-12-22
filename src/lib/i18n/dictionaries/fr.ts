@@ -13,6 +13,7 @@ import { carEnhancementFr } from './carEnhancementTextFr.ts';
 import { aiLabFr } from './aiLabTextFr.ts';
 import { aiMemoryFr } from './aiMemoryTextFr.ts';
 import { track3dFr } from './track3dTextFr.ts';
+import { visualCoachingFr } from './visualCoachingTextFr.ts';
 
 // Every piece of text on the site, in French (France's French, informal "tu", as sim racers talk). Same keys,
 // {placeholders} and { one, other } forms as en.ts.
@@ -167,6 +168,7 @@ export const fr: Dictionary = {
     notice: "Les questions et réponses sont enregistrées dans votre compte. Parler transmet le son à ElevenLabs. Appuyez sur Écoute en cours pour terminer.",
   },
   nav: {
+    visualCoaching: 'Coaching Visuel',
     aiCoach: 'Coach IA',
     myDashboard: 'Mon tableau de bord',
     learning: 'Apprentissage',
@@ -4583,4 +4585,6 @@ export const fr: Dictionary = {
   aiMemory: aiMemoryFr,
   // Lap Compare's 3D Track Analysis, in its own file (track3dTextFr.ts)
   track3d: track3dFr,
+  // Visual Coaching, in its own file (visualCoachingTextFr.ts)
+  visualCoaching: visualCoachingFr,
 };

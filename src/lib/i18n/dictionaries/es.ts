@@ -13,6 +13,7 @@ import { carEnhancementEs } from './carEnhancementTextEs.ts';
 import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
 import { track3dEs } from './track3dTextEs.ts';
+import { visualCoachingEs } from './visualCoachingTextEs.ts';
 
 // Every piece of text on the site, in Latin American Spanish. Same keys, {placeholders} and { one, other }
 // forms as en.ts.
@@ -167,6 +168,7 @@ export const es: Dictionary = {
     notice: "Las preguntas y respuestas se guardan en tu cuenta. Hablar envía audio a ElevenLabs. Pulsa Escuchando para terminar.",
   },
   nav: {
+    visualCoaching: 'Coaching Visual',
     aiCoach: 'Entrenador IA',
     myDashboard: 'Mi Panel',
     learning: 'Aprendizaje',
@@ -4621,4 +4623,6 @@ export const es: Dictionary = {
   aiMemory: aiMemoryEs,
   // Lap Compare's 3D Track Analysis, in its own file (track3dTextEs.ts)
   track3d: track3dEs,
+  // Visual Coaching, in its own file (visualCoachingTextEs.ts)
+  visualCoaching: visualCoachingEs,
 };

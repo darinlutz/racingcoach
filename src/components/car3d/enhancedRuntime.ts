@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EnhancedAsset } from '../../lib/carEnhancement/contracts.ts';
 import { CORNERS, type Corner } from '../../lib/carModels/modelRules.ts';
 import { spokeBlur, steerAngle, wheelRoll } from '../../lib/virtualCircuit/wheelMotion.ts';
+import { dominantHue, hexToHsv, HUE_SWAP_FRAGMENT, HUE_SWAP_FUNCTIONS, HUE_SWAP_UNIFORMS, type Hsv } from '../../lib/carModels/bodyHue.ts';
 
 export type EnhancedMotion = {
   distance: number;
@@ -13,7 +14,43 @@ export type EnhancedMotion = {
   steering?: number; // road wheel angle, radians, positive left
   wheelSpeeds?: Partial<Record<Corner, number>>; // signed tread speed, m/s
 };
-type Options = { reflections?: number; bloom?: boolean; blur?: boolean };
+// repaint: swap a textured car's body colour for `color` (bodyHue.ts), for a session with more than one of its model
+type Options = { reflections?: number; bloom?: boolean; blur?: boolean; repaint?: boolean };
+
+// A texture's body colour, measured once per texture from a small copy of its pixels
+const bodyHues = new WeakMap<THREE.Texture, Hsv | null>();
+function bodyHueOf(texture: THREE.Texture): Hsv | null {
+  if (bodyHues.has(texture)) return bodyHues.get(texture)!;
+  let hue: Hsv | null = null;
+  try {
+    const image = texture.image as { data?: ArrayLike<number>; width?: number; height?: number } | CanvasImageSource | undefined;
+    if (image && 'data' in image && image.data && image.width && image.height && image.data.length === image.width * image.height * 4) {
+      hue = dominantHue(image.data);
+    } else if (image && typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 96;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (context) {
+        context.drawImage(image as CanvasImageSource, 0, 0, 96, 96);
+        hue = dominantHue(context.getImageData(0, 0, 96, 96).data);
+      }
+    }
+  } catch (error) {
+    console.warn('Body colour of a car texture unavailable', error);
+  }
+  bodyHues.set(texture, hue);
+  return hue;
+}
+
+function hueSwap(material: THREE.MeshStandardMaterial, body: Hsv, target: Hsv) {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.rcBody = { value: new THREE.Vector3(body.h, body.s, body.v) };
+    shader.uniforms.rcTarget = { value: new THREE.Vector3(target.h, target.s, target.v) };
+    shader.fragmentShader = `${HUE_SWAP_UNIFORMS}\n${HUE_SWAP_FUNCTIONS}\n${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${HUE_SWAP_FRAGMENT}`);
+  };
+  material.customProgramCacheKey = () => 'rcHueSwap';
+}
 
 const up = new THREE.Vector3(0, 1, 0);
 const axle = new THREE.Vector3(0, 0, -1);
@@ -54,6 +91,9 @@ export function createEnhancedInstance(scene: THREE.Object3D, asset: EnhancedAss
     finishes.set(source, material);
     if (/^RC_Paint/i.test(source.name)) {
       if (color && !material.map) material.color.set(color);
+      const body = color && material.map && options.repaint ? bodyHueOf(material.map) : null;
+      const target = body && color ? hexToHsv(color) : null;
+      if (body && target) hueSwap(material, body, target);
       material.envMapIntensity = options.reflections ?? material.envMapIntensity;
       paint.push({ material, dry: material.roughness });
     } else {

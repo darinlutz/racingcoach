@@ -14,9 +14,11 @@ export type CarFrame = EnhancedMotion & { lod: CarLod; visible: boolean };
 
 // Keep the previous model on screen until the replacement is ready. One lease per mounted
 // instance and at most one pending request, even during fast camera changes.
-export default function EnhancedCar({ asset, color, frame, shadows, pending, fallback, onLoaded, wheels }: {
+export default function EnhancedCar({ asset, color, repaint, frame, shadows, pending, fallback, onLoaded, wheels }: {
   asset: EnhancedAsset;
   color?: string;
+  // Swap a textured body's colour for `color` (bodyHue.ts): the session has more than one car of this model
+  repaint?: boolean;
   frame?: React.RefObject<CarFrame>;
   shadows: boolean;
   pending?: ReactNode;
@@ -59,7 +61,7 @@ export default function EnhancedCar({ asset, color, frame, shadows, pending, fal
             return;
           }
           const detailed = level === 'high' || level === 'ultra';
-          const instance = createEnhancedInstance(scene, asset, color, { blur: detailed, bloom: level === 'ultra' });
+          const instance = createEnhancedInstance(scene, asset, color, { blur: detailed, bloom: level === 'ultra', repaint });
           instance.root.traverse(node => {
             if (node instanceof THREE.Mesh) node.castShadow = shadows && !node.material.transparent;
           });
@@ -90,7 +92,7 @@ export default function EnhancedCar({ asset, color, frame, shadows, pending, fal
       request.current = null;
       release(current);
     };
-  }, [asset, color, frame, shadows, invalidate]);
+  }, [asset, color, repaint, frame, shadows, invalidate]);
   useFrame(() => {
     if (!frame) return;
     if (frame.current.visible || display) request.current?.(frame.current.lod);

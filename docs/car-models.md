@@ -325,6 +325,29 @@ RENDER_SERVICE_ID=<racingcoach service> node --env-file=.env.local local-ai/car-
   and facing glTF -Z) and checks orientation, scale, anchors, wheels, materials and the GLB. It needs Blender, so
   it isn't in CI.
 
+## Driver colours on textured cars
+
+A car's bodywork usually takes the driver's colour. Where it can't, a textured body can still take it by a hue swap:
+
+- **When the body is a plain colour**: the 3D maps' lighter copy of a model, and an enhanced model with untextured
+  paint, are painted in the driver's colour, as before.
+- **When the paint is a texture**: an enhanced model whose paint, livery and decals are one texture (a generated car,
+  e.g. the Temerario) keeps its own colours, so a lone car looks as designed.
+- **When it's swapped**: on the Live Racing and TV 3D maps, only when another car in the session has the same model.
+  That is the same car path, else the same name (`sharedModelKeys`). Then each car's body takes its driver's colour.
+- **How** (`src/lib/carModels/bodyHue.ts`, pure):
+  - The body colour is the texture's most common saturated hue. It must hold 15% of the saturated texels, read from
+    a 96-pixel copy once per texture. A black, white or grey car, or one in many colours, has none and isn't swapped.
+  - The shader (`HUE_SWAP_FRAGMENT`, after the map is sampled) swaps texels within 0.045 of that hue for the
+    driver's hue and saturation, keeping each texel's brightness relative to the body's, so the shading stays.
+  - Other hues, black, white and grey (livery, numbers, decals, a flag's own green when it differs) are left alone.
+  - `swapTexel` is the same rule in TypeScript, for tests.
+- **Limits**: a driver colour close to the livery's black or white blends into it. Decals in the body's own hue are
+  swapped too.
+- **Where**: `createEnhancedInstance(..., color, { repaint: true })` (`enhancedRuntime.ts`), passed by `EnhancedCar`'s
+  `repaint` from `VirtualCars`. The texture itself is shared and never changed.
+- **Tests**: `tests/enhancedRuntime.test.mjs` (in `npm run test:car-enhancement`).
+
 ## Tests
 
 - `npm run test:car-models`:

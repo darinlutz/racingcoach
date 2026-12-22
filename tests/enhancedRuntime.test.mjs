@@ -203,3 +203,55 @@ test('Blender output keeps real pivots across all five variants and a 60-car fie
     car.dispose();
   }
 });
+
+test('body hue: the most common saturated hue of a livery, the driver colour swapped in only there', async () => {
+  const { dominantHue, swapTexel, rgbToHsv, sharedModelKeys, modelKey } = await import('../src/lib/carModels/bodyHue.ts');
+  // 60% lime body, 25% black livery, 10% white numbers, 5% red decals
+  const pixel = (r, g, b, n) => Array.from({ length: n }, () => [r, g, b, 255]).flat();
+  const livery = [...pixel(140, 200, 30, 60), ...pixel(10, 10, 10, 25), ...pixel(245, 245, 245, 10), ...pixel(220, 20, 20, 5)];
+  const body = dominantHue(livery);
+  near(Math.round(body.h * 360), 81);
+  assert.ok(body.s > .8 && body.v > .7);
+  // No body colour in a black-and-white car, or one in many colours
+  assert.equal(dominantHue([...pixel(10, 10, 10, 50), ...pixel(240, 240, 240, 50)]), null);
+  const target = rgbToHsv(.1, .3, 1);
+  const green = swapTexel(rgbToHsv(140 / 255, 200 / 255, 30 / 255), body, target);
+  near(green.weight, 1);
+  near(green.color.h, target.h);
+  const shaded = swapTexel(rgbToHsv(70 / 255, 100 / 255, 15 / 255), body, target);
+  assert.ok(shaded.weight > .99 && Math.abs(shaded.color.v - target.v / 2) < .02);
+  for (const [r, g, b] of [[10, 10, 10], [245, 245, 245], [220, 20, 20]]) {
+    assert.equal(swapTexel(rgbToHsv(r / 255, g / 255, b / 255), body, target).weight, 0);
+  }
+  // Red's hue wraps at 0: a red car's body is found either side of it
+  near(dominantHue([...pixel(230, 10, 25, 50), ...pixel(230, 25, 10, 50)]).s > .8 ? 1 : 0, 1);
+  // Repainted only when another car in the session has the same model
+  const shared = sharedModelKeys([{ carKey: 'lamborghini temerario', carName: null }, { carKey: 'Lamborghini Temerario', carName: 'x' },
+    { carKey: 'mclaren 720s', carName: null }, { carKey: null, carName: null }]);
+  assert.ok(shared.has(modelKey({ carKey: 'lamborghini temerario', carName: null })));
+  assert.ok(!shared.has(modelKey({ carKey: 'mclaren 720s', carName: null })));
+});
+
+test('a textured body is repainted in the shader only when asked, its texture shared and untouched', () => {
+  const { scene, asset } = fixture();
+  const livery = scene.getObjectByName('RC_Paint_Livery').material.map;
+  const data = new Uint8Array(16 * 4);
+  for (let i = 0; i < 16; i++) data.set(i < 11 ? [140, 200, 30, 255] : [10, 10, 10, 255], i * 4);
+  livery.image = { data, width: 4, height: 4 };
+  const plain = createEnhancedInstance(scene, asset, '#1040ff');
+  const repainted = createEnhancedInstance(scene, asset, '#1040ff', { repaint: true });
+  const material = (car) => car.root.getObjectByName('RC_Paint_Livery').material;
+  assert.equal(material(repainted).map, livery);
+  assert.equal(material(repainted).color.getHex(), 0xffffff);
+  assert.equal(material(repainted).customProgramCacheKey(), 'rcHueSwap');
+  assert.notEqual(material(plain).customProgramCacheKey?.(), 'rcHueSwap');
+  const shader = { uniforms: {}, fragmentShader: '#include <map_fragment>\n', vertexShader: '' };
+  material(repainted).onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /rcTarget/);
+  near(Math.round(shader.uniforms.rcBody.value.x * 360), 81);
+  // An untextured body takes the colour as before, without a shader change
+  assert.equal(material(repainted) === material(plain), false);
+  assert.equal(repainted.root.getObjectByName('RC_Paint').material.color.getHex(), 0x1040ff);
+  plain.dispose();
+  repainted.dispose();
+});

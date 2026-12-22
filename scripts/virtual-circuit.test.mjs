@@ -736,6 +736,37 @@ test('demo: a believable GT3 lap of Road Atlanta, cars a pure function of time',
   near(demoPositions(profile, one, 10).find(() => true).pct, demoPositions(profile, one, 10 + profile.lapTime)[0].pct, 1e-6);
 });
 
+test('straight oval pit roads follow the entry-exit chord through start/finish regardless of gap', () => {
+  for (const id of ['oval-california-oval', 'oval-daytona-oval']) {
+    const base = OVAL_TRACKS.find(c => c.id === id);
+    const pit = { ...base.pitRoad, straight: true };
+    const config = studioConfig(base, { ...base, pitRoad: pit });
+    assert.equal(config.pitRoad.straight, true);
+    const outline = JSON.parse(readFileSync(new URL(`./fixtures/${id}-outline.json`, import.meta.url)));
+    const { line, meshes } = buildCircuit(config, outline, 'low');
+    const sign = sideSign(line, pit.side);
+    const center = pct => {
+      const pose = poseAt(line, pct);
+      const edges = pitEdges(line, pit, pct, pose.width);
+      assert.deepEqual(edges, pitEdges(line, { ...pit, offset: 2 }, pct, pose.width));
+      const offset = sign * (edges[0] + edges[1]) / 2;
+      return pose.position.slice(0, 2).map((v, i) => v + offset * pose.left[i]);
+    };
+    const [x, y] = center(pit.from);
+    const [endX, endY] = center(pit.to);
+    const vertices = meshes.pitRoad.positions;
+    for (let i = 0; i < vertices.length; i += 9) {
+      const cx = (vertices[i] + vertices[i + 6]) / 2, cy = (vertices[i + 1] + vertices[i + 7]) / 2;
+      near(((cx - x) * (endY - y) - (cy - y) * (endX - x)) / Math.hypot(endX - x, endY - y), 0, 0.1);
+    }
+    for (let i = 1; i < 20; i++) {
+      const pct = (pit.from + ((pit.to - pit.from + 1) % 1) * i / 20) % 1;
+      const [cx, cy] = center(pct);
+      near(((cx - x) * (endY - y) - (cy - y) * (endX - x)) / Math.hypot(endX - x, endY - y), 0, 0.001);
+    }
+  }
+});
+
 test('pit road: the pit lane lies within it, painted and coned, with cars on the right half', () => {
   const pit = ROAD_ATLANTA.pitRoad;
   assert.ok(laneWithinRoad(pit));

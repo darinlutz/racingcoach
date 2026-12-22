@@ -10,7 +10,7 @@
 //   checked from what the AI Track Builder suggested.
 // - Older layouts saved a single `pitLane` (now pit road); `withPitRoad` turns one into a pit road with its lane.
 
-import { poseAt, sideSign, type TrackLine } from './centerline.ts';
+import { poseAt, poser, sideSign, type TrackLine } from './centerline.ts';
 import type { Corner } from './autoLayout.ts';
 import type { LapRange, PitRoadDef, Side, VirtualCircuitConfig } from './types.ts';
 
@@ -36,11 +36,36 @@ export function pitFade(line: TrackLine, pit: PitRoadDef, pct: number): number {
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
+// Intersect the local track cross-section with the chord through the two track edges.
+const linePosers = new WeakMap<TrackLine, ReturnType<typeof poser>>();
+function straightEdges(line: TrackLine, pit: PitRoadDef, pct: number): [number, number] {
+  let at = linePosers.get(line);
+  if (!at) linePosers.set(line, at = poser(line));
+  const sign = sideSign(line, pit.side);
+  const endpoint = (p: number) => {
+    const pose = at(p);
+    return [pose.position[0] + sign * pose.left[0] * pose.width / 2,
+      pose.position[1] + sign * pose.left[1] * pose.width / 2];
+  };
+  const [ax, ay] = endpoint(pit.from);
+  const [bx, by] = endpoint(pit.to);
+  const pose = at(pct);
+  const dx = bx - ax, dy = by - ay;
+  const length = Math.hypot(dx, dy);
+  const projection = sign * (pose.left[1] * dx - pose.left[0] * dy);
+  // A cross-section parallel to a degenerate or badly placed chord has no stable intersection.
+  if (Math.abs(projection) <= length * 0.05) return [pose.width / 2, pose.width / 2 + pit.width];
+  const center = ((ax - pose.position[0]) * -dy + (ay - pose.position[1]) * dx) / projection;
+  const half = pit.width * length / (2 * Math.abs(projection));
+  return [center - half, center + half];
+}
+
 // Where pit road's surface is at a lap position: [near, far] in meters from the track's centre line on its side.
 // Where it leaves and rejoins the track (pit road's entry and exit points) it starts under the track itself, from
 // inside the track's edge, and widens and moves out as it eases away, so the two surfaces meet with no gap and the
 // track, drawn over it, hides where they overlap. Fully apart, it's `offset` beyond the track's edge, `width` wide
 export function pitEdges(line: TrackLine, pit: PitRoadDef, pct: number, trackWidth: number): [number, number] {
+  if (pit.straight) return straightEdges(line, pit, pct);
   const edge = trackWidth / 2;
   const e = smooth(pitFade(line, pit, pct));
   const overlap = Math.min(pit.width / 2, edge * 0.6);
@@ -59,6 +84,11 @@ function laneEdges(line: TrackLine, pit: PitRoadDef, pct: number, trackWidth: nu
 // ends the car eases across from the racing line, so it leaves and rejoins the track rather than jumping sideways
 export function pitCarOffset(line: TrackLine, pit: PitRoadDef, pct: number, stopped: boolean): number | null {
   if (!withinRange(pct, pit)) return null;
+  if (pit.straight) {
+    const [near, far] = straightEdges(line, pit, pct);
+    const lane = stopped && withinRange(pct, pit.lane) ? 0.75 : 0.25;
+    return sideSign(line, pit.side) * (near + (far - near) * lane) * smooth(Math.min(1, pitFade(line, pit, pct) / 0.35));
+  }
   const width = poseAt(line, pct).width;
   const fade = pitFade(line, pit, pct);
   const [near] = laneEdges(line, pit, pct, width);

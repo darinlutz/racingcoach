@@ -1,5 +1,5 @@
 import { landscapeGoal } from '@/lib/agentPlatform/landscapePlan';
-import { landscapeContext } from '@/lib/agentPlatform/landscapeDraft';
+import { landscapeContext, pitContext } from '@/lib/agentPlatform/landscapeDraft';
 import { curbContext, curbGoal } from '@/lib/agentPlatform/curbDetect';
 import { dirtContext, dirtGoal } from '@/lib/agentPlatform/dirtDetect';
 import { publishFinishedLoops } from '@/lib/agentPlatform/loopPublish';
@@ -78,6 +78,10 @@ export async function POST(request: Request) {
       const job = await claimJob(auth.serverId, allowed);
       const checkpoint = job ? await getCheckpoint(job.id) : null;
       const landscape = job?.circuit && landscapeGoal(job) ? await landscapeContext(job.circuit).catch(() => ({ circuit: job.circuit, name: job.circuit })) : null;
+      if (job?.circuit && landscapeGoal(job) === 'pit') {
+        const pitVision = await pitContext(job.circuit).catch(error => ({ error: error instanceof Error ? error.message : 'Pit photos unavailable' }));
+        return NextResponse.json({ job: { ...job, landscape, pitVision }, checkpoint });
+      }
       // A context that fails still routes the job to the landscape path, whose build then fails it with the reason.
       if (job && dirtGoal(job)) {
         // Improve Track Surface on a Rallycross layout: ringed satellite photos round the lap for Qwen3-VL on the Mac

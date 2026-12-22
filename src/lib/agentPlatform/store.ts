@@ -1,4 +1,4 @@
-import { landscapeGoal, parseLandscapePlan, fallbackPlan } from './landscapePlan';
+import { landscapeGoal, parsePitReading, parseLandscapePlan, fallbackPlan } from './landscapePlan';
 import { landscapeDraft } from './landscapeDraft';
 import { curbApproval, curbGoal, curbProposal } from './curbDetect';
 import { dirtApproval, dirtGoal, dirtProposal } from './dirtDetect';
@@ -438,9 +438,10 @@ export async function completeJob(jobId: string, serverId: string, result: Recor
     const proposed = parseLandscapePlan(findings?.landscapePlan);
     const plan = proposed ?? fallbackPlan;
     try {
-      const draft = await landscapeDraft(job.circuit!, goal, plan);
+      const reading = parsePitReading(findings?.pitReading);
+      const draft = await landscapeDraft(job.circuit!, goal, plan, reading);
       result = { note: draft.summary, report: draft.report, baseRevision: draft.expected, plan,
-        planner: proposed ? job.config.languageModel : 'Geometry rules', draft: true };
+        pitReading: reading, planner: reading ? CURB_VISION_MODEL : proposed ? job.config.languageModel : 'Geometry rules', draft: true };
       awaitingApproval = true;
     } catch (error) {
       return failJob(jobId, serverId, error instanceof Error ? error.message : 'Landscape build failed');
@@ -647,7 +648,7 @@ export async function decideJob(
   } else if (goal && decision === 'approve') {
     const plan = parseLandscapePlan(job.result?.plan);
     if (!plan) throw new Error('Legacy Blender run. Reject it and run the landscape job again.');
-    const draft = await landscapeDraft(job.circuit!, goal, plan);
+    const draft = await landscapeDraft(job.circuit!, goal, plan, parsePitReading(job.result?.pitReading));
     // Independent vegetation and terrain jobs may finish together. Rebase only if the
     // settings the reviewer is approving are unchanged. Never replace manual changes.
     const from = (job.result?.report as { from?: typeof draft.report.from })?.from;

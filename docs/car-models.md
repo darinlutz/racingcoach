@@ -286,6 +286,45 @@ Repeat for each car, with its own exact car paths (see `IRACING_CARS` in `src/li
   in the licence before activating, as was done for the Chevrolet Corvette Z06 GT3.R drawings' CC BY-NC-SA 4.0 source
   model (permission granted 2026-11-19).
 
+## Preparing a generated model
+
+A generated model (Meshy Image to 3D, see `docs/vehicle-asset-studio.md`) arrives as one mesh with one material, at
+an arbitrary scale and orientation: the Car Enhancement agents can't rig its wheels or find its lights, and its
+estimated anchors are wrong. `npm run car:prepare` fixes all of that on the Mac, with Blender:
+
+```bash
+RENDER_SERVICE_ID=<racingcoach service> node --env-file=.env.local local-ai/car-enhancement/prepare.ts \
+  --model <version id> --production [--wheelbase 2.658] [--rotate-box x0,x1,y0,y1,z0,z1] [--upload --user <Admin id>]
+```
+
+- **Input**: the version's GLB from the model store (checked against its SHA-256), or `--in file.glb` for a file on
+  the Mac (no database or upload). The database is `DATABASE_URL`, or `PRODUCTION_DATABASE_URL` with `--production`;
+  the store's `BROADCAST_VIDEO_S3_*` come from the environment, else from the Render service's environment through
+  the Render CLI's key when `RENDER_SERVICE_ID` is set.
+- **Cleanup** (`local-ai/car-enhancement/blender/prepare_generated.py`, the steps in its header):
+  - Orientation: the longer horizontal axis, its front the end with the white headlights rather than the red tail
+    lights in the texture. `--up`/`--forward` (glTF axes) override it.
+  - Wheels: the four ground contacts. Each tyre's circle is fitted to its outer sidewall, then made symmetric.
+  - Scale: from one known dimension: `--wheelbase`, `--length` or `--tire-diameter` (meters), else Car Data's
+    wheelbase, else its length, else a GT3 tyre (0.69 m). The others are reported as checks, with a warning past 8%.
+    That warning is also the sign of a wheel fitted badly, e.g. one hidden inside the bodywork.
+  - Frame: the canonical one, so the version's normalization is up `+y`, forward `+x`, scale 1.
+  - Wheels as `Wheel_LF` … `Wheel_RR`, each with its origin on its axle and Tire and Rim materials.
+  - Body faces as Body Paint, Headlight and Brake Light (and Glass with `--glass`, off by default: a generated car
+    has no interior). Each is decided by where the face is, which way it faces and the texture's colour under it.
+  - Decals the generator painted wrong, baked in place: `--mirror-box` (back to front) or `--rotate-box` (upside
+    down), each a box in canonical meters.
+- **Output**: `prepared.glb` and `report.json` (dimensions, every scale check, wheel fits, materials, warnings), then
+  `checkGlb`. With `--upload` it becomes the car's next version, status Uploaded. It keeps the source version's car
+  paths, sharing, source and attribution. Its normalization and wheel anchors (verified) are the measured ones.
+  Review and activate it on the Admin page, then run the Car Enhancement agents on it.
+- **Example**: the Lamborghini Temerario GT3's Meshy model (version 1) became version 2 with `--wheelbase 2.658
+  --rotate-box 0.28,0.55,-0.7,0.7,0.95,1.6`: 4.51 m long, 0.69 m tyres, its windscreen banner turned the right way up.
+- **Test**: `blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P
+  local-ai/car-enhancement/tests/prepare_test.py`. It builds a synthetic generated car (one mesh, a texture, shrunk
+  and facing glTF -Z) and checks orientation, scale, anchors, wheels, materials and the GLB. It needs Blender, so
+  it isn't in CI.
+
 ## Tests
 
 - `npm run test:car-models`:

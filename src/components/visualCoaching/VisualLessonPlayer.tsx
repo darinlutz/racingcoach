@@ -11,7 +11,7 @@ import { frameAtDistance, frameAtTime } from '@/lib/visualCoaching/align';
 import type { Evidence } from '@/lib/visualCoaching/evidence';
 import type { LessonAction } from '@/lib/visualCoaching/lessonSchema';
 import { unpackSegment, type LessonPayload } from '@/lib/visualCoaching/payload';
-import { formatEvidence, formatters } from '@/lib/visualCoaching/pocLesson';
+import { fill, formatEvidence, formatters, placeDifference } from '@/lib/visualCoaching/format';
 import {
   PLAYBACK_RATES, PlaybackClock, lessonStateAt, nextChapterStart, previousChapterStart, type LessonState,
 } from '@/lib/visualCoaching/timeline';
@@ -195,6 +195,21 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
   );
 
   const metricName = text.metrics;
+  // A place or a line is only ever said against the reference's: so far before or after it, inside or outside it
+  const relativeText = (e: Evidence): string => {
+    if (e.unit === 'offset') {
+      const v = e.driverValue;
+      if (v == null) return '–';
+      const shownValue = f.lateral(v);
+      if (shownValue === f.lateral(0)) return text.player.onLine;
+      return fill(v > 0 ? text.player.inside : text.player.outside, { distance: shownValue });
+    }
+    const diff = placeDifference(e);
+    if (diff == null) return '–';
+    const shownValue = f.placeChange(diff);
+    if (shownValue === f.placeChange(0)) return text.player.samePlace;
+    return fill(diff < 0 ? text.player.earlier : text.player.later, { distance: shownValue });
+  };
   const metaRef = payload.meta.reference;
   const button = 'inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
 
@@ -216,6 +231,16 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
               {text.dashboard.conditions}: {text.comparability[payload.meta.comparability]}
             </span>
           </div>
+          {payload.generated && (
+            <div className="mt-2 flex max-w-3xl flex-wrap items-baseline gap-2 text-xs" data-testid="generated-lesson">
+              <span className="rounded-full bg-violet-500/15 px-2 py-0.5 font-semibold text-violet-500">{text.generator.badge}</span>
+              {payload.generated.rationale && (
+                <span className="text-muted-foreground">
+                  <span className="font-semibold text-foreground">{text.generator.why}</span> {payload.generated.rationale}
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <button type="button" className={button} onClick={onClose} aria-label={text.player.close} title={text.player.close}>
           <X className="h-5 w-5" />
@@ -239,7 +264,7 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
           <SteeringWheels driver={driver} reference={reference} evidence={evidence} overlays={shown.overlays} layers={layers} subscribe={subscribe} />
         </section>
         <section className={`${panel.charts} rounded-lg border border-border bg-background/60`}>
-          <TelemetryCharts driver={driver} reference={reference} overlays={shown.overlays} layers={layers} subscribe={subscribe} />
+          <TelemetryCharts driver={driver} reference={reference} charts={def.charts} areaFromM={def.area.fromM} areaToM={def.area.toM} overlays={shown.overlays} layers={layers} subscribe={subscribe} />
         </section>
         <section className={`${panel.practice} flex flex-col justify-center gap-3 rounded-lg border border-amber-500/50 bg-amber-500/5 p-6`}>
           <div className="text-xs font-semibold uppercase tracking-wide text-amber-500">{text.player.practice}</div>
@@ -255,14 +280,19 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
             {measurements.map((e) => {
               const d = e.driverValue;
               const r = e.referenceValue;
+              const title = e.metric === 'phaseTime' && e.phase ? fill(text.player.phaseMetric, { phase: text.lesson.timeLoss.phaseTitles[e.phase] }) : metricName[e.metric];
               return (
                 <div key={e.id} className="rounded-lg border border-border bg-background/60 p-3">
-                  <div className="text-xs text-muted-foreground">{metricName[e.metric]}</div>
-                  <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-                    <span style={{ color: COLORS.driver }}>{d != null ? formatEvidence(e, d, f) : '–'}</span>
-                    <span className="text-xs text-muted-foreground">vs</span>
-                    <span style={{ color: COLORS.reference }}>{r != null ? formatEvidence(e, r, f) : '–'}</span>
-                  </div>
+                  <div className="text-xs text-muted-foreground">{title}</div>
+                  {e.unit === 'position' || e.unit === 'offset' ? (
+                    <div className="mt-1 font-mono tabular-nums" style={{ color: COLORS.driver }}>{relativeText(e)}</div>
+                  ) : (
+                    <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                      <span style={{ color: COLORS.driver }}>{d != null ? formatEvidence(e, d, f) : '–'}</span>
+                      <span className="text-xs text-muted-foreground">vs</span>
+                      <span style={{ color: COLORS.reference }}>{r != null ? formatEvidence(e, r, f) : '–'}</span>
+                    </div>
+                  )}
                   <div className="mt-1 text-[10px] text-muted-foreground">{e.basis === 'measured' ? text.player.measured : text.player.derived}</div>
                 </div>
               );
@@ -352,6 +382,7 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
           {layerToggle('steering', text.player.layers.steering)}
           {layerToggle('speed', text.player.layers.speed)}
           {layerToggle('timeDelta', text.player.layers.timeDelta)}
+          {layerToggle('pedals', text.player.layers.pedals)}
           {layerToggle('markers', text.player.layers.markers)}
           {layerToggle('annotations', text.player.layers.annotations)}
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={text.player.boundariesMissing}>

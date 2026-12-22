@@ -6,11 +6,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { segmentFromLap, originOf, project } from '../src/lib/visualCoaching/segment.ts';
 import { channelOnGrid, deltaAtDistance, frameAtDistance, frameAtTime, indexOf, sharedDistanceGrid, timeAtDistance } from '../src/lib/visualCoaching/align.ts';
-import { peakSteering, peakSteeringRate, steeringEvidence, steeringReversals } from '../src/lib/visualCoaching/evidence.ts';
+import { cornerDirection, lessonEvidence, peakSteering, peakSteeringRate, steeringEvidence, steeringReversals } from '../src/lib/visualCoaching/evidence.ts';
+import { assessTemplates, TEMPLATES } from '../src/lib/visualCoaching/templates.ts';
+import { pedalFinding } from '../src/lib/visualCoaching/brakeThrottleLesson.ts';
+import { lineFinding } from '../src/lib/visualCoaching/racingLineLesson.ts';
+import { trailFinding } from '../src/lib/visualCoaching/trailBrakingLesson.ts';
+import { keyPhase, timeLossFinding } from '../src/lib/visualCoaching/timeLossLesson.ts';
+import { formatters } from '../src/lib/visualCoaching/format.ts';
 import { lessonChannels, validateLesson, ACTION_REGISTRY } from '../src/lib/visualCoaching/lessonSchema.ts';
 import { buildSteeringLesson, steeringFinding } from '../src/lib/visualCoaching/pocLesson.ts';
 import { chapterIndexAt, lessonStateAt, nextChapterStart, PlaybackClock, previousChapterStart } from '../src/lib/visualCoaching/timeline.ts';
 import { packSegment, unpackSegment } from '../src/lib/visualCoaching/payload.ts';
+import {
+  allowedNumbers, answerProblems, applyGenerated, currentStatus, evidenceFact, evidenceFingerprint, generatorPrompt, lockedChapters, unsupportedNumbers, STALE_GENERATION_MS,
+} from '../src/lib/visualCoaching/generatorRules.ts';
 import { visualCoachingEn } from '../src/lib/i18n/dictionaries/visualCoachingText.ts';
 import { visualCoachingDe } from '../src/lib/i18n/dictionaries/visualCoachingTextDe.ts';
 import { visualCoachingPt } from '../src/lib/i18n/dictionaries/visualCoachingTextPt.ts';
@@ -25,7 +34,7 @@ const DEG = Math.PI / 180;
 
 // A lap round a 1000 m track: a corner from 40% to 60% with a smooth steering arc of `peakDeg` (and, for `wobble`,
 // small corrections on top), speeds dipping through it, and positions on a circle near Le Castellet.
-function syntheticLap({ peakDeg = 60, wobble = 0, slow = 0, positions = true } = {}) {
+function syntheticLap({ peakDeg = 60, wobble = 0, slow = 0, positions = true, brakeFrom = 0.35, brakeTo = 0.42, pickupAt = 0.5, radius = 1 } = {}) {
   const pcts = [], brakes = [], speeds = [], throttles = [], steerings = [], lats = [], lons = [], gears = [];
   for (let i = 0; i < N; i++) {
     const p = i / N;
@@ -36,12 +45,12 @@ function syntheticLap({ peakDeg = 60, wobble = 0, slow = 0, positions = true } =
     const corrections = inCorner ? wobble * Math.sin(2 * Math.PI * 6 * phase) : 0;
     steerings.push((peakDeg * arc + corrections) * DEG);
     speeds.push(40 - 15 * arc - slow * arc);
-    brakes.push(p > 0.35 && p < 0.42 ? 0.8 : 0);
-    throttles.push(inCorner && phase < 0.5 ? 0.2 : 1);
+    brakes.push(p > brakeFrom && p < brakeTo ? 0.8 : 0);
+    throttles.push(p > brakeFrom && p < pickupAt ? 0 : inCorner && p < pickupAt + 0.02 ? 0.5 : 1);
     gears.push(inCorner ? 3 : 5);
     const angle = 2 * Math.PI * p;
-    lats.push(positions ? 43.25 + 0.0014 * Math.sin(angle) : NaN);
-    lons.push(positions ? 5.79 + 0.0019 * Math.cos(angle) : NaN);
+    lats.push(positions ? 43.25 + radius * 0.0014 * Math.sin(angle) : NaN);
+    lons.push(positions ? 5.79 + radius * 0.0019 * Math.cos(angle) : NaN);
   }
   return { pcts, brakes, speeds, throttles, steerings, lats, lons, gears };
 }
@@ -270,6 +279,126 @@ test('packing keeps the values a lesson shows and missing ones missing', () => {
   }
 });
 
+const byId = (evidence, id) => evidence.find((e) => e.id === id);
+
+test('pedal evidence: brakepoint, pickup and coasting from each lap’s own events', () => {
+  const { driver, reference } = pair({ brakeFrom: 0.33 }, {});
+  const evidence = lessonEvidence(driver, reference, AREA.fromM - 80, AREA.toM);
+  const bp = byId(evidence, 'ev-brake-point');
+  assert.equal(bp.unit, 'position');
+  // 2% of a 1000 m lap earlier
+  assert.ok(Math.abs(bp.driverValue - bp.referenceValue + 20) < 1.5, `${bp.driverValue - bp.referenceValue}`);
+  assert.equal(pedalFinding(evidence), 'brakeEarly');
+  const peak = byId(evidence, 'ev-peak-brake');
+  assert.ok(Math.abs(peak.driverValue - 0.8) < 1e-9);
+  const late = pair({ pickupAt: 0.54 }, {});
+  assert.equal(pedalFinding(lessonEvidence(late.driver, late.reference, AREA.fromM - 80, AREA.toM)), 'throttleLate');
+  const same = pair();
+  assert.equal(pedalFinding(lessonEvidence(same.driver, same.reference, AREA.fromM - 80, AREA.toM)), 'similar');
+});
+
+test('trail braking: brake at turn-in and braking while turning', () => {
+  const { driver, reference } = pair({ brakeTo: 0.4 }, { brakeTo: 0.43 });
+  const evidence = lessonEvidence(driver, reference, AREA.fromM - 80, AREA.toM);
+  const atTurnIn = byId(evidence, 'ev-brake-at-turn-in');
+  assert.equal(atTurnIn.driverValue, 0);
+  assert.ok(atTurnIn.referenceValue > 0.5);
+  const trail = byId(evidence, 'ev-trail-brake');
+  assert.equal(trail.driverValue, 0);
+  assert.ok(trail.referenceValue > 15, `${trail.referenceValue}`);
+  assert.ok(['releasedEarly', 'noTrail'].includes(trailFinding(evidence)));
+});
+
+test('the line: which way the corner turns, and the driver inside or outside the reference', () => {
+  const { driver, reference } = pair({ radius: 1.03 }, {});
+  // Positions go anticlockwise round the circle: a left-hander
+  assert.equal(cornerDirection(reference, AREA.fromM, AREA.toM), 1);
+  const evidence = lessonEvidence(driver, reference, AREA.fromM, AREA.toM);
+  const apex = byId(evidence, 'ev-line-apex');
+  assert.ok(apex.driverValue < -3 && apex.driverValue > -6, `outside by ${apex.driverValue}`);
+  assert.equal(apex.referenceValue, 0);
+  assert.equal(lineFinding(evidence), 'outside');
+  const inside = pair({ radius: 0.97 }, {});
+  assert.equal(lineFinding(lessonEvidence(inside.driver, inside.reference, AREA.fromM, AREA.toM)), 'inside');
+  const same = pair();
+  assert.equal(lineFinding(lessonEvidence(same.driver, same.reference, AREA.fromM, AREA.toM)), 'similar');
+  // No positions, no line evidence
+  const none = pair({ positions: false }, {});
+  assert.equal(lessonEvidence(none.driver, none.reference, AREA.fromM, AREA.toM).filter((e) => e.metric === 'lineOffset').length, 0);
+});
+
+test('time loss: the phases are in order and the key one is among them', () => {
+  const { driver, reference } = pair({ slow: 5 }, {});
+  const evidence = lessonEvidence(driver, reference, AREA.fromM - 80, AREA.toM);
+  const phases = evidence.filter((e) => e.metric === 'phaseTime');
+  assert.ok(phases.length >= 2);
+  for (let i = 1; i < phases.length; i++) assert.ok(phases[i].fromM >= phases[i - 1].toM - 1e-6, 'in order, never overlapping');
+  const k = keyPhase(evidence);
+  assert.equal(k.gaining, false);
+  assert.ok(phases.includes(k.key));
+  assert.notEqual(timeLossFinding(evidence), 'gain');
+});
+
+test('brake figures are said as the coaches say them: 5 % steps, whole meters or 5 ft', () => {
+  const metric = formatters('metric', 'en-US');
+  assert.equal(metric.brake(0.62), '60 %');
+  assert.equal(metric.placeChange(12.4), '12 m');
+  assert.equal(metric.placeChange(-12.6), '13 m');
+  const standard = formatters('standard', 'en-US');
+  assert.equal(standard.placeChange(12.4), '40 ft');
+});
+
+function templateLesson(template, driverOptions, referenceOptions = {}, text = visualCoachingEn, area = { fromM: AREA.fromM - 80, toM: AREA.toM }) {
+  const { driver, reference } = pair(driverOptions, referenceOptions);
+  const evidence = lessonEvidence(driver, reference, area.fromM, area.toM);
+  const definition = TEMPLATES.find((t) => t.id === template).build({
+    driver, reference, evidence,
+    track: { key: 'paulricard gp', name: 'Circuit Paul Ricard' },
+    car: 'Lamborghini Temerario GT3',
+    area: { name: 'T1-2', ...area },
+    driverLapId: 1, referenceId: 'ref', text: text.lesson, units: 'metric', locale: 'en-US',
+  });
+  const ctx = {
+    evidenceIds: new Set(evidence.map((e) => e.id)),
+    channels: { driver: lessonChannels(driver), reference: lessonChannels(reference) },
+    maxSeconds: Math.max(driver.seconds, reference.seconds),
+  };
+  return { definition, ctx, evidence };
+}
+
+test('every template builds a valid, deterministic lesson for every finding, in every language', () => {
+  const cases = [
+    {}, { wobble: 6 }, { brakeFrom: 0.33 }, { pickupAt: 0.54 }, { brakeTo: 0.4 }, { radius: 1.03 }, { radius: 0.97 }, { slow: 5 },
+  ];
+  for (const t of TEMPLATES) {
+    for (const options of cases) {
+      const reference = t.id === 'trail-braking' ? { brakeTo: 0.43 } : {};
+      const a = templateLesson(t.id, options, reference);
+      assert.deepEqual(validateLesson(a.definition, a.ctx), [], `${t.id} ${JSON.stringify(options)}`);
+      assert.deepEqual(templateLesson(t.id, options, reference).definition, a.definition, 'same laps, same lesson');
+      assert.equal(a.definition.template, t.id);
+      assert.ok(a.definition.charts.length >= 1);
+    }
+    for (const text of [visualCoachingDe, visualCoachingPt, visualCoachingEs, visualCoachingFr, visualCoachingIt]) {
+      const l = templateLesson(t.id, { brakeFrom: 0.33, radius: 1.03 }, {}, text);
+      assert.deepEqual(validateLesson(l.definition, l.ctx), [], `${t.id} valid in every language`);
+      for (const n of l.definition.narration) assert.ok(!/\{\w+\}/.test(n.text), `no placeholder left: ${n.text}`);
+    }
+  }
+});
+
+test('the recommended template is the strongest finding; time loss is the fallback', () => {
+  const corrections = pair({ wobble: 8 }, {});
+  assert.equal(assessTemplates(lessonEvidence(corrections.driver, corrections.reference, AREA.fromM - 80, AREA.toM))[0].template, 'steering-comparison');
+  const early = pair({ brakeFrom: 0.31 }, {});
+  assert.equal(assessTemplates(lessonEvidence(early.driver, early.reference, AREA.fromM - 80, AREA.toM))[0].template, 'brake-throttle-comparison');
+  const slow = pair({ slow: 5 }, {});
+  assert.equal(assessTemplates(lessonEvidence(slow.driver, slow.reference, AREA.fromM - 80, AREA.toM))[0].template, 'corner-time-loss');
+  // A lap without positions has no racing-line lesson
+  const none = pair({ positions: false }, { positions: false });
+  assert.ok(!assessTemplates(lessonEvidence(none.driver, none.reference, AREA.fromM - 80, AREA.toM)).some((a) => a.template === 'racing-line-comparison'));
+});
+
 test('every translation has the English text’s keys', () => {
   const keys = (o, prefix = '') =>
     Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`])).sort();
@@ -277,4 +406,142 @@ test('every translation has the English text’s keys', () => {
   for (const [name, text] of Object.entries({ visualCoachingDe, visualCoachingPt, visualCoachingEs, visualCoachingFr, visualCoachingIt })) {
     assert.deepEqual(keys(text), en, name);
   }
+});
+
+// The Visual Lesson Generator (Phase 3): the AI picks a candidate and writes its words; the rules decide what's kept
+function generatorCase(text = visualCoachingEn, locale = 'en-US') {
+  const area = { fromM: AREA.fromM - 80, toM: AREA.toM };
+  const { driver, reference } = pair({ brakeFrom: 0.33, wobble: 6 }, {});
+  const evidence = lessonEvidence(driver, reference, area.fromM, area.toM);
+  const candidates = assessTemplates(evidence).map((a) => ({
+    template: a.template,
+    finding: a.finding,
+    strength: a.strength,
+    definition: TEMPLATES.find((t) => t.id === a.template).build({
+      driver, reference, evidence,
+      track: { key: 'paulricard gp', name: 'Circuit Paul Ricard' },
+      car: 'Lamborghini Temerario GT3',
+      area: { name: 'T1-2', ...area },
+      driverLapId: 1, referenceId: 'ref', text: text.lesson, units: 'metric', locale,
+    }),
+  }));
+  const ctx = {
+    evidenceIds: new Set(evidence.map((e) => e.id)),
+    channels: { driver: lessonChannels(driver), reference: lessonChannels(reference) },
+    maxSeconds: Math.max(driver.seconds, reference.seconds),
+  };
+  const input = {
+    candidates, evidence, track: 'Circuit Paul Ricard', car: 'Lamborghini Temerario GT3', area: 'T1-2', template: null,
+    formatters: formatters('metric', locale), language: 'en',
+  };
+  return { candidates, evidence, ctx, input, ...generatorPrompt(input) };
+}
+
+// A well-behaved answer for the first candidate: words only, captions for a chapter that states no measurement
+function goodAnswer(c) {
+  const def = c.candidates[0].definition;
+  const locked = lockedChapters(def);
+  const free = def.chapters.find((ch) => !locked.has(ch.id) && ch.scene !== 'practice');
+  const brake = c.evidence.find((e) => e.id === 'ev-brake-point');
+  return {
+    template: c.candidates[0].template,
+    title: 'Brake later into T1-2',
+    difficulty: 'developing',
+    priority: 'high',
+    rationale: 'You brake earlier than the reference lap, and that costs you the corner.',
+    captions: [{ chapterId: free.id, lines: ['Watch where you start braking against the reference lap.'] }],
+    annotations: [{ chapterId: def.chapters[0].id, anchor: 'map', evidenceId: brake.id, text: 'Brake later' }],
+    practice: { title: 'Move the brakepoint', instructions: 'Brake a little later each lap until you match the reference lap.', successMetric: 'brakePoint' },
+  };
+}
+
+test('generator facts give places only against the reference, and the numbers the AI may use', () => {
+  const c = generatorCase();
+  const brake = c.evidence.find((e) => e.id === 'ev-brake-point');
+  assert.match(evidenceFact(brake, c.input.formatters), /the driver \d+ m earlier than the reference/);
+  assert.ok(!/\d{3,} m/.test(c.content), 'no distance into the lap');
+  assert.ok(c.content.includes('Candidate lessons:'));
+  // Only the names' digits: the measurements stay in the template's own captions
+  assert.deepEqual([...c.allowed].sort(), ['1', '2', '3'], 'T1-2 and GT3');
+  assert.deepEqual(unsupportedNumbers('Smoother through T1-2', c.allowed), []);
+  assert.deepEqual(unsupportedNumbers('You brake 12 m earlier', c.allowed), ['12']);
+  // The chapters that state measurements are kept as written, and the prompt says so
+  const locked = lockedChapters(c.candidates[0].definition);
+  assert.ok(locked.has('result') && !locked.has('overview'));
+  assert.ok(c.content.includes('kept as written'));
+});
+
+test('a good answer is applied, validated and deterministic', () => {
+  const c = generatorCase();
+  const answer = goodAnswer(c);
+  assert.deepEqual(answerProblems(answer, c.candidates, c.evidence, c.allowed), []);
+  const applied = applyGenerated(answer, c.candidates, c.evidence, c.allowed);
+  assert.deepEqual(applied.dropped, []);
+  assert.equal(applied.definition.title, answer.title);
+  assert.equal(applied.definition.priority, 'high');
+  assert.ok(applied.definition.actions.some((a) => a.type === 'showAnnotation' && a.text === answer.annotations[0].text));
+  assert.ok(applied.definition.narration.some((n) => n.text === answer.captions[0].lines[0]));
+  assert.deepEqual(validateLesson(applied.definition, c.ctx), []);
+  assert.deepEqual(applyGenerated(answer, c.candidates, c.evidence, c.allowed), applied);
+});
+
+test('what the AI gets wrong goes back for a rewrite, then keeps the template’s own wording', () => {
+  const c = generatorCase();
+  const base = c.candidates[0].definition;
+  const bad = {
+    ...goodAnswer(c),
+    title: 'Brake 4321 m later',
+    captions: [
+      { chapterId: base.chapters[0].id, lines: ['Brake 500 m after the start line.'] },
+      { chapterId: 'nonexistent', lines: ['Hello'] },
+    ],
+    annotations: [{ chapterId: base.chapters[0].id, anchor: 'wheels', evidenceId: 'ev-made-up', text: '<b>Hi</b>' }],
+    practice: { title: 'x', instructions: 'Do it.', successMetric: 'tireWear' },
+    difficulty: 'impossible',
+  };
+  const problems = answerProblems(bad, c.candidates, c.evidence, c.allowed).join(' ');
+  for (const fragment of ['4321', 'nonexistent', 'ev-made-up', 'successMetric', 'difficulty', "can't show an annotation on wheels"]) assert.ok(problems.includes(fragment), fragment);
+  const applied = applyGenerated(bad, c.candidates, c.evidence, c.allowed);
+  assert.equal(applied.definition.title, base.title);
+  assert.equal(applied.definition.difficulty, base.difficulty);
+  assert.deepEqual(applied.definition.practiceExercise, base.practiceExercise);
+  assert.deepEqual(applied.definition.actions, base.actions, 'no annotation added');
+  assert.ok(!applied.definition.narration.some((n) => /start line/.test(n.text)), 'a place on the track is never kept');
+  assert.deepEqual(validateLesson(applied.definition, c.ctx), []);
+  for (const piece of ['title', 'difficulty', 'practice', `captions:${base.chapters[0].id}`]) assert.ok(applied.dropped.includes(piece), piece);
+  // A template that isn't a candidate is no lesson at all
+  assert.equal(applyGenerated({ ...bad, template: 'drift-lesson' }, c.candidates, c.evidence, c.allowed), null);
+  assert.ok(answerProblems({ ...bad, template: 'drift-lesson' }, c.candidates, c.evidence, c.allowed)[0].includes('template must be one of'));
+});
+
+test('captions too long for their chapter are refused', () => {
+  const c = generatorCase();
+  const chapter = c.candidates[0].definition.chapters[0];
+  const long = { ...goodAnswer(c), captions: [{ chapterId: chapter.id, lines: [Array(30).fill('word').join(' ')] }] };
+  assert.ok(answerProblems(long, c.candidates, c.evidence, c.allowed).some((p) => p.includes('too long')));
+  assert.ok(applyGenerated(long, c.candidates, c.evidence, c.allowed).dropped.includes(`captions:${chapter.id}`));
+});
+
+test('the AI can’t reword a measurement: a chapter that states one keeps its captions', () => {
+  const c = generatorCase(visualCoachingDe, 'de-DE');
+  assert.ok(/\d+,\d+ s (slower|faster)/.test(c.content), 'the facts are in the language’s own number format');
+  const def = c.candidates[0].definition;
+  const wrong = { ...goodAnswer(c), captions: [{ chapterId: 'result', lines: ['Du warst schneller als die Referenzrunde.'] }] };
+  assert.ok(answerProblems(wrong, c.candidates, c.evidence, c.allowed).some((p) => p.includes('keeps its own captions')));
+  const applied = applyGenerated(wrong, c.candidates, c.evidence, c.allowed);
+  assert.ok(applied.dropped.includes('captions:result'));
+  const result = def.chapters.find((ch) => ch.id === 'result');
+  const inResult = (d) => d.narration.filter((n) => n.startMs >= result.startMs && n.startMs < result.endMs).map((n) => n.text);
+  assert.deepEqual(inResult(applied.definition), inResult(def));
+});
+
+test('the evidence fingerprint and a generation cut short by a restart', () => {
+  const c = generatorCase();
+  assert.equal(evidenceFingerprint(c.evidence), evidenceFingerprint(generatorCase().evidence));
+  const other = pair({ brakeFrom: 0.31 }, {});
+  assert.notEqual(evidenceFingerprint(c.evidence), evidenceFingerprint(lessonEvidence(other.driver, other.reference, AREA.fromM - 80, AREA.toM)));
+  const now = Date.now();
+  assert.deepEqual(currentStatus('generating', new Date(now - 1000), now), { status: 'generating', error: null });
+  assert.deepEqual(currentStatus('generating', new Date(now - STALE_GENERATION_MS - 1), now), { status: 'failed', error: 'interrupted' });
+  assert.deepEqual(currentStatus('ready', new Date(0), now), { status: 'ready', error: null });
 });

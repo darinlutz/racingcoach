@@ -7,15 +7,17 @@
 import { listCollectorLaps, readCollectorLapCsv, type CollectorLapSummary } from '../collectorLaps';
 import { compareConditions, conditionDifferenceFacts, conditionsFromRecordedLap } from '../expertReferences/conditions.ts';
 import { pickLiveReference } from '../expertReferences/engineerReference';
-import { readReferenceFile, type ReferenceView } from '../expertReferences/store';
+import { getReference, readReferenceFile, type ReferenceView } from '../expertReferences/store';
 import { LANGUAGE_LOCALES, type Language } from '../i18n/languages';
 import type { VisualCoachingText } from '../i18n/dictionaries/visualCoachingText';
 import { lapSamplesFromText, type LapSamples } from '../lapData';
 import { findTrackByKey, readTracks, type TrackData } from '../tracks';
 import { METERS_PER_FOOT, type Units } from '../units';
-import { steeringEvidence } from './evidence.ts';
-import { lessonChannels, validateLesson } from './lessonSchema.ts';
-import { buildSteeringLesson } from './pocLesson.ts';
+import { lessonEvidence, type Evidence } from './evidence.ts';
+import { formatters } from './format.ts';
+import { evidenceFingerprint, type GeneratorCandidate } from './generatorRules.ts';
+import { lessonChannels, validateLesson, type LessonDefinition, type LessonTemplate, type ValidationContext } from './lessonSchema.ts';
+import { assessTemplates, templateById } from './templates.ts';
 import { packSegment, type LessonCard, type LessonMeta, type LessonPayload, type RecommendedResponse } from './payload.ts';
 import { originOf, segmentFromLap, type TelemetrySegment } from './segment.ts';
 
@@ -71,16 +73,27 @@ async function pickDriverLap(viewer: Viewer, laps: CollectorLapSummary[], car: s
   return null;
 }
 
-async function pickReference(viewer: Viewer, lap: CollectorLapSummary, trackKey: string) {
-  const picked = await pickLiveReference(viewer, {
-    simulator: 'iracing',
-    car: lap.car,
-    carPath: lap.carKey,
-    trackKey,
-    conditions: conditionsFromRecordedLap(lap.conditions),
-  });
-  if (!picked) return null;
-  const { ref } = picked;
+// The reference a lesson is compared with: the one the Expert Reference Library ranks first for the lap, or (a saved
+// lesson) the one it was written against, read through the same visibility check
+async function pickReference(viewer: Viewer, lap: CollectorLapSummary, trackKey: string, referenceId: string | null = null) {
+  let ref: ReferenceView;
+  if (referenceId) {
+    try {
+      ref = await getReference(viewer, referenceId);
+    } catch {
+      return null;
+    }
+  } else {
+    const picked = await pickLiveReference(viewer, {
+      simulator: 'iracing',
+      car: lap.car,
+      carPath: lap.carKey,
+      trackKey,
+      conditions: conditionsFromRecordedLap(lap.conditions),
+    });
+    if (!picked) return null;
+    ref = picked.ref;
+  }
   const key = `ref:${ref.id}:${ref.contentHash}`;
   let read = cache.get(key);
   if (!read) {
@@ -106,7 +119,7 @@ function metaOf(lap: CollectorLapSummary, lapSeconds: number, ref: ReferenceView
 type Pair = Awaited<ReturnType<typeof loadPair>>;
 
 // The track, the driver's cars there that have a reference, and the pair of laps for one of them
-async function loadPair(viewer: Viewer, trackKeyIn: string, carIn: string | null, lapId: number | null) {
+async function loadPair(viewer: Viewer, trackKeyIn: string, carIn: string | null, lapId: number | null, referenceId: string | null = null) {
   const trackKey = trackKeyIn.trim().toLowerCase();
   const track = findTrackByKey(await readTracks(), trackKey);
   if (!track || !track.lengthFeet || track.areas.length === 0) return { reason: 'noTrack' as const, track: track ?? null };
@@ -116,7 +129,7 @@ async function loadPair(viewer: Viewer, trackKeyIn: string, carIn: string | null
   const car = carIn && cars.includes(carIn) ? carIn : cars[0];
   const driver = await pickDriverLap(viewer, laps, car, lapId);
   if (!driver) return { reason: 'noLaps' as const, track, cars, car };
-  const reference = await pickReference(viewer, driver.lap, trackKey);
+  const reference = await pickReference(viewer, driver.lap, trackKey, referenceId);
   if (!reference) return { reason: 'noReference' as const, track, cars, car };
   return { reason: null, track, cars, car, driver, reference };
 }
@@ -135,11 +148,27 @@ function areaSegments(track: TrackData, index: number, driver: { samples: LapSam
   return { driver: d, reference: r, area: { name: area.name, fromM: LEAD_IN_M, toM: LEAD_IN_M + span * lengthM } };
 }
 
-function lessonFor(pair: Extract<Pair, { reason: null }>, index: number, text: VisualCoachingText, units: Units, language: Language) {
+type Ready = Extract<Pair, { reason: null }>;
+type Segments = NonNullable<ReturnType<typeof areaSegments>>;
+
+// A corner's segments and evidence, and the templates its laps can make a lesson of, the recommended one first
+function cornerOf(pair: Ready, index: number) {
   const segs = areaSegments(pair.track, index, pair.driver, pair.reference);
   if (!segs) return null;
-  const evidence = steeringEvidence(segs.driver, segs.reference, segs.area.fromM, segs.area.toM);
-  const definition = buildSteeringLesson({
+  const evidence = lessonEvidence(segs.driver, segs.reference, segs.area.fromM, segs.area.toM);
+  return { segs, evidence, assessments: assessTemplates(evidence) };
+}
+
+function validationContext(segs: Segments, evidence: Evidence[]): ValidationContext {
+  return {
+    evidenceIds: new Set(evidence.map((e) => e.id)),
+    channels: { driver: lessonChannels(segs.driver), reference: lessonChannels(segs.reference) },
+    maxSeconds: Math.max(segs.driver.seconds, segs.reference.seconds),
+  };
+}
+
+function lessonFor(pair: Ready, segs: Segments, evidence: Evidence[], template: LessonTemplate, text: VisualCoachingText, units: Units, language: Language) {
+  const definition = templateById(template).build({
     driver: segs.driver,
     reference: segs.reference,
     evidence,
@@ -152,12 +181,7 @@ function lessonFor(pair: Extract<Pair, { reason: null }>, index: number, text: V
     units,
     locale: LANGUAGE_LOCALES[language],
   });
-  const validation = validateLesson(definition, {
-    evidenceIds: new Set(evidence.map((e) => e.id)),
-    channels: { driver: lessonChannels(segs.driver), reference: lessonChannels(segs.reference) },
-    maxSeconds: Math.max(segs.driver.seconds, segs.reference.seconds),
-  });
-  return { segs, evidence, definition, validation };
+  return { definition, validation: validateLesson(definition, validationContext(segs, evidence)) };
 }
 
 // A line through the area for the card's picture: at most 48 points
@@ -180,51 +204,70 @@ export async function recommendedLessons(
   const pair = await loadPair(viewer, trackKey, car, null);
   const trackOut = pair.track ? { key: pair.track.key, name: pair.track.name } : null;
   if (pair.reason !== null) {
-    return { track: trackOut, cars: 'cars' in pair ? pair.cars ?? [] : [], car: 'car' in pair ? pair.car ?? null : null, cards: [], meta: null, reason: pair.reason };
+    return { track: trackOut, cars: 'cars' in pair ? pair.cars ?? [] : [], car: 'car' in pair ? pair.car ?? null : null, cards: [], library: [], meta: null, reason: pair.reason };
   }
   const cards: LessonCard[] = [];
+  const library: LessonCard[] = [];
   pair.track.areas.forEach((_, index) => {
-    const built = lessonFor(pair, index, text, units, language);
-    if (!built || built.validation.length) return;
-    const areaTime = built.evidence.find((e) => e.id === 'ev-area-time');
+    const corner = cornerOf(pair, index);
+    if (!corner) return;
+    const { segs, evidence } = corner;
+    const areaTime = evidence.find((e) => e.id === 'ev-area-time');
     const delta = areaTime?.driverValue != null && areaTime.referenceValue != null ? areaTime.driverValue - areaTime.referenceValue : null;
-    const { segs, definition } = built;
     const pad = 20;
     const driverLine = thumbnailLine(segs.driver, segs.area.fromM - pad, segs.area.toM + pad);
     const referenceLine = thumbnailLine(segs.reference, segs.area.fromM - pad, segs.area.toM + pad);
-    cards.push({
-      areaIndex: index,
-      title: definition.title,
-      areaName: segs.area.name,
-      priority: definition.priority,
-      difficulty: definition.difficulty,
-      durationMs: definition.durationMs,
-      finding: definition.finding,
-      deltaSeconds: delta,
-      thumbnail: driverLine.length > 1 && referenceLine.length > 1 ? { driver: driverLine, reference: referenceLine } : null,
-    });
+    const thumbnail = driverLine.length > 1 && referenceLine.length > 1 ? { driver: driverLine, reference: referenceLine } : null;
+    let recommended = false;
+    for (const a of corner.assessments) {
+      const { definition, validation } = lessonFor(pair, segs, evidence, a.template, text, units, language);
+      // A lesson that fails validation is never offered
+      if (validation.length) {
+        console.error(`Visual Coaching: ${a.template} at ${pair.track.key} area ${index} failed validation:`, validation.slice(0, 5));
+        continue;
+      }
+      const card: LessonCard = {
+        areaIndex: index,
+        template: a.template,
+        recommended: !recommended,
+        strength: a.strength,
+        title: definition.title,
+        areaName: segs.area.name,
+        priority: definition.priority,
+        difficulty: definition.difficulty,
+        durationMs: definition.durationMs,
+        finding: definition.finding,
+        deltaSeconds: delta,
+        thumbnail,
+      };
+      if (!recommended) cards.push(card);
+      recommended = true;
+      library.push(card);
+    }
   });
-  // The biggest measured loss first
-  cards.sort((a, b) => (b.deltaSeconds ?? -Infinity) - (a.deltaSeconds ?? -Infinity));
+  // The biggest measured loss first; the library by corner, the recommended lesson first in each
+  const byLoss = (a: LessonCard, b: LessonCard) => (b.deltaSeconds ?? -Infinity) - (a.deltaSeconds ?? -Infinity);
+  cards.sort(byLoss);
   return {
     track: trackOut,
     cars: pair.cars,
     car: pair.car,
     cards,
+    library,
     meta: metaOf(pair.driver.lap, pair.driver.lapSeconds, pair.reference.ref, pair.reference.lapSeconds, units),
     reason: null,
   };
 }
 
 export class LessonNotAvailableError extends Error {
-  constructor(public reason: 'noTrack' | 'noLaps' | 'noReference' | 'noArea') {
+  constructor(public reason: 'noTrack' | 'noLaps' | 'noReference' | 'noArea' | 'noTemplate') {
     super(reason);
   }
 }
 
 export async function buildLesson(
   viewer: Viewer,
-  { trackKey, car, areaIndex, lapId }: { trackKey: string; car: string | null; areaIndex: number; lapId: number | null },
+  { trackKey, car, areaIndex, lapId, template }: { trackKey: string; car: string | null; areaIndex: number; lapId: number | null; template: LessonTemplate | null },
   text: VisualCoachingText,
   units: Units,
   language: Language
@@ -232,13 +275,79 @@ export async function buildLesson(
   const pair = await loadPair(viewer, trackKey, car, lapId);
   if (pair.reason !== null) throw new LessonNotAvailableError(pair.reason);
   if (!Number.isInteger(areaIndex) || areaIndex < 0 || areaIndex >= pair.track.areas.length) throw new LessonNotAvailableError('noArea');
-  const built = lessonFor(pair, areaIndex, text, units, language);
-  if (!built) throw new LessonNotAvailableError('noArea');
+  const corner = cornerOf(pair, areaIndex);
+  if (!corner) throw new LessonNotAvailableError('noArea');
+  // The template asked for, if the laps can make it; the recommended one otherwise
+  const chosen = template ? corner.assessments.find((a) => a.template === template) : corner.assessments[0];
+  if (!chosen) throw new LessonNotAvailableError('noTemplate');
+  const built = lessonFor(pair, corner.segs, corner.evidence, chosen.template, text, units, language);
   return {
     definition: built.definition,
-    evidence: built.evidence,
-    segments: { driver: packSegment(built.segs.driver), reference: packSegment(built.segs.reference) },
+    evidence: corner.evidence,
+    segments: { driver: packSegment(corner.segs.driver), reference: packSegment(corner.segs.reference) },
     meta: metaOf(pair.driver.lap, pair.driver.lapSeconds, pair.reference.ref, pair.reference.lapSeconds, units),
     validation: built.validation,
+  };
+}
+
+// A corner's candidate lessons for the Visual Lesson Generator (docs/visual-coaching.md, Phase 3): every lesson its
+// templates build and validate, the recommended one first, with what the generator and its saved lesson need
+export async function cornerCandidates(
+  viewer: Viewer,
+  { trackKey, car, areaIndex }: { trackKey: string; car: string | null; areaIndex: number },
+  text: VisualCoachingText,
+  units: Units,
+  language: Language
+) {
+  const pair = await loadPair(viewer, trackKey, car, null);
+  if (pair.reason !== null) throw new LessonNotAvailableError(pair.reason);
+  if (!Number.isInteger(areaIndex) || areaIndex < 0 || areaIndex >= pair.track.areas.length) throw new LessonNotAvailableError('noArea');
+  const corner = cornerOf(pair, areaIndex);
+  if (!corner) throw new LessonNotAvailableError('noArea');
+  const candidates: GeneratorCandidate[] = [];
+  for (const a of corner.assessments) {
+    const { definition, validation } = lessonFor(pair, corner.segs, corner.evidence, a.template, text, units, language);
+    if (validation.length === 0) candidates.push({ template: a.template, finding: a.finding, strength: a.strength, definition });
+  }
+  if (candidates.length === 0) throw new LessonNotAvailableError('noTemplate');
+  return {
+    track: { key: pair.track.key, name: pair.track.name },
+    car: pair.car,
+    area: corner.segs.area,
+    driverLapId: pair.driver.lap.id,
+    referenceId: pair.reference.ref.id,
+    evidence: corner.evidence,
+    fingerprint: evidenceFingerprint(corner.evidence),
+    formatters: formatters(units, LANGUAGE_LOCALES[language]),
+    candidates,
+    validation: validationContext(corner.segs, corner.evidence),
+  };
+}
+
+export class StaleLessonError extends Error {
+  constructor() {
+    super('stale');
+  }
+}
+
+// A saved lesson's payload: the same lap, reference and corner it was written from, measured again, played only when
+// the evidence is exactly what it was then (the fingerprint), and validated again before it's sent
+export async function storedLessonPayload(
+  viewer: Viewer,
+  stored: { trackKey: string; car: string; areaIndex: number; driverLapId: number; referenceId: string; fingerprint: string; definition: LessonDefinition },
+  units: Units
+): Promise<LessonPayload> {
+  const pair = await loadPair(viewer, stored.trackKey, stored.car, stored.driverLapId, stored.referenceId);
+  if (pair.reason !== null) throw new LessonNotAvailableError(pair.reason);
+  if (pair.driver.lap.id !== stored.driverLapId || pair.reference.ref.id !== stored.referenceId) throw new StaleLessonError();
+  const corner = stored.areaIndex < pair.track.areas.length ? cornerOf(pair, stored.areaIndex) : null;
+  if (!corner) throw new LessonNotAvailableError('noArea');
+  if (evidenceFingerprint(corner.evidence) !== stored.fingerprint) throw new StaleLessonError();
+  return {
+    definition: stored.definition,
+    evidence: corner.evidence,
+    segments: { driver: packSegment(corner.segs.driver), reference: packSegment(corner.segs.reference) },
+    meta: metaOf(pair.driver.lap, pair.driver.lapSeconds, pair.reference.ref, pair.reference.lapSeconds, units),
+    validation: validateLesson(stored.definition, validationContext(corner.segs, corner.evidence)),
   };
 }

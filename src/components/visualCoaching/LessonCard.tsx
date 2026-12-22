@@ -24,17 +24,38 @@ function Thumbnail({ card, label }: { card: Card; label: string }) {
   );
 }
 
-export default function LessonCard({ card, track, car, onPlay, busy }: { card: Card; track: string; car: string; onPlay: () => void; busy: boolean }) {
+export default function LessonCard({
+  card,
+  track,
+  car,
+  onPlay,
+  busy,
+  showRecommended = false,
+}: {
+  card: Card;
+  track: string;
+  car: string;
+  onPlay: () => void;
+  busy: boolean;
+  // In the Lesson Library, mark the corner's recommended lesson
+  showRecommended?: boolean;
+}) {
   const { t, fmt, number } = useLanguage();
   const text = t.visualCoaching.card;
+  const recommendedLabel = t.visualCoaching.library.recommended;
   const priorityColor = card.priority === 'high' ? 'bg-red-500/15 text-red-500' : card.priority === 'medium' ? 'bg-amber-500/15 text-amber-500' : 'bg-secondary text-muted-foreground';
   const delta = card.deltaSeconds;
   return (
-    <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm" data-testid="lesson-card">
+    <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm" data-testid="lesson-card" data-template={card.template}>
       <Thumbnail card={card} label={fmt(text.thumbnailLabel, { area: card.areaName })} />
       <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
         <span className={`rounded-full px-2 py-0.5 ${priorityColor}`}>{text.priority[card.priority]}</span>
-        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-500">{text.category}</span>
+        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-500">{text.categories[card.template]}</span>
+        {showRecommended && card.recommended && (
+          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-500" data-testid="recommended-badge">
+            {recommendedLabel}
+          </span>
+        )}
         <span className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground">{text.difficulty[card.difficulty]}</span>
         <span className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground">{fmt(text.duration, { minutes: Math.max(1, Math.round(card.durationMs / 60000)) })}</span>
       </div>

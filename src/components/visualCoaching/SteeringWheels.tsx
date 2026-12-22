@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { gearLabel } from '@/components/SteeringWheel';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
-import { formatters } from '@/lib/visualCoaching/pocLesson';
+import { formatters } from '@/lib/visualCoaching/format';
 import { steeringRates, type Evidence } from '@/lib/visualCoaching/evidence';
 import { indexOf } from '@/lib/visualCoaching/align';
 import { LANGUAGE_LOCALES } from '@/lib/i18n/languages';
@@ -12,12 +12,16 @@ import type { LessonAction } from '@/lib/visualCoaching/lessonSchema';
 import type { TelemetrySegment } from '@/lib/visualCoaching/segment';
 import { COLORS, type Layers, type Subscribe } from './playerTypes';
 
-type Readouts = { angle: HTMLElement | null; dir: HTMLElement | null; rate: HTMLElement | null; speed: HTMLElement | null; gear: HTMLElement | null };
+type Readouts = {
+  angle: HTMLElement | null; dir: HTMLElement | null; rate: HTMLElement | null; speed: HTMLElement | null; gear: HTMLElement | null;
+  brake: HTMLElement | null; throttle: HTMLElement | null;
+};
+const EMPTY_READOUTS = (): Readouts => ({ angle: null, dir: null, rate: null, speed: null, gear: null, brake: null, throttle: null });
 
 class ReadoutRegistry {
   readonly elements: Record<'driver' | 'reference', Readouts> = {
-    driver: { angle: null, dir: null, rate: null, speed: null, gear: null },
-    reference: { angle: null, dir: null, rate: null, speed: null, gear: null },
+    driver: EMPTY_READOUTS(),
+    reference: EMPTY_READOUTS(),
   };
   private readonly callbacks = new Map<string, (el: HTMLElement | null) => void>();
 
@@ -113,6 +117,13 @@ export default function SteeringWheels({
           if (r.rate) r.rate.textContent = Number.isFinite(rate) ? f.degPerS(Math.abs(rate)) : '–';
           if (r.speed) r.speed.textContent = Number.isFinite(fr.speed) ? f.speed(fr.speed) : '–';
           if (r.gear) r.gear.textContent = gearLabel(fr.gear);
+          // The pedal bars: the recorded share, as is (a missing channel leaves the bar empty)
+          for (const pedal of ['brake', 'throttle'] as const) {
+            const bar = r[pedal];
+            if (!bar) continue;
+            const v = fr[pedal];
+            bar.style.transform = `scaleY(${Number.isFinite(v) ? Math.min(1, Math.max(0, v)).toFixed(3) : 0})`;
+          }
         }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -141,6 +152,22 @@ export default function SteeringWheels({
         <div className="w-full max-w-56 text-muted-foreground">
           <Wheel color={color} label={which === 'driver' ? text.driver : text.reference} dashed={which === 'reference'} wheelRef={wheels[which]} missing={seg.available.steering ? null : text.steeringMissing} />
         </div>
+        {layers.pedals && (
+          <div className="flex items-end gap-3 text-[10px] text-muted-foreground" data-testid={`pedals-${which}`}>
+            {(['brake', 'throttle'] as const).map((pedal) => (
+              <div key={pedal} className="flex flex-col items-center gap-1">
+                <div className="relative h-14 w-4 overflow-hidden rounded-sm border border-border bg-secondary" role="img" aria-label={pedal === 'brake' ? text.brakeLabel : text.throttleLabel}>
+                  <div
+                    ref={set(pedal)}
+                    className="absolute inset-0 origin-bottom"
+                    style={{ transform: 'scaleY(0)', backgroundColor: pedal === 'brake' ? '#ef4444' : '#22c55e', opacity: seg.available[pedal] ? 1 : 0 }}
+                  />
+                </div>
+                <span>{pedal === 'brake' ? text.brakeLabel : text.throttleLabel}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <dl className="grid w-full max-w-60 grid-cols-2 gap-x-3 gap-y-1 text-xs">
           <dt className="text-muted-foreground">{text.angle}</dt>
           <dd className="text-right font-mono tabular-nums"><span ref={set('angle')}>–</span> <span ref={set('dir')} className="text-muted-foreground" /></dd>

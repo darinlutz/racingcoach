@@ -8,16 +8,18 @@ import { EVIDENCE_METRICS, type EvidenceMetric } from './evidence.ts';
 import type { ComparisonMode } from './align.ts';
 import type { TelemetrySegment } from './segment.ts';
 
-export const LESSON_SCHEMA_VERSION = '1.0';
+// 1.1: every template implemented, the charts a lesson shows (charts), the pedal, line and apex markers
+export const LESSON_SCHEMA_VERSION = '1.1';
 
-// The five initial templates (docs/visual-coaching.md). Only the ones `implemented` can be built or played yet
+// The five templates (docs/visual-coaching.md). Only the ones `implemented` can be built or played
 export const LESSON_TEMPLATES = {
   'steering-comparison': { implemented: true },
-  'racing-line-comparison': { implemented: false },
-  'brake-throttle-comparison': { implemented: false },
-  'corner-time-loss': { implemented: false },
-  'trail-braking': { implemented: false },
+  'racing-line-comparison': { implemented: true },
+  'brake-throttle-comparison': { implemented: true },
+  'corner-time-loss': { implemented: true },
+  'trail-braking': { implemented: true },
 } as const;
+export const TEMPLATE_IDS = Object.keys(LESSON_TEMPLATES) as (keyof typeof LESSON_TEMPLATES)[];
 export type LessonTemplate = keyof typeof LESSON_TEMPLATES;
 
 export const SCENES = ['corner-overview', 'approach', 'critical-moment', 'technique-detail', 'expert-replay', 'result', 'practice'] as const;
@@ -28,10 +30,17 @@ export type Scene = (typeof SCENES)[number];
 export const LAYOUTS = ['overview', 'split', 'wheels', 'telemetry', 'practice'] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
-export const LESSON_CHANNELS = ['steering', 'speed', 'brake', 'throttle', 'timeDelta', 'line'] as const;
+// lineOffset: the driver's line across the track from the reference's (needs both laps' positions)
+export const LESSON_CHANNELS = ['steering', 'speed', 'brake', 'throttle', 'timeDelta', 'line', 'lineOffset'] as const;
+// The channels drawn as charts (the line is the map)
+export const CHART_CHANNELS = ['steering', 'speed', 'brake', 'throttle', 'timeDelta', 'lineOffset'] as const;
+export type ChartChannel = (typeof CHART_CHANNELS)[number];
 export type LessonChannel = (typeof LESSON_CHANNELS)[number];
 
-export const MARKERS = ['turnIn', 'peakSteering', 'minSpeed', 'steeringGap', 'reversal'] as const;
+export const MARKERS = [
+  'turnIn', 'peakSteering', 'minSpeed', 'steeringGap', 'reversal',
+  'brakePoint', 'peakBrake', 'brakeRelease', 'throttlePickup', 'fullThrottle', 'apex', 'lineGap',
+] as const;
 export type MarkerKind = (typeof MARKERS)[number];
 
 export const ANCHORS = ['map', 'wheels', 'chart'] as const;
@@ -104,6 +113,8 @@ export type LessonDefinition = {
   car: string;
   area: { name: string; fromM: number; toM: number };
   telemetry: { driverLapId: number; referenceId: string; comparisonMode: ComparisonMode; lengthM: number };
+  // The charts the player shows, in order (1-4)
+  charts: ChartChannel[];
   chapters: Chapter[];
   actions: LessonAction[];
   narration: NarrationSegment[];
@@ -120,7 +131,7 @@ export type ValidationContext = {
 
 // The lesson channels a segment can show: the line needs positions, the time delta only the segment itself
 export const lessonChannels = (seg: TelemetrySegment): Set<LessonChannel> =>
-  new Set(LESSON_CHANNELS.filter((c) => (c === 'line' ? seg.available.position : c === 'timeDelta' ? true : seg.available[c])));
+  new Set(LESSON_CHANNELS.filter((c) => (c === 'line' || c === 'lineOffset' ? seg.available.position : c === 'timeDelta' ? true : seg.available[c])));
 
 export const MAX_DURATION_MS = 5 * 60 * 1000;
 const MAX_TEXT = 400;
@@ -245,6 +256,14 @@ export function validateLesson(input: unknown, ctx: ValidationContext): string[]
       lastEnd = n.endMs as number;
     }
   });
+
+  // Charts: known, not repeated, and on both laps
+  const charts = Array.isArray(def.charts) ? def.charts : [];
+  if (charts.length === 0 || charts.length > 4 || new Set(charts).size !== charts.length) fail('A lesson shows 1-4 different charts');
+  for (const c of charts) {
+    if (!oneOf(CHART_CHANNELS, c)) fail(`Unknown chart ${String(c)}`);
+    else for (const s of ['driver', 'reference'] as const) if (!ctx.channels[s].has(c)) fail(`Chart ${c}: the ${s} lap has no ${c}`);
+  }
 
   const practice = isObject(def.practiceExercise) ? def.practiceExercise : null;
   if (!practice || !cleanText(practice.title) || !cleanText(practice.instructions) || !oneOf(EVIDENCE_METRICS, practice.successMetric)) {

@@ -29,6 +29,8 @@ export const AI_FEATURES = {
   driverRating: 'gpt-6-luna',
   // Circuit Factory's automatic loop reviewer (src/lib/agentPlatform/loopReview.ts): approves or rejects each step's draft
   circuitLoopReview: 'gpt-6-luna',
+  // Visual Coaching's Visual Lesson Generator (src/lib/visualCoaching/generator.ts): picks a corner's lesson and writes its words
+  visualLessonGenerator: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;

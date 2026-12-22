@@ -24,6 +24,7 @@ export type Layers = {
   steering: boolean;
   speed: boolean;
   timeDelta: boolean;
+  pedals: boolean;
   markers: boolean;
   annotations: boolean;
 };
@@ -36,6 +37,7 @@ export const DEFAULT_LAYERS: Layers = {
   steering: true,
   speed: true,
   timeDelta: true,
+  pedals: true,
   markers: true,
   annotations: true,
 };

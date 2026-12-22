@@ -767,6 +767,45 @@ export async function getReference(viewer: Viewer, id: string): Promise<Referenc
   return referenceView(await readVisible(viewer, id), viewer);
 }
 
+// Coaching references (Visual Coaching, docs/visual-coaching.md's Membership levels): read only, for lessons. An
+// Admin sees what the Library shows them; anyone else (Gold members) only laps an owner published with redistribution
+// authorized (PUBLIC_LAP, the same rule as Expert Laps' Set Target). Never the Library itself, its imports or edits
+const coachingWhere = (viewer: Viewer) => (isAdmin(viewer.role) ? VISIBLE : `(${PUBLIC_LAP} AND $1::int IS NOT NULL)`);
+
+export async function listCoachingReferences(viewer: Viewer): Promise<ReferenceView[]> {
+  await ensureExpertReferenceSchema();
+  const rows = await query<ReferenceRow>(`${SELECT_REFERENCE} WHERE ${coachingWhere(viewer)} ORDER BY r.imported_at DESC LIMIT 2000`, [viewer.id]);
+  return rows.map((r) => referenceView(r, viewer));
+}
+
+async function readCoachingRow(viewer: Viewer, id: string): Promise<ReferenceRow> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new ReferenceError('notFound', 'No such reference');
+  await ensureExpertReferenceSchema();
+  const [row] = await query<ReferenceRow>(`${SELECT_REFERENCE} WHERE r.id = $2 AND ${coachingWhere(viewer)}`, [viewer.id, id]);
+  if (!row) throw new ReferenceError('notFound', 'No such reference');
+  return row;
+}
+
+export async function getCoachingReference(viewer: Viewer, id: string): Promise<ReferenceView> {
+  return referenceView(await readCoachingRow(viewer, id), viewer);
+}
+
+// The 60 Hz CSV only, read again through coachingWhere every time
+export async function readCoachingReferenceCsv(viewer: Viewer, id: string): Promise<string> {
+  const row = await readCoachingRow(viewer, id);
+  if (!row.csv_key) throw new ReferenceError('notFound', 'This reference has no csv file');
+  const store = referenceStore();
+  if (!store || store.bucket !== row.storage_bucket) throw new ReferenceError('storageNotConfigured', 'The store holding this reference is not configured here');
+  let content: string | null;
+  try {
+    content = await readObject(store, 'csv', row.csv_key);
+  } catch (error) {
+    throw new ReferenceError('storageFailed', error instanceof Error ? error.message : String(error));
+  }
+  if (content === null) throw new ReferenceError('notFound', 'The csv file is missing from storage');
+  return content;
+}
+
 export async function readReferenceFile(viewer: Viewer, id: string, kind: ObjectKind): Promise<{ content: string; row: ReferenceView }> {
   const row = await readVisible(viewer, id);
   const key = row[`${kind}_key`];

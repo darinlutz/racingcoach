@@ -17,6 +17,8 @@ import {
 } from './generatorRules';
 import { validateLesson, type LessonDefinition, type LessonTemplate } from './lessonSchema';
 import { cornerCandidates, LessonNotAvailableError, storedLessonPayload, type Viewer } from './lessonSource';
+import { driverLevel } from './progressStore';
+import type { Difficulty } from './progressRules.ts';
 import type { GeneratedLessonSummary, LessonPayload } from './payload';
 
 type Row = {
@@ -191,7 +193,9 @@ export async function startGeneratedLesson(
     ]
   );
   if (!row) return null;
-  void runGeneration(row.id, prepared, request, limit, language);
+  // The driver's teaching level from Driver Rating, read only (none without a rating)
+  const level = await driverLevel(viewer).then((l) => l.level).catch(() => null);
+  void runGeneration(row.id, prepared, request, limit, language, level);
   return summaryOf(row);
 }
 
@@ -208,7 +212,7 @@ async function finish(id: number, values: { status: 'ready' | 'failed'; error?: 
   );
 }
 
-async function runGeneration(id: number, prepared: Prepared, request: LessonRequest, limit: AiRateLimit, language: Language) {
+async function runGeneration(id: number, prepared: Prepared, request: LessonRequest, limit: AiRateLimit, language: Language, level: Difficulty | null) {
   const started = Date.now();
   try {
     await query(`UPDATE racingcoach."VisualLessons" SET status = 'generating', updated_at = now() WHERE id = $1`, [id]);
@@ -222,6 +226,7 @@ async function runGeneration(id: number, prepared: Prepared, request: LessonRequ
         template: request.template,
         formatters: prepared.formatters,
         language,
+        driverLevel: level,
       })
     );
     // Validated again as a whole, exactly as a player will

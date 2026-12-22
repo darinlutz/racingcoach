@@ -27,7 +27,7 @@ test.afterAll(async () => {
   await db?.end();
 });
 
-async function signUp(browser: Browser, role: 'Admin' | 'User') {
+async function signUp(browser: Browser, role: 'Admin' | 'User', membership: 'Bronze' | 'Silver' | 'Gold' = 'Bronze') {
   const email = `visual-${randomUUID()}@example.test`;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
@@ -37,7 +37,7 @@ async function signUp(browser: Browser, role: 'Admin' | 'User') {
     data: { userName: 'Visual Driver', emailAddress: email, password: 'correct-horse-9', preferredLanguage: 'en', acceptedPolicies: POLICY_VERSIONS },
   });
   expect(response.status()).toBe(201);
-  await db.query('UPDATE racingcoach."Users" SET role = $2, email_verified_at = now() WHERE email_address = $1', [email, role]);
+  await db.query('UPDATE racingcoach."Users" SET role = $2, membership_level = $3, email_verified_at = now() WHERE email_address = $1', [email, role, membership]);
   return { context, page };
 }
 
@@ -111,15 +111,33 @@ function fixtures(): { recommended: RecommendedResponse; lessons: Map<LessonTemp
   };
 }
 
-test('a visitor is sent to log in, and anyone but an Admin gets 404', async ({ browser, page }) => {
+test('a visitor is sent to log in, Bronze and Silver members get 404', async ({ browser, page }) => {
   await page.goto('/visual-coaching');
   await expect(page).toHaveURL(/\/login\?next=%2Fvisual-coaching/);
-  const user = await signUp(browser, 'User');
-  const response = await user.page.goto('/visual-coaching');
-  expect(response?.status()).toBe(404);
-  expect((await user.page.request.get('/api/visual-coaching/recommended')).status()).toBe(404);
-  expect((await user.page.request.get('/api/visual-coaching/lesson?area=0')).status()).toBe(404);
-  await user.context.close();
+  for (const level of ['Bronze', 'Silver'] as const) {
+    const user = await signUp(browser, 'User', level);
+    const response = await user.page.goto('/visual-coaching');
+    expect(response?.status()).toBe(404);
+    await expect(user.page.getByRole('link', { name: 'Visual Coaching' })).toHaveCount(0);
+    expect((await user.page.request.get('/api/visual-coaching/recommended')).status()).toBe(404);
+    expect((await user.page.request.get('/api/visual-coaching/lesson?area=0')).status()).toBe(404);
+    await user.context.close();
+  }
+});
+
+test('a Gold member gets the page and its routes, but never the Admin preview badge, the teaching levels or the Library', async ({ browser }) => {
+  const gold = await signUp(browser, 'User', 'Gold');
+  const response = await gold.page.goto('/visual-coaching');
+  expect(response?.status()).toBe(200);
+  await expect(gold.page.getByRole('heading', { name: 'Visual Coaching', level: 1 })).toBeVisible();
+  await expect(gold.page.getByText('Admin preview')).toHaveCount(0);
+  expect((await gold.page.request.get('/api/visual-coaching/progress')).status()).toBe(200);
+  expect((await gold.page.request.get('/api/visual-coaching/levels')).status()).toBe(200);
+  expect((await gold.page.request.put('/api/visual-coaching/levels', { data: { levels: { foundation: 1, developing: 3, intermediate: 5, advanced: 7, expert: 8.5 } } })).status()).toBe(403);
+  expect((await gold.page.request.get('/api/admin/expert-references')).status()).toBe(404);
+  await gold.page.getByRole('tab', { name: 'My Progress' }).click();
+  await expect(gold.page.getByText('Teaching levels')).toHaveCount(0);
+  await gold.context.close();
 });
 
 // The lesson route answers the ?template= asked for
@@ -153,7 +171,11 @@ test('an Admin plays the recommended lesson in the Visual Lesson Player', async 
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('T1-2');
   await page.getByRole('tab', { name: 'My Progress' }).click();
-  await expect(page.getByText(visualCoachingEn.laterPhase)).toBeVisible();
+  // Phase 6: My Progress with no practice or lessons yet, and the teaching level unknown without a Driver Rating
+  await expect(page.getByText(visualCoachingEn.progress.noPractice)).toBeVisible();
+  await expect(page.getByTestId('teaching-level')).toHaveText('—');
+  await page.getByRole('tab', { name: 'Saved Lessons' }).click();
+  await expect(page.getByText(visualCoachingEn.progress.savedNone)).toBeVisible();
   await page.getByRole('tab', { name: 'Recommended Lessons' }).click();
 
   await card.getByRole('button', { name: 'Play' }).click();
@@ -517,7 +539,7 @@ test('the Coach opens the lesson it names, playing, and filters the Lesson Libra
   await context.close();
 });
 
-test('the Coach’s real routes: Admins only, a request checked before anything else', async ({ browser }) => {
+test('the Coach’s real routes: Gold members and Admins only, a request checked before anything else', async ({ browser }) => {
   const user = await signUp(browser, 'User');
   expect((await user.page.request.post('/api/visual-coaching/coach', { data: { message: 'pause' } })).status()).toBe(404);
   expect((await user.page.request.post('/api/visual-coaching/coach/voice', { data: 'x' })).status()).toBe(404);

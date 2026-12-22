@@ -3,19 +3,21 @@
 // The Visual Coaching page (Admins only): the driver's own laps at a track against an expert reference, built into
 // lessons on the server from real telemetry by fixed rules (src/lib/visualCoaching/). Recommended Lessons has one per
 // focus area (its strongest finding); the Lesson Library every lesson the laps make, filtered by lesson type and
-// corner; AI Lessons the lessons the Visual Lesson Generator writes (Phase 3, AiLessons.tsx). The Progress and Saved
-// tabs come in later phases. See docs/visual-coaching.md.
+// corner; AI Lessons the lessons the Visual Lesson Generator writes (Phase 3, AiLessons.tsx); My Progress and Saved
+// Lessons the driver's progress, practice and bookmarks (Phase 6, ProgressPanel.tsx). See docs/visual-coaching.md.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { reportRateLimit } from '@/lib/rateLimitClient';
 import { afterAnswer, parseLessonKey, quickCommands, type CoachCommand } from '@/lib/visualCoaching/commands';
-import type { LessonCard as Card, LessonPayload, RecommendedResponse } from '@/lib/visualCoaching/payload';
+import type { LessonCard as Card, LessonPayload, LessonSource, RecommendedResponse } from '@/lib/visualCoaching/payload';
+import { lessonKeyOf, levelFit, nextLesson } from '@/lib/visualCoaching/progressRules';
 import { TEMPLATE_IDS, type LessonTemplate } from '@/lib/visualCoaching/lessonSchema';
 import { listenToRadio, RADIO_FRESH_MS, type BridgeAnswer } from '@/lib/visualCoaching/radioBridge';
 import AiLessons from './AiLessons';
 import CoachPanel, { type CoachTurn } from './CoachPanel';
 import LessonCard from './LessonCard';
+import { ProgressPanel, SavedPanel, type ProgressData } from './ProgressPanel';
 import VisualLessonPlayer, { type PlayerController } from './VisualLessonPlayer';
 
 type Tab = 'recommended' | 'library' | 'ai' | 'progress' | 'saved';
@@ -27,6 +29,14 @@ const cardKey = (card: Card) => `${card.areaIndex}:${card.template}`;
 const PAGE_COMMANDS = new Set<CoachCommand['type']>(['openLesson', 'generateLesson', 'showLibrary']);
 const MAX_TURNS = 12;
 const LESSON_REASONS = ['noLaps', 'noReference', 'noTrack'] as const;
+const PRACTICE_ERRORS = ['notMeasurable', 'noBaseline', 'active'] as const;
+// How often a playing lesson's position is saved
+const POSITION_EVERY_MS = 5000;
+
+const templateSource = (data: RecommendedResponse, card: Pick<Card, 'areaIndex' | 'template'>): LessonSource | null =>
+  data.track && data.car && data.meta
+    ? { kind: 'template', trackKey: data.track.key, car: data.car, areaIndex: card.areaIndex, lapId: data.meta.driverLap.id, template: card.template }
+    : null;
 
 function lapTime(seconds: number | null | undefined): string {
   if (seconds == null || !Number.isFinite(seconds)) return '—';
@@ -34,11 +44,12 @@ function lapTime(seconds: number | null | undefined): string {
   return `${minutes}:${(seconds - minutes * 60).toFixed(3).padStart(6, '0')}`;
 }
 
-// aiEnabled: the site's Enable AI Features, without which there is no AI Lessons tab
-export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackKey?: string; aiEnabled?: boolean }) {
+// aiEnabled: the site's Enable AI Features, without which there is no AI Lessons tab; admin: shows the teaching levels' editor
+// initialTab: a tab named in the address (?tab=progress from My Dashboard), when it's one of the tabs
+export default function VisualCoaching({ trackKey, aiEnabled = false, admin = false, initialTab }: { trackKey?: string; aiEnabled?: boolean; admin?: boolean; initialTab?: string }) {
   const { t, fmt, language } = useLanguage();
   const text = t.visualCoaching;
-  const [tab, setTab] = useState<Tab>('recommended');
+  const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t === initialTab && (t !== 'ai' || aiEnabled)) ?? 'recommended');
   const [car, setCar] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [opening, setOpening] = useState<string | null>(null);
@@ -46,6 +57,10 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
   const [cornerFilter, setCornerFilter] = useState<number | 'all'>('all');
   const [lessonError, setLessonError] = useState<string | null>(null);
   const [lesson, setLesson] = useState<LessonPayload | null>(null);
+  // Progress, saved lessons and practice (Phase 6)
+  const [progressData, setProgressData] = useState<ProgressData | null>(null);
+  const [practiceBusy, setPracticeBusy] = useState(false);
+  const [practiceMessage, setPracticeMessage] = useState<string | null>(null);
   // Conversational coaching (Phase 5): the player the Coach drives, the conversation, and Live Radio in another tab
   const player = useRef<PlayerController | null>(null);
   const [autoplay, setAutoplay] = useState(false);
@@ -76,6 +91,18 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
       });
     return () => controller.abort();
   }, [trackKey, car]);
+
+  const refreshProgress = useCallback(async (evaluate: boolean) => {
+    const response = await fetch(`/api/visual-coaching/progress?evaluate=${evaluate ? 1 : 0}`, { cache: 'no-store' }).catch(() => null);
+    if (response?.ok) setProgressData((await response.json()) as ProgressData);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/visual-coaching/progress?evaluate=${initialTab === 'progress' ? 1 : 0}`, { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => (response.ok ? setProgressData((await response.json()) as ProgressData) : null))
+      .catch(() => null);
+    return () => controller.abort();
+  }, [initialTab]);
 
   const play = useCallback(
     async (card: Card, data: RecommendedResponse, startPlaying = false) => {
@@ -108,6 +135,94 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
     },
     [text],
   );
+
+  // A lesson from My Progress or Saved Lessons: a corner's lesson is built again from the driver's current laps
+  const openSource = useCallback(
+    async (source: LessonSource) => {
+      setLessonError(null);
+      const url =
+        source.kind === 'generated'
+          ? `/api/visual-coaching/generated/${source.id}`
+          : `/api/visual-coaching/lesson?${new URLSearchParams({ track: source.trackKey, car: source.car, area: String(source.areaIndex), template: source.template })}`;
+      const response = await fetch(url, { cache: 'no-store' }).catch(() => null);
+      const body = response?.ok ? ((await response.json().catch(() => null)) as LessonPayload | null) : null;
+      if (body?.definition && body.validation.length === 0) {
+        setAutoplay(false);
+        setLesson(body);
+      } else setLessonError(text.progress.savedGone);
+    },
+    [text]
+  );
+
+  const saveLesson = useCallback(
+    async (source: LessonSource | null, saved: boolean) => {
+      if (!source) return;
+      if (saved) {
+        await fetch('/api/visual-coaching/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source }) }).catch(() => null);
+      } else {
+        await fetch(`/api/visual-coaching/saved?key=${encodeURIComponent(lessonKeyOf(source))}`, { method: 'DELETE' }).catch(() => null);
+      }
+      await refreshProgress(false);
+    },
+    [refreshProgress]
+  );
+
+  const startPractice = useCallback(
+    async (source: LessonSource) => {
+      setPracticeBusy(true);
+      setPracticeMessage(null);
+      try {
+        const response = await fetch('/api/visual-coaching/practice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source }) });
+        const body = (await response.json().catch(() => null)) as { reason?: string } | null;
+        if (!response.ok) {
+          const known = PRACTICE_ERRORS.find((r) => r === body?.reason);
+          setPracticeMessage(known ? text.progress.errors[known] : text.error);
+        }
+        await refreshProgress(false);
+      } catch {
+        setPracticeMessage(text.error);
+      } finally {
+        setPracticeBusy(false);
+      }
+    },
+    [refreshProgress, text]
+  );
+
+  // A lesson played: opened once, then its position every few seconds while it plays and when it's closed
+  const lessonSource = lesson?.source ?? null;
+  const lessonSourceKey = lessonSource ? JSON.stringify(lessonSource) : null;
+  useEffect(() => {
+    if (!lessonSourceKey) return;
+    const source = JSON.parse(lessonSourceKey) as LessonSource;
+    const post = (event: 'open' | 'position', positionMs: number) =>
+      fetch('/api/visual-coaching/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source, event, positionMs }),
+        keepalive: event === 'position',
+      }).catch(() => null);
+    // The handle itself is renewed as the player re-renders, so it's read through the ref each time; it's gone by the
+    // time this effect is cleaned up, so the last position seen is kept here
+    const handle = player;
+    let seen = 0;
+    let posted = 0;
+    let postedAt = 0;
+    const opened = post('open', 0);
+    const timer = setInterval(() => {
+      const state = handle.current?.state();
+      if (!state) return;
+      seen = state.ms;
+      if (!state.playing || Date.now() - postedAt < POSITION_EVERY_MS || Math.abs(seen - posted) < 500) return;
+      posted = seen;
+      postedAt = Date.now();
+      void opened.then(() => post('position', posted));
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      const final = seen;
+      void opened.then(() => (final !== posted ? post('position', final) : null)).then(() => refreshProgress(false));
+    };
+  }, [lessonSourceKey, refreshProgress]);
 
   const addTurn = useCallback((who: CoachTurn['who'], line: string, radio: boolean) => {
     turnId.current += 1;
@@ -250,9 +365,40 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
     <CoachPanel turns={turns} busy={asking} paused={pausedForQuestion} aiEnabled={aiEnabled} onAsk={(m) => void ask(m, 'page')} replyAudio={replyAudio} onReplyDone={onReplyDone} />
   );
 
+  const progressByKey = new Map((progressData?.progress ?? []).map((r) => [r.key, r]));
+  const activePractice = new Map((progressData?.practice ?? []).filter((p) => p.status === 'active').map((p) => [p.key, p]));
+
   if (lesson) {
+    const key = lessonSource ? lessonKeyOf(lessonSource) : null;
+    const row = key ? progressByKey.get(key) : undefined;
+    const practicing = key ? activePractice.get(key) : undefined;
     return (
       <div className="flex flex-col gap-4">
+        {lessonSource && (
+          <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="lesson-actions">
+            <button
+              type="button"
+              onClick={() => void saveLesson(lessonSource, !row?.saved)}
+              aria-pressed={!!row?.saved}
+              className="rounded-md border border-border px-3 py-1.5 font-semibold hover:bg-secondary"
+            >
+              {row?.saved ? text.card.saved : text.card.save}
+            </button>
+            {practicing ? (
+              <span className="rounded-md bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-500">{text.progress.practicing}</span>
+            ) : (
+              <button
+                type="button"
+                disabled={practiceBusy}
+                onClick={() => void startPractice(lessonSource)}
+                className="rounded-md bg-gradient-to-r from-red-600 to-red-500 px-3 py-1.5 font-semibold text-white disabled:opacity-60"
+              >
+                {practiceBusy ? text.progress.starting : text.progress.start}
+              </button>
+            )}
+            {practiceMessage && <span role="status" className="text-xs text-muted-foreground">{practiceMessage}</span>}
+          </div>
+        )}
         <VisualLessonPlayer
           key={JSON.stringify(lesson.source ?? lesson.definition.title)}
           payload={lesson}
@@ -268,6 +414,21 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
   }
 
   const data = status.kind === 'ready' ? status.data : null;
+  const level = progressData?.level.level ?? null;
+  const cardKeyOf = (card: Card) => (data?.track && data.car ? lessonKeyOf({ kind: 'template', trackKey: data.track.key, car: data.car, areaIndex: card.areaIndex, lapId: 0, template: card.template }) : '');
+  const here = (progressData?.practice ?? []).filter((p) => data?.track && p.trackKey === data.track.key && p.car === data.car && p.source.kind === 'template');
+  const latestPractice = here.find((p) => p.status === 'active') ?? here.find((p) => p.status === 'achieved') ?? null;
+  const nextPick = data
+    ? nextLesson(
+        data.library.map((c) => ({ key: cardKeyOf(c), areaIndex: c.areaIndex, template: c.template, level: c.difficulty, deltaSeconds: c.deltaSeconds, completed: !!progressByKey.get(cardKeyOf(c))?.completedAt })),
+        latestPractice && latestPractice.source.kind === 'template'
+          ? { areaIndex: latestPractice.areaIndex, template: latestPractice.source.template, verdict: latestPractice.status === 'achieved' ? 'achieved' : latestPractice.evaluation?.verdict ?? 'collecting' }
+          : null,
+        level
+      )
+    : null;
+  const nextCard = nextPick && data ? data.library.find((c) => cardKeyOf(c) === nextPick.key) ?? null : null;
+  const focusPractice = here.find((p) => p.status === 'active') ?? null;
   const top = data?.cards[0] ?? null;
   const meta = data?.meta ?? null;
   const library = data?.library ?? [];
@@ -286,6 +447,12 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
         busy={opening !== null}
         showRecommended={inLibrary}
         onPlay={() => play(card, data)}
+        progress={(() => {
+          const row = progressByKey.get(cardKeyOf(card));
+          return row ? { completionPct: row.completionPct, completed: !!row.completedAt, saved: row.saved } : null;
+        })()}
+        fit={levelFit(card.difficulty, level)}
+        onSave={(saved) => void saveLesson(templateSource(data, card), saved)}
       />
     );
 
@@ -298,7 +465,11 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
             role="tab"
             type="button"
             aria-selected={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key);
+              // My Progress measures active practice again from the laps driven since
+              if (key === 'progress') void refreshProgress(true);
+            }}
             className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${tab === key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
             {text.tabs[key]}
@@ -308,14 +479,27 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
 
       {coachPanel}
 
-      {tab === 'progress' || tab === 'saved' ? (
-        <p className="rounded-xl border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">{text.laterPhase}</p>
+      {lessonError && (tab === 'progress' || tab === 'saved') && (
+        <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-500">
+          {lessonError}
+        </p>
+      )}
+      {tab === 'progress' ? (
+        <ProgressPanel
+          data={progressData}
+          admin={admin}
+          next={nextCard && nextPick && data ? { title: nextCard.title, areaName: nextCard.areaName, reason: nextPick.reason, onOpen: () => void play(nextCard, data) } : null}
+          onOpen={(source) => void openSource(source)}
+          onChanged={() => void refreshProgress(false)}
+        />
+      ) : tab === 'saved' ? (
+        <SavedPanel data={progressData} onOpen={(source) => void openSource(source)} onChanged={() => void refreshProgress(false)} />
       ) : (
         <>
           <section className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-2 lg:grid-cols-4" aria-label={text.dashboard.focus}>
             <div>
               <div className="text-xs text-muted-foreground">{text.dashboard.focus}</div>
-              <div className="font-semibold">{top ? top.title : text.dashboard.none}</div>
+              <div className="font-semibold">{focusPractice ? focusPractice.title : top ? top.title : text.dashboard.none}</div>
             </div>
             <div>
               <div className="text-xs text-muted-foreground">{text.dashboard.opportunity}</div>

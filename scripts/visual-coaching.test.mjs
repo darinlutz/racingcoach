@@ -942,7 +942,7 @@ test('Live Radio and Visual Coaching: one tab runs the engineer’s request, the
   assert.deepEqual(await bridge.askVisualCoaching('replay that'), { ok: false, error: 'visualCoachingNotOpen' }, 'no Visual Coaching tab open');
 });
 
-test('coach routes: Admins only, the lesson rebuilt on the server, AI rate limited, nothing taken as the lesson from the page', async () => {
+test('coach routes: Gold members and Admins only, the lesson rebuilt on the server, AI rate limited, nothing taken as the lesson from the page', async () => {
   const { readFileSync } = await import('node:fs');
   const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const route = read('src/app/api/visual-coaching/coach/route.ts');
@@ -959,7 +959,7 @@ test('coach routes: Admins only, the lesson rebuilt on the server, AI rate limit
   assert.match(coach, /chatModel\('visualCoachingCoach'/, 'the model is AI Model Control’s');
   assert.match(coach, /validateCommands\(/);
   const token = read('src/app/api/voice/conversation-token/route.ts');
-  assert.match(token, /tools\.includes\(VISUAL_COACHING_TOOL\.name\) && isAdmin\(user\.role\)/, 'the radio tool only for Admins');
+  assert.match(token, /tools\.includes\(VISUAL_COACHING_TOOL\.name\) && canUseVisualCoaching\(user\)/, 'the radio tool only for those who may use Visual Coaching');
   for (const file of ['src/components/visualCoaching/CoachPanel.tsx', 'src/components/visualCoaching/VisualCoaching.tsx', 'src/lib/visualCoaching/radioBridge.ts']) {
     assert.doesNotMatch(read(file), /elevenlabs\.io|xi-api-key|ELEVENLABS|OPENAI_API_KEY/i, `${file} never holds a key`);
   }

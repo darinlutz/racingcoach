@@ -1,8 +1,9 @@
 'use client';
 
-import { Play } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Play } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { LessonCard as Card } from '@/lib/visualCoaching/payload';
+import type { LevelFit } from '@/lib/visualCoaching/progressRules';
 import { COLORS, REFERENCE_DASH } from './playerTypes';
 
 // LessonThumbnailGenerator in the design's terms: the card's picture is the two laps' own lines through the area,
@@ -31,6 +32,9 @@ export default function LessonCard({
   onPlay,
   busy,
   showRecommended = false,
+  progress = null,
+  fit = 'unknown',
+  onSave,
 }: {
   card: Card;
   track: string;
@@ -39,6 +43,10 @@ export default function LessonCard({
   busy: boolean;
   // In the Lesson Library, mark the corner's recommended lesson
   showRecommended?: boolean;
+  // Phase 6: how far the driver has played it and whether it's saved, and how it sits against their teaching level
+  progress?: { completionPct: number; completed: boolean; saved: boolean } | null;
+  fit?: LevelFit;
+  onSave?: (saved: boolean) => void;
 }) {
   const { t, fmt, number } = useLanguage();
   const text = t.visualCoaching.card;
@@ -57,6 +65,9 @@ export default function LessonCard({
           </span>
         )}
         <span className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground">{text.difficulty[card.difficulty]}</span>
+        {(fit === 'match' || fit === 'stretch') && (
+          <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-violet-500" data-testid="level-fit">{text.fit[fit]}</span>
+        )}
         <span className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground">{fmt(text.duration, { minutes: Math.max(1, Math.round(card.durationMs / 60000)) })}</span>
       </div>
       <h3 className="text-base font-bold leading-tight">{card.title}</h3>
@@ -70,7 +81,20 @@ export default function LessonCard({
         </div>
       )}
       <div className="mt-auto flex items-center justify-between">
-        <span className="text-xs text-muted-foreground">{text.status.new}</span>
+        <span className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="lesson-status">
+          {progress?.completed ? text.status.completed : progress && progress.completionPct > 0 ? fmt(text.status.watched, { pct: progress.completionPct }) : text.status.new}
+          {onSave && (
+            <button
+              type="button"
+              onClick={() => onSave(!progress?.saved)}
+              aria-pressed={!!progress?.saved}
+              className="inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 hover:bg-secondary"
+            >
+              {progress?.saved ? <BookmarkCheck className="h-3.5 w-3.5 text-amber-500" /> : <Bookmark className="h-3.5 w-3.5" />}
+              {progress?.saved ? text.saved : text.save}
+            </button>
+          )}
+        </span>
         <button
           type="button"
           onClick={onPlay}

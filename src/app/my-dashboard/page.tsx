@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import MyDashboard from '@/components/MyDashboard';
 import { readDashboard } from '@/lib/dashboard';
 import { readDriverRatingView } from '@/lib/driverRating/view';
+import { canUseVisualCoaching } from '@/lib/roles';
+import { readVisualCoachingSummary } from '@/lib/visualCoaching/progressStore';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { getProfilePictureVersion } from '@/lib/profilePictures';
 import { withReturnTo } from '@/lib/returnTo';
@@ -23,7 +25,8 @@ export default async function MyDashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/my-dashboard'));
   // The Driver Rating is read from its precomputed state; a failure there never stops the rest of the page.
-  const [data, showPricing, pictureVersion, driverRating] = await Promise.all([
+  // Visual Coaching's card is for Gold members and Admins, like its page; read from stored rows only
+  const [data, showPricing, pictureVersion, driverRating, visualCoaching] = await Promise.all([
     readDashboard(user),
     getShowPricing(),
     getProfilePictureVersion(user.id),
@@ -31,6 +34,12 @@ export default async function MyDashboardPage() {
       console.error('Driver Rating view failed:', error);
       return null;
     }),
+    canUseVisualCoaching(user)
+      ? readVisualCoachingSummary(user.id).catch((error) => {
+          console.error('Visual Coaching summary failed:', error);
+          return null;
+        })
+      : null,
   ]);
-  return <MyDashboard user={user} data={data} viewPlans={showPricing && canBuyAnything(user)} pictureVersion={pictureVersion} driverRating={driverRating} />;
+  return <MyDashboard user={user} data={data} viewPlans={showPricing && canBuyAnything(user)} pictureVersion={pictureVersion} driverRating={driverRating} visualCoaching={visualCoaching} />;
 }

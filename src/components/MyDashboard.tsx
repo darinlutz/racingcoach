@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { Car, ChevronRight, Clock, Flag, Gauge, MapPin, Route, Settings, type LucideIcon } from 'lucide-react';
 import LocalTime from '@/components/LocalTime';
 import DriverRatingCard from '@/components/DriverRatingCard';
+import VisualCoachingDashboardCard from '@/components/VisualCoachingDashboardCard';
+import type { VisualCoachingSummary } from '@/lib/visualCoaching/progressStore';
 import ProfilePicture from '@/components/ProfilePicture';
 import { MEMBERSHIP_LEVEL, MEMBERSHIP_LEVEL_VALUES } from '@/lib/accountStatus';
 import { carPictureUrl } from '@/lib/carPictures';
@@ -66,7 +68,7 @@ function StatCard({ icon: Icon, label, value, unit, note }: { icon: LucideIcon; 
 }
 
 // The page's sections, from what src/lib/dashboard.ts read for the signed-in user
-export default function MyDashboard({ user, data, viewPlans, pictureVersion, driverRating }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null; driverRating: DriverRatingView | null }) {
+export default function MyDashboard({ user, data, viewPlans, pictureVersion, driverRating, visualCoaching = null }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null; driverRating: DriverRatingView | null; visualCoaching?: VisualCoachingSummary | null }) {
   const language = user.preferredLanguage;
   const dictionary = getDictionary(language);
   const t = dictionary.myDashboard;
@@ -177,6 +179,13 @@ export default function MyDashboard({ user, data, viewPlans, pictureVersion, dri
           <section aria-labelledby="dashboard-rating">
             <SectionTitle id="dashboard-rating">{dictionary.driverRating.title}</SectionTitle>
             <DriverRatingCard view={driverRating} t={dictionary.driverRating} locale={locale} units={user.units} />
+          </section>
+        )}
+
+        {visualCoaching && (
+          <section aria-labelledby="dashboard-visual-coaching">
+            <SectionTitle id="dashboard-visual-coaching">{dictionary.visualCoaching.dashboardCard.title}</SectionTitle>
+            <VisualCoachingDashboardCard summary={visualCoaching} t={dictionary.visualCoaching} />
           </section>
         )}
 

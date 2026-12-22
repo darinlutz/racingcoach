@@ -11,6 +11,7 @@ import {
   LESSON_SCHEMA_VERSION, type ChartChannel, type Chapter, type LessonAction, type LessonDefinition, type LessonTemplate, type NarrationSegment, type Scene,
 } from './lessonSchema.ts';
 import type { TelemetrySegment } from './segment.ts';
+import { lessonLevel } from './progressRules.ts';
 
 export type TemplateInput = {
   driver: TelemetrySegment;
@@ -211,8 +212,8 @@ export class LessonWriter {
       template,
       finding,
       title,
-      // Fixed until Driver Rating personalizes lessons (Phase 6)
-      difficulty: 'intermediate',
+      // How demanding the technique is (Phase 6's skill progression), whoever the driver is
+      difficulty: lessonLevel(template, finding),
       priority: delta >= PRIORITY_SECONDS.high ? 'high' : delta >= PRIORITY_SECONDS.medium ? 'medium' : 'low',
       durationMs: this.at,
       track: input.track,

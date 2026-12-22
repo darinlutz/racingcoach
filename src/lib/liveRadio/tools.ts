@@ -246,7 +246,7 @@ export const CONSULT_TOOL = {
 // Visual Coaching (docs/visual-coaching.md, Phase 5): the driver reviewing a session can have the engineer open and
 // control an animated lesson open in another tab of their browser (src/lib/visualCoaching/radioBridge.ts). Its one
 // parameter is the driver's request in their words; the browser runs it through the Visual Coaching Coach and answers
-// what was done. Admins only, as Visual Coaching is; never while the driver is out on track.
+// what was done. Gold members and Admins only, as Visual Coaching is; never while the driver is out on track.
 export const VISUAL_COACHING_TOOL = {
   name: 'control_visual_coaching',
   description:

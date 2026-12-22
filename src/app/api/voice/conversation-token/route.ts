@@ -9,7 +9,7 @@ import { readRadioSnapshot } from '@/lib/liveRadio/snapshot';
 import { abandonSession, attachConversation, getLiveRadioSettings, startSession, usedSecondsThisMonth } from '@/lib/liveRadio/store';
 import { markRadioActive } from '@/lib/liveRadio/presence';
 import { CONSULT_TOOL, RADIO_TOOL_NAMES, VISUAL_COACHING_TOOL } from '@/lib/liveRadio/tools';
-import { isAdmin } from '@/lib/roles';
+import { canUseVisualCoaching } from '@/lib/roles';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { JSON_BODY_LIMIT, readJsonLimited } from '@/lib/requestBody';
 import { ownMemoriesForRadio } from '@/lib/memory/userMemory';
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     const toolsAvailable = RADIO_TOOL_NAMES.some((name) => tools.includes(name));
     const consultAvailable = tools.includes(CONSULT_TOOL.name);
     // Visual Coaching is Admins only (docs/visual-coaching.md)
-    const visualCoachingAvailable = tools.includes(VISUAL_COACHING_TOOL.name) && isAdmin(user.role);
+    const visualCoachingAvailable = tools.includes(VISUAL_COACHING_TOOL.name) && canUseVisualCoaching(user);
     // From now the collector's own voices (the In-Car AI Coach, the in-session debrief, weather alerts and Driver
     // Radio's engineer) hold while this radio is open, so the driver hears one engineer (src/lib/liveRadio/presence.ts)
     markRadioActive(user.id);

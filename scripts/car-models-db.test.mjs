@@ -153,6 +153,28 @@ describe('3D car models in the database', { skip }, () => {
     assert.equal(await codeOf(store.updateCarModelSharing(shared.id, { sharedCarIds: [999999], carKeys: ['modelcara'] }, admin)), 'unknownCar');
   });
 
+  test('a car’s own model takes only that car out of a model several cars share, whichever car holds it', async () => {
+    const admin = await makeAdmin();
+    const [a, b, c] = [await makeCar(), await makeCar(), await makeCar()];
+    const template = await store.createCarModel(upload(a, ['tmpla', 'tmplb', 'tmplc'], { sharedCarIds: [b, c] }), admin);
+    for (const action of ['submit', 'approve', 'activate']) await store.applyCarModelAction(template.id, action, admin);
+    // A car it's shared with gets its own model: the template keeps the other two
+    const ownB = await store.createCarModel(upload(b, ['tmplb']), admin);
+    for (const action of ['submit', 'approve', 'activate']) await store.applyCarModelAction(ownB.id, action, admin);
+    assert.equal((await store.readActiveCarModel('tmplb')).id, ownB.id);
+    let [row] = await q('SELECT car_id, shared_car_ids, car_keys, active FROM racingcoach."CarModelAssets" WHERE id = $1', [template.id]);
+    assert.deepEqual([row.car_id, row.shared_car_ids, row.car_keys, row.active], [a, [c], ['tmpla', 'tmplc'], true]);
+    // The car holding it gets its own model: the last car holds it now, rather than it going for everyone
+    const ownA = await store.createCarModel(upload(a, ['tmpla']), admin);
+    for (const action of ['submit', 'approve', 'activate']) await store.applyCarModelAction(ownA.id, action, admin);
+    [row] = await q('SELECT car_id, shared_car_ids, car_keys, active FROM racingcoach."CarModelAssets" WHERE id = $1', [template.id]);
+    assert.deepEqual([row.car_id, row.shared_car_ids, row.car_keys, row.active], [c, [], ['tmplc'], true]);
+    assert.equal((await store.readActiveCarModel('tmpla')).id, ownA.id);
+    assert.equal((await store.readActiveCarModel('tmplc')).id, template.id);
+    const events = await q(`SELECT action FROM racingcoach."CarModelAssetEvents" WHERE asset_id = $1 AND action = 'share'`, [template.id]);
+    assert.equal(events.length, 2);
+  });
+
   test('activation needs the author’s credit for a CC BY licence', async () => {
     const admin = await makeAdmin();
     const car = await makeCar();

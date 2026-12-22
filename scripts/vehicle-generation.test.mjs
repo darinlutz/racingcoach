@@ -66,18 +66,28 @@ test('two concurrent Generate requests reserve one task and resume to one unappr
   await pilotState();
   const [admin] = await query(`INSERT INTO racingcoach."Users"(user_name,email_address,password,role)
     VALUES('Test','pilot@example.test','x','Admin') RETURNING id`);
-  await Promise.all([generatePilot(admin.id), generatePilot(admin.id)]);
+  const temerario = 'lamborghinitemerariogt3';
+  const jobOf = async (carKey) => (await pilotState()).cars.find(c => c.carKey === carKey);
+  assert.equal(await generatePilot(admin.id, 'notalistedcar').catch(e => e.message), 'Choose one of the listed cars');
+  assert.equal((await jobOf(temerario)).stage, 'none');
+  await Promise.all([generatePilot(admin.id, temerario), generatePilot(admin.id, temerario)]);
   assert.equal(submissions, 1);
-  assert.equal((await pilotState()).job.state, 'Check submission');
-  await recoverPilot(id);
+  assert.equal((await jobOf(temerario)).job.state, 'Check submission');
+  await recoverPilot(temerario, id);
   await Promise.all([tickPilot(), tickPilot()]);
-  const { job } = await pilotState();
+  const { job, stage } = await jobOf(temerario);
   assert.equal(job.state, 'Ready to inspect');
+  assert.equal(stage, 'generated');
   assert.equal(job.credits, 30);
   const [model] = await query('SELECT active,status FROM racingcoach."CarModelAssets" WHERE id=$1', [job.modelId]);
   assert.deepEqual(model, { active: false, status: 'uploaded' });
   assert.equal(store.objects.size, 2);
   for (const copy of store.objects.values()) assert.deepEqual(copy, Buffer.from(bytes));
-  await generatePilot(admin.id);
+  await generatePilot(admin.id, temerario);
   assert.equal(submissions, 1);
+  // The credit cap covers every car: with 30, the Temerario used them all
+  await query(`INSERT INTO racingcoach."Cars"(car_name) VALUES('Kia Optima')`);
+  assert.match(await generatePilot(admin.id, 'kiaoptima').catch(e => e.message), /MESHY_PILOT_CREDIT_LIMIT \(30\) is used up/);
+  assert.equal(submissions, 1);
+  assert.equal((await pilotState()).credits.reserved, 30);
 });

@@ -741,6 +741,23 @@ test('NarrationSync: play, pause, seek, speed, restart and the end of a clip', a
   assert.ok(audio.paused);
 });
 
+test('NarrationSync: a clip the browser can’t seek plays on from where it is rather than being held at its start', () => {
+  const audio = fakeAudio();
+  const seekableTo = { end: 0 };
+  audio.seekable = { get length() { return 1; }, start: () => 0, end: () => seekableTo.end };
+  const sync = new NarrationSync(audio);
+  const clips = [clip('a', 1000, 2000)];
+  sync.update(clips, 1500, true, 1);
+  // The browser couldn't take the first seek: the clip is at 0, and isn't sent back there every frame
+  audio.currentTime = 0.1;
+  sync.update(clips, 1600, true, 1);
+  assert.equal(audio.currentTime, 0.1);
+  // Once the clip can seek, it's put where the clock is
+  seekableTo.end = 2;
+  sync.update(clips, 1700, true, 1);
+  assert.equal(audio.currentTime, 0.7);
+});
+
 test('NarrationSync: the browser’s autoplay rules, and a clip that won’t play', async () => {
   const audio = fakeAudio({ refuse: 'NotAllowedError' });
   const states = [];

@@ -328,9 +328,18 @@ test('a narrated lesson: the voice follows the lesson’s clock, pauses with it 
     asked = route.request().postDataJSON();
     return route.fulfill({ json: { definition, clips, missing: [], provider: 'chirp' } });
   });
-  await page.route('**/api/visual-coaching/narration/audio/**', (route) =>
-    route.fulfill({ status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'none' }, body: mp3 })
-  );
+  // Served like the real route: range requests answered, so the browser can seek into a clip
+  await page.route('**/api/visual-coaching/narration/audio/**', (route) => {
+    const m = route.request().headers()['range']?.match(/^bytes=(\d+)-(\d*)$/);
+    if (!m) return route.fulfill({ status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes' }, body: mp3 });
+    const start = Number(m[1]);
+    const end = m[2] ? Math.min(Number(m[2]), mp3.length - 1) : mp3.length - 1;
+    return route.fulfill({
+      status: 206,
+      headers: { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${mp3.length}` },
+      body: mp3.subarray(start, end + 1),
+    });
+  });
 
   await page.goto('/visual-coaching');
   await page.getByTestId('lesson-card').getByRole('button', { name: 'Play' }).click();
@@ -344,9 +353,13 @@ test('a narrated lesson: the voice follows the lesson’s clock, pauses with it 
   await timeline.fill(String(clips[0].startMs + 200));
   await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
   await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
-  const playing = (await audioState(page))!;
-  expect(playing.src).toMatch(/\/audio\/100$/);
-  expect(playing.time).toBeGreaterThanOrEqual(0.1);
+  expect((await audioState(page))!.src).toMatch(/\/audio\/100$/);
+  // The voice is where the lesson's clock is in the clip (the seek can land a frame after play starts)
+  await expect.poll(async () => {
+    const audio = (await audioState(page))!;
+    const clockMs = Number(await timeline.inputValue()) - clips[0].startMs;
+    return audio.time >= 0.1 && Math.abs(audio.time * 1000 - clockMs) < 400;
+  }).toBe(true);
 
   // Pausing the lesson pauses the voice
   await page.getByRole('button', { name: visualCoachingEn.player.pause, exact: true }).click();

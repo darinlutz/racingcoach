@@ -15,12 +15,23 @@ export interface AudioLike {
   readonly paused: boolean;
   readonly ended: boolean;
   readonly readyState: number;
+  // The times the browser can seek to (HTMLMediaElement.seekable); absent in stand-ins, which can seek anywhere
+  readonly seekable?: { readonly length: number; start(index: number): number; end(index: number): number };
   play(): Promise<void>;
   pause(): void;
 }
 
 // HTMLMediaElement.HAVE_CURRENT_DATA: the time can be read and set reliably
 const HAVE_CURRENT_DATA = 2;
+
+// Whether the element can seek to a time. A clip served without range requests can't be: setting its time snaps it back
+// to 0, and seeking again every frame would hold the voice there for the whole clip, so it plays on from where it is
+function canSeek(audio: AudioLike, seconds: number) {
+  const ranges = audio.seekable;
+  if (!ranges) return true;
+  for (let k = 0; k < ranges.length; k++) if (seconds >= ranges.start(k) && seconds <= ranges.end(k)) return true;
+  return false;
+}
 
 export class NarrationSync {
   enabled = true;
@@ -57,7 +68,7 @@ export class NarrationSync {
       this.audio.src = clip.url;
       this.loaded = clip.url;
       this.audio.currentTime = offsetMs / 1000;
-    } else if (this.audio.readyState >= HAVE_CURRENT_DATA && !this.audio.ended && needsResync(this.audio.currentTime * 1000, offsetMs, rate)) {
+    } else if (this.audio.readyState >= HAVE_CURRENT_DATA && !this.audio.ended && needsResync(this.audio.currentTime * 1000, offsetMs, rate) && canSeek(this.audio, offsetMs / 1000)) {
       this.audio.currentTime = offsetMs / 1000;
     }
     if (this.audio.playbackRate !== rate) this.audio.playbackRate = rate;

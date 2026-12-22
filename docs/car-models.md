@@ -81,7 +81,9 @@ One version can be shared by several cars with the same body (`shared_car_ids`, 
 Change cars, `PUT /api/admin/car-models/[id]` `{ sharing: { sharedCarIds, carKeys } }`, at any status without
 another review). Each shared car's car paths go in `car_keys`, as pages find a model only by car path. Activating a
 shared version, or changing an active one's cars, replaces the active models of its car and of every car it's shared
-with (`src/lib/carViews/sharingDb.ts`, shared with the drawings).
+with (`src/lib/carViews/sharingDb.ts`, shared with the drawings). Those cars are first taken out of any other active
+version they share with other cars, which keep it (`detachFromSharedVersions`), so a car's own model never takes the
+shared one away from the rest.
 
 How each place finds its car:
 
@@ -294,7 +296,7 @@ Repeat for each car, with its own exact car paths (see `IRACING_CARS` in `src/li
 - `e2e/car-models.spec.ts` (in `npm run test:e2e`): upload, review, activation and delivery, the Admin preview in
   WebGL, and the Suspension tab's Interactive 3D view (rotate, preset, corner, switch back to 2D).
 - `node scripts/testCarGlb.mjs out.glb` writes the small test car, to try the upload locally.
-- Vehicle generation (Meshy Image to 3D, one Temerario GT3): `docs/vehicle-asset-studio.md`,
+- Vehicle generation (Meshy Image to 3D, per car from the studio's car picker): `docs/vehicle-asset-studio.md`,
   `scripts/vehicle-generation.test.mjs` with `CAR_MODELS_TEST_DATABASE_URL`.
 
 ## Future work

@@ -87,7 +87,8 @@ are approximations, and the Suspension tab says so ("Reference points approximat
 - Workflow (`src/lib/carViews/assetRules.ts`): draft → under review → approved or rejected; an approved version with
   its sources recorded can be activated (no licence is required), which deactivates the car's other version (activating an older approved
   version is the rollback). A car path leads to only one active version: activating a version replaces the active
-  drawings of its car and of every car it's shared with, and is refused (`carKeyTaken`) while another car's active
+  drawings of its car and of every car it's shared with, first taking just those cars out of any other active version
+  they share with other cars (which keep it), and is refused (`carKeyTaken`) while another car's active
   drawings, ones it doesn't replace, claim one of its car paths (`src/lib/carViews/sharingDb.ts`). A version's
   shared cars and car paths can be changed at any status (`PUT /api/admin/car-views/[id]` `{ sharing }`, the
   Admin page's Change cars), as they don't change the drawings that were reviewed. Any version that isn't active can

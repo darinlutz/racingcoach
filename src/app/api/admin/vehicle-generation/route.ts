@@ -19,11 +19,11 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     if (command?.action === 'recover' && typeof command.taskId === 'string') {
-      await recoverPilot(command.taskId);
+      await recoverPilot(command.carKey, command.taskId);
       return Response.json(await pilotState());
     }
     if (command?.action !== 'generate') return Response.json({ error: 'Unknown action' }, { status: 400 });
-    await generatePilot(session.user.id);
+    await generatePilot(session.user.id, command.carKey);
     return Response.json(await pilotState());
   } catch (error) {
     const message = error instanceof PilotError || error instanceof MeshyError ? error.message : 'Vehicle generation unavailable';

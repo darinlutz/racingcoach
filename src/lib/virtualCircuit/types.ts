@@ -10,6 +10,7 @@
 // Anything not measured carries its provenance: 'measured' (from the simulator's own data), 'provisional' (a
 // person's or the engine's estimate, to be refined in Track Studio) or 'decorative' (there to look right, never a
 // claim about the real venue).
+import type { DirtSection, JumpDef } from './rallycross.ts';
 
 export const VIRTUAL_CIRCUIT_FORMAT = 1;
 
@@ -151,6 +152,9 @@ export type VirtualCircuitConfig = {
   builderSource?: 'local' | 'rules';
   // The road: its racing surface (asphalt by default; dirt ovals and rallycross are drawn as dirt) and width
   surface?: 'asphalt' | 'dirt';
+  // Rallycross (rallycross.ts): stretches of a paved road drawn as dirt, and jumps
+  dirtSections?: DirtSection[];
+  jumps?: JumpDef[];
   width: number | WidthPoint[];
   adjustments?: { pct: number; east: number; north: number; up: number }[];
   banking?: BankPoint[];

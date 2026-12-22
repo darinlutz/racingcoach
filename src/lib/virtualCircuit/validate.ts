@@ -6,6 +6,7 @@ import type { CircuitBuild } from './generate.ts';
 import { ASSET_SIZES } from './generate.ts';
 import { laneWithinRoad, withinRange } from './pitRoad.ts';
 import { VIRTUAL_CIRCUIT_FORMAT, type LapRange, type VirtualCircuitConfig } from './types.ts';
+import { dirtSectionsProblem, jumpsProblem } from './rallycross.ts';
 
 export type ConfigProblem = { code: string; at: string };
 
@@ -28,6 +29,8 @@ export function validateConfig(config: VirtualCircuitConfig): ConfigProblem[] {
     if (!pctOk(b.pct) || !(Math.abs(b.degrees) <= 35)) add('banking', `banking[${i}]`);
   });
   if (!pctOk(config.startFinish.pct)) add('startFinish', 'startFinish');
+  if (dirtSectionsProblem(config.dirtSections)) add('dirtSections', 'dirtSections');
+  if (jumpsProblem(config.jumps)) add('jumps', 'jumps');
   if (config.curbs !== 'auto') {
     config.curbs.forEach((c, i) => {
       if (!rangeOk(c)) add('range', `curbs[${i}]`);

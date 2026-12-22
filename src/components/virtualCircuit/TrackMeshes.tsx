@@ -85,6 +85,9 @@ export function TrackMeshes({ build, materials, shadows }: { build: CircuitBuild
     add('pitRoad', meshes.pitRoad, dirt ? materials.surfaces.dirt : materials.surfaces.pitAsphalt, false, 2);
     add('pitMarkings', meshes.pitMarkings, pitPaint, false, 4);
     add('road', meshes.road, dirt ? materials.dirtRoad : materials.road, false, 2);
+    // Rallycross: dirt sections over the paved road, and the earth banks beside jumps
+    add('dirtSections', meshes.dirt, materials.dirtRoad, false, 3);
+    add('jumpBanks', meshes.jumpBanks, materials.surfaces.dirt, false, 1);
     add('curbs', meshes.curbs, materials.curb, false, 3);
     add('lines', meshes.lines, materials.paint, false, 4);
     add('startFinish', meshes.startFinish, materials.checker, false, 4);

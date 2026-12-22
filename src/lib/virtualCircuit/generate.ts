@@ -15,6 +15,7 @@ import { pitEdges, rangeSpan } from './pitRoad.ts';
 import { buildTerrainField, sinkUnderRoad, terrainMesh, trackIndex, type TerrainField } from './terrain.ts';
 import { elevationName, projectLandscape, type Landscape } from './landscape.ts';
 import { planRacingLine } from './racingLine.ts';
+import { jumpRange } from './rallycross.ts';
 import type {
   BarrierDef,
   BarrierKind,
@@ -88,6 +89,9 @@ export type CircuitBuild = {
     lines: MeshData;
     startFinish: MeshData;
     curbs: MeshData | null;
+    // Rallycross: the road's dirt sections, over the paved road, and the dirt banks either side of each jump
+    dirt: MeshData | null;
+    jumpBanks: MeshData | null;
     runoff: Partial<Record<SurfaceKind, MeshData>>;
     pitRoad: MeshData | null;
     // The pit lane's dotted line and the lines across its ends, painted (vertex colors)
@@ -145,6 +149,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     banking: config.banking,
     smoothing: config.smoothing,
     spacing: q.sampleSpacing,
+    jumps: config.jumps,
   });
   if (!line) return null;
   const corners = findCorners(line);
@@ -206,6 +211,23 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     repeatAcross: 12,
     height: lift(roadHeight, 0.014),
   });
+
+  // Rallycross: dirt over the paved road where the layout says, and an earth bank either side of each jump down to the ground
+  const dirtParts = (config.surface ?? 'asphalt') === 'dirt' ? [] : (config.dirtSections ?? []).map((section) =>
+    buildStrip(line, { range: section, columns: (s) => [-edgeOf(s) - 0.05, edgeOf(s) + 0.05], repeatAlong: 8, repeatAcross: 8,
+      height: lift(roadHeight, 0.02), color: () => [1, 1, 1] }));
+  const bankParts = (config.jumps ?? []).flatMap((jump) => {
+    const range = jumpRange(jump, line.length);
+    const reach = Math.max(2, jump.height * 2.5);
+    return [1, -1].map((sign) => buildStrip(line, {
+      range,
+      columns: (s) => (sign > 0 ? [edgeOf(s), edgeOf(s) + reach] : [-edgeOf(s) - reach, -edgeOf(s)]),
+      height: (x, y, s, offset) => Math.abs(offset) <= edgeOf(s) + 0.01 ? roadHeight(x, y, s, offset) : terrain.heightAt(x, y) + 0.03,
+      repeatAlong: 6, repeatAcross: 6,
+    }));
+  });
+  const dirt = dirtParts.length ? mergeMeshes(dirtParts) : null;
+  const jumpBanks = bankParts.length ? mergeMeshes(bankParts) : null;
 
   // Curbs: the configuration's, or proposed from the corners
   const curbs = [...(config.curbs === 'auto' ? autoCurbs(line, corners) : config.curbs), ...(config.extraCurbs ?? [])];
@@ -391,13 +413,15 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     lines,
     startFinish,
     curbs: curbMeshes.length ? mergeMeshes(curbMeshes) : null,
+    dirt,
+    jumpBanks,
     runoff: Object.fromEntries(Object.entries(runoffBySurface).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<SurfaceKind, MeshData>>,
     pitRoad: pitRoadMesh,
     pitMarkings,
     barriers: Object.fromEntries(Object.entries(barrierMeshes).map(([k, v]) => [k, mergeMeshes(v!)])) as Partial<Record<BarrierKind, MeshData>>,
     terrain: terrainData,
   };
-  const all = [road, lines, startFinish, meshes.curbs, pitRoadMesh, pitMarkings, terrainData, ...Object.values(meshes.runoff), ...Object.values(meshes.barriers)].filter(
+  const all = [road, lines, startFinish, meshes.curbs, dirt, jumpBanks, pitRoadMesh, pitMarkings, terrainData, ...Object.values(meshes.runoff), ...Object.values(meshes.barriers)].filter(
     (m): m is MeshData => !!m
   );
   const explicitCurbs = config.curbs !== 'auto';

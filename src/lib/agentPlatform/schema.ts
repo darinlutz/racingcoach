@@ -111,4 +111,11 @@ export const AGENT_PLATFORM_SCHEMA = [
      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
   `CREATE INDEX IF NOT EXISTS circuit_improvement_loops_circuit ON racingcoach."CircuitImprovementLoops" (circuit, created_at DESC)`,
+  // Save Draft, Validate, and Publish: once every job of the loop has finished, the Circuit Publisher (loopPublish.ts)
+  // validates the circuit's latest Track Studio draft and publishes it. publish_status NULL until then.
+  `ALTER TABLE racingcoach."CircuitImprovementLoops" ADD COLUMN IF NOT EXISTS publish BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE racingcoach."CircuitImprovementLoops" ADD COLUMN IF NOT EXISTS publish_status TEXT`,
+  `ALTER TABLE racingcoach."CircuitImprovementLoops" ADD COLUMN IF NOT EXISTS publish_note TEXT`,
+  `ALTER TABLE racingcoach."CircuitImprovementLoops" ADD COLUMN IF NOT EXISTS published_revision INTEGER`,
+  `ALTER TABLE racingcoach."CircuitImprovementLoops" ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ`,
 ];

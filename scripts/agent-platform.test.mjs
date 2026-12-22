@@ -647,3 +647,34 @@ describe('circuit loop reviewer rules', async () => {
     assert.ok(!isConflict('notFound'));
   });
 });
+
+// A model Ollama keeps loaded is not production inference: counting it held each Circuit Factory step for minutes
+describe('production inference busy', async () => {
+  const { productionInferenceBusy } = await import('../src/lib/agentPlatform/rules.ts');
+  const now = 1_000_000;
+  test('busy only while the site has local requests running', () => {
+    assert.equal(productionInferenceBusy(0, { activeRequests: 0 }, now - 5000, now), false);
+    assert.equal(productionInferenceBusy(1, null, null, now), true);
+    assert.equal(productionInferenceBusy(0, { activeRequests: 2 }, now - 5000, now), true);
+  });
+  test('a stale heartbeat or none counts as idle', () => {
+    assert.equal(productionInferenceBusy(0, { activeRequests: 2 }, now - 60_000, now), false);
+    assert.equal(productionInferenceBusy(0, null, null, now), false);
+  });
+});
+
+describe('rallycross surface review', async () => {
+  const { reviewFacts, ruleVerdict, reviewPrompt } = await import('../src/lib/agentPlatform/loopReviewRules.ts');
+  const job = (result) => ({ circuit: 'iowa-rallycross', payload: { objective: 'surface', rallycross: true, loopId: 'x', autoReview: true }, result });
+  const readings = Array.from({ length: 20 }, (_, i) => ({ pct: i / 20, surface: i < 8 ? 'dirt' : 'paved' }));
+  test('sound dirt sections go to the model, with the sections in the prompt', () => {
+    const facts = reviewFacts(job({ sections: [{ from: 0.975, to: 0.375, provenance: 'provisional' }], counts: { dirt: 8, paved: 12 }, readings, confidence: 'high' }));
+    assert.equal(ruleVerdict(facts), null);
+    assert.match(reviewPrompt(facts), /97\.5–37\.5%/);
+    assert.match(reviewPrompt(facts), /8 dirt, 12 paved, 0 unsure of 20/);
+  });
+  test('unsure readings are rejected without the model', () => {
+    const v = ruleVerdict(reviewFacts(job({ sections: [{ from: 0.1, to: 0.3 }], counts: { dirt: 3, paved: 5 }, readings, confidence: 'low' })));
+    assert.equal(v?.decision, 'reject');
+  });
+});

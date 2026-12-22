@@ -12,6 +12,7 @@ import { poseAt, sideSign } from '@/lib/virtualCircuit/centerline';
 import { withMeasuredPit, type MeasuredPit } from '@/lib/virtualCircuit/measuredPit';
 import { laneWithinRoad, pitEdges, rulesPitRoad, withinRange } from '@/lib/virtualCircuit/pitRoad';
 import { curbColorsFor, DEFAULT_CURB_COLORS, type CurbColors } from '@/lib/virtualCircuit/curbColors';
+import { DEFAULT_JUMP, dirtSectionsProblem, JUMP_LIMITS, jumpsProblem, withinSection, type DirtSection, type JumpDef } from '@/lib/virtualCircuit/rallycross';
 import type { EnvironmentAssetId, PitRoadDef, Side, VirtualCircuitConfig } from '@/lib/virtualCircuit/types';
 import { createLiveCarsStore } from './liveCarsStore';
 import Link from 'next/link';
@@ -128,7 +129,8 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
         setBuilt(previous => [...previous.filter(item => item.id !== config.id), config]);
         setPending(previous => previous.filter(item => item.id !== config.id));
         setId(config.id);
-      }} /> : selectedCircuit ? <LayoutEditor unsavedRef={unsavedRef} key={selectedCircuit.id} base={selectedCircuit} onPublish={() => {
+      }} /> : selectedCircuit ? <LayoutEditor unsavedRef={unsavedRef} key={selectedCircuit.id} base={selectedCircuit}
+        rallycross={(categories[selectedCircuit.trackKeys[0]] ?? '') === 'Rallycross'} onPublish={() => {
         setPublished(previous => new Set(previous).add(selectedCircuit.id));
         setShowPublished(true);
         setId(selectedCircuit.id);
@@ -168,7 +170,7 @@ function BuildTrackPanel({ track, onBuilt }: {
   </div>;
 }
 
-function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefObject<boolean>; base: VirtualCircuitConfig; onPublish: () => void }) {
+function LayoutEditor({ base, onPublish, unsavedRef, rallycross = false }: { unsavedRef: React.RefObject<boolean>; base: VirtualCircuitConfig; onPublish: () => void; rallycross?: boolean }) {
   const [store] = useState(createLiveCarsStore);
   const [saved, setSaved] = useState<Snapshot>();
   const [config, setConfig] = useState(base);
@@ -185,7 +187,9 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [pct, setPct] = useState(0);
   const [asset, setAsset] = useState<EnvironmentAssetId>('grandstand');
-  const [tool, setTool] = useState<'Venue' | 'Road' | 'Pit road' | 'Sections' | 'Landscape'>('Venue');
+  const [tool, setTool] = useState<'Venue' | 'Road' | 'Pit road' | 'Sections' | 'Rallycross' | 'Landscape'>('Venue');
+  // Rallycross layouts get dirt sections and jumps (rallycross.ts); any layout already holding them shows the tool too
+  const showRallycross = rallycross || !!config.dirtSections?.length || !!config.jumps?.length;
   const [redrawPit, setRedrawPit] = useState(!base.pitRoad);
   const dirty = saved && config !== saved.config;
   useEffect(() => {
@@ -381,6 +385,13 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
             const offset = sign * sample.width / 2;
             return `${sample.position[0] + sample.left[0] * offset},${-sample.position[1] - sample.left[1] * offset}`;
           }).join(' ')}Z`).join(' ')} />
+          {(config.dirtSections ?? []).map((section, index) => <polyline key={`dirt-${index}`} fill="none" stroke="#a0703c" strokeOpacity="0.85" strokeWidth={9} strokeLinejoin="round"
+            points={build.line.samples.filter(sample => withinSection(sample.pct, section)).map(sample => `${sample.position[0]},${-sample.position[1]}`).join(' ')}><title>Dirt {pctText(section.from)} to {pctText(section.to)}</title></polyline>)}
+          {(config.jumps ?? []).map(jump => {
+            const at = poseAt(build.line, jump.pct);
+            return <g key={jump.id}><title>Jump {jump.height} m at {pctText(jump.pct)}</title>
+              <rect x={at.position[0] - 11} y={-at.position[1] - 11} width="22" height="22" transform={`rotate(45 ${at.position[0]} ${-at.position[1]})`} fill="#f97316" stroke="currentColor" strokeWidth="2" /></g>;
+          })}
           {build.objects.map(placed => {
             const index = config.objects.findIndex(item => item.id === placed.id);
             if (index < 0) return null;
@@ -401,7 +412,7 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
         {build?.skipped.filter(item => item.reason === 'overlapsTrack' || item.reason === 'outsideTerrain').map(item => <p key={item.id}>{item.id}: {item.reason}</p>)}
       </div>
       <div className={`${panel} max-h-[52rem] overflow-auto`}>
-        <Choice label="Editing" value={tool} options={['Venue','Road','Pit road','Sections','Landscape'] as const} change={setTool} />
+        <Choice label="Editing" value={tool} options={showRallycross ? ['Venue','Road','Pit road','Sections','Rallycross','Landscape'] as const : ['Venue','Road','Pit road','Sections','Landscape'] as const} change={setTool} />
         {tool === 'Venue' && <>
           <Choice label="Asset library" value={asset} options={Object.keys(ASSET_SIZES) as EnvironmentAssetId[]} change={setAsset} />
           <button className={button} onClick={() => {
@@ -430,6 +441,7 @@ function LayoutEditor({ base, onPublish, unsavedRef }: { unsavedRef: React.RefOb
           <PitEditor secondary config={config} update={update} pct={pct} build={build} />
         </details>}
         {tool === 'Pit road' && <PitEditor config={config} update={update} pct={pct} build={build} />}
+        {tool === 'Rallycross' && <RallycrossEditor config={config} update={update} pct={pct} lap={lap} />}
         {tool === 'Sections' && <>
           <p>Additional sections supplement automatic layout. End before start wraps through the finish line.</p>
           <div className="flex flex-wrap gap-2">
@@ -560,6 +572,44 @@ function RoadEditor({ config, update, pct }: { config: VirtualCircuitConfig; upd
         {(key !== 'width' || widths.length > 1) && <button onClick={() => update({ [key]: entries.filter(entry => entry !== item) })}>Remove</button>}
       </div>;
     })}
+  </>;
+}
+
+// Rallycross (rallycross.ts): the stretches of road that are dirt rather than pavement, which Circuit Factory's
+// Improve Track Surface agent proposes from the satellite map and can be fine-tuned here, and the jumps: where each
+// crest is and how high. Part of the draft: saved, validated and published with the rest of the layout.
+function RallycrossEditor({ config, update, pct, lap }: {
+  config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void; pct: number;
+  lap: (value: number, change: (value: number) => void, label?: string) => React.ReactNode;
+}) {
+  const sections = config.dirtSections ?? [];
+  const jumps = config.jumps ?? [];
+  const problem = dirtSectionsProblem(sections) ?? jumpsProblem(jumps);
+  const setSections = (next: DirtSection[]) => update({ dirtSections: next.length ? next : undefined });
+  const setJumps = (next: JumpDef[]) => update({ jumps: next.length ? next : undefined });
+  return <>
+    <fieldset className="space-y-2 rounded-md border border-border p-3">
+      <legend className="px-1 font-semibold">Dirt sections</legend>
+      <p>Rallycross mixes pavement and dirt. The road is paved except in these stretches. End before start wraps through the finish line.</p>
+      <button className={button} onClick={() => setSections([...sections, { from: pct, to: Number(((pct + 0.05) % 1).toFixed(5)), provenance: 'provisional' }])}>+ Dirt section at cursor</button>
+      {sections.map((section, index) => <div key={index} className="grid grid-cols-2 gap-2 border-t border-border pt-2">
+        {lap(section.from, from => setSections(sections.map(item => item === section ? { ...item, from } : item)), 'From %')}
+        {lap(section.to, to => setSections(sections.map(item => item === section ? { ...item, to } : item)), 'To %')}
+        <button onClick={() => setSections(sections.filter(item => item !== section))}>Remove</button>
+      </div>)}
+    </fieldset>
+    <fieldset className="space-y-2 rounded-md border border-border p-3">
+      <legend className="px-1 font-semibold">Jumps</legend>
+      <p>The road rises over the ramp length to the jump&apos;s height at its crest, then lands over 60% of that. Cars on the map ride over it.</p>
+      <button className={button} disabled={jumps.length >= JUMP_LIMITS.count} onClick={() => setJumps([...jumps, { id: `jump-${Date.now()}`, pct, ...DEFAULT_JUMP, provenance: 'provisional' }])}>+ Jump at cursor</button>
+      {jumps.map(jump => <div key={jump.id} className="grid grid-cols-2 gap-2 border-t border-border pt-2">
+        {lap(jump.pct, value => setJumps(jumps.map(item => item === jump ? { ...item, pct: value } : item)), 'Crest · lap %')}
+        <NumberField label="Height (m)" min={JUMP_LIMITS.height.min} max={JUMP_LIMITS.height.max} value={jump.height} change={height => setJumps(jumps.map(item => item === jump ? { ...item, height } : item))} />
+        <NumberField label="Ramp length (m)" step={1} min={JUMP_LIMITS.length.min} max={JUMP_LIMITS.length.max} value={jump.length} change={length => setJumps(jumps.map(item => item === jump ? { ...item, length } : item))} />
+        <button onClick={() => setJumps(jumps.filter(item => item !== jump))}>Remove</button>
+      </div>)}
+    </fieldset>
+    {problem && <p role="alert" className="text-red-500">{problem}</p>}
   </>;
 }
 

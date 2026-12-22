@@ -5,6 +5,8 @@ export type LandscapeGoal = typeof landscapeGoals[number];
 
 export function landscapeGoal(job: { agentId: string; circuit: string | null; payload: Record<string, unknown> }) {
   if (job.agentId !== 'circuit-supervisor' || !job.circuit || job.payload.pipeline !== 'circuit') return null;
+  // A Rallycross layout's track surface is its dirt sections, read from the satellite map (dirtDetect.ts)
+  if (job.payload.objective === 'surface' && job.payload.rallycross === true) return null;
   return landscapeGoals.find(goal => goal === job.payload.objective) ?? null;
 }
 

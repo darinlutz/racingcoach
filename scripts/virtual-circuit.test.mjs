@@ -1210,3 +1210,62 @@ test('Build Track: circuit ids, landscape boxes and a generated layout from an o
   assert.equal(circuitById('road-atlanta-full-clone')?.name, generated.name);
   installCatalog(previous, true);
 });
+
+// Rallycross: dirt sections and jumps (src/lib/virtualCircuit/rallycross.ts)
+test('rallycross: readings become dirt sections only when the lap has both dirt and pavement', async () => {
+  const { sectionsFromReadings, parseSurfaceAnswer, dirtSectionsProblem, readingPositions } = await import('../src/lib/virtualCircuit/rallycross.ts');
+  assert.equal(parseSurfaceAnswer('{"surface":"dirt","confidence":"high"}'), 'dirt');
+  assert.equal(parseSurfaceAnswer('```json\n{"surface":"paved","confidence":"medium"}\n```'), 'paved');
+  assert.equal(parseSurfaceAnswer('{"surface":"dirt","confidence":"low"}'), 'unsure');
+  assert.equal(parseSurfaceAnswer('no idea'), 'unsure');
+  const pcts = readingPositions(20);
+  assert.equal(pcts.length, 20);
+  const read = (fn) => pcts.map((pct, i) => ({ pct, surface: fn(i) }));
+  assert.equal(sectionsFromReadings(read(() => 'paved')), null, 'all pavement is not a rallycross surface');
+  assert.equal(sectionsFromReadings(read(() => 'dirt')), null, 'all dirt is not a rallycross surface');
+  const one = sectionsFromReadings(read((i) => (i >= 5 && i < 10 ? 'dirt' : 'paved')));
+  assert.equal(one.length, 1);
+  assert.ok(Math.abs(one[0].from - 0.25) < 1e-3 && Math.abs(one[0].to - 0.5) < 1e-3, JSON.stringify(one));
+  // Dirt across the finish line is one section that wraps, and an unsure reading takes its neighbour's surface
+  const wrap = sectionsFromReadings(read((i) => (i === 18 ? 'unsure' : i >= 17 || i < 3 ? 'dirt' : 'paved')));
+  assert.equal(wrap.length, 1);
+  assert.ok(wrap[0].from > 0.8 && wrap[0].to < 0.2, JSON.stringify(wrap));
+  assert.equal(dirtSectionsProblem(wrap), null);
+  assert.ok(dirtSectionsProblem([{ from: 0.1, to: 0.3, provenance: 'provisional' }, { from: 0.2, to: 0.4, provenance: 'provisional' }]));
+});
+
+test('rallycross: a jump rises to its height at the crest and back to the road either side', async () => {
+  const { jumpRise, jumpsRiseAt, jumpsProblem } = await import('../src/lib/virtualCircuit/rallycross.ts');
+  const jump = { id: 'j', pct: 0.5, height: 1.5, length: 20, provenance: 'provisional' };
+  assert.equal(jumpRise(jump, 0), 1.5);
+  assert.equal(jumpRise(jump, -20), 0);
+  assert.equal(jumpRise(jump, 12), 0);
+  assert.ok(jumpRise(jump, -10) > 0.5 && jumpRise(jump, -10) < 1);
+  assert.equal(jumpsRiseAt([jump], 0.5, 1000), 1.5);
+  assert.equal(jumpsRiseAt([jump], 0.1, 1000), 0);
+  assert.equal(jumpsProblem([jump]), null);
+  assert.ok(jumpsProblem([{ ...jump, height: 9 }]));
+  assert.ok(jumpsProblem([jump, { ...jump, id: 'k', pct: 0.505 }]));
+});
+
+test('rallycross: dirt sections and jumps build, save and validate in Track Studio', () => {
+  const plain = buildCircuit(ROAD_ATLANTA, fixture, 'low');
+  const config = {
+    ...ROAD_ATLANTA,
+    dirtSections: [{ from: 0.2, to: 0.35, provenance: 'provisional' }],
+    jumps: [{ id: 'jump-1', pct: 0.1, height: 1.5, length: 20, provenance: 'provisional' }],
+  };
+  const build = buildCircuit(config, fixture, 'low');
+  assert.equal(plain.meshes.dirt, null);
+  assert.ok(build.meshes.dirt && build.meshes.dirt.indices.length > 0);
+  assert.ok(build.meshes.jumpBanks && build.meshes.jumpBanks.indices.length > 0);
+  const at = (b) => b.line.samples.reduce((best, s) => (Math.abs(s.pct - 0.1) < Math.abs(best.pct - 0.1) ? s : best));
+  const rise = at(build).position[2] - at(plain).position[2];
+  assert.ok(Math.abs(rise - 1.5) < 0.2, `the crest rises 1.5 m (got ${rise})`);
+  const saved = studioConfig(ROAD_ATLANTA, config);
+  assert.ok(saved, 'Track Studio accepts dirt sections and jumps');
+  assert.deepEqual(saved.dirtSections, config.dirtSections);
+  assert.deepEqual(saved.jumps, config.jumps);
+  assert.equal(studioConfig(ROAD_ATLANTA, { ...config, jumps: [{ ...config.jumps[0], height: 8 }] }), null);
+  assert.equal(studioConfig(ROAD_ATLANTA, { ...ROAD_ATLANTA }).dirtSections, undefined);
+});

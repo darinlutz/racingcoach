@@ -378,6 +378,21 @@ export type ResourceSnapshot = {
   runningAgents: number;
 };
 
+// Whether the site's own production AI calls are running on the Mac right now: this web server's local requests in
+// flight, or the gateway's fresh heartbeat reporting active requests. A model merely kept loaded by Ollama (its
+// keep-alive, often a Circuit Factory step's own planner) is not busy: counting it held each loop step for minutes.
+export function productionInferenceBusy(
+  inFlight: number,
+  heartbeat: { activeRequests: number } | null,
+  receivedAt: number | null,
+  now: number = Date.now(),
+  staleMs = 30_000
+): boolean {
+  if (inFlight > 0) return true;
+  if (!heartbeat || receivedAt == null || now - receivedAt > staleMs) return false;
+  return heartbeat.activeRequests > 0;
+}
+
 export function shouldPauseBackground(
   settings: PlatformSettings,
   resources: ResourceSnapshot,

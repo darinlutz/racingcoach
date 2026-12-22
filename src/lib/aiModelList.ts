@@ -27,6 +27,8 @@ export const AI_FEATURES = {
   raceStrategist: 'gpt-6-luna',
   // My Dashboard's Driver Rating: the Coach's Assessment of a rating that changed (src/lib/driverRating/coach.ts)
   driverRating: 'gpt-6-luna',
+  // Circuit Factory's automatic loop reviewer (src/lib/agentPlatform/loopReview.ts): approves or rejects each step's draft
+  circuitLoopReview: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;

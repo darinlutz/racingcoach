@@ -350,6 +350,11 @@ export async function claimJob(serverId: string, allowedPriorities: WorkloadPrio
     const rows = await client.query<JobRow>(
       `SELECT ${JOB_SELECT} FROM racingcoach."AgentJobs"
         WHERE status = 'queued' AND cancel_requested = false AND priority = ANY($1)
+          -- A loop reviewed automatically runs one step at a time, each built on the one approved before it
+          AND NOT (payload->>'autoReview' = 'true' AND payload ? 'loopId' AND EXISTS (
+            SELECT 1 FROM racingcoach."AgentJobs" s
+             WHERE s.payload->>'loopId' = "AgentJobs".payload->>'loopId' AND s.id <> "AgentJobs".id
+               AND s.status IN ('claimed', 'running', 'awaiting_approval')))
         ORDER BY priority ASC, created_at ASC
         FOR UPDATE SKIP LOCKED
         LIMIT 1`,
@@ -598,7 +603,13 @@ export async function retryJob(jobId: string, userId: number): Promise<JobRecord
   return enqueueJob({ agentId: job.agentId, objective: job.objective, circuit: job.circuit, payload: job.payload, userId });
 }
 
-export async function decideJob(jobId: string, userId: number, decision: 'approve' | 'reject'): Promise<JobRecord> {
+// review: set when Circuit Factory's automatic reviewer decided (loopReview.ts), kept in the result and the event
+export async function decideJob(
+  jobId: string,
+  userId: number,
+  decision: 'approve' | 'reject',
+  review?: { reviewer: string; reason: string; byModel: boolean }
+): Promise<JobRecord> {
   const job = await getJob(jobId);
   if (!job) throw new Error('notFound');
   if (job.status !== 'awaiting_approval') throw new Error('badStatus');
@@ -640,8 +651,14 @@ export async function decideJob(jobId: string, userId: number, decision: 'approv
   } else {
     if (!(await query(sql, [jobId, status, null])).length) throw new Error('badStatus');
   }
-  await addEvent(jobId, decision, {});
-  await audit(userId, decision, jobId, 'ok', {});
+  if (review) {
+    await query(`UPDATE racingcoach."AgentJobs" SET result = COALESCE(result, '{}'::jsonb) || jsonb_build_object('review', $2::jsonb) WHERE id = $1`, [
+      jobId,
+      JSON.stringify({ ...review, decision, at: new Date().toISOString() }),
+    ]);
+  }
+  await addEvent(jobId, decision, review ?? {});
+  await audit(userId, review ? `auto${decision === 'approve' ? 'Approve' : 'Reject'}` : decision, jobId, 'ok', review ?? {});
   const next = await getJob(jobId);
   if (!next) throw new Error('notFound');
   return next;

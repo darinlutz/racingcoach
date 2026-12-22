@@ -24,6 +24,7 @@ import {
 } from '@/lib/agentPlatform/store';
 import { KIND_PRIORITY, shouldPauseBackground, type ResourceSnapshot, type WorkloadPriority } from '@/lib/agentPlatform/rules';
 import { decodeWorkerGlb } from '@/lib/agentPlatform/glbPayload';
+import { reviewLoopJob, reviewPendingLoopJobs } from '@/lib/agentPlatform/loopReview';
 
 // Mac agent worker (docs/agent-platform/OPERATIONS.md). HMAC purpose `agent`, registered LOCAL_AI_SERVER_ID. No session.
 
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
       } catch (error) {
         console.error('Agent schedule tick failed:', error instanceof Error ? error.message : error);
       }
+      // Circuit Factory loop steps left awaiting the automatic reviewer (a restart, or a failed review); not awaited
+      void reviewPendingLoopJobs().catch((error) => console.warn('Circuit loop review sweep failed:', error instanceof Error ? error.message : error));
       return NextResponse.json({ ok: true, settings, serverTime: Date.now() });
     }
     if (action === 'claim') {
@@ -104,6 +107,8 @@ export async function POST(request: Request) {
         .map((item) => workerArtifact(item))
         .filter((item) => item.path);
       if (items.length) await addArtifacts(jobId, items);
+      // A Circuit Factory loop reviewed automatically: the reviewer decides this step, so the next one can start
+      void reviewLoopJob(jobId);
       return NextResponse.json({ ok: true });
     }
     if (action === 'artifact') {

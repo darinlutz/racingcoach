@@ -1,6 +1,8 @@
 // Circuit Factory's circuits by Track Type, its improvement loops, and how many each circuit has had
 // (docs/agent-platform/). A loop is one Start press: a circuit-supervisor job per checked objective, all sharing
-// the loop's ID in their payload. Jobs queued before loops were recorded count as one-objective runs.
+// the loop's ID in their payload. Jobs queued before loops were recorded count as one-objective runs. With
+// autoReview (the default) the loop runs one step at a time and the automatic reviewer (loopReview.ts) approves or
+// rejects each step's draft, so it runs through without the Admin.
 
 import { randomUUID } from 'node:crypto';
 import { query } from '../db';
@@ -111,7 +113,9 @@ export async function startImprovementLoop(input: {
   objectives: CircuitObjective[];
   labels: Partial<Record<CircuitObjective, string>>;
   userId: number;
+  autoReview?: boolean;
 }): Promise<LoopStart> {
+  const autoReview = input.autoReview !== false;
   await ensureCatalog();
   const base = circuitById(input.circuit);
   if (!base) throw new Error('unknownCircuit');
@@ -131,7 +135,7 @@ export async function startImprovementLoop(input: {
         agentId: 'circuit-supervisor',
         objective: `${input.labels[objective] ?? objective} · ${base.name}`.slice(0, 2000),
         circuit: base.id,
-        payload: { pipeline: 'circuit', objective, loopId },
+        payload: { pipeline: 'circuit', objective, loopId, autoReview, attempt: 1 },
         userId: input.userId,
       });
       queued.push({ objective, jobId: job.id });
@@ -145,4 +149,9 @@ export async function startImprovementLoop(input: {
     [loopId, base.id, input.group, queued.map((q) => q.objective), queued.map((q) => q.jobId)]
   );
   return { loopId, queued, refused };
+}
+
+// A step the automatic reviewer runs again joins its loop
+export async function addLoopJob(loopId: string, jobId: string): Promise<void> {
+  await query(`UPDATE racingcoach."CircuitImprovementLoops" SET job_ids = array_append(job_ids, $2::uuid) WHERE id = $1`, [loopId, jobId]);
 }

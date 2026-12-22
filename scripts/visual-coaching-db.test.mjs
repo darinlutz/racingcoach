@@ -168,6 +168,82 @@ describe('Visual Coaching progress store', { skip }, () => {
     assert.deepEqual(await q(`SELECT count(*)::int AS n FROM racingcoach."DriverRatingStates"`), before);
   });
 
+  test('Phase 7: settings saved whole, this month’s usage counted, the overview and inspector read', async () => {
+    const ent = await import(new URL('../src/lib/visualCoaching/entitlements.ts', import.meta.url).href);
+    const report = await import(new URL('../src/lib/visualCoaching/adminReport.ts', import.meta.url).href);
+    const rules = await import(new URL('../src/lib/visualCoaching/entitlementRules.ts', import.meta.url).href);
+    const admin = await makeUser('Admin');
+    // A broken value is refused and nothing changes; a good one is read back
+    const bad = await ent.saveVisualCoachingSettings({ levels: {} }, admin);
+    assert.ok(bad.problems.length > 0);
+    const settings = JSON.parse(JSON.stringify(rules.DEFAULT_SETTINGS));
+    settings.levels.Silver = { ...settings.levels.Gold, aiLessonsPerMonth: 1 };
+    settings.siteNarrationCharactersPerMonth = 120;
+    const saved = await ent.saveVisualCoachingSettings(settings, admin);
+    assert.deepEqual(saved.problems, []);
+    assert.equal((await ent.readVisualCoachingSettings()).levels.Silver.access, true);
+
+    const silver = await makeUser('User');
+    await q(`UPDATE racingcoach."Users" SET membership_level = 'Silver' WHERE id = $1`, [silver]);
+    const person = { id: silver, role: 'User', membershipLevel: 'Silver' };
+    assert.equal(await ent.canUseVisualCoachingNow(person), true);
+    const { entitlement } = await ent.visualCoachingEntitlement(person);
+    assert.equal(await ent.visualCoachingRefusal('aiLesson', person, entitlement, settings), null);
+
+    // One of the driver's laps, an AI lesson asked for this month, one failed (not counted) and one from last month
+    const [lap] = await q(
+      `INSERT INTO racingcoach."CollectorLaps" (user_id, client_lap_id, track, track_key, car, driver, iracing_session_id, iracing_subsession_id,
+         session_num, session_type, lap_number, lap_time_seconds, sample_count, missing_samples, incidents, pit_road, off_track,
+         recorded_at, completed_at, expires_at, csv_bytes, csv_gzip)
+       VALUES ($1, gen_random_uuid(), 'Paul Ricard', 'paulricard gp', 'Ferrari 296 GT3', 'x', 1, 1, 0, 'Practice', 1, 100, 3, 0, 0, false, false,
+         now(), now(), now() + interval '30 days', 10, '\\x00') RETURNING id`,
+      [silver]
+    );
+    const lesson = (status, created) =>
+      q(
+        `INSERT INTO racingcoach."VisualLessons" (user_id, driver_lap_id, reference_id, track_key, car, area_index, area_name, language, units, status,
+           evidence_fingerprint, generator_version, created_at, expires_at, model, generation_ms, error)
+         VALUES ($1, $2, 'ref', 'paulricard gp', 'Ferrari 296 GT3', 0, 'T1', 'en', 'standard', $3, 'fp', 1, $4, now() + interval '30 days', 'gpt-test', 4000, $5)
+         RETURNING id`,
+        [silver, lap.id, status, created, status === 'failed' ? 'model refused' : null]
+      );
+    const [ready] = await lesson('ready', new Date());
+    await lesson('failed', new Date());
+    await lesson('ready', new Date(Date.UTC(2000, 0, 15)));
+    const usage = await ent.readMonthUsage(silver);
+    assert.equal(usage.userAiLessons, 1, 'this month’s, not failed ones or older months');
+    assert.equal(await ent.visualCoachingRefusal('aiLesson', person, entitlement, settings), 'monthlyLimit');
+    // Narration characters count toward the site’s cap
+    await q(
+      `INSERT INTO racingcoach."VisualLessonNarration" (user_id, driver_lap_id, content_hash, narration_text, spoken_text, provider, voice_id, language,
+         storage_provider, audio, audio_bytes, audio_duration_ms, alignment, characters)
+       VALUES ($1, $2, 'h1', 'Brake later.', 'Brake later.', 'elevenlabs', 'v', 'en', 'postgres', '\\x00', 1, 900, 'measured', 120)`,
+      [silver, lap.id]
+    );
+    assert.equal(await ent.visualCoachingRefusal('narration', person, entitlement, settings), 'siteLimit');
+    // An Admin is never limited
+    const adminPerson = { id: admin, role: 'Admin', membershipLevel: 'Bronze' };
+    const adminEnt = (await ent.visualCoachingEntitlement(adminPerson)).entitlement;
+    assert.equal(await ent.visualCoachingRefusal('narration', adminPerson, adminEnt, settings), null);
+
+    const overview = await report.readVisualCoachingOverview(settings);
+    assert.equal(overview.aiLessons.ready, 1);
+    assert.equal(overview.aiLessons.failed, 1);
+    assert.equal(overview.aiLessons.successPct, 50);
+    assert.equal(overview.narration.characters, 120);
+    assert.equal(overview.narration.costUsd, null, 'not priced');
+    assert.ok(overview.storage.inlineBytes >= 1);
+    const failed = await report.listInspectorLessons({ failedOnly: true });
+    assert.ok(failed.every((r) => r.status === 'failed') && failed.some((r) => r.error === 'model refused'));
+    const inspected = await report.inspectLesson(ready.id);
+    assert.equal(inspected.userId, silver);
+    assert.equal(inspected.narration.length, 1);
+    assert.ok(!('email' in inspected) && !('userName' in inspected));
+    assert.equal(await report.inspectLesson(999999), null);
+    // Back to the defaults for the other tests
+    await ent.saveVisualCoachingSettings(JSON.parse(JSON.stringify(rules.DEFAULT_SETTINGS)), admin);
+  });
+
   test('coaching references: a Gold member sees only published laps with redistribution authorized; an Admin as before', async () => {
     const refs = await import(new URL('../src/lib/expertReferences/store.ts', import.meta.url).href);
     await refs.ensureExpertReferenceSchema();

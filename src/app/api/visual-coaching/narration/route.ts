@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { readJsonLimited } from '@/lib/requestBody';
 import { makeMissingClips, missingSegments, narratedLesson, planNarration } from '@/lib/visualCoaching/narrationStore';
-import { visualCoachingViewer } from '../guard';
+import { refusalResponse, visualCoachingViewer } from '../guard';
 import { lessonFromSource } from '../source';
 
 // A narrated Visual Coaching lesson (docs/visual-coaching.md, Phase 4). The body names a lesson, never its text:
@@ -24,6 +24,10 @@ export async function POST(request: Request) {
     const plan = await planNarration(ctx.user.id, payload, ctx.language);
     const missing = missingSegments(plan).length;
     if (missing > 0) {
+      // Clips already made are reused for nothing; only new ones meet the entitlements and monthly limits (the page
+      // then plays the lesson with captions only)
+      const refused = await refusalResponse(ctx, 'narration');
+      if (refused) return refused;
       limit = await aiRateLimit(request, 'visualLessonNarration', ctx.user, missing);
       if (limit.response) return limit.response;
       const { made } = await makeMissingClips(plan);

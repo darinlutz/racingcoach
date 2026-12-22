@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import MyDashboard from '@/components/MyDashboard';
 import { readDashboard } from '@/lib/dashboard';
 import { readDriverRatingView } from '@/lib/driverRating/view';
-import { canUseVisualCoaching } from '@/lib/roles';
+import { canUseVisualCoachingNow } from '@/lib/visualCoaching/entitlements';
 import { readVisualCoachingSummary } from '@/lib/visualCoaching/progressStore';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { getProfilePictureVersion } from '@/lib/profilePictures';
@@ -34,7 +34,7 @@ export default async function MyDashboardPage() {
       console.error('Driver Rating view failed:', error);
       return null;
     }),
-    canUseVisualCoaching(user)
+    (await canUseVisualCoachingNow(user))
       ? readVisualCoachingSummary(user.id).catch((error) => {
           console.error('Visual Coaching summary failed:', error);
           return null;

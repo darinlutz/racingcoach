@@ -4,7 +4,7 @@ import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
 import { BodyTooLargeError, readBodyLimited } from '@/lib/requestBody';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
 import { MAX_MESSAGE_LENGTH } from '@/lib/visualCoaching/commands';
-import { visualCoachingViewer } from '../../guard';
+import { refusalResponse, visualCoachingViewer } from '../../guard';
 
 // What the driver said to the Visual Coaching Coach (docs/visual-coaching.md, Phase 5): a 16 kHz mono WAV recorded
 // while they held Hold to talk (src/lib/browserMicRecorder.ts), turned into text in their Preferred Language, which the
@@ -14,6 +14,8 @@ export async function POST(request: Request) {
   const ctx = await visualCoachingViewer();
   if (!ctx) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!(await getEnableAiFeatures())) return NextResponse.json({ error: ctx.text.coach.aiOff, aiFeaturesDisabled: true }, { status: 403 });
+  const refused = await refusalResponse(ctx, 'coach');
+  if (refused) return refused;
   let limit: AiRateLimit | null = null;
   try {
     const audio = await readBodyLimited(request, MAX_RADIO_BYTES).catch((error) => {

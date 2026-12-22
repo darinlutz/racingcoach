@@ -60,7 +60,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
-  'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
+  'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'visualCoaching', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
   'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveRadio', 'liveVideo', 'userRoles',
   'lapRetention', 'telemetryStorage', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
@@ -215,6 +215,19 @@ export default async function AdminPage({
             </div>
             <Link href="/admin/driver-rating" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.driverRating.admin.open}
+            </Link>
+          </div>
+        </AdminSection>
+
+        {/* Visual Coaching (src/app/admin/visual-coaching/, docs/visual-coaching.md): entitlements, costs, templates, inspector */}
+        <AdminSection section="visualCoaching">
+          <div className="bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.visualCoaching.admin.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.visualCoaching.admin.adminLinkHint}</p>
+            </div>
+            <Link href="/admin/visual-coaching" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.visualCoaching.admin.open}
             </Link>
           </div>
         </AdminSection>

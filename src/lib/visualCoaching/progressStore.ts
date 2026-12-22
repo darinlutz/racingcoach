@@ -149,6 +149,12 @@ export async function setSaved(userId: number, facts: LessonFacts, saved: boolea
 }
 
 // Unsaving by key alone (a saved lesson whose laps are gone can't be rebuilt, but can still be removed)
+// Whether the driver has this lesson bookmarked now
+export async function isSaved(userId: number, key: string): Promise<boolean> {
+  const [row] = await query<{ saved: boolean }>(`SELECT saved FROM racingcoach."VisualLessonProgress" WHERE user_id = $1 AND lesson_key = $2`, [userId, key]);
+  return row?.saved === true;
+}
+
 export async function unsaveByKey(userId: number, key: string): Promise<boolean> {
   await ensureUserSchema();
   const rows = await query(

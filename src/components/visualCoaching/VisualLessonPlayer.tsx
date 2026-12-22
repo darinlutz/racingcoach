@@ -14,6 +14,7 @@ import type { CoachCommand } from '@/lib/visualCoaching/commands';
 import type { Evidence } from '@/lib/visualCoaching/evidence';
 import type { ChartChannel, LessonAction, LessonDefinition } from '@/lib/visualCoaching/lessonSchema';
 import { captionWordAt, captionWords, type NarrationClip } from '@/lib/visualCoaching/narration';
+import { PLAYER_KEYS, playerKeyAction } from '@/lib/visualCoaching/playerKeys';
 import { NarrationSync } from '@/lib/visualCoaching/narrationSync';
 import { unpackSegment, type LessonPayload, type LessonSource } from '@/lib/visualCoaching/payload';
 import { fill, formatEvidence, formatters, placeDifference } from '@/lib/visualCoaching/format';
@@ -485,7 +486,20 @@ export default function VisualLessonPlayer({
   const button = 'inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
 
   return (
-    <div ref={root} className={`flex flex-col gap-3 rounded-xl border border-border bg-card text-foreground ${fullscreen ? 'h-screen overflow-auto p-4' : 'p-3 sm:p-4'}`} data-testid="visual-lesson-player">
+    <div
+      ref={root}
+      className={`flex flex-col gap-3 rounded-xl border border-border bg-card text-foreground ${fullscreen ? 'h-screen overflow-auto p-4' : 'p-3 sm:p-4'}`}
+      data-testid="visual-lesson-player"
+      onKeyDown={(event) => {
+        // The player's shortcuts (playerKeys.ts): Space or K play and pause, J and L chapters, the arrows a frame, Home restart
+        const action = playerKeyAction(event, event.target as HTMLElement);
+        if (!action) return;
+        event.preventDefault();
+        if (action === 'stepBack') controls.step(-1);
+        else if (action === 'stepForward') controls.step(1);
+        else controls[action]();
+      }}
+    >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -623,14 +637,14 @@ export default function VisualLessonPlayer({
 
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-1">
-        <button type="button" className={button} onClick={controls.toggle} aria-label={shown.playing ? text.player.pause : text.player.play} title={shown.playing ? text.player.pause : text.player.play} data-testid="play-pause">
+        <button type="button" className={button} onClick={controls.toggle} aria-keyshortcuts={PLAYER_KEYS.toggle} aria-label={shown.playing ? text.player.pause : text.player.play} title={shown.playing ? text.player.pause : text.player.play} data-testid="play-pause">
           {shown.playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
         </button>
-        <button type="button" className={button} onClick={controls.restart} aria-label={text.player.restart} title={text.player.restart}><RotateCcw className="h-4 w-4" /></button>
-        <button type="button" className={button} onClick={controls.previous} aria-label={text.player.previousChapter} title={text.player.previousChapter}><SkipBack className="h-4 w-4" /></button>
-        <button type="button" className={button} onClick={controls.next} aria-label={text.player.nextChapter} title={text.player.nextChapter}><SkipForward className="h-4 w-4" /></button>
-        <button type="button" className={button} onClick={() => controls.step(-1)} aria-label={text.player.stepBack} title={text.player.stepBack}><ChevronLeft className="h-4 w-4" /></button>
-        <button type="button" className={button} onClick={() => controls.step(1)} aria-label={text.player.stepForward} title={text.player.stepForward}><ChevronRight className="h-4 w-4" /></button>
+        <button type="button" className={button} onClick={controls.restart} aria-keyshortcuts={PLAYER_KEYS.restart} aria-label={text.player.restart} title={text.player.restart}><RotateCcw className="h-4 w-4" /></button>
+        <button type="button" className={button} onClick={controls.previous} aria-keyshortcuts={PLAYER_KEYS.previous} aria-label={text.player.previousChapter} title={text.player.previousChapter}><SkipBack className="h-4 w-4" /></button>
+        <button type="button" className={button} onClick={controls.next} aria-keyshortcuts={PLAYER_KEYS.next} aria-label={text.player.nextChapter} title={text.player.nextChapter}><SkipForward className="h-4 w-4" /></button>
+        <button type="button" className={button} onClick={() => controls.step(-1)} aria-keyshortcuts={PLAYER_KEYS.stepBack} aria-label={text.player.stepBack} title={text.player.stepBack}><ChevronLeft className="h-4 w-4" /></button>
+        <button type="button" className={button} onClick={() => controls.step(1)} aria-keyshortcuts={PLAYER_KEYS.stepForward} aria-label={text.player.stepForward} title={text.player.stepForward}><ChevronRight className="h-4 w-4" /></button>
         <span ref={timeLabel} className="mx-2 font-mono text-xs tabular-nums text-muted-foreground">0:00 / {clockText(def.durationMs)}</span>
         <label className="ml-auto flex items-center gap-1 text-xs">
           {text.player.speed}

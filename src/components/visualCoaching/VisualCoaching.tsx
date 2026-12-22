@@ -44,9 +44,10 @@ function lapTime(seconds: number | null | undefined): string {
   return `${minutes}:${(seconds - minutes * 60).toFixed(3).padStart(6, '0')}`;
 }
 
-// aiEnabled: the site's Enable AI Features, without which there is no AI Lessons tab; admin: shows the teaching levels' editor
+// aiEnabled: the site's Enable AI Features and the member's AI Lessons entitlement, without which there is no AI Lessons
+// tab; coach: the member's Coach entitlement (no Coach panel without it); admin: shows the teaching levels' editor
 // initialTab: a tab named in the address (?tab=progress from My Dashboard), when it's one of the tabs
-export default function VisualCoaching({ trackKey, aiEnabled = false, admin = false, initialTab }: { trackKey?: string; aiEnabled?: boolean; admin?: boolean; initialTab?: string }) {
+export default function VisualCoaching({ trackKey, aiEnabled = false, coach = true, admin = false, initialTab }: { trackKey?: string; aiEnabled?: boolean; coach?: boolean; admin?: boolean; initialTab?: string }) {
   const { t, fmt, language } = useLanguage();
   const text = t.visualCoaching;
   const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t === initialTab && (t !== 'ai' || aiEnabled)) ?? 'recommended');
@@ -158,13 +159,18 @@ export default function VisualCoaching({ trackKey, aiEnabled = false, admin = fa
     async (source: LessonSource | null, saved: boolean) => {
       if (!source) return;
       if (saved) {
-        await fetch('/api/visual-coaching/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source }) }).catch(() => null);
+        const response = await fetch('/api/visual-coaching/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source }) }).catch(() => null);
+        // The membership's bookmark allowance (Phase 7) is said where the lesson errors are
+        if (response?.status === 409) {
+          const body = (await response.json().catch(() => null)) as { reason?: string } | null;
+          if (body?.reason === 'savedLimit') setLessonError(text.limits.savedLimit);
+        }
       } else {
         await fetch(`/api/visual-coaching/saved?key=${encodeURIComponent(lessonKeyOf(source))}`, { method: 'DELETE' }).catch(() => null);
       }
       await refreshProgress(false);
     },
-    [refreshProgress]
+    [refreshProgress, text.limits.savedLimit]
   );
 
   const startPractice = useCallback(
@@ -361,7 +367,7 @@ export default function VisualCoaching({ trackKey, aiEnabled = false, admin = fa
     };
   }, []);
 
-  const coachPanel = (
+  const coachPanel = coach && (
     <CoachPanel turns={turns} busy={asking} paused={pausedForQuestion} aiEnabled={aiEnabled} onAsk={(m) => void ask(m, 'page')} replyAudio={replyAudio} onReplyDone={onReplyDone} />
   );
 

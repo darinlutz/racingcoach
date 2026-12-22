@@ -139,11 +139,11 @@ describe('engineering car drawings in the database', { skip }, () => {
     );
   });
 
-  test('activation needs sources and a licence, and a car path belongs to one car', async () => {
+  test('activation needs sources, and a car path belongs to one car', async () => {
     const admin = await makeAdmin();
     const car = await makeCar();
     const other = await makeCar();
-    const bare = await store.createCarAssetDraft(draft(car, ['testcar3'], { license: '' }), admin);
+    const bare = await store.createCarAssetDraft(draft(car, ['testcar3'], { sources: '' }), admin);
     await store.applyCarAssetAction(bare.id, 'submit', admin);
     await store.applyCarAssetAction(bare.id, 'approve', admin);
     assert.equal(await codeOf(store.applyCarAssetAction(bare.id, 'activate', admin)), 'needsProvenance');

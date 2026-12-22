@@ -5,8 +5,8 @@
 // tied to Car Data's car (its id) and to the exact iRacing car paths (CarPath, e.g. lamborghinievogt3) it's for, never a
 // similar name: the Huracán GT3, GT3 EVO and EVO2 are three cars and never share a model by accident. A car path belongs
 // to one car's active model. A version is uploaded (checked by glb.ts and stored), then ready for review, then approved
-// or rejected; an approved version with its source and licence (and the author's credit, for a licence that asks for
-// one) can be made the car's active one, the only one drivers see. Every car without one shows the generic car,
+// or rejected; an approved version with its source (and the author's credit, for a CC BY licence recorded on an older
+// version) can be made the car's active one, the only one drivers see. Every car without one shows the generic car,
 // labelled as such: never another car's model. "Missing" isn't stored: it's a car with no version at all.
 
 import { CAR_KEY, normalizeCarKey } from '../carViews/assetRules.ts';
@@ -52,7 +52,7 @@ export function checkModelAction(
   if (action === 'activate') {
     if (version.status !== 'approved') return { ok: false, code: 'wrongStatus' };
     if (version.active) return { ok: false, code: 'alreadyActive' };
-    if (!version.source.trim() || !version.license.trim()) return { ok: false, code: 'needsProvenance' };
+    if (!version.source.trim()) return { ok: false, code: 'needsProvenance' };
     if (needsAttribution(version.license) && !version.attribution.trim()) return { ok: false, code: 'needsAttribution' };
     return { ok: true, status: 'approved' };
   }

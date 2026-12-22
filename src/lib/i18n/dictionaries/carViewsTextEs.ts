@@ -39,7 +39,7 @@ export const carViewsEs: CarViewsText = {
     failed: 'Algo salió mal con los dibujos de los autos. Inténtalo de nuevo.',
     notFound: 'No se encontró ese auto o esa versión.',
     wrongStatus: 'Eso no se puede hacer con una versión en este estado.',
-    needsProvenance: 'Registra las fuentes y la licencia del dibujo antes de activarlo.',
+    needsProvenance: 'Registra las fuentes del dibujo antes de activarlo.',
     notActive: 'Esa versión no está activa.',
     alreadyActive: 'Esa versión ya está activa.',
     carKeyTaken: 'Los dibujos activos de otro auto ya usan una de estas rutas de auto ({car}).',
@@ -85,7 +85,7 @@ export const carViewsEs: CarViewsText = {
   admin: {
     title: 'Dibujos de Ingeniería de los Autos',
     intro:
-      'Los dibujos de cada auto en cinco vistas para las pestañas de ingeniería de la página de Setups, con los anclajes donde se colocan las superposiciones. Una versión pasa de borrador a revisión y a aprobada, y una versión aprobada con sus fuentes y licencia registradas puede activarse: es la única que ven los pilotos. Un auto sin versión activa muestra el dibujo genérico de un GT3, identificado como tal.',
+      'Los dibujos de cada auto en cinco vistas para las pestañas de ingeniería de la página de Setups, con los anclajes donde se colocan las superposiciones. Una versión pasa de borrador a revisión y a aprobada, y una versión aprobada con sus fuentes registradas puede activarse: es la única que ven los pilotos. Un auto sin versión activa muestra el dibujo genérico de un GT3, identificado como tal.',
     car: 'Auto',
     pickCar: 'Elige un auto',
     carKeys: 'Rutas de auto de iRacing',
@@ -97,7 +97,6 @@ export const carViewsEs: CarViewsText = {
     sources: 'Fuentes',
     sourcesHelp: 'De dónde salieron las formas del dibujo: enlaces, propietarios y lo que comprueba cada uno.',
     license: 'Licencia',
-    licenseHelp: 'El permiso para usar esas fuentes. Es necesario antes de poder activar la versión.',
     notes: 'Aproximaciones',
     notesHelp: 'Lo que es estimado en lugar de verificado.',
     saveDraft: 'Guardar borrador',

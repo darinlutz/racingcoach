@@ -43,7 +43,7 @@ export const carModelsEs: CarModelsText = {
   admin: {
     title: 'Modelos 3D de los Autos',
     intro:
-      'El modelo GLB de cada auto, para la vista 3D de Comparar vueltas y la pestaña Suspensión de la página de Setups, guardado en el almacenamiento de objetos y servido solo a través del sitio. Una versión se sube, se configura (ejes, escala, centros de las ruedas) y se envía, y luego se aprueba o se rechaza; una versión aprobada con su fuente, su licencia y el crédito del autor registrados puede activarse: es la única que ven los pilotos. Un auto sin modelo activo muestra el auto genérico, identificado como tal.',
+      'El modelo GLB de cada auto, para la vista 3D de Comparar vueltas y la pestaña Suspensión de la página de Setups, guardado en el almacenamiento de objetos y servido solo a través del sitio. Una versión se sube, se configura (ejes, escala, centros de las ruedas) y se envía, y luego se aprueba o se rechaza; una versión aprobada con su fuente registrada puede activarse: es la única que ven los pilotos. Un auto sin modelo activo muestra el auto genérico, identificado como tal.',
     storageMissing: 'El almacenamiento de objetos no está configurado (BROADCAST_VIDEO_S3_*), así que no se pueden subir modelos.',
     cars: 'Autos',
     filter: { all: 'Todos', withModel: 'Con modelo', missing: 'Sin modelo' },
@@ -59,7 +59,6 @@ export const carModelsEs: CarModelsText = {
     source: 'Fuente',
     sourceHelp: 'De dónde salió el modelo: su enlace y su propietario.',
     license: 'Licencia',
-    licenseHelp: 'El permiso para usarlo, por ejemplo CC-BY-4.0. Es necesario antes de poder activar la versión.',
     attribution: 'Crédito del autor',
     attributionHelp: 'Se muestra a los pilotos debajo del modelo, por ejemplo “Modelo de …, CC BY 4.0”. Es necesario para una licencia CC BY.',
     notes: 'Notas',
@@ -119,7 +118,6 @@ export const carModelsEs: CarModelsText = {
     shorter: 'más corto',
     geometry: 'Distancia entre ejes {wheelbase} · trocha delantera {front} · trocha trasera {rear}',
     stats: '{triangles} triángulos · {meshes} mallas · {textures} texturas · {size}',
-    nonCommercial: 'Su licencia parece no comercial, y es posible que un sitio de pago no pueda usarla. Revísala antes de activarlo.',
     warnings: {
       manyTriangles: 'Tiene {detail} triángulos: Comparar vueltas dibuja dos modelos en cada fotograma, así que puede ir lento en algunas computadoras.',
       animations: 'Tiene animaciones, que nunca se reproducen.',
@@ -133,7 +131,7 @@ export const carModelsEs: CarModelsText = {
     failed: 'Algo salió mal con los modelos 3D de los autos. Inténtalo de nuevo.',
     notFound: 'No se encontró ese auto o esa versión.',
     wrongStatus: 'Eso no se puede hacer con una versión en este estado.',
-    needsProvenance: 'Registra la fuente y la licencia del modelo antes de activarlo.',
+    needsProvenance: 'Registra la fuente del modelo antes de activarlo.',
     needsAttribution: 'Su licencia pide el crédito del autor: regístralo antes de activar el modelo.',
     notActive: 'Esa versión no está activa.',
     alreadyActive: 'Esa versión ya está activa.',

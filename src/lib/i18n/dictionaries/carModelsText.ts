@@ -45,7 +45,7 @@ export const carModelsEn = {
   admin: {
     title: '3D Car Models',
     intro:
-      'Each car’s GLB model, for Lap Compare’s 3D view and the Setups page’s Suspension tab, stored in object storage and served only through the site. A version is uploaded, set up (axes, scale, wheel centers) and submitted, then approved or rejected; an approved version with its source, licence and the author’s credit recorded can be made active: the only one drivers see. A car without an active model shows the generic car, labelled as such.',
+      'Each car’s GLB model, for Lap Compare’s 3D view and the Setups page’s Suspension tab, stored in object storage and served only through the site. A version is uploaded, set up (axes, scale, wheel centers) and submitted, then approved or rejected; an approved version with its source recorded can be made active: the only one drivers see. A car without an active model shows the generic car, labelled as such.',
     storageMissing: 'Object storage isn’t set up (BROADCAST_VIDEO_S3_*), so models can’t be uploaded.',
     cars: 'Cars',
     filter: { all: 'All', withModel: 'With a model', missing: 'Missing' },
@@ -61,7 +61,6 @@ export const carModelsEn = {
     source: 'Source',
     sourceHelp: 'Where the model came from: its link and owner.',
     license: 'Licence',
-    licenseHelp: 'Permission to use it, e.g. CC-BY-4.0. Needed before the version can be activated.',
     attribution: 'Author’s credit',
     attributionHelp: 'Shown to drivers under the model, e.g. “Model by …, CC BY 4.0”. Needed for a CC BY licence.',
     notes: 'Notes',
@@ -121,7 +120,6 @@ export const carModelsEn = {
     shorter: 'shorter',
     geometry: 'Wheelbase {wheelbase} · front track {front} · rear track {rear}',
     stats: '{triangles} triangles · {meshes} meshes · {textures} textures · {size}',
-    nonCommercial: 'Its licence looks non-commercial, which a paid site may not be allowed to use. Check before activating it.',
     warnings: {
       manyTriangles: 'It has {detail} triangles: Lap Compare draws two models every frame, so it may be slow on some computers.',
       animations: 'It has animations, which are never played.',
@@ -135,7 +133,7 @@ export const carModelsEn = {
     failed: 'Something went wrong with the 3D car models. Please try again.',
     notFound: 'That car or version wasn’t found.',
     wrongStatus: 'That can’t be done to a version with this status.',
-    needsProvenance: 'Record the model’s source and licence before activating it.',
+    needsProvenance: 'Record the model’s source before activating it.',
     needsAttribution: 'Its licence asks for the author’s credit: record it before activating the model.',
     notActive: 'That version isn’t active.',
     alreadyActive: 'That version is already active.',

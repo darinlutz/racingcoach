@@ -100,8 +100,8 @@ cars) can't have a model yet, as with the drawings.
 The statuses are Missing (no version), Uploaded, Ready for Review, Approved and Rejected. Only an active, approved
 version reaches drivers.
 
-1. **Upload.** The Admin page's 3D Car Models panel takes a car, its car paths, the GLB, and its source, licence,
-   author's credit and notes. `checkGlb` checks the file before anything is stored. The file is put in object storage
+1. **Upload.** The Admin page's 3D Car Models panel takes a car, its car paths, the GLB, and its source,
+   author's credit and notes (there is no licence field; older versions keep the licence they were given). `checkGlb` checks the file before anything is stored. The file is put in object storage
    at `car-models/{carId}/{sha256}.glb`, and its row is added as **Uploaded** with estimated, unverified wheel centers
    (from the model's size and Car Data's wheelbase).
 2. **Set it up.** In the Preview, the Admin sets:
@@ -114,8 +114,8 @@ version reaches drivers.
    updates as the fields change. Save writes the settings.
 3. **Submit** (→ Ready for Review), then **Approve** or **Reject**. Settings can only change while a version is
    Uploaded or Rejected. Editing a Rejected version returns it to Uploaded.
-4. **Activate.** This needs an approved version with its source and licence recorded, and the author's credit for any
-   CC BY licence. The credit is then shown under the model in Lap Compare and Setups. Activating replaces the car's
+4. **Activate.** This needs an approved version with its source recorded (and the author's credit, for an older version
+   recorded under a CC BY licence). The credit is then shown under the model in Lap Compare and Setups. Activating replaces the car's
    active version. Activating an older approved version is the **rollback**.
 5. **Replace.** Upload a new version and activate it. A version's bytes never change (content-addressed, with the hash
    in the URL), so browsers keep the file for a year with no stale cache.

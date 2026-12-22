@@ -39,7 +39,7 @@ export const carViewsPt: CarViewsText = {
     failed: 'Algo deu errado com os desenhos dos carros. Tente novamente.',
     notFound: 'Esse carro ou essa versão não foi encontrado.',
     wrongStatus: 'Isso não pode ser feito com uma versão neste estado.',
-    needsProvenance: 'Registre as fontes e a licença do desenho antes de ativá-lo.',
+    needsProvenance: 'Registre as fontes do desenho antes de ativá-lo.',
     notActive: 'Essa versão não está ativa.',
     alreadyActive: 'Essa versão já está ativa.',
     carKeyTaken: 'Os desenhos ativos de outro carro já usam um destes caminhos de carro ({car}).',
@@ -85,7 +85,7 @@ export const carViewsPt: CarViewsText = {
   admin: {
     title: 'Desenhos de Engenharia dos Carros',
     intro:
-      'Os desenhos de cada carro em cinco vistas para as abas de engenharia da página de Setups, com as âncoras onde as sobreposições são colocadas. Uma versão passa de rascunho a revisão e a aprovada, e uma versão aprovada com fontes e licença registradas pode ser ativada: é a única que os pilotos veem. Um carro sem versão ativa mostra o desenho genérico de um GT3, identificado como tal.',
+      'Os desenhos de cada carro em cinco vistas para as abas de engenharia da página de Setups, com as âncoras onde as sobreposições são colocadas. Uma versão passa de rascunho a revisão e a aprovada, e uma versão aprovada com fontes registradas pode ser ativada: é a única que os pilotos veem. Um carro sem versão ativa mostra o desenho genérico de um GT3, identificado como tal.',
     car: 'Carro',
     pickCar: 'Escolha um carro',
     carKeys: 'Caminhos de carro do iRacing',
@@ -97,7 +97,6 @@ export const carViewsPt: CarViewsText = {
     sources: 'Fontes',
     sourcesHelp: 'De onde vieram as formas do desenho: links, proprietários e o que cada um comprova.',
     license: 'Licença',
-    licenseHelp: 'A permissão para usar essas fontes. Necessária antes de a versão poder ser ativada.',
     notes: 'Aproximações',
     notesHelp: 'O que é estimado em vez de verificado.',
     saveDraft: 'Salvar rascunho',

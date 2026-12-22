@@ -13,7 +13,7 @@ import { SVG_LIMITS } from '@/lib/carViews/svgSanitize';
 import { CAR_VIEWS, type CarView } from '@/lib/carViews/views';
 
 // The Admin page's Engineering Car Drawings (docs/car-views.md): every car's drawing versions with their status and
-// review history and the other cars it's shared with (changeable at any status), a new version's five views (an SVG file and its anchors each), sources, licence and approximations,
+// review history and the other cars it's shared with (changeable at any status), a new version's five views (an SVG file and its anchors each), sources and approximations,
 // and a preview of any version with the SVG debug mode's anchors on. GET/POST /api/admin/car-views and
 // GET/PUT/DELETE /api/admin/car-views/[id], Admins only.
 
@@ -70,7 +70,6 @@ export default function CarViewAssetManager() {
   const [sharing, setSharing] = useState<{ id: number; ids: number[]; keys: string } | null>(null);
   const [views, setViews] = useState(emptyViews);
   const [sources, setSources] = useState('');
-  const [license, setLicense] = useState('');
   const [notes, setNotes] = useState('');
   const [preview, setPreview] = useState<ResolvedCarAsset | null>(null);
   const [bundled, setBundled] = useState<Bundled[]>([]);
@@ -151,7 +150,7 @@ export default function CarViewAssetManager() {
       sharedCarIds: sharedCarIds.filter((id) => id !== Number(carId)),
       carKeys: carKeys.split(/[,\n]+/).map((k) => k.trim()).filter(Boolean),
       sources,
-      license,
+      license: '',
       notes,
       views: {},
     };
@@ -387,11 +386,10 @@ export default function CarViewAssetManager() {
             </fieldset>
           ))}
         </div>
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-2">
           {(
             [
               ['sources', sources, setSources, s.sources, s.sourcesHelp],
-              ['license', license, setLicense, s.license, s.licenseHelp],
               ['notes', notes, setNotes, s.notes, s.notesHelp],
             ] as const
           ).map(([key, value, set, label, help]) => (

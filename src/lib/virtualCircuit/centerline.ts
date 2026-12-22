@@ -13,6 +13,7 @@
 
 import { outlineGeometry, toLocal, type LatLon } from '../liveMap3d.ts';
 import type { BankPoint, WidthPoint } from './types.ts';
+import { jumpsRiseAt, type JumpDef } from './rallycross.ts';
 
 export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
@@ -102,6 +103,7 @@ function smoothClosed(values: number[], each: number): number[] {
 
 export type TrackLineOptions = {
   adjustments?: { pct: number; east: number; north: number; up: number }[];
+  jumps?: JumpDef[];
   width: number | WidthPoint[];
   banking?: BankPoint[];
   smoothing?: number; // control points each way
@@ -127,6 +129,8 @@ export function buildTrackLine(points: LatLon[], alts: number[] | null | undefin
       heights[index] += point.up * weight;
     }
   }
+  // Rallycross jumps raise the road itself, so the cars ride over them too
+  if (options.jumps?.length) for (let index = 0; index < heights.length; index++) heights[index] += jumpsRiseAt(options.jumps, index / heights.length, geometry.length);
   const control: Vec2[] = xs.map((x, i) => [x, ys[i]]);
   const baseAltitude = alts && geometry.heights ? Math.min(...smoothClosed(alts, 2)) : 0;
 

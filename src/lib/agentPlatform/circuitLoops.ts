@@ -2,7 +2,8 @@
 // (docs/agent-platform/). A loop is one Start press: a circuit-supervisor job per checked objective, all sharing
 // the loop's ID in their payload. Jobs queued before loops were recorded count as one-objective runs. With
 // autoReview (the default) the loop runs one step at a time and the automatic reviewer (loopReview.ts) approves or
-// rejects each step's draft, so it runs through without the Admin.
+// rejects each step's draft, so it runs through without the Admin. With publish (Save Draft, Validate, and Publish)
+// the Circuit Publisher (loopPublish.ts) validates and publishes the circuit's draft once the loop has finished.
 
 import { randomUUID } from 'node:crypto';
 import { query } from '../db';
@@ -11,6 +12,7 @@ import { ensureCatalog } from '../virtualCircuit/catalog';
 import { allCircuits, circuitById } from '../virtualCircuit/registry';
 import { CIRCUIT_OBJECTIVES, FIRST_CIRCUIT_ID, type CircuitObjective } from './sceneOps';
 import { DuplicateJobError, enqueueJob, ensureAgentPlatformSchema } from './store';
+import { isRallycrossCircuit } from './dirtDetect';
 
 export const LOOP_GROUPS = ['circuit', 'broadcast'] as const;
 export type LoopGroup = (typeof LOOP_GROUPS)[number];
@@ -42,7 +44,15 @@ export async function listFactoryCircuits(): Promise<{ categories: string[]; cir
 
 type StatusCounts = { applied: number; awaiting: number; inProgress: number; failed: number; rejected: number; canceled: number };
 export type GroupStats = { loops: number; earlierRuns: number; lastRunAt: string | null; jobs: StatusCounts };
-export type LoopSummary = { id: string; group: LoopGroup; at: string; objectives: string[]; statuses: Record<string, string> };
+export type LoopSummary = {
+  id: string;
+  group: LoopGroup;
+  at: string;
+  objectives: string[];
+  statuses: Record<string, string>;
+  // Save Draft, Validate, and Publish: null when not asked for; 'waiting' until the loop has finished
+  publish: { status: string; note: string | null; revision: number | null } | null;
+};
 
 function bucket(status: string): keyof StatusCounts {
   if (status === 'completed') return 'applied';
@@ -58,8 +68,11 @@ const empty = (): GroupStats => ({ loops: 0, earlierRuns: 0, lastRunAt: null, jo
 export async function circuitLoopStats(circuit: string): Promise<{ groups: Record<LoopGroup, GroupStats>; recent: LoopSummary[] }> {
   await ensureAgentPlatformSchema();
   const groups: Record<LoopGroup, GroupStats> = { circuit: empty(), broadcast: empty() };
-  const loops = await query<{ id: string; grp: LoopGroup; objectives: string[]; created_at: Date }>(
-    `SELECT id, grp, objectives, created_at FROM racingcoach."CircuitImprovementLoops" WHERE circuit = $1 ORDER BY created_at DESC`,
+  const loops = await query<{
+    id: string; grp: LoopGroup; objectives: string[]; created_at: Date;
+    publish: boolean; publish_status: string | null; publish_note: string | null; published_revision: number | null;
+  }>(
+    `SELECT id, grp, objectives, created_at, publish, publish_status, publish_note, published_revision FROM racingcoach."CircuitImprovementLoops" WHERE circuit = $1 ORDER BY created_at DESC`,
     [circuit]
   );
   // Every circuit-supervisor job on this circuit, in a recorded loop or from before loops were recorded
@@ -97,6 +110,7 @@ export async function circuitLoopStats(circuit: string): Promise<{ groups: Recor
     at: loop.created_at.toISOString(),
     objectives: loop.objectives,
     statuses: statuses.get(loop.id) ?? {},
+    publish: loop.publish ? { status: loop.publish_status ?? 'waiting', note: loop.publish_note, revision: loop.published_revision } : null,
   }));
   return { groups, recent };
 }
@@ -114,11 +128,15 @@ export async function startImprovementLoop(input: {
   labels: Partial<Record<CircuitObjective, string>>;
   userId: number;
   autoReview?: boolean;
+  publish?: boolean;
 }): Promise<LoopStart> {
   const autoReview = input.autoReview !== false;
+  await ensureAgentPlatformSchema();
   await ensureCatalog();
   const base = circuitById(input.circuit);
   if (!base) throw new Error('unknownCircuit');
+  // On a Rallycross layout, Improve Track Surface reads its dirt sections from the satellite map (dirtDetect.ts)
+  const rallycross = input.objectives.includes('surface') && (await isRallycrossCircuit(base).catch(() => false));
   const allowed = objectivesFor(input.group);
   const objectives = [...new Set(input.objectives)].filter((o) => allowed.includes(o));
   if (!objectives.length) throw new Error('noObjectives');
@@ -135,7 +153,7 @@ export async function startImprovementLoop(input: {
         agentId: 'circuit-supervisor',
         objective: `${input.labels[objective] ?? objective} · ${base.name}`.slice(0, 2000),
         circuit: base.id,
-        payload: { pipeline: 'circuit', objective, loopId, autoReview, attempt: 1 },
+        payload: { pipeline: 'circuit', objective, loopId, autoReview, attempt: 1, ...(objective === 'surface' && rallycross ? { rallycross: true } : {}) },
         userId: input.userId,
       });
       queued.push({ objective, jobId: job.id });
@@ -145,8 +163,8 @@ export async function startImprovementLoop(input: {
   }
   if (!queued.length) return { loopId: null, queued, refused };
   await query(
-    `INSERT INTO racingcoach."CircuitImprovementLoops" (id, circuit, grp, objectives, job_ids) VALUES ($1, $2, $3, $4::text[], $5::uuid[])`,
-    [loopId, base.id, input.group, queued.map((q) => q.objective), queued.map((q) => q.jobId)]
+    `INSERT INTO racingcoach."CircuitImprovementLoops" (id, circuit, grp, objectives, job_ids, publish) VALUES ($1, $2, $3, $4::text[], $5::uuid[], $6)`,
+    [loopId, base.id, input.group, queued.map((q) => q.objective), queued.map((q) => q.jobId), input.publish === true]
   );
   return { loopId, queued, refused };
 }

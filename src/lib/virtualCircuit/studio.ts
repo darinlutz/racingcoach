@@ -3,6 +3,7 @@ import { ASSET_SIZES, buildCircuit, GRAPHICS_QUALITIES, type OutlineInput } from
 import { laneWithinRoad } from './pitRoad.ts';
 import { validateBuild, validateConfig } from './validate.ts';
 import type { EnvironmentAssetId, VirtualCircuitConfig } from './types.ts';
+import { DIRT_LIMITS, dirtSectionsProblem, JUMP_LIMITS, jumpsProblem } from './rallycross.ts';
 
 const pct = z.number().min(0).max(1);
 const side = z.enum(['inside', 'outside', 'left', 'right']);
@@ -39,6 +40,12 @@ const editable = z.object({
   extraCurbs: z.array(z.object({ ...range, width: z.number().min(0.1).max(4), height: z.number().min(0).max(0.25) })).max(48).optional(),
   extraRunoff: z.array(z.object({ ...range, outer: z.number().min(1).max(100), surface: z.enum(['asphalt','grass','gravel','concrete','dirt']) })).max(48).optional(),
   extraBarriers: z.array(z.object({ ...range, offset: z.number().min(0).max(200), kind: z.enum(['armco','concrete','tires','fence']), height: z.number().min(0.2).max(8).optional() })).max(64).optional(),
+  dirtSections: z.array(z.object({ from: pct, to: pct, provenance })).max(DIRT_LIMITS.count).optional(),
+  jumps: z.array(z.object({
+    id, pct, provenance,
+    height: z.number().min(JUMP_LIMITS.height.min).max(JUMP_LIMITS.height.max),
+    length: z.number().min(JUMP_LIMITS.length.min).max(JUMP_LIMITS.length.max),
+  })).max(JUMP_LIMITS.count).optional(),
   curbColors: z.tuple([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).optional(),
   cameras: z.array(z.object({ id, kind: z.literal('trackside'), at: anchor, height: z.number().min(1).max(100), fov: z.number().min(10).max(100).optional(), provenance })).max(32),
 });
@@ -51,6 +58,7 @@ export function studioConfig(base: VirtualCircuitConfig, input: unknown): Virtua
     const span = (section.to - section.from + 1) % 1;
     if (span < 0.001 || span > 0.5) return null;
   }
+  if (dirtSectionsProblem(data.dirtSections) || jumpsProblem(data.jumps)) return null;
   if (data.pitRoad && !laneWithinRoad({ ...data.pitRoad, provenance: 'provisional' })) return null;
   for (const profile of [data.adjustments, data.banking, typeof data.width === 'number' ? [] : data.width]) {
     const points = (profile ?? []).map(point => point.pct % 1).sort((first, second) => first - second);
@@ -61,7 +69,7 @@ export function studioConfig(base: VirtualCircuitConfig, input: unknown): Virtua
     sources: [...base.sources, { what: 'Manual layout edits', source: 'Track Studio', provenance: 'provisional' }],
   };
   // Optional layout fields omitted from the save must not come back from the built-in layout
-  for (const key of ['pitRoad', 'secondaryPitRoad', 'banking', 'adjustments', 'extraCurbs', 'extraRunoff', 'extraBarriers', 'curbColors', 'rubberDetail', 'pitBoxes', 'builderSource'] as const) {
+  for (const key of ['pitRoad', 'secondaryPitRoad', 'banking', 'adjustments', 'extraCurbs', 'extraRunoff', 'extraBarriers', 'curbColors', 'dirtSections', 'jumps', 'rubberDetail', 'pitBoxes', 'builderSource'] as const) {
     if (data[key] == null) delete config[key];
   }
   if (data.builderSource) config.sources.push({ what: 'Generated camera and scenery proposals', source: data.builderSource === 'local' ? 'AI Track Builder · local AI' : 'Track Builder · geometry rules', provenance: 'provisional' });

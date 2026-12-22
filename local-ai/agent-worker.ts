@@ -65,7 +65,7 @@ const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
 const workerUrl = `${site}/api/local-ai/agent-worker`;
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const TICK_OK_MS = 5_000;
 const TICK_FAIL_START_MS = 15_000;
 const TICK_FAIL_MAX_MS = 120_000;
@@ -85,7 +85,8 @@ async function signed(action: string, extra: Record<string, unknown> = {}): Prom
     method: 'POST',
     headers: { 'content-type': 'application/json', ...signRequest(secret, 'agent', { method: 'POST', path, body }) },
     body,
-    signal: AbortSignal.timeout(extra.glbBase64 || extra.artifacts ? 60_000 : 20_000),
+    // A claim may carry satellite photos the site fetched and drew first (Set Curb Colors, a Rallycross surface)
+    signal: AbortSignal.timeout(extra.glbBase64 || extra.artifacts || action === 'claim' ? 60_000 : 20_000),
   });
   const text = await response.text();
   const looksLikeHtml = /^\s*</.test(text);
@@ -118,7 +119,8 @@ async function probe() {
     blender,
     ollama,
     vision,
-    ollamaBusy: Boolean(ollama.runningModels),
+    // Models Ollama keeps loaded; the site decides busy from its own production calls (productionInferenceBusy)
+    ollamaLoadedModels: ollama.available ? ollama.runningModels : 0,
     blenderBusy,
     blenderCurrent,
     lastBlender,
@@ -227,6 +229,8 @@ type Job = {
   landscape?: Partial<LandscapeInputs> & { revision?: number; circuit?: string; name?: string };
   // Set Curb Colors: the corner photos and Qwen3-VL request the site prepared, or why it couldn't
   curbs?: { error?: string; name?: string; model?: string; system?: string; prompt?: string; images?: string[] };
+  // Improve Track Surface on a Rallycross layout: ringed satellite photos round the lap, or why there are none
+  dirt?: { error?: string; name?: string; model?: string; system?: string; prompt?: string; photos?: { pct: number; image: string }[] };
   // The circuit's real kerb colors for the Blender build
   curbColors?: [string, string];
   id: string;
@@ -472,12 +476,54 @@ async function detectCurbColors(
   return { note: `Curb colors read from ${curbs.images.length} satellite photos of ${curbs.name ?? job.circuit}.`, fail: false };
 }
 
+// Improve Track Surface on a Rallycross layout: Qwen3-VL on this Mac says, photo by photo, whether the track inside the
+// red ring is paved or dirt. The site turns the readings into dirt sections in a Track Studio draft (dirtDetect.ts).
+async function detectDirtSurface(
+  job: Job,
+  findings: Record<string, unknown>,
+  usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
+): Promise<{ note: string; fail: boolean }> {
+  const dirt = job.dirt!;
+  if (dirt.error || !dirt.photos?.length || !dirt.model) return { note: dirt.error ?? 'No satellite photos of this circuit.', fail: true };
+  const answers: { pct: number; answer: string }[] = [];
+  for (const [index, photo] of dirt.photos.entries()) {
+    if (usage.modelCalls >= job.config.maxModelCalls) break;
+    // Twenty vision calls can outlast the job's lease
+    if (index > 0 && index % 5 === 0) await signed('renew', { jobId: job.id }).catch(() => {});
+    usage.modelCalls++;
+    try {
+      const response = await fetch(`${ollamaUrl}/api/chat`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(Math.min(120_000, job.config.maxRuntimeMs)),
+        body: JSON.stringify({
+          model: dirt.model, stream: false, format: 'json', options: { temperature: 0.1, num_predict: 80 },
+          messages: [{ role: 'system', content: dirt.system ?? '' }, { role: 'user', content: dirt.prompt ?? '', images: [photo.image] }],
+        }),
+      });
+      if (!response.ok) {
+        const text = await response.text();
+        if (response.status === 404) return { note: `${dirt.model} isn't installed on this Mac (ollama pull ${dirt.model}).`, fail: true };
+        answers.push({ pct: photo.pct, answer: `error ${response.status}: ${text.slice(0, 80)}` });
+        continue;
+      }
+      answers.push({ pct: photo.pct, answer: String((await response.json())?.message?.content ?? '') });
+    } catch (error) {
+      answers.push({ pct: photo.pct, answer: `error: ${error instanceof Error ? error.message : 'Ollama unreachable'}` });
+    }
+  }
+  findings.dirtAnswers = answers;
+  await signed('checkpoint', { jobId: job.id, step: 'surface', state: { objective: 'surface', photos: dirt.photos.length, answers: answers.length },
+    iteration: ++usage.iterations, modelCalls: usage.modelCalls, toolCalls: ++usage.toolCalls });
+  return { note: `Track surface read from ${answers.length} satellite photos of ${dirt.name ?? job.circuit}.`, fail: false };
+}
+
 async function runCircuitPipeline(
   job: Job,
   findings: Record<string, unknown>,
   usage: { iterations: number; toolCalls: number; modelCalls: number; now: number }
 ): Promise<{ note: string; fail: boolean }> {
   const objective = objectiveFromJob(job.objective, job.payload);
+  if (job.dirt) return detectDirtSurface(job, findings, usage);
   if (job.curbs) return detectCurbColors(job, findings, usage);
   if (job.landscape) {
     if (!toolAllowed(job.config, 'geometry_validate')) return { note: 'Enable geometry validation for this job.', fail: true };

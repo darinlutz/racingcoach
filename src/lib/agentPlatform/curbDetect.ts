@@ -35,7 +35,7 @@ export function curbGoal(job: { agentId: string; circuit: string | null; payload
   return job.agentId === 'circuit-supervisor' && Boolean(job.circuit) && job.payload.pipeline === 'circuit' && job.payload.objective === 'curbs';
 }
 
-function tileAt(lat: number, lon: number, z: number) {
+export function tileAt(lat: number, lon: number, z: number) {
   const n = 2 ** z;
   const x = Math.floor(((lon + 180) / 360) * n);
   const rad = (lat * Math.PI) / 180;
@@ -43,7 +43,7 @@ function tileAt(lat: number, lon: number, z: number) {
   return { x: Math.min(n - 1, Math.max(0, x)), y: Math.min(n - 1, Math.max(0, y)) };
 }
 
-async function tileBase64(userId: number, z: number, x: number, y: number): Promise<string | null> {
+export async function tileBase64(userId: number, z: number, x: number, y: number): Promise<string | null> {
   const key = `${z}/${x}/${y}`;
   const cached = cachedTile(key);
   if (cached) return Buffer.from(cached.body).toString('base64');

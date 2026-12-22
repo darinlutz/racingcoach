@@ -1,6 +1,7 @@
 import { landscapeGoal, parseLandscapePlan, fallbackPlan } from './landscapePlan';
 import { landscapeDraft } from './landscapeDraft';
 import { curbApproval, curbGoal, curbProposal } from './curbDetect';
+import { dirtApproval, dirtGoal, dirtProposal } from './dirtDetect';
 import { CURB_VISION_MODEL } from '../virtualCircuit/curbColors';
 import { appendVersion } from '../virtualCircuit/studioStore';
 import { randomUUID } from 'node:crypto';
@@ -410,6 +411,17 @@ export async function completeJob(jobId: string, serverId: string, result: Recor
   const job = await getJob(jobId);
   if (!job || job.claimedBy !== serverId || job.cancelRequested) throw new Error('notClaimed');
   const goal = landscapeGoal(job);
+  if (dirtGoal(job)) {
+    const findings = result.findings as Record<string, unknown> | undefined;
+    try {
+      const proposal = await dirtProposal(job.circuit!, findings?.dirtAnswers);
+      result = { note: proposal.summary, sections: proposal.sections, before: proposal.before, counts: proposal.counts,
+        confidence: proposal.confidence, readings: proposal.readings, baseRevision: proposal.baseRevision, planner: CURB_VISION_MODEL, draft: true };
+      awaitingApproval = true;
+    } catch (error) {
+      return failJob(jobId, serverId, error instanceof Error ? error.message : 'Track surface detection failed');
+    }
+  }
   if (curbGoal(job)) {
     const findings = result.findings as Record<string, unknown> | undefined;
     try {
@@ -618,7 +630,14 @@ export async function decideJob(
   const sql = `UPDATE racingcoach."AgentJobs" SET status = $2, finished_at = now(), claimed_by = NULL,
     lease_until = NULL, result = COALESCE($3::jsonb, result)
     WHERE id = $1 AND status = 'awaiting_approval' AND NOT cancel_requested RETURNING id`;
-  if (curbGoal(job) && decision === 'approve') {
+  if (dirtGoal(job) && decision === 'approve') {
+    const draft = await dirtApproval(job.circuit!, job.result);
+    const saved = await appendVersion(draft.config, draft.expected, userId, async (client, revision) => {
+      const updated = await client.query(sql, [jobId, status, JSON.stringify({ ...job.result, revision })]);
+      if (!updated.rowCount) throw new Error('badStatus');
+    });
+    if (!saved) throw new Error('Track Studio changed during approval. Retry approval.');
+  } else if (curbGoal(job) && decision === 'approve') {
     const draft = await curbApproval(job.circuit!, job.result);
     const saved = await appendVersion(draft.config, draft.expected, userId, async (client, revision) => {
       const updated = await client.query(sql, [jobId, status, JSON.stringify({ ...job.result, revision })]);

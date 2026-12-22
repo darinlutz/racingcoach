@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import { buttonClass, dangerClass, errorText, formatBytes, formatDuration, labApi, LabApiError, Notice, Panel, primaryClass, StatusDot } from './aiLabUi';
@@ -15,10 +15,10 @@ const GROUPS: { key: 'operate' | 'factory' | 'learn'; sections: Section[] }[] = 
 
 // Circuit Factory's groups (src/lib/agentPlatform/circuitLoops.ts): the circuit's visuals and performance, and
 // broadcast camera coverage, which is a Broadcast Quality agent. Coaching and engineering agents aren't circuit jobs.
-const VISUAL_OBJECTIVES = ['buildInitial', 'visual', 'vegetation', 'terrain', 'buildings', 'surface', 'pit', 'trackside', 'curbs', 'performance', 'validate', 'complete'] as const;
-type CircuitObjective = (typeof VISUAL_OBJECTIVES)[number] | 'cameras';
-const ROAD_ATLANTA_ID = 'road-atlanta-full';
-const ROAD_ATLANTA_ONLY: CircuitObjective[] = ['buildInitial', 'validate'];
+// Build Initial Environment and Validate Circuit run on Road Atlanta's bundled Blender reference only, so they aren't offered.
+const VISUAL_OBJECTIVES = ['visual', 'vegetation', 'terrain', 'buildings', 'surface', 'pit', 'trackside', 'curbs', 'performance', 'complete'] as const;
+type CircuitObjective = (typeof VISUAL_OBJECTIVES)[number] | 'cameras' | 'buildInitial' | 'validate';
+const MAX_HISTORY = 6;
 const BROADCAST_AGENTS = [
   { key: 'broadcastDirector', agentId: 'broadcast-director', objective: 'Evaluate director camera policy', pipeline: 'broadcast' },
   { key: 'announcer', agentId: 'announcer-evaluation', objective: 'Score commentary against events', pipeline: 'announcer' },
@@ -770,9 +770,16 @@ type GroupStats = {
 };
 type LoopStats = {
   groups: { circuit: GroupStats; broadcast: GroupStats };
-  recent: { id: string; group: 'circuit' | 'broadcast'; at: string; objectives: string[]; statuses: Record<string, string> }[];
+  recent: {
+    id: string;
+    group: 'circuit' | 'broadcast';
+    at: string;
+    objectives: string[];
+    statuses: Record<string, string>;
+    publish: { status: string; note: string | null; revision: number | null } | null;
+  }[];
 };
-type LoopResult = { loopId: string | null; queued: { objective: string }[]; refused: { objective: string; reason: string }[] };
+type LoopResult = { loops: { circuit: string; loopId: string | null; queued: { objective: string }[]; refused: { objective: string; reason: string }[] }[] };
 type Enqueue = (agentId: string, objective: string, circuit?: string, payload?: Record<string, unknown>) => Promise<void>;
 
 function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn: () => Promise<void>) => Promise<void>; enqueue: Enqueue; tick: string | null }) {
@@ -782,13 +789,16 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
   const [type, setType] = useState('Road Course');
   const [categories, setCategories] = useState<string[]>([]);
   const [circuits, setCircuits] = useState<FactoryCircuit[] | null>(null);
-  const [circuit, setCircuit] = useState('');
-  const [stats, setStats] = useState<LoopStats | null>(null);
+  // The circuits picked: each gets its own improvement loop
+  const [picked, setPicked] = useState<string[]>([]);
+  const [stats, setStats] = useState<Record<string, LoopStats>>({});
   const [visual, setVisual] = useState<Set<CircuitObjective>>(new Set());
   const [broadcast, setBroadcast] = useState<Set<string>>(new Set());
   const [coaching, setCoaching] = useState<Set<string>>(new Set());
   // The automatic reviewer approves or rejects each step, so a loop runs through (src/lib/agentPlatform/loopReview.ts)
   const [autoReview, setAutoReview] = useState(true);
+  // Once a loop has finished, the Circuit Publisher validates and publishes the circuit's draft (loopPublish.ts)
+  const [publish, setPublish] = useState(false);
   const [message, setMessage] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
 
   // Only the picked Track Type's circuits are loaded
@@ -799,7 +809,7 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
         if (!live) return;
         setCategories(r.categories);
         setCircuits(r.circuits);
-        setCircuit((current) => (r.circuits.some((x) => x.id === current) ? current : ''));
+        setPicked((current) => current.filter((id) => r.circuits.some((x) => x.id === id)));
       })
       .catch((e) => live && setMessage({ tone: 'error', text: errorText(e, t.aiLab.errors, t.aiLab.common.failed) }));
     return () => {
@@ -807,20 +817,32 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
     };
   }, [type, t]);
 
-  // The circuit's loops, refreshed with the page's 5 s poll
+  // The picked circuits' loops (the first few), refreshed with the page's 5 s poll
+  const historyIds = picked.slice(0, MAX_HISTORY).join(',');
   useEffect(() => {
-    if (!circuit) return;
+    if (!historyIds) return;
     let live = true;
-    labApi<LoopStats>(`/api/admin/agent-platform/circuits?id=${encodeURIComponent(circuit)}`)
-      .then((r) => live && setStats(r))
-      .catch(() => {});
+    Promise.all(
+      historyIds.split(',').map((id) =>
+        labApi<LoopStats>(`/api/admin/agent-platform/circuits?id=${encodeURIComponent(id)}`)
+          .then((r) => [id, r] as const)
+          .catch(() => null)
+      )
+    ).then((rows) => {
+      if (!live) return;
+      setStats((previous) => {
+        const next = { ...previous };
+        for (const row of rows) if (row) next[row[0]] = row[1];
+        return next;
+      });
+    });
     return () => {
       live = false;
     };
-  }, [circuit, tick]);
+  }, [historyIds, tick]);
 
-  const selected = circuits?.find((x) => x.id === circuit) ?? null;
-  const shownStats = circuit ? stats : null;
+  const selected = picked.map((id) => circuits?.find((x) => x.id === id)).filter((x): x is FactoryCircuit => !!x);
+  const circuitName = (id: string) => circuits?.find((x) => x.id === id)?.name ?? id;
   const labels = Object.fromEntries([...VISUAL_OBJECTIVES, 'cameras' as const].map((key) => [key, a.objectives[key]]));
   const reason = (code: string) => c.reasons[code] ?? code;
   const toggle = <T,>(set: Set<T>, value: T, change: (next: Set<T>) => void) => {
@@ -830,8 +852,19 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
     change(next);
   };
 
-  const startLoop = (group: 'circuit' | 'broadcast', objectives: CircuitObjective[]) =>
-    labApi<LoopResult>('/api/admin/agent-platform/circuits', { method: 'POST', body: { circuit, group, objectives, labels, autoReview } });
+  const startLoop = async (group: 'circuit' | 'broadcast', objectives: CircuitObjective[]) => {
+    const r = await labApi<LoopResult>('/api/admin/agent-platform/circuits', {
+      method: 'POST',
+      body: { circuits: picked, group, objectives, labels, autoReview, publish: group === 'circuit' && publish },
+    });
+    const many = r.loops.length > 1;
+    return {
+      queued: r.loops.reduce((sum, loop) => sum + loop.queued.length, 0),
+      refused: r.loops.flatMap((loop) =>
+        loop.refused.map((x) => `${many ? `${circuitName(loop.circuit)}: ` : ''}${a.objectives[x.objective as CircuitObjective] ?? x.objective} (${reason(x.reason)})`)
+      ),
+    };
+  };
 
   const report = (queued: number, refused: string[]) => {
     const parts = [];
@@ -843,8 +876,8 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
   const runVisual = () =>
     act(async () => {
       if (!visual.size) return setMessage({ tone: 'warn', text: c.noneChecked });
-      const r = await startLoop('circuit', VISUAL_OBJECTIVES.filter((o) => visual.has(o) && (circuit === ROAD_ATLANTA_ID || !ROAD_ATLANTA_ONLY.includes(o))));
-      report(r.queued.length, r.refused.map((x) => `${a.objectives[x.objective as CircuitObjective] ?? x.objective} (${reason(x.reason)})`));
+      const r = await startLoop('circuit', VISUAL_OBJECTIVES.filter((o) => visual.has(o)));
+      report(r.queued, r.refused);
     });
 
   const runAgents = (agents: readonly { key: string; agentId: string; objective: string; pipeline: string }[], checked: Set<string>, withCameras: boolean) =>
@@ -852,10 +885,10 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
       if (!checked.size) return setMessage({ tone: 'warn', text: c.noneChecked });
       let queued = 0;
       const refused: string[] = [];
-      if (withCameras && checked.has('cameras') && circuit) {
+      if (withCameras && checked.has('cameras') && picked.length) {
         const r = await startLoop('broadcast', ['cameras']);
-        queued += r.queued.length;
-        refused.push(...r.refused.map((x) => `${a.objectives.cameras} (${reason(x.reason)})`));
+        queued += r.queued;
+        refused.push(...r.refused);
       }
       for (const agent of agents) {
         if (!checked.has(agent.key)) continue;
@@ -891,89 +924,82 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
             ))}
           </div>
         </fieldset>
-        <label className="block text-sm">
+        <div className="block text-sm">
           <span className="text-muted-foreground">{c.track}</span>
-          <select
-            className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2"
-            value={circuit}
-            disabled={!circuits?.length}
-            onChange={(e) => {
-              setStats(null);
-              setCircuit(e.target.value);
-            }}
-          >
-            <option value="">{circuits == null ? c.loading : circuits.length ? c.selectCircuit : c.noCircuits}</option>
-            {circuits?.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <CircuitMultiSelect circuits={circuits} picked={picked} onChange={setPicked} />
+        </div>
 
-        {selected && (
-          <div className="rounded-lg border border-border p-3 space-y-2 text-sm">
-            <h3 className="font-semibold text-foreground">{c.historyTitle}: {selected.name}</h3>
-            {!shownStats ? (
-              <p className="text-muted-foreground">{c.loading}</p>
-            ) : shownStats.groups.circuit.loops + shownStats.groups.circuit.earlierRuns + shownStats.groups.broadcast.loops + shownStats.groups.broadcast.earlierRuns === 0 ? (
-              <p className="text-muted-foreground">{c.neverRun}</p>
-            ) : (
-              <>
-                {(['circuit', 'broadcast'] as const).map((group) => {
-                  const g = shownStats.groups[group];
-                  return (
-                    <div key={group} className="space-y-1">
-                      <p>
-                        <span className="text-muted-foreground">{group === 'circuit' ? c.loopsRun : c.cameraLoopsRun}: </span>
-                        <span className="font-semibold text-foreground">{number(g.loops)}</span>
-                        {g.earlierRuns > 0 && <span className="text-xs text-muted-foreground"> {c.earlierRuns.replace('{n}', number(g.earlierRuns))}</span>}
-                        {g.lastRunAt && (
-                          <span className="text-xs text-muted-foreground">
-                            {' '}
-                            · {c.lastRun}: {new Date(g.lastRunAt).toLocaleString()}
-                          </span>
+        {selected.map((circuit, index) => {
+          if (index >= MAX_HISTORY) return null;
+          const shownStats = stats[circuit.id];
+          return (
+            <details key={circuit.id} open={selected.length === 1} className="rounded-lg border border-border p-3 space-y-2 text-sm">
+              <summary className="cursor-pointer font-semibold text-foreground">{c.historyTitle}: {circuit.name}</summary>
+              {!shownStats ? (
+                <p className="text-muted-foreground">{c.loading}</p>
+              ) : shownStats.groups.circuit.loops + shownStats.groups.circuit.earlierRuns + shownStats.groups.broadcast.loops + shownStats.groups.broadcast.earlierRuns === 0 ? (
+                <p className="text-muted-foreground">{c.neverRun}</p>
+              ) : (
+                <>
+                  {(['circuit', 'broadcast'] as const).map((group) => {
+                    const g = shownStats.groups[group];
+                    return (
+                      <div key={group} className="space-y-1">
+                        <p>
+                          <span className="text-muted-foreground">{group === 'circuit' ? c.loopsRun : c.cameraLoopsRun}: </span>
+                          <span className="font-semibold text-foreground">{number(g.loops)}</span>
+                          {g.earlierRuns > 0 && <span className="text-xs text-muted-foreground"> {c.earlierRuns.replace('{n}', number(g.earlierRuns))}</span>}
+                          {g.lastRunAt && (
+                            <span className="text-xs text-muted-foreground">
+                              {' '}
+                              · {c.lastRun}: {new Date(g.lastRunAt).toLocaleString()}
+                            </span>
+                          )}
+                        </p>
+                        {(g.loops > 0 || g.earlierRuns > 0) && (
+                          <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                            <Metric label={c.applied} value={number(g.jobs.applied)} />
+                            <Metric label={c.awaiting} value={number(g.jobs.awaiting)} />
+                            <Metric label={c.inProgress} value={number(g.jobs.inProgress)} />
+                            <Metric label={c.failed} value={number(g.jobs.failed)} />
+                            <Metric label={c.rejected} value={number(g.jobs.rejected)} />
+                            <Metric label={c.canceled} value={number(g.jobs.canceled)} />
+                          </dl>
                         )}
-                      </p>
-                      {(g.loops > 0 || g.earlierRuns > 0) && (
-                        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                          <Metric label={c.applied} value={number(g.jobs.applied)} />
-                          <Metric label={c.awaiting} value={number(g.jobs.awaiting)} />
-                          <Metric label={c.inProgress} value={number(g.jobs.inProgress)} />
-                          <Metric label={c.failed} value={number(g.jobs.failed)} />
-                          <Metric label={c.rejected} value={number(g.jobs.rejected)} />
-                          <Metric label={c.canceled} value={number(g.jobs.canceled)} />
-                        </dl>
-                      )}
-                    </div>
-                  );
-                })}
-                {shownStats.recent.length > 0 && (
-                  <details>
-                    <summary className="cursor-pointer text-muted-foreground">{c.recentLoops}</summary>
-                    <ul className="mt-2 space-y-1 text-xs">
-                      {shownStats.recent.map((loop) => (
-                        <li key={loop.id}>
-                          {new Date(loop.at).toLocaleString()} ·{' '}
-                          {loop.objectives.map((o) => `${a.objectives[o as CircuitObjective] ?? o} (${loop.statuses[o] ?? '—'})`).join(', ')}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                      </div>
+                    );
+                  })}
+                  {shownStats.recent.length > 0 && (
+                    <details>
+                      <summary className="cursor-pointer text-muted-foreground">{c.recentLoops}</summary>
+                      <ul className="mt-2 space-y-1 text-xs">
+                        {shownStats.recent.map((loop) => (
+                          <li key={loop.id}>
+                            {new Date(loop.at).toLocaleString()} ·{' '}
+                            {loop.objectives.map((o) => `${a.objectives[o as CircuitObjective] ?? o} (${loop.statuses[o] ?? '—'})`).join(', ')}
+                            {loop.publish && (
+                              <span className="block text-muted-foreground">
+                                {c.publishStatus}: {c.publishStatuses[loop.publish.status] ?? loop.publish.status}
+                                {loop.publish.note ? ` · ${loop.publish.note}` : ''}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+            </details>
+          );
+        })}
+        {selected.length > MAX_HISTORY && <p className="text-xs text-muted-foreground">{c.moreHistory.replace('{n}', String(selected.length - MAX_HISTORY))}</p>}
         {message && <Notice tone={message.tone}>{message.text}</Notice>}
       </Panel>
 
       <Panel title={c.visualGroup} intro={c.visualIntro}>
         <div className="grid sm:grid-cols-2 gap-2">
-          {VISUAL_OBJECTIVES.map((key) => {
-            const raOnly = ROAD_ATLANTA_ONLY.includes(key) && circuit !== ROAD_ATLANTA_ID;
-            return checkbox(visual.has(key), () => toggle(visual, key, setVisual), a.objectives[key], raOnly, ROAD_ATLANTA_ONLY.includes(key) ? c.roadAtlantaOnly : undefined);
-          })}
+          {VISUAL_OBJECTIVES.map((key) => checkbox(visual.has(key), () => toggle(visual, key, setVisual), a.objectives[key]))}
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={autoReview} onChange={() => setAutoReview((v) => !v)} />
@@ -982,10 +1008,17 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
             <span className="block text-xs text-muted-foreground">{c.autoReviewHint}</span>
           </span>
         </label>
-        <button type="button" className={primaryClass} disabled={busy || !circuit} onClick={runVisual}>
-          {c.startLoop}
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={publish} onChange={() => setPublish((v) => !v)} />
+          <span>
+            {c.publish}
+            <span className="block text-xs text-muted-foreground">{c.publishHint}</span>
+          </span>
+        </label>
+        <button type="button" className={primaryClass} disabled={busy || !picked.length} onClick={runVisual}>
+          {picked.length > 1 ? c.startLoops.replace('{n}', String(picked.length)) : c.startLoop}
         </button>
-        <p className="text-xs text-muted-foreground">{autoReview ? c.autoDraftNote : c.draftNote}</p>
+        <p className="text-xs text-muted-foreground">{publish ? c.publishNote : autoReview ? c.autoDraftNote : c.draftNote}</p>
         <a className="text-sm text-powder-500 underline" href="/admin/track-studio">
           {c.previewLive}
         </a>
@@ -993,7 +1026,7 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
 
       <Panel title={c.broadcastGroup} intro={c.broadcastIntro}>
         <div className="grid sm:grid-cols-2 gap-2">
-          {checkbox(broadcast.has('cameras'), () => toggle(broadcast, 'cameras', setBroadcast), a.objectives.cameras, !circuit, selected?.name)}
+          {checkbox(broadcast.has('cameras'), () => toggle(broadcast, 'cameras', setBroadcast), a.objectives.cameras, !picked.length, selected.length ? selected.map((x) => x.name).join(', ') : undefined)}
           {BROADCAST_AGENTS.map((agent) => checkbox(broadcast.has(agent.key), () => toggle(broadcast, agent.key, setBroadcast), c.agents[agent.key]))}
         </div>
         <button type="button" className={primaryClass} disabled={busy} onClick={() => runAgents(BROADCAST_AGENTS, broadcast, true)}>
@@ -1117,6 +1150,83 @@ function StatusCard({ name, ok, detail, down }: { name: string; ok: boolean; det
     <div className="rounded-lg border border-border p-3 space-y-1">
       <StatusDot color={ok ? 'green' : 'red'} label={name} />
       <p className="text-xs text-muted-foreground">{ok ? detail || t.aiLab.status.green : down}</p>
+    </div>
+  );
+}
+
+// The Circuit picker: a combobox whose rows each have a checkbox, so several circuits get improvement loops at once
+function CircuitMultiSelect({ circuits, picked, onChange }: { circuits: FactoryCircuit[] | null; picked: string[]; onChange: (next: string[]) => void }) {
+  const { t } = useLanguage();
+  const c = t.aiLab.agentManagement.circuit;
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  const list = circuits ?? [];
+  const shown = list.filter((x) => x.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const names = list.filter((x) => picked.includes(x.id)).map((x) => x.name);
+  const label = circuits == null ? c.loading : !list.length ? c.noCircuits : !names.length ? c.selectCircuits : names.length <= 2 ? names.join(', ') : c.circuitsSelected.replace('{n}', String(names.length));
+  const toggle = (id: string) => onChange(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  return (
+    <div ref={box} className="relative mt-1">
+      <button
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="circuit-factory-circuits"
+        aria-haspopup="listbox"
+        disabled={!list.length}
+        className="w-full bg-card border border-border rounded-lg px-3 py-2 text-left flex items-center justify-between gap-2 disabled:opacity-60"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="truncate">{label}</span>
+        <span aria-hidden className="text-muted-foreground">▾</span>
+      </button>
+      {open && (
+        <div className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-card shadow-lg">
+          <div className="p-2 border-b border-border space-y-2">
+            <input
+              autoFocus
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={c.searchCircuits}
+              className="w-full bg-background border border-border rounded-md px-2 py-1"
+            />
+            <div className="flex gap-3 text-xs">
+              <button type="button" className="underline" onClick={() => onChange([...new Set([...picked, ...shown.map((x) => x.id)])])}>
+                {c.selectAll}
+              </button>
+              <button type="button" className="underline" onClick={() => onChange(picked.filter((id) => !shown.some((x) => x.id === id)))}>
+                {c.clearAll}
+              </button>
+            </div>
+          </div>
+          <ul id="circuit-factory-circuits" role="listbox" aria-multiselectable="true" className="max-h-72 overflow-auto py-1">
+            {shown.map((x) => (
+              <li key={x.id} role="option" aria-selected={picked.includes(x.id)}>
+                <label className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-secondary">
+                  <input type="checkbox" checked={picked.includes(x.id)} onChange={() => toggle(x.id)} />
+                  <span>{x.name}</span>
+                </label>
+              </li>
+            ))}
+            {!shown.length && <li className="px-3 py-1.5 text-muted-foreground">{c.noMatches}</li>}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

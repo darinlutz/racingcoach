@@ -4,7 +4,7 @@
 
 import type { Comparability } from '../expertReferences/conditions.ts';
 import type { Evidence } from './evidence.ts';
-import type { LessonDefinition } from './lessonSchema.ts';
+import type { LessonDefinition, LessonTemplate } from './lessonSchema.ts';
 import { SEGMENT_CHANNELS, type SegmentChannel, type TelemetrySegment } from './segment.ts';
 
 type Series = (number | null)[];
@@ -47,11 +47,37 @@ export type LessonPayload = {
   meta: LessonMeta;
   // Problems validateLesson found; a lesson with any isn't played
   validation: string[];
+  // A lesson the Visual Lesson Generator wrote (Phase 3): which, and why it was picked
+  generated?: { id: number; rationale: string | null; createdAt: string };
 };
 
-// A card in Recommended Lessons: enough to show it, with a thumbnail of both lines through the area
+// A lesson the Visual Lesson Generator wrote, or is writing, for the AI Lessons tab
+export type GeneratedLessonSummary = {
+  id: number;
+  status: 'queued' | 'generating' | 'ready' | 'failed';
+  error: 'interrupted' | 'invalid' | 'aiFailed' | 'notAvailable' | null;
+  areaIndex: number;
+  areaName: string;
+  requestedTemplate: LessonTemplate | null;
+  template: LessonTemplate | null;
+  title: string | null;
+  rationale: string | null;
+  priority: LessonDefinition['priority'] | null;
+  difficulty: LessonDefinition['difficulty'] | null;
+  durationMs: number | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
+// A lesson card (Recommended Lessons and the Lesson Library): enough to show it, with a thumbnail of both lines
+// through the area
 export type LessonCard = {
   areaIndex: number;
+  template: LessonTemplate;
+  // The lesson recommended for its corner (the strongest finding of the templates' fixed thresholds)
+  recommended: boolean;
+  // How strongly the evidence shows the finding (0-1)
+  strength: number;
   title: string;
   areaName: string;
   priority: LessonDefinition['priority'];
@@ -67,7 +93,10 @@ export type RecommendedResponse = {
   track: { key: string; name: string } | null;
   cars: string[];
   car: string | null;
+  // Recommended Lessons: one per corner
   cards: LessonCard[];
+  // The Lesson Library: every lesson the laps make, by corner
+  library: LessonCard[];
   meta: LessonMeta | null;
   // Why there are no cards: noTrack, noCars, noLaps, noReference
   reason: 'noTrack' | 'noCars' | 'noLaps' | 'noReference' | null;

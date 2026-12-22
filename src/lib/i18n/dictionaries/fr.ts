@@ -3002,6 +3002,7 @@ export const fr: Dictionary = {
       liveRadio: 'Live Racing : Radio en direct (connexions à l’ingénieur de course IA)',
       broadcastDirector: 'Diffusion TV : phrases des clips du Réalisateur de diffusion (site)',
       circuitLoopReview: 'AI Lab : relecteur automatique des boucles Circuit Factory (site)',
+      visualLessonGenerator: 'Coaching visuel : générateur de leçons visuelles',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitation du débit',

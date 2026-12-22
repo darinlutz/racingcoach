@@ -3032,6 +3032,7 @@ export const pt: Dictionary = {
       liveRadio: 'Corridas ao vivo: Rádio ao vivo (conexões com o engenheiro de corrida IA)',
       broadcastDirector: 'Transmissão na TV: falas dos clipes do diretor de transmissão (site)',
       circuitLoopReview: 'AI Lab: revisor automático dos ciclos da Circuit Factory (site)',
+      visualLessonGenerator: 'Coaching visual: gerador de lições visuais',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limites de uso',

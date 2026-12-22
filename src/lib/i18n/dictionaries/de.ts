@@ -3061,6 +3061,7 @@ export const de: Dictionary = {
       liveRadio: 'Live Racing: Live-Funk (Verbindungen zum KI-Renningenieur)',
       broadcastDirector: 'TV-Übertragung: Clip-Sätze des Broadcast Directors (Website)',
       circuitLoopReview: 'AI Lab: automatischer Prüfer der Circuit-Factory-Schleifen (Website)',
+      visualLessonGenerator: 'Visuelles Coaching: Visueller Lektionsgenerator',
     },
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {

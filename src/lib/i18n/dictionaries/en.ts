@@ -3073,6 +3073,7 @@ export const en = {
       liveRadio: 'Live Racing: Live Radio (AI Race Engineer connections)',
       broadcastDirector: 'TV Broadcast: Broadcast Director clip lines (site)',
       circuitLoopReview: 'AI Lab: Circuit Factory automatic loop reviewer (site)',
+      visualLessonGenerator: 'Visual Coaching: Visual Lesson Generator',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {

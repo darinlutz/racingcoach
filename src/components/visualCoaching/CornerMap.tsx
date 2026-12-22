@@ -149,11 +149,11 @@ export default function CornerMap({
     const seg = which === 'driver' ? driver : reference;
     const f = frameAtDistance(seg, m.atM);
     if (!Number.isFinite(f.x)) return null;
-    const color = m.marker === 'reversal' ? COLORS.driver : COLORS.emphasis;
+    const color = which === 'reference' ? COLORS.reference : m.marker === 'reversal' ? COLORS.driver : COLORS.emphasis;
     return (
       <g key={`${i}-${which}`} transform={`translate(${f.x},${-f.y})`}>
         <circle r={unit * 0.7} fill="none" stroke={color} strokeWidth={unit * 0.28} />
-        {which === 'driver' && labelRows.has(i) && (
+        {(which === 'driver' || m.source === 'reference') && labelRows.has(i) && (
           <text x={unit * 1.1} y={-unit * 0.9 + (labelRows.get(i) ?? 0) * unit * 1.8} fontSize={unit * 1.5} fill={color} className="font-semibold" style={{ paintOrder: 'stroke' }} stroke="var(--card)" strokeWidth={unit * 0.35}>
             {markerLabels[m.marker]}
           </text>

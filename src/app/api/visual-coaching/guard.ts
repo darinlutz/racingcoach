@@ -10,6 +10,7 @@ export async function visualCoachingViewer() {
   if (!user || !isAdmin(user.role)) return null;
   const language = await getLanguage(user);
   return {
+    user,
     viewer: { id: user.id, role: user.role },
     language,
     units: await getUnits(user),

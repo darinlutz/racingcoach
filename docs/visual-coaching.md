@@ -17,7 +17,7 @@ The nav bar's Visual Coaching (`/visual-coaching`) turns a driver's own lap and 
 | Driving line maps | Lap Compare's `TrackLineMap`, 3D views | Not reused: the player needs its own clock-driven SVG; geometry conventions kept (north up, meters) |
 | Units, languages, themes | `useUnits`, dictionaries in six languages, site color tokens | Everything the player shows |
 | Voices | ElevenLabs (`elevenLabs.ts`), Chirp, rate limits | **Not used yet** (Phase 4) |
-| AI | `chatModel`, `aiRateLimit`, answer checks | **Not used yet** (Phase 3) |
+| AI | `chatModel`, `aiRateLimit`, answer checks | The AI Lessons tab (Phase 3) |
 
 Not available, so never drawn or claimed: **track edges and curbs** (Track Data has a centerline outline only; the "Track edges & curbs" layer is shown disabled with the reason), lateral position for laps without Lat/Lon, steering for files without it. VRS laps are resampled to 60 Hz on import, which the lesson header says.
 
@@ -60,7 +60,7 @@ A `LessonDefinition` has chapters (back to back, covering the duration), timed a
 
 A lesson that fails isn't shown. Phase 3's AI generator writes the same definitions through the same validator.
 
-### Steering Comparison template (the only one implemented)
+### Steering Comparison template
 
 The finding is chosen by fixed thresholds (`FINDING_THRESHOLDS`): corrections (2 or more extra direction changes), abrupt (25 % and 30°/s faster peak rate), more or less lock (10 % and 5°), or similar.
 
@@ -96,12 +96,96 @@ Difficulty is fixed at intermediate until Driver Rating feeds it.
 - `e2e/visual-coaching.spec.ts`: access rules, and the page and player in a real browser, with the lesson routes answered by the engine over synthetic laps.
 - Real laps live in R2, so real lessons are checked on the live site.
 
+## Phase 2: what was built
+
+All five templates are implemented (`LESSON_SCHEMA_VERSION` 1.1), and the Lesson Library tab lists every lesson the laps make.
+
+```
+src/lib/visualCoaching/
+  format.ts               measured values as shown: units, language, brake to 5 %, places in whole m or 5 ft
+  lessonWriter.ts         TemplateInput, TemplateModule (assess, build), LessonWriter: the chapters every template shares
+  pocLesson.ts            Steering Comparison (on LessonWriter)
+  racingLineLesson.ts     Racing Line Comparison
+  brakeThrottleLesson.ts  Brake/Throttle Comparison
+  trailBrakingLesson.ts   Trail Braking
+  timeLossLesson.ts       Corner Time-Loss breakdown
+  templates.ts            TEMPLATES in preference order, assessTemplates: the recommended one per corner
+```
+
+### Evidence added
+
+- **Pedals** (`pedalEvidence`): Lap Compare's own events (`detectLapEvents` in meters, `eventsIn`):
+  - places: brakepoint, brake release, throttle pickup, full throttle (unit `position`, only ever shown against the reference's: "12 m earlier than the reference")
+  - values: peak brake, brake at turn-in (unit `pct`)
+  - derived: coasting between release and pickup, braking while turning (brake ≥ 5 % and lock ≥ 5°), and the time from peak brake to release
+- **Line** (`lineEvidence`): the driver's distance from the reference's line at the reference's turn-in, apex and the end of the area, and where they were furthest apart (unit `offset`, + towards the inside of the corner).
+  - The corner's direction comes from the reference's heading change (`cornerDirection`).
+  - The offset is the signed distance to the nearest point of the reference's line within ±40 m (`leftOfReference`).
+  - No positions, or a corner that doesn't turn (under 0.2 rad), gives no line evidence, so no line lesson.
+- **Phases** (`phaseEvidence`): each lap's time through the reference lap's own phases (`cornerPhases`: brakepoint to turn-in, to apex, to full throttle), or the area's thirds when the reference doesn't brake into an apex there.
+
+### How a template is chosen
+
+Each template's `assess` reads the evidence against fixed thresholds and gives a finding and a strength (0–1). `assessTemplates` sorts by strength; ties go to the earlier template in `TEMPLATES` (brake/throttle, steering, trail braking, racing line, time loss). Recommended Lessons shows the strongest per corner; the Library shows every one that validates, the recommended one badged. A lesson that fails `validateLesson` is logged and left out.
+
+| Template | Findings | Thresholds (minimum, strong) |
+|---|---|---|
+| Steering | corrections, abrupt, more/less lock, similar | as Phase 1 |
+| Brake/Throttle | brakeEarly/Late, brakeHarder/Softer, throttleLate/Early, coasting, similar | brakepoint 5/20 m, peak brake 10/30 %, pickup 10/30 m, coasting 10/30 m |
+| Trail Braking | noTrail, releasedEarly, heldLong, abruptRelease, similar | brake at turn-in 10/30 %; noTrail when the driver brakes while turning under 5 m and the reference 15 m or more (strong at 40); abrupt when the release takes under 70 % of the reference's and 0.25/0.6 s less |
+| Racing Line | inside, outside, similar | 1.5/5 m at the key point (the largest of turn-in, apex and exit) |
+| Time Loss | the phase losing most, or gain | strength 0.3 when 0.05 s or more slower, else 0.1: the fallback |
+
+### What the lessons don't claim
+
+- **Track edges**: not recorded, so the line is only ever compared with the reference's line, never with the track. Differences under 1.5 m aren't counted, as two recordings can differ by that much; the lesson says so.
+- **Reference pedals**: VRS's Brake, Throttle and Gear are observed, not yet verified (`channels.ts`), so the brake/throttle and trail braking lessons say so in their result.
+- **No cause**: time-loss lessons say where the time went, not why.
+
+### Player additions
+
+- Each lesson names its charts (`charts`, 1–4 of steering, speed, brake, throttle, time delta, line offset). A chart a lap can't draw is refused by the validator.
+- Brake and throttle bars under each wheel, behind the Pedals switch.
+- Places and lines are shown only against the reference's.
+
+### Tests
+
+- `npm run test:visual-coaching`: each template builds a valid, deterministic lesson for every finding in all six languages, and the recommended template is the strongest finding.
+- `e2e/visual-coaching.spec.ts`: Library filters, the Recommended badge, and a brake/throttle lesson in the player.
+
+## Phase 3: what was built
+
+The AI Lessons tab (shown while Enable AI Features is on): the driver picks a corner and a lesson type, or lets the AI choose, and the Visual Lesson Generator writes a lesson in the background. The lesson is saved and listed with its status, and the driver can play it or delete it.
+
+### What the AI may and may not do
+
+- **It chooses, it doesn't build.** The server runs the Phase 2 templates on the corner (`cornerCandidates` in `lessonSource.ts`) and gives the AI only the candidates that validate: each one's finding, strength, evidence and chapters. The AI picks one and writes words into fixed slots: title, why this lesson (the rationale), up to 3 captions per chapter, up to 3 annotations on the map or wheels, a practice exercise, difficulty and priority (`generatorRules.ts`, `applyGenerated`). It never writes actions, scenes, times, markers or channels.
+- **No numbers.** AI text may hold no digit except those in the track, car and focus area names, such as "T1-2" or "GT3" (`allowedNumbers`, `unsupportedNumbers`). Differences are described in words, such as "brakes earlier than the reference lap". Every measured number stays the template's own, from the evidence.
+- **Measured chapters are locked.** A chapter whose template captions state a measurement, such as the result chapter's time difference, keeps its template wording (`lockedChapters`). The AI is told those chapters are kept as written. This was added after a live German run wrote "0,28 s weniger" (0.28 s less) for a driver who was slower.
+- **Checked, then one rewrite.** The answer is checked for unknown templates or chapters, locked chapters, numbers, anchors, evidence ids, lengths and enums (`answerProblems`), and for track positions and English words in other languages (`answerFeedback`). The model gets one rewrite with what was wrong. Anything still wrong falls back to the template's wording and is recorded in `dropped`. The result goes through `validateLesson` like every lesson, and fails rather than showing anything invalid.
+- **Untrusted until validated.** The answer is zod-parsed data, never code. The prompt says not to name the reference driver, claim what the data doesn't show, or give setup advice.
+
+### Generation and storage
+
+- `POST /api/visual-coaching/generate` `{ track, car, area, template | null }` (Admins only like the page, 404 otherwise; 403 `aiOff` while Enable AI Features is off). The same lap, reference, area, template, language, units and evidence fingerprint reuse a ready lesson (200 `reused`). One still being written answers 409. Otherwise `aiRateLimit(..., 'visualLessonGenerator')` (weight 2) runs, a `queued` row is inserted, and the answer is 202. Generation runs after the response (`runGeneration` in `generatedLessons.ts`, inside `limit.track`). An AI failure is refunded.
+- `racingcoach."VisualLessons"` (`visualLessonSchema.ts`, created by `ensureUserSchema`): the user (cascade), the driver's lap (cascade), the reference id, corner, templates, language, units, status (`queued`, `generating`, `ready`, `failed`), error (`interrupted`, `invalid`, `aiFailed`, `notAvailable`), evidence fingerprint, definition, rationale, dropped, model, rewrites and timings. `expires_at` is copied from the lap, so a lesson goes with its lap's retention. A pending row older than 5 minutes counts as `interrupted`, for example after a restart.
+- `GET /api/visual-coaching/generated?track=&car=` lists the user's lessons (expired rows are deleted first). `GET /api/visual-coaching/generated/[id]` rebuilds the payload from the lap and reference again. It answers 409 `stale` when the evidence has changed since the lesson was written, and validates the stored definition again. `DELETE` removes it.
+- AI Model Control: feature `visualLessonGenerator` (default gpt-6-luna), with output and timeout caps in `aiCallLimits.ts`.
+- Privacy: in the `debriefs` category of the inventory, the export (`coaching/visual_lessons.json`) and erasure.
+
+### Player additions
+
+A generated lesson shows an AI badge and its "why this lesson" under the header (`data-testid="generated-lesson"`).
+
+### Tests
+
+- `npm run test:visual-coaching`: the generator's rules: a good answer is applied, numbers and locked chapters are refused, invalid anchors and evidence ids are dropped, and anything left falls back to the template.
+- `e2e/visual-coaching.spec.ts`: the routes' guards against the database, and the tab's generate, wait, play flow with the generator's answers stubbed.
+
 ## Roadmap (from the spec, not built)
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 2 | Racing Line, Brake/Throttle, Corner Time-Loss and Trail Braking templates; Lesson Library | Track edges would need a source we don't have; Racing Line stays centerline-relative |
-| 3 | AI Visual Lesson Generator: the model fills a `LessonDefinition` from the evidence list, through `chatModel`, `aiRateLimit`, `validateLesson` and the language and track-position checks | New AI feature in AI Model Control and rate limits |
 | 4 | Narration via ElevenLabs (server only), cached audio in R2 (private), captions synced to audio | Cost review |
 | 5 | Conversational control ("show me that again slower") mapped to player commands only | — |
 | 6 | Progress, saved lessons, practice results, Driver Rating difficulty: tables tied to `"Users"` with `ON DELETE CASCADE`, privacy inventory and export | Schema review |

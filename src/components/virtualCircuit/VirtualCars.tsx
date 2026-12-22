@@ -17,6 +17,7 @@ import { wheelTravel } from '@/lib/virtualCircuit/wheelMotion';
 import { createWheelKit, RacePanels, RaceWheels, type Kit, type RunningGear, type WheelProps } from './RaceWheels';
 import { fitWheelFaces } from '@/lib/virtualCircuit/wheelFaces';
 import { racePaint } from './racePaint';
+import { modelKey, sharedModelKeys } from '@/lib/carModels/bodyHue';
 
 type CarView = {
   quality: CarQuality;
@@ -94,6 +95,8 @@ export function VirtualCars({
     return new THREE.CanvasTexture(canvas);
   }, []);
   useEffect(() => () => contact.dispose(), [contact]);
+  // Cars whose model another car in the session shares: their textured bodywork takes the driver's colour
+  const shared = useMemo(() => sharedModelKeys(cars), [cars]);
   return (
     <group>
       {cars.map((car) => (
@@ -104,6 +107,7 @@ export function VirtualCars({
           occupied={occupied}
           contact={contact}
           car={car}
+          repaint={shared.has(modelKey(car) ?? '')}
           positionsRef={positionsRef}
           poser={poser}
           pit={pit}
@@ -126,6 +130,7 @@ function VirtualCar({
   occupied,
   contact,
   car,
+  repaint,
   positionsRef,
   poser,
   pit,
@@ -142,6 +147,7 @@ function VirtualCar({
   line: TrackLine;
   dusk: boolean;
   car: SceneCar;
+  repaint: boolean;
   occupied: LabelSpace;
   contact: THREE.Texture;
   positionsRef: React.RefObject<Map<string, CarPosition>>;
@@ -280,7 +286,7 @@ function VirtualCar({
         <meshBasicMaterial map={contact} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-4} />
       </mesh>
       {ready?.enhanced ? (
-        <EnhancedCar key={ready.enhanced.revisionId} asset={ready.enhanced} color={car.color} frame={frame} shadows={shadows}
+        <EnhancedCar key={ready.enhanced.revisionId} asset={ready.enhanced} color={car.color} repaint={repaint} frame={frame} shadows={shadows}
           pending={fallback} fallback={original}
           wheels={root => <UnriggedWheels root={root} model={ready} kit={kit} gear={gear} />} />
       ) : original}

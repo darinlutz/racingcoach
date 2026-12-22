@@ -146,3 +146,43 @@ export async function elevenLabsSpeech(
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
   return audio;
 }
+
+// The model new speech uses, for caches that must change when it does (Visual Coaching's narration)
+export const elevenLabsModel = (): string => process.env.ELEVENLABS_MODEL_ID || DEFAULT_MODEL;
+
+export type ElevenLabsTimedSpeech = {
+  audio: Buffer;
+  // Each character spoken, with its start and end (s) in the audio; null when ElevenLabs gave none
+  alignment: { characters: string[]; startSeconds: number[]; endSeconds: number[] } | null;
+  characters: number;
+};
+
+// The text spoken in an ElevenLabs voice as an MP3, with ElevenLabs' character alignment (POST
+// /v1/text-to-speech/{voice}/with-timestamps), for Visual Coaching's narrated lessons, whose captions follow the words.
+// Server only: the key never leaves it. Not cached here: narrationStore.ts keeps each clip.
+export async function elevenLabsSpeechWithTimestamps(text: string, voiceId: string): Promise<ElevenLabsTimedSpeech> {
+  await assertMeteredServicesOn();
+  const key = apiKey();
+  if (!key) throw new Error('ELEVENLABS_API_KEY must be set');
+  charactersSent += text.length;
+  const response = await fetch(`${API_URL}/${encodeURIComponent(voiceId)}/with-timestamps?output_format=${OUTPUT_FORMATS.mp3}`, {
+    method: 'POST',
+    headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ text, model_id: elevenLabsModel() }),
+    signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+  });
+  if (!response.ok) {
+    throw new Error(`ElevenLabs answered ${response.status}: ${(await response.text().catch(() => '')).slice(0, 300)}`);
+  }
+  const body = (await response.json()) as {
+    audio_base64?: string;
+    alignment?: { characters?: string[]; character_start_times_seconds?: number[]; character_end_times_seconds?: number[] } | null;
+  };
+  if (!body.audio_base64) throw new Error('ElevenLabs sent no audio');
+  const a = body.alignment;
+  const alignment =
+    a && Array.isArray(a.characters) && Array.isArray(a.character_start_times_seconds) && Array.isArray(a.character_end_times_seconds)
+      ? { characters: a.characters, startSeconds: a.character_start_times_seconds, endSeconds: a.character_end_times_seconds }
+      : null;
+  return { audio: Buffer.from(body.audio_base64, 'base64'), alignment, characters: text.length };
+}

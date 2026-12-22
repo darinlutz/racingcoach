@@ -92,6 +92,7 @@ export type EnvironmentObject = {
 // lap, round the start/finish line when to < from. Cars on pit road drive on the half nearest the race track; a car
 // stopped in the pit lane sits on the far half, by the garages.
 export type PitRoadDef = LapRange & {
+  straight?: boolean;
   side: Side;
   // Meters from the track's edge to pit road's near edge, where it's fully apart from the track
   offset: number;

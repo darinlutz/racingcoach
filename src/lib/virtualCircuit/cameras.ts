@@ -6,6 +6,7 @@
 
 import type { LinePose, TrackLine, Vec3 } from './centerline.ts';
 import { poseAt, sideSign } from './centerline.ts';
+import { pitEdges } from './pitRoad.ts';
 import type { PitRoadDef } from './types.ts';
 import type { Corner } from './autoLayout.ts';
 import { cameraBasis, resolveCameras, resolvedCamera, type CameraSet } from '../broadcastCameras/cameraRules.ts';
@@ -89,7 +90,8 @@ export function pitShot(line: TrackLine, pit: PitRoadDef): CameraShot {
   const mid = (pit.lane.from + ((pit.lane.to - pit.lane.from + 1) % 1) / 2) % 1;
   const pose = poseAt(line, mid);
   const lateral = scale(left3(pose), sideSign(line, pit.side));
-  const target = add(pose.position, scale(lateral, pose.width / 2 + pit.offset + pit.width / 2));
+  const [near, far] = pitEdges(line, pit, mid, pose.width);
+  const target = add(pose.position, scale(lateral, pit.straight ? (near + far) / 2 : pose.width / 2 + pit.offset + pit.width / 2));
   return { eye: add(add(target, scale(forward3(pose), -45)), [0, 0, 16]), target, fov: 48 };
 }
 
@@ -104,7 +106,7 @@ export function pitLaneCameras(line: TrackLine, pit: PitRoadDef): PitCamera[] {
   return [0.12, 0.5, 0.88].map((share, index) => {
     const pct = (pit.lane.from + span * share) % 1;
     const pose = poseAt(line, pct);
-    const out = pose.width / 2 + pit.offset * 0.5;
+    const out = pit.straight ? pitEdges(line, pit, pct, pose.width)[0] - 0.6 : pose.width / 2 + pit.offset * 0.5;
     const eye: Vec3 = [pose.position[0] + pose.left[0] * sign * out, pose.position[1] + pose.left[1] * sign * out, pose.position[2] + 3.5];
     return { id: `pit:${index + 1}`, eye, pct };
   });

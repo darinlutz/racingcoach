@@ -92,7 +92,7 @@ export function nextChapterStart(chapters: Chapter[], ms: number, durationMs: nu
 export const PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 export const FRAME_MS = 1000 / 60;
 
-// The lesson's master clock: everything the player shows (and, later, the narration's audio) follows its time. now()
+// The lesson's master clock: everything the player shows, and the narration's audio (narrationSync.ts), follows its time. now()
 // is injected so tests can drive it.
 export class PlaybackClock {
   private baseMs = 0;

@@ -8,7 +8,8 @@ import { decodeLandscape, landscapes } from '../virtualCircuit/landscape';
 import { readVersion } from '../virtualCircuit/studioStore';
 import type { VirtualCircuitConfig } from '../virtualCircuit/types';
 import { improveLandscape } from './landscapeBuild';
-import { landscapeInputs, type LandscapeGoal, type LandscapePlan } from './landscapePlan';
+import { landscapeInputs, type LandscapeGoal, type LandscapePlan, type PitShapeReading } from './landscapePlan';
+import { ovalLayout, pitVisionContext } from './pitDetect';
 
 // Any registered circuit: the built-in ones and Track Studio's built catalog.
 async function baseCircuit(id: string): Promise<VirtualCircuitConfig> {
@@ -16,6 +17,12 @@ async function baseCircuit(id: string): Promise<VirtualCircuitConfig> {
   const base = circuitById(id);
   if (!base) throw new Error(`Unknown circuit ${id}.`);
   return base;
+}
+
+export async function pitContext(circuit: string) {
+  const base = await baseCircuit(circuit);
+  const current = await readVersion(circuit);
+  return pitVisionContext(current ?? base, current?.version ?? 0);
 }
 
 export async function landscapeContext(circuit: string) {
@@ -46,7 +53,7 @@ export async function roadAtlantaLandscape() {
   return landscape;
 }
 
-export async function landscapeDraft(circuit: string, goal: LandscapeGoal, plan: LandscapePlan) {
+export async function landscapeDraft(circuit: string, goal: LandscapeGoal, plan: LandscapePlan, reading?: PitShapeReading) {
   const base = await baseCircuit(circuit);
   const [current, track, landscape] = await Promise.all([
     readVersion(base.id), readLiveTrack(base.trackKeys[0]), circuitLandscape(base.id),
@@ -55,7 +62,15 @@ export async function landscapeDraft(circuit: string, goal: LandscapeGoal, plan:
   if (outline?.kind !== 'latlon' || outline.alts?.length !== outline.points.length) {
     throw new Error(`${base.name} needs a measured outline with altitudes in Track Data.`);
   }
-  const draft = improveLandscape(current ?? base, { ...outline, landscape }, goal, plan);
+  if (goal === 'pit' && (current ?? base).pitRoad && await ovalLayout(base)) {
+    if (!reading) throw new Error('Oval pit inspection needs a satellite reading. Update the local agent worker and run it again.');
+  } else if (reading) {
+    throw new Error('Satellite pit readings only apply to oval pit jobs.');
+  }
+  if (reading && reading.revision !== (current?.version ?? 0)) {
+    throw new Error('Oval pit layout changed since satellite inspection. Run it again.');
+  }
+  const draft = improveLandscape(current ?? base, { ...outline, landscape }, goal, plan, reading);
   const expected = current?.version ?? 0;
   return { ...draft, expected, summary: `Circuit Factory · ${goal} · from r${expected} · ${draft.note}` };
 }

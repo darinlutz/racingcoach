@@ -243,6 +243,18 @@ export const CONSULT_TOOL = {
   timeoutSeconds: 20,
 } as const;
 
+// Visual Coaching (docs/visual-coaching.md, Phase 5): the driver reviewing a session can have the engineer open and
+// control an animated lesson open in another tab of their browser (src/lib/visualCoaching/radioBridge.ts). Its one
+// parameter is the driver's request in their words; the browser runs it through the Visual Coaching Coach and answers
+// what was done. Admins only, as Visual Coaching is; never while the driver is out on track.
+export const VISUAL_COACHING_TOOL = {
+  name: 'control_visual_coaching',
+  description:
+    'Open or control a Visual Coaching lesson (an animated replay of the driver’s lap against a reference lap through one corner) when the driver is reviewing a session and asks to see something: "show me what I’m doing wrong in Turn 7", "show me the expert’s line", "replay that", "slow it down", "pause here", "zoom into the apex", "show me only the expert", "explain this". Pass the driver’s request in their words. It answers what was done, or why not (Visual Coaching not open in their browser, or the driver out on track); say that briefly in your own words. Never use it while the driver is driving.',
+  maxRequestLength: 300,
+  timeoutSeconds: 20,
+} as const;
+
 // The tools as the agent's configuration declares them: client tools that wait for the answer (scripts/liveRadioAgent.mjs
 // prints this for the ElevenLabs dashboard, or applies it with the owner's approval)
 export function agentToolConfig() {
@@ -265,6 +277,18 @@ export function agentToolConfig() {
         type: 'object',
         properties: { question: { type: 'string', description: 'The driver’s question, in their words' } },
         required: ['question'],
+      },
+    },
+    {
+      type: 'client',
+      name: VISUAL_COACHING_TOOL.name,
+      description: VISUAL_COACHING_TOOL.description,
+      expects_response: true,
+      response_timeout_secs: VISUAL_COACHING_TOOL.timeoutSeconds,
+      parameters: {
+        type: 'object',
+        properties: { request: { type: 'string', description: 'The driver’s request, in their words' } },
+        required: ['request'],
       },
     },
   ];

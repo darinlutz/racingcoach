@@ -49,7 +49,13 @@ export type LessonPayload = {
   validation: string[];
   // A lesson the Visual Lesson Generator wrote (Phase 3): which, and why it was picked
   generated?: { id: number; rationale: string | null; createdAt: string };
+  // How the server builds this lesson again (Phase 4's narration names the lesson, never sends its text)
+  source?: LessonSource;
 };
+
+export type LessonSource =
+  | { kind: 'template'; trackKey: string; car: string; areaIndex: number; lapId: number; template: LessonTemplate }
+  | { kind: 'generated'; id: number };
 
 // A lesson the Visual Lesson Generator wrote, or is writing, for the AI Lessons tab
 export type GeneratedLessonSummary = {

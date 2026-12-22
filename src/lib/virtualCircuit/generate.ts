@@ -346,7 +346,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     const wallFrom = wrap(pit.from + pit.blend / line.length);
     const wallTo = wrap(pit.to - pit.blend / line.length);
     if (wrap(wallTo - wallFrom) < wrap(pit.to - pit.from)) {
-      pitWalls.push(buildWall(line, { from: wallFrom, to: wallTo }, (s) => sign * (edgeOf(s) + pit.offset * 0.45), drape(0), 1.1, 4));
+      pitWalls.push(buildWall(line, { from: wallFrom, to: wallTo }, (s) => sign * (pit.straight ? edges(s)[0] - 0.6 : edgeOf(s) + pit.offset * 0.45), drape(0), 1.1, 4));
     }
   }
 
@@ -572,7 +572,7 @@ export function overlapsTrack(index: ReturnType<typeof trackIndex>, line: TrackL
 
 // Where pit road runs, so trees keep off it
 function pitRoadZone(line: TrackLine, pit: PitRoadDef) {
-  return { from: pit.from, to: pit.to, sign: sideSign(line, pit.side), outer: pit.offset + pit.width + 25 };
+  return { from: pit.from, to: pit.to, sign: sideSign(line, pit.side), outer: (s: TrackSample) => pit.straight ? pitEdges(line, pit, s.pct, s.width)[1] - edgeOf(s) + 25 : pit.offset + pit.width + 25 };
 }
 
 // Trees: a jittered grid over the land, kept where seeded noise says it's wooded, clear of the road, runoff, pit lane
@@ -617,7 +617,7 @@ function scatterTrees(
         const sample = line.samples[near.index];
         const beyond = near.distance - sample.width / 2;
         if (beyond < v.clearance) continue;
-        if (pits.some(pit => withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer)) continue;
+        if (pits.some(pit => withinRange(sample.pct, pit.from, pit.to) && Math.sign(near.offset) === pit.sign && beyond < pit.outer(sample))) continue;
       }
       if (objectBoxes.some(({ o, r }) => Math.hypot(o.position[0] - px, o.position[1] - py) < r)) continue;
       // Where the photograph tells evergreens from hardwoods (leaf-off imagery), it decides; else a seeded mix

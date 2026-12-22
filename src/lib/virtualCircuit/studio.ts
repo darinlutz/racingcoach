@@ -22,7 +22,7 @@ const object = z.object({
   minQuality: z.enum(GRAPHICS_QUALITIES).optional(), label: z.string().max(100).optional(), provenance,
 });
 const pitRoad = z.object({
-  from: pct, to: pct, side,
+  from: pct, to: pct, side, straight: z.boolean().optional(),
   provenance: z.enum(['provisional', 'decorative', 'measured']),
   offset: z.number().min(2).max(100), width: z.number().min(4).max(30), blend: z.number().min(10).max(500),
   lane: z.object({ from: pct, to: pct }),

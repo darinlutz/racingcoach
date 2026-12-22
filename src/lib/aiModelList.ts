@@ -31,6 +31,8 @@ export const AI_FEATURES = {
   circuitLoopReview: 'gpt-6-luna',
   // Visual Coaching's Visual Lesson Generator (src/lib/visualCoaching/generator.ts): picks a corner's lesson and writes its words
   visualLessonGenerator: 'gpt-6-luna',
+  // Visual Coaching's Coach (src/lib/visualCoaching/coach.ts): answers the driver about a lesson and picks player commands
+  visualCoachingCoach: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;

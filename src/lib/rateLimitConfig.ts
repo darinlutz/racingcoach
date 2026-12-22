@@ -32,6 +32,10 @@ export const RATE_LIMITED_FEATURES = [
   'liveRadio',
   // Visual Coaching's Visual Lesson Generator: one lesson written by the AI (src/lib/visualCoaching/generatedLessons.ts)
   'visualLessonGenerator',
+  // Visual Coaching's narrated lessons: one narration clip spoken in the coach voice (made once, then reused;
+  // src/lib/visualCoaching/narrationStore.ts)
+  'visualLessonNarration',
+  'visualCoachingCoach',
 ] as const;
 
 export type RateLimitedFeature = (typeof RATE_LIMITED_FEATURES)[number];
@@ -208,6 +212,9 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     liveRadio: 1,
     // A Visual Coaching lesson written by the AI (up to two model calls)
     visualLessonGenerator: 2,
+    // A narration clip of a Visual Coaching lesson (one segment, up to 400 characters, spoken once and reused)
+    visualLessonNarration: 1,
+    visualCoachingCoach: 1,
   },
   // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
   // voiceSample, against the level's limit); the

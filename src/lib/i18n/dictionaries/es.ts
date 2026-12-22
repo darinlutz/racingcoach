@@ -3033,6 +3033,8 @@ export const es: Dictionary = {
       broadcastDirector: 'Transmisión en TV: frases de clips del director de transmisión (sitio)',
       circuitLoopReview: 'AI Lab: revisor automático de los ciclos de Circuit Factory (sitio)',
       visualLessonGenerator: 'Coaching visual: generador de lecciones visuales',
+      visualLessonNarration: 'Coaching visual: narración de lecciones',
+      visualCoachingCoach: 'Coaching visual: coach (preguntas y control de lecciones)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Límites de uso',

@@ -130,7 +130,7 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
         setPending(previous => previous.filter(item => item.id !== config.id));
         setId(config.id);
       }} /> : selectedCircuit ? <LayoutEditor unsavedRef={unsavedRef} key={selectedCircuit.id} base={selectedCircuit}
-        rallycross={(categories[selectedCircuit.trackKeys[0]] ?? '') === 'Rallycross'} onPublish={() => {
+        oval={categories[selectedCircuit.trackKeys[0]] === 'Oval'} rallycross={(categories[selectedCircuit.trackKeys[0]] ?? '') === 'Rallycross'} onPublish={() => {
         setPublished(previous => new Set(previous).add(selectedCircuit.id));
         setShowPublished(true);
         setId(selectedCircuit.id);
@@ -170,7 +170,7 @@ function BuildTrackPanel({ track, onBuilt }: {
   </div>;
 }
 
-function LayoutEditor({ base, onPublish, unsavedRef, rallycross = false }: { unsavedRef: React.RefObject<boolean>; base: VirtualCircuitConfig; onPublish: () => void; rallycross?: boolean }) {
+function LayoutEditor({ base, onPublish, unsavedRef, oval, rallycross = false }: { unsavedRef: React.RefObject<boolean>; base: VirtualCircuitConfig; onPublish: () => void; oval: boolean; rallycross?: boolean }) {
   const [store] = useState(createLiveCarsStore);
   const [saved, setSaved] = useState<Snapshot>();
   const [config, setConfig] = useState(base);
@@ -438,9 +438,9 @@ function LayoutEditor({ base, onPublish, unsavedRef, rallycross = false }: { uns
         {tool === 'Road' && <RoadEditor config={config} update={update} pct={pct} />}
         {tool === 'Pit road' && config.secondaryPitRoad && <details className={panel}>
           <summary>Backstretch pit road</summary>
-          <PitEditor secondary config={config} update={update} pct={pct} build={build} />
+          <PitEditor oval={oval} secondary config={config} update={update} pct={pct} build={build} />
         </details>}
-        {tool === 'Pit road' && <PitEditor config={config} update={update} pct={pct} build={build} />}
+        {tool === 'Pit road' && <PitEditor oval={oval} config={config} update={update} pct={pct} build={build} />}
         {tool === 'Rallycross' && <RallycrossEditor config={config} update={update} pct={pct} lap={lap} />}
         {tool === 'Sections' && <>
           <p>Additional sections supplement automatic layout. End before start wraps through the finish line.</p>
@@ -492,7 +492,8 @@ const lapField = (label: string, value: number, change: (value: number) => void)
   <NumberField label={label} value={Number((value * 100).toFixed(3))} min={0} max={100} step={0.1} change={next => change(next / 100)} />;
 
 // Pit road (where it leaves and rejoins the track) and the pit lane inside it (from the yellow cone to the green one)
-function PitEditor({ config, update, pct, build, secondary }: {
+function PitEditor({ config, update, pct, build, secondary, oval }: {
+  oval: boolean;
   secondary?: boolean;
   config: VirtualCircuitConfig; update: (patch: Partial<VirtualCircuitConfig>) => void; pct: number; build: ReturnType<typeof buildCircuit>;
 }) {
@@ -518,7 +519,8 @@ function PitEditor({ config, update, pct, build, secondary }: {
       <strong className="col-span-2 border-t border-border pt-2">Shape</strong>
       <Choice label="Side of the track" value={pit.side} options={sides} change={side => change({ side })} />
       <NumberField label="Width (m)" value={pit.width} min={4} max={30} change={width => change({ width })} />
-      <NumberField label="Gap from track (m)" value={pit.offset} min={2} max={100} change={offset => change({ offset })} />
+      {oval && <label><input type="checkbox" checked={!!pit.straight} onChange={event => change({ straight: event.target.checked })} /> Stright Pit</label>}
+      {!pit.straight && <NumberField label="Gap from track (m)" value={pit.offset} min={2} max={100} change={offset => change({ offset })} />}
       <NumberField label="Blend at each end (m)" step={1} value={pit.blend} min={10} max={500} change={blend => change({ blend })} />
     </div>
     {!ok && <p className="text-red-400">The pit lane must start after pit road&apos;s entry and end before its exit.</p>}
@@ -538,7 +540,10 @@ function PitPlan({ build, pit }: { build: NonNullable<ReturnType<typeof buildCir
   const sorted = order(road);
   const edges = sorted.map(sample => pitEdges(line, pit, sample.pct, sample.width));
   const outline = [...sorted.map((sample, k) => at(sample, edges[k][0])), ...sorted.map((sample, k) => at(sample, edges[k][1])).reverse()].join(' ');
-  const middle = order(laneSamples).map(sample => at(sample, pitEdges(line, pit, sample.pct, sample.width)[0] + pit.width / 2)).join(' ');
+  const middle = order(laneSamples).map(sample => {
+    const [near, far] = pitEdges(line, pit, sample.pct, sample.width);
+    return at(sample, (near + far) / 2);
+  }).join(' ');
   return <g pointerEvents="none">
     <polygon points={outline} fill="#64748b" fillOpacity="0.85" />
     <polyline points={middle} fill="none" stroke="#facc15" strokeWidth="3" strokeDasharray="12 12" />

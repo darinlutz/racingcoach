@@ -287,6 +287,7 @@ export async function buildLesson(
     segments: { driver: packSegment(corner.segs.driver), reference: packSegment(corner.segs.reference) },
     meta: metaOf(pair.driver.lap, pair.driver.lapSeconds, pair.reference.ref, pair.reference.lapSeconds, units),
     validation: built.validation,
+    source: { kind: 'template', trackKey: pair.track.key, car: pair.car, areaIndex, lapId: pair.driver.lap.id, template: chosen.template },
   };
 }
 

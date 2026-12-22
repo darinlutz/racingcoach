@@ -395,6 +395,12 @@ export function spokenUnits(text: string, language: Language = DEFAULT_LANGUAGE)
     .replace(/(?<![\w.,])(\d+(?:[.,]\d+)?)\s?m\b(?![/²³])/g, (_, number: string) => say(number, words.meter));
 }
 
+// The words as a voice should say them: turn names, time gaps and units written out. Units after time gaps, which
+// leave "+1.5 ft" alone by its "ft"
+export function spokenText(text: string, language: Language = DEFAULT_LANGUAGE): string {
+  return spokenUnits(spokenTimeGaps(spokenTurnNames(text, language), language), language);
+}
+
 // Whether synthesizeSpeech with these would really use ElevenLabs, which is the speech the engine bed goes under
 // (src/lib/engineBed.ts), rather than the fallback for a voice that isn't set up
 export function speaksElevenLabs(voice: CoachVoice, role: ElevenLabsRole, language: Language, spanishAccent: SpanishAccent): boolean {
@@ -417,8 +423,7 @@ export async function synthesizeSpeech(
   intensity: number | null = null
 ): Promise<Buffer> {
   await assertMeteredServicesOn();
-  // Units after time gaps, which leave "+1.5 ft" alone by its "ft"
-  const input = spokenUnits(spokenTimeGaps(spokenTurnNames(text, language), language), language);
+  const input = spokenText(text, language);
   if (voice === ELEVENLABS_COACH_VOICE) {
     await loadElevenLabsVoices();
     const voiceId = elevenLabsVoiceId(role, language, spanishAccent);

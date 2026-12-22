@@ -67,6 +67,16 @@ export function targetLapObjectKey(userId: number, sha256: string): string {
 }
 export const isTargetLapObjectKey = (key: string) => /^target-laps\/u\d+\/[0-9a-f]{64}\.csv\.gz$/.test(key);
 
+// Visual Coaching's narration clips (src/lib/visualCoaching/narrationStore.ts), outside telemetry/:
+// visual-coaching/narration/u{userId}/{sha256 of the clip's identity}.mp3
+export const NARRATION_PREFIX = 'visual-coaching/narration/';
+export function narrationObjectKey(userId: number, hash: string): string {
+  if (!Number.isSafeInteger(userId) || userId <= 0) throw new Error('Invalid user id for an object key');
+  if (!SHA256.test(hash)) throw new Error('Invalid hash for an object key');
+  return `${NARRATION_PREFIX}u${userId}/${hash}.mp3`;
+}
+export const isNarrationObjectKey = (key: string) => /^visual-coaching\/narration\/u\d+\/[0-9a-f]{64}\.mp3$/.test(key);
+
 // The prefix holding every one of a user's laps, for a reconciliation or an account's safety-net sweep
 export function userObjectPrefix(simulator: string, userId: number): string {
   if (!SIMULATOR_ID.test(simulator) || !Number.isSafeInteger(userId) || userId <= 0) throw new Error('Invalid prefix parts');

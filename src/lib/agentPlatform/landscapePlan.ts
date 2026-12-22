@@ -15,6 +15,18 @@ export function landscapeInputs(config: VirtualCircuitConfig) {
   return { density, cover, clearance, detail: config.terrain.detail ?? 0 };
 }
 
+type PitShape = 'straight' | 'contour' | 'unsure';
+export type PitShapeReading = { revision: number; pitRoad: PitShape; secondaryPitRoad?: PitShape };
+
+export function parsePitReading(value: unknown): PitShapeReading | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { revision, pitRoad, secondaryPitRoad } = value as PitShapeReading;
+  const shapes = ['straight', 'contour', 'unsure'];
+  if (!Number.isSafeInteger(revision) || !shapes.includes(pitRoad) ||
+      (secondaryPitRoad !== undefined && !shapes.includes(secondaryPitRoad))) return;
+  return { revision, pitRoad, secondaryPitRoad };
+}
+
 export type LandscapeInputs = ReturnType<typeof landscapeInputs>;
 export type LandscapePlan = { densityIncrease: number; coverIncrease: number; detailIncrease: number };
 

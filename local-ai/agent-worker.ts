@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { signRequest } from '../src/lib/localAi/signing.ts';
-import { parseLandscapePlan, type LandscapeInputs } from '../src/lib/agentPlatform/landscapePlan.ts';
+import { parsePitReading, parseLandscapePlan, type LandscapeInputs } from '../src/lib/agentPlatform/landscapePlan.ts';
 import { autonomousBlenderArgs, resolveApprovedBlenderScript, TEST_RENDER_QA } from '../src/lib/agentPlatform/blender.ts';
 import {
   FIRST_CIRCUIT_ID,
@@ -228,6 +228,7 @@ async function visionInfo(model: string) {
 type Job = {
   landscape?: Partial<LandscapeInputs> & { revision?: number; circuit?: string; name?: string };
   // Set Curb Colors: the corner photos and Qwen3-VL request the site prepared, or why it couldn't
+  pitVision?: { error?: string; revision?: number; model?: string; system?: string; prompt?: string; images?: string[] };
   curbs?: { error?: string; name?: string; model?: string; system?: string; prompt?: string; images?: string[] };
   // Improve Track Surface on a Rallycross layout: ringed satellite photos round the lap, or why there are none
   dirt?: { error?: string; name?: string; model?: string; system?: string; prompt?: string; photos?: { pct: number; image: string }[] };
@@ -443,6 +444,19 @@ function loadRoadAtlantaOutline(): MeasuredOutline {
   return { trackKey: data.trackKey, points: data.points, alts: data.alts };
 }
 
+async function inspectSatellite(photo: NonNullable<Job['curbs']>, runtimeMs: number, temperature = 0.1) {
+  const response = await fetch(`${ollamaUrl}/api/chat`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(Math.min(180_000, runtimeMs)),
+    body: JSON.stringify({
+      model: photo.model, stream: false, format: 'json', options: { temperature, num_predict: 200 },
+      messages: [{ role: 'system', content: photo.system ?? '' }, { role: 'user', content: photo.prompt ?? '', images: photo.images }],
+    }),
+  });
+  if (!response.ok) throw new Error(`Ollama ${photo.model} answered ${response.status}`);
+  return String((await response.json())?.message?.content ?? '');
+}
+
 // Set Curb Colors: Qwen3-VL on this Mac looks at the satellite photos of the circuit's tightest corners and names the
 // curbs' two paint colors. The site reads the answer and makes it a Track Studio draft for an Admin to approve.
 async function detectCurbColors(
@@ -455,19 +469,7 @@ async function detectCurbColors(
   if (usage.modelCalls >= job.config.maxModelCalls) return { note: 'Model call budget exhausted before curb detection.', fail: true };
   usage.modelCalls++;
   try {
-    const response = await fetch(`${ollamaUrl}/api/chat`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(Math.min(180_000, job.config.maxRuntimeMs)),
-      body: JSON.stringify({
-        model: curbs.model, stream: false, format: 'json', options: { temperature: 0.1, num_predict: 200 },
-        messages: [{ role: 'system', content: curbs.system ?? '' }, { role: 'user', content: curbs.prompt ?? '', images: curbs.images }],
-      }),
-    });
-    if (!response.ok) {
-      const text = await response.text();
-      return { note: response.status === 404 ? `${curbs.model} isn't installed on this Mac (ollama pull ${curbs.model}).` : `Ollama answered ${response.status}: ${text.slice(0, 200)}`, fail: true };
-    }
-    findings.curbAnswer = String((await response.json())?.message?.content ?? '');
+    findings.curbAnswer = await inspectSatellite(curbs, job.config.maxRuntimeMs);
   } catch (error) {
     return { note: `Curb detection failed: ${error instanceof Error ? error.message : 'Ollama unreachable'}`, fail: true };
   }
@@ -527,6 +529,20 @@ async function runCircuitPipeline(
   if (job.curbs) return detectCurbColors(job, findings, usage);
   if (job.landscape) {
     if (!toolAllowed(job.config, 'geometry_validate')) return { note: 'Enable geometry validation for this job.', fail: true };
+    if (job.pitVision) {
+      const photo = job.pitVision;
+      if (photo.error || !photo.images?.length) return { note: photo.error ?? 'No pit road photo available.', fail: true };
+      if (usage.modelCalls >= job.config.maxModelCalls) return { note: 'Model call budget exhausted before pit inspection.', fail: true };
+      usage.modelCalls++;
+      try {
+        const answer = JSON.parse(await inspectSatellite(photo, job.config.maxRuntimeMs, 0));
+        const reading = parsePitReading({ ...answer, revision: photo.revision });
+        if (!reading || (photo.images.length > 1 && !reading.secondaryPitRoad)) throw new Error('Unusable pit shape reading.');
+        findings.pitReading = reading;
+      } catch (error) {
+        return { note: `Pit inspection failed: ${error instanceof Error ? error.message : 'Ollama unavailable'}`, fail: true };
+      }
+    }
     if (['vegetation', 'terrain', 'visual', 'complete'].includes(objective) && usage.modelCalls < job.config.maxModelCalls) {
       usage.modelCalls++;
       try {

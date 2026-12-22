@@ -244,14 +244,15 @@ test('tools: every tool answers with time, freshness and what is unavailable; no
   assert.equal(tools.findRadioTool({ name: 'get_fuel_status' }), undefined);
 });
 
-test('agent tool config: client tools, a response expected; only consult_engineering_team takes a parameter', () => {
+test('agent tool config: client tools, a response expected; only consult_engineering_team and control_visual_coaching take a parameter', () => {
   const config = tools.agentToolConfig();
-  assert.equal(config.length, 14);
+  assert.equal(config.length, 15);
   for (const t of config) {
     assert.equal(t.type, 'client');
     assert.equal(t.expects_response, true);
     assert.ok(t.description.length > 20);
     if (t.name === tools.CONSULT_TOOL.name) assert.deepEqual(t.parameters.required, ['question']);
+    else if (t.name === tools.VISUAL_COACHING_TOOL.name) assert.deepEqual(t.parameters.required, ['request']);
     else assert.deepEqual(t.parameters.required, []);
   }
   // The consult tool can't name a user or session: the driver is always the signed-in account

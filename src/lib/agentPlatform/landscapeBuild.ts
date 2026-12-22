@@ -4,7 +4,7 @@ import { withinRange, wrapPct } from '../virtualCircuit/pitRoad.ts';
 import { buildCircuit, placeObject, overlapsTrack, type CircuitBuild, type OutlineInput } from '../virtualCircuit/generate.ts';
 import { validateBuild } from '../virtualCircuit/validate.ts';
 import type { EnvironmentObject, VirtualCircuitConfig } from '../virtualCircuit/types.ts';
-import { landscapeInputs, type LandscapeGoal, type LandscapePlan } from './landscapePlan.ts';
+import { landscapeInputs, type LandscapeGoal, type LandscapePlan, type PitShapeReading } from './landscapePlan.ts';
 
 function stats(build: CircuitBuild) {
   const { trees, triangles, terrainTriangles, roadTriangles, objects } = build.stats;
@@ -46,7 +46,7 @@ function addScenery(config: VirtualCircuitConfig, build: CircuitBuild, buildings
   return additions.map(item => item.id);
 }
 
-export function improveLandscape(current: VirtualCircuitConfig, outline: OutlineInput, goal: LandscapeGoal, plan: LandscapePlan) {
+export function improveLandscape(current: VirtualCircuitConfig, outline: OutlineInput, goal: LandscapeGoal, plan: LandscapePlan, reading?: PitShapeReading) {
   const vegetation = { ...current.vegetation };
   const terrain = { ...current.terrain };
   const before = buildCircuit(current, outline, 'high');
@@ -68,6 +68,14 @@ export function improveLandscape(current: VirtualCircuitConfig, outline: Outline
   if ((goal === 'pit' || goal === 'complete') && config.pitRoad && !config.pitBoxes) {
     config.pitBoxes = true;
     changes.push('Pit box markings');
+  }
+  if (goal === 'pit' && reading) {
+    for (const key of ['pitRoad', 'secondaryPitRoad'] as const) {
+      const pit = config[key], shape = reading[key];
+      if (!pit || !shape || shape === 'unsure' || !!pit.straight === (shape === 'straight')) continue;
+      config[key] = { ...pit, straight: shape === 'straight' };
+      changes.push(`${key === 'pitRoad' ? 'Pit road' : 'Backstretch pit road'} follows satellite photo: ${shape}`);
+    }
   }
   if (goal === 'cameras') {
     const cameras = [...config.cameras];

@@ -115,7 +115,7 @@ export async function generatedLessonPayload(viewer: Viewer, id: number, units: 
     },
     units
   );
-  return { ...payload, generated: { id: row.id, rationale: row.rationale, createdAt: row.created_at.toISOString() } };
+  return { ...payload, generated: { id: row.id, rationale: row.rationale, createdAt: row.created_at.toISOString() }, source: { kind: 'generated', id: row.id } };
 }
 
 export type LessonRequest = { trackKey: string; car: string | null; areaIndex: number; template: LessonTemplate | null };

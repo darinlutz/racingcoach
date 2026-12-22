@@ -7,7 +7,7 @@
 import { listCollectorLaps, readCollectorLapCsv, type CollectorLapSummary } from '../collectorLaps';
 import { compareConditions, conditionDifferenceFacts, conditionsFromRecordedLap } from '../expertReferences/conditions.ts';
 import { pickLiveReference } from '../expertReferences/engineerReference';
-import { getReference, readReferenceFile, type ReferenceView } from '../expertReferences/store';
+import { getCoachingReference, listCoachingReferences, readCoachingReferenceCsv, type ReferenceView } from '../expertReferences/store';
 import { LANGUAGE_LOCALES, type Language } from '../i18n/languages';
 import type { VisualCoachingText } from '../i18n/dictionaries/visualCoachingText';
 import { lapSamplesFromText, type LapSamples } from '../lapData';
@@ -79,7 +79,7 @@ async function pickReference(viewer: Viewer, lap: CollectorLapSummary, trackKey:
   let ref: ReferenceView;
   if (referenceId) {
     try {
-      ref = await getReference(viewer, referenceId);
+      ref = await getCoachingReference(viewer, referenceId);
     } catch {
       return null;
     }
@@ -90,7 +90,7 @@ async function pickReference(viewer: Viewer, lap: CollectorLapSummary, trackKey:
       carPath: lap.carKey,
       trackKey,
       conditions: conditionsFromRecordedLap(lap.conditions),
-    });
+    }, listCoachingReferences);
     if (!picked) return null;
     ref = picked.ref;
   }
@@ -98,7 +98,7 @@ async function pickReference(viewer: Viewer, lap: CollectorLapSummary, trackKey:
   let read = cache.get(key);
   if (!read) {
     // Read through the visibility check every time it isn't cached
-    const { content } = await readReferenceFile(viewer, ref.id, 'csv');
+    const content = await readCoachingReferenceCsv(viewer, ref.id);
     const samples = lapSamplesFromText(content);
     read = { samples, lapSeconds: ref.lapTimeMs ? ref.lapTimeMs / 1000 : samples.pcts.length / 60 };
     remember(key, read);
@@ -351,4 +351,55 @@ export async function storedLessonPayload(
     meta: metaOf(pair.driver.lap, pair.driver.lapSeconds, pair.reference.ref, pair.reference.lapSeconds, units),
     validation: validateLesson(stored.definition, validationContext(corner.segs, corner.evidence)),
   };
+}
+
+// Practice (docs/visual-coaching.md, Phase 6): one measured value of a corner, the evidence item a practice follows,
+// on each of the driver's own clean laps of the car with track positions in a time window (newest first), against
+// the same reference every time. Each lap is measured exactly as a lesson measures it. Laps that can't be measured
+// (no positions, the corner not covered, the value missing) are skipped, never filled in.
+export type PracticeLapValue = {
+  lapId: number;
+  completedAt: string;
+  driverValue: number;
+  referenceValue: number;
+  conditions: ReturnType<typeof conditionsFromRecordedLap>;
+  setupName: string | null;
+};
+
+export async function measurePracticeLaps(
+  viewer: Viewer,
+  {
+    trackKey, car, areaIndex, referenceId, evidenceId, after = null, before = null, limit,
+  }: { trackKey: string; car: string; areaIndex: number; referenceId: string; evidenceId: string; after?: string | null; before?: string | null; limit: number }
+): Promise<{ values: PracticeLapValue[]; cleanLaps: number } | null> {
+  const key = trackKey.trim().toLowerCase();
+  const track = findTrackByKey(await readTracks(), key);
+  if (!track || !track.lengthFeet || areaIndex < 0 || areaIndex >= track.areas.length) return null;
+  const inWindow = (await ownLaps(viewer, key))
+    .filter((l) => l.car === car && (after === null || l.completedAt > after) && (before === null || l.completedAt <= before))
+    .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+  if (inWindow.length === 0) return { values: [], cleanLaps: 0 };
+  let reference: Awaited<ReturnType<typeof pickReference>> = null;
+  const values: PracticeLapValue[] = [];
+  // Read at most twice the laps wanted, so a run of laps without positions can't read the whole history
+  for (const lap of inWindow.slice(0, limit * 2)) {
+    if (values.length >= limit) break;
+    const read = await readLap(viewer, lap);
+    if (!read || positionShare(read.samples) <= 0.9) continue;
+    reference ??= await pickReference(viewer, lap, key, referenceId);
+    if (!reference) return null;
+    const segs = areaSegments(track, areaIndex, read, reference);
+    if (!segs) continue;
+    const item = lessonEvidence(segs.driver, segs.reference, segs.area.fromM, segs.area.toM).find((e) => e.id === evidenceId);
+    if (!item || item.driverValue === null || item.referenceValue === null || !Number.isFinite(item.driverValue) || !Number.isFinite(item.referenceValue)) continue;
+    values.push({
+      lapId: lap.id,
+      completedAt: lap.completedAt,
+      driverValue: item.driverValue,
+      referenceValue: item.referenceValue,
+      conditions: conditionsFromRecordedLap(lap.conditions),
+      setupName: lap.setupName,
+    });
+  }
+  return { values, cleanLaps: inWindow.length };
 }

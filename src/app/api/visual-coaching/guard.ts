@@ -1,16 +1,18 @@
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
-import { isAdmin } from '@/lib/roles';
+import { canUseVisualCoaching, isAdmin } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
 import { getUnits } from '@/lib/unitsServer';
 
-// Visual Coaching is an Admin preview in Phase 1 (docs/visual-coaching.md): its lessons use the Expert Reference
-// Library, which only Admins can see. Anyone else gets null, which the routes answer as 404, like every Admin route
+// Visual Coaching is for Gold members and Admins (canUseVisualCoaching; docs/visual-coaching.md). An Admin's lessons use
+// the Expert Reference Library they can see, a Gold member's only published references. Anyone else gets null, which
+// the routes answer as 404. admin: what only an Admin may change (the teaching levels)
 export async function visualCoachingViewer() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user.role)) return null;
+  if (!user || !canUseVisualCoaching(user)) return null;
   const language = await getLanguage(user);
   return {
     user,
+    admin: isAdmin(user.role),
     viewer: { id: user.id, role: user.role },
     language,
     units: await getUnits(user),

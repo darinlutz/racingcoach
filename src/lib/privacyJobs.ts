@@ -16,6 +16,7 @@ import { addEvent, expireUnverifiedRequests, purgeClosedRequests, transitionWith
 import { cleanCategories, type ExportKind } from './privacyRules';
 import { purgeOldCollectorLogs, redactStoredRadioText } from './collectorLogs';
 import { purgeOldMapUsage } from './track3d/mapServicesStore';
+import { purgeVisualCoachingProgress } from './visualCoaching/progressStore';
 import { ensureUserSchema } from './users';
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
@@ -236,6 +237,7 @@ export async function sweep(): Promise<void> {
     ['rows past 13 months cleared of IP addresses and browser details', () => withClient(purgeNetworkDetails)],
     ['collector log lines past 90 days deleted', purgeOldCollectorLogs],
     ['3D map usage records past 400 days deleted', purgeOldMapUsage],
+    ['Visual Coaching progress and practice past their year deleted', purgeVisualCoachingProgress],
     ['collector log lines cleared of radio and message text', redactStoredRadioText],
     ['expired sign-in sessions, reset and confirmation links deleted', purgeExpiredAuthRows],
   ];

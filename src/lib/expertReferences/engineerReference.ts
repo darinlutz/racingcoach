@@ -86,11 +86,13 @@ export type LiveContext = { simulator: string; car: string | null; carPath: stri
 // the engineers and the collector's live target (liveTarget.ts), so they always pick the same one
 export async function pickLiveReference(
   viewer: Viewer,
-  live: LiveContext
+  live: LiveContext,
+  // The candidates: the Library's visible references, or Visual Coaching's (listCoachingReferences)
+  list: (viewer: Viewer) => Promise<ReferenceView[]> = listReferences
 ): Promise<{ ref: ReferenceView; recommended: NonNullable<ReturnType<typeof rankReferences>['recommended']> } | null> {
   if (!live.car || !live.trackKey) return null;
   const trackKey = live.trackKey.toLowerCase();
-  const candidates = (await listReferences(viewer)).filter(
+  const candidates = (await list(viewer)).filter(
     (r) =>
       r.hasTargetLapCsv &&
       r.fullLap === true &&

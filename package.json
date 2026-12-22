@@ -44,7 +44,7 @@
     "test:setup-dashboards": "node --experimental-transform-types --no-warnings --test scripts/setup-dashboards.test.mjs",
     "test:virtual-circuit": "node --experimental-transform-types --no-warnings --test scripts/virtual-circuit.test.mjs scripts/driver-tag.test.mjs scripts/curb-colors.test.mjs",
     "test:track-outlines": "node --experimental-transform-types --no-warnings --test scripts/track-outlines.test.mjs scripts/live-map-3d.test.mjs",
-    "test:visual-coaching": "node --experimental-transform-types --no-warnings --test scripts/visual-coaching.test.mjs",
+    "test:visual-coaching": "node --experimental-transform-types --no-warnings --test scripts/visual-coaching.test.mjs scripts/visual-coaching-progress.test.mjs scripts/visual-coaching-db.test.mjs",
     "test:lap-events": "node --experimental-transform-types --no-warnings --test scripts/lap-events.test.mjs scripts/sector-colors.test.mjs scripts/stint-fuel-tires.test.mjs scripts/brake-bias.test.mjs",
     "test:driver-rating": "node --experimental-transform-types --no-warnings --test scripts/driver-rating*.test.mjs",
     "test:my-dashboard": "node --experimental-transform-types --no-warnings --test scripts/my-dashboard.test.mjs && node --experimental-transform-types --no-warnings --test scripts/my-dashboard-db.test.mjs",

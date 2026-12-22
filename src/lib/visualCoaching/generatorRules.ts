@@ -352,6 +352,18 @@ export type GeneratorInput = {
   template: string | null;
   formatters: Formatters;
   language: Language;
+  // The driver's teaching level from Driver Rating (Phase 6), or null without a rating: it changes how the lesson is
+  // worded, never which lesson the driver may have
+  driverLevel?: (typeof DIFFICULTIES)[number] | null;
+};
+
+// How the words are pitched at each teaching level (the spec's skill progression)
+export const LEVEL_GUIDANCE: Record<(typeof DIFFICULTIES)[number], string> = {
+  foundation: 'plain everyday words, one idea per caption, explain any racing term the first time, and keep the practice to one simple focus',
+  developing: 'plain words with the common racing terms (brake point, apex, turn-in), one or two ideas per chapter, and a practice with one clear reference to aim for',
+  intermediate: 'normal racing vocabulary (trail braking, weight transfer, minimum speed), linking cause and effect between the phases of the corner',
+  advanced: 'precise technical vocabulary and finer detail (brake release, small steering corrections, traction on exit), assuming the basics',
+  expert: 'concise, technical language about marginal gains and combined tyre demand, with a practice that asks for high-precision consistency',
 };
 
 // The facts the AI is given, and every number it may use
@@ -366,6 +378,9 @@ export function generatorPrompt(input: GeneratorInput) {
     ...facts.map((f) => `- ${f}`),
     `Practice success metrics you may use: ${metrics.join(', ')}.`,
     input.template ? `The driver asked for the ${input.template} lesson: pick that candidate.` : '',
+    input.driverLevel
+      ? `The driver's teaching level is ${input.driverLevel}: write with ${LEVEL_GUIDANCE[input.driverLevel]}. Never mention the level or any rating to the driver.`
+      : '',
     'Candidate lessons:',
     ...input.candidates.map(candidateBlock),
   ]

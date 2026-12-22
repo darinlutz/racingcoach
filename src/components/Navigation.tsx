@@ -14,10 +14,10 @@ import { useLanguage } from '@/components/LanguageProvider';
 import LoginRequiredDialog from '@/components/LoginRequiredDialog';
 
 type NavigationProps = {
-  // isAdmin shows the Admin, My Race Trends, Visual Coaching and AI Lab links (the Model Learning accounts that aren't Admins open
+  // isAdmin shows the Admin, My Race Trends and AI Lab links, canUseVisualCoaching the Visual Coaching link (the Model Learning accounts that aren't Admins open
   // /model-learning by its address); canUpgrade is false for Gold subscribers. canCoach (Coaches and Admins) shows
   // the Coach link; pictureVersion is null for the red helmet
-  user: { userName: string; canUpgrade: boolean; isAdmin: boolean; canCoach: boolean; pictureVersion: string | null } | null;
+  user: { userName: string; canUpgrade: boolean; isAdmin: boolean; canCoach: boolean; canUseVisualCoaching?: boolean; pictureVersion: string | null } | null;
   // The Admin page's Show Pricing setting (src/lib/siteSettings.ts)
   showPricing: boolean;
   // The Admin page's Show Pro Driver Lesson setting
@@ -63,8 +63,8 @@ export default function Navigation({ user, showPricing, showProDriverLesson, ena
   const hidePricing = !showPricing || (user !== null && !user.canUpgrade);
   const visibleLinks = links.filter(link => {
     if (link.key === 'aiCoach') return user !== null && enableAiFeatures;
-    // Visual Coaching is an Admin preview in Phase 1 (docs/visual-coaching.md)
-    if (link.key === 'visualCoaching') return user?.isAdmin === true;
+    // Visual Coaching: Gold members and Admins (canUseVisualCoaching, docs/visual-coaching.md)
+    if (link.key === 'visualCoaching') return user?.canUseVisualCoaching === true;
     if (link.key === 'support' || link.key === 'expertLaps') return user !== null;
     if (link.key === 'proDriverLesson') return showProDriverLesson;
     return true;

@@ -1,6 +1,6 @@
 # Visual Coaching & Interactive Lesson Engine
 
-Status: **Phase 1 (proof of concept), Admins only.** First track: Circuit Paul Ricard (Grand Prix, `paulricard gp`), the Lamborghini Temerario GT3 against its VRS expert reference.
+Status: **Phases 1-6 built; for Gold members and Admins** (`canUseVisualCoaching` in `src/lib/roles.ts`; see Membership below). First track: Circuit Paul Ricard (Grand Prix, `paulricard gp`), the Lamborghini Temerario GT3 against its VRS expert reference.
 
 The nav bar's Visual Coaching (`/visual-coaching`) turns a driver's own lap and an expert reference lap into short animated lessons, one per focus area. A lesson is **data**: a lesson definition validated against a fixed schema and action registry, then played by a deterministic engine on one master clock. Neither AI nor a person ever writes code that runs in the player.
 
@@ -33,8 +33,8 @@ src/lib/visualCoaching/
   pocLesson.ts     the Steering Comparison template: picks the finding by fixed thresholds, builds 7 chapters
   payload.ts       what the browser gets (segments packed, NaN as null)
   lessonSource.ts  server: picks the laps, builds and validates lessons
-src/app/api/visual-coaching/{recommended,lesson}/route.ts   Admins only, 404 otherwise, no-store
-src/app/visual-coaching/page.tsx                            Admins only, 404 otherwise
+src/app/api/visual-coaching/{recommended,lesson}/route.ts   Gold members and Admins, 404 otherwise, no-store
+src/app/visual-coaching/page.tsx                            Gold members and Admins, 404 otherwise
 src/components/visualCoaching/   VisualCoaching (tabs, dashboard, cards), LessonCard, VisualLessonPlayer,
                                  CornerMap, SteeringWheels, TelemetryCharts, playerTypes
 ```
@@ -272,9 +272,109 @@ The Coach on the Visual Coaching page: the driver types or holds to talk ("show 
 - `npm run test:visual-coaching`: commands and their checks, the driving gate, quick requests in six languages, `afterAnswer`, the Coach's facts and reply checks, the radio bridge round trip, and route source guards.
 - `e2e/visual-coaching.spec.ts`: the Coach slowing the lesson, showing only the expert, moving to a chapter and emphasizing a chart; a question pausing a playing lesson until Play; the Coach opening a named lesson playing and filtering the Lesson Library; the real routes' checks.
 
+## Phase 6: what was built
+
+My Progress and Saved Lessons, practice exercises measured against a baseline, and Driver Rating choosing how lessons are pitched. The routes follow the page's access (Gold members and Admins, 404 otherwise). There are no new AI calls, and nothing in Visual Coaching ever writes Driver Rating.
+
+### Schema (for review)
+
+Phase 6 adds two tables. Both are additive, live in `src/lib/visualLessonSchema.ts` and are created by `ensureUserSchema`.
+
+| Table | Holds | Tied to | Retention |
+|---|---|---|---|
+| `"VisualLessonProgress"` | One row per driver and lesson (`lesson_key`): the lesson's `source` (how the server rebuilds it), title, corner, kind and difficulty, last position, completion (only ever goes up), views and the bookmark | `user_id` cascades with the account; `generated_lesson_id` cascades with an AI lesson | Rows neither saved nor played for 365 days are deleted by the hourly privacy sweep (`purgeVisualCoachingProgress`). Bookmarks stay until the driver removes them |
+| `"VisualCoachingPractice"` | One practice exercise: the measured value it follows (`metric`, `evidence_id`, `unit`, `goal`, always against `reference_id`), the plan, the baseline (each lap's id, time, value, conditions and setup match, no samples), the latest evaluation, the Driver Rating when it started, and its status (`active`, `achieved`, `stopped`). A partial unique index allows one active practice per lesson | `user_id` cascades with the account | `expires_at`, a year after the last evaluation; reads filter it and the sweep deletes it |
+
+- **Lesson identity:** a corner's lesson of one kind for one car, `t:<track>|<car>|<corner>|<template>`. It isn't tied to a lap, because each opening rebuilds the lesson from the driver's fastest lap. An AI lesson's key is `g:<id>`.
+- **Privacy:** both tables are in the `debriefs` category of the inventory, the export (`coaching/visual_lesson_progress.json`, `coaching/visual_coaching_practice.json`) and the erasure statements.
+- **Not added:** the spec's `VisualLessonTemplates` and `VisualLessonGenerationJobs`.
+  - Templates are code with fixed thresholds, and lessons are data checked by `validateLesson`. Storing templates in a table would let a row change what a lesson may contain.
+  - Generation status is already `"VisualLessons".status`.
+- **No raw telemetry in Postgres:** a practice stores only one value per lap. Each re-measure reads the laps through `collectorLaps.ts`, with its retention and visibility checks.
+
+### Teaching level from Driver Rating
+
+- **Level bands:** `levelFor` maps the driver's displayed Driver Rating to one of the five levels (`DEFAULT_LEVEL_BANDS`: 1.0, 3.0, 5.0, 7.0, 8.5).
+  - Admins change the bands in My Progress' Teaching levels panel (`PUT /api/visual-coaching/levels`, `"SiteSettings"` key `visual_coaching_levels`).
+  - A driver without a rating, or with Driver Rating off for them, has no level, and nothing is assumed.
+- **Lesson difficulty:** each lesson's difficulty is its technique's place in the spec's progression (`lessonLevel`). Brake-to-throttle, racing line and steering are Developing; trail braking is Intermediate; corner time-loss is Advanced. Steering corrections and coasting are Foundation.
+- **What the level changes:**
+  - Cards show "Your level" or "Next step".
+  - The next lesson is ordered by fit.
+  - The practice plan follows the level: more laps and a bigger share of the gap at higher levels (`PRACTICE_PLANS`).
+  - The AI lesson writer is told how to pitch its words (`LEVEL_GUIDANCE`) and never to mention the level.
+- **What it never changes:** whether a lesson is offered. No lesson is hidden by level.
+
+### Practice
+
+1. **Start practice** (`POST /api/visual-coaching/practice`, `{ source }`) rebuilds the lesson.
+2. The value to follow is the lesson's own `practiceExercise.successMetric`. Of the evidence items with that metric, it takes the one furthest from the reference (for phase time, the phase losing most).
+3. The baseline is that value measured on the driver's last 5 clean laps of the car with track positions before now (`measurePracticeLaps`), each measured exactly as a lesson measures it and against the same reference.
+4. My Progress measures the laps since the practice started (`evaluateActivePractice`, at most once a minute per practice).
+5. `evaluatePractice` compares the medians of the gap to the reference:
+   - One lap is never enough: the plan's lap count must be reached.
+   - A change counts only past the unit's floor and half the laps' spread.
+   - The verdict is collecting, no change, improving, target reached or further away.
+   - Confidence drops for few baseline laps, inconsistent laps, different conditions (`compareConditions` against the newest baseline lap) or a different setup.
+   - The practice is marked achieved only at medium or high confidence.
+6. The card shows:
+   - before and now, with lap counts and date ranges
+   - the share of the gap closed and the confidence, with its caveats
+   - the Driver Rating when the practice started
+   - a note that a change after a lesson isn't proof the lesson caused it
+
+### Next lesson and the dashboard
+
+- **Next lesson** (`nextLesson`):
+  - While a practice isn't achieved, it stays the focus.
+  - Once one is achieved, the next lesson is a harder one at the same corner, else another corner.
+  - Otherwise it's the driver's level first, completed lessons last, then the biggest time loss.
+- **My Dashboard:** Gold members and Admins get a Visual Coaching card beside Driver Rating (`VisualCoachingDashboardCard`) with:
+  - the current practice
+  - the latest measured improvement
+  - Continue Lesson (`/visual-coaching?tab=progress`) and View All Lessons
+  - The card reads stored rows only, never a lap file.
+
+### Playback and bookmarks
+
+- **Progress:** opening a lesson posts `open`, which rebuilds the lesson before anything is recorded. While it plays, its position is posted every 5 s, and again on close (`POST /api/visual-coaching/progress`). Played past 90% counts as complete.
+- **Bookmarks:** Save is on lesson cards and in the lesson's action bar (`POST /api/visual-coaching/saved`). Removing one is by key (`DELETE ?key=`), so it works after the laps are gone.
+- **Reopening:** Saved Lessons and My Progress open a corner's lesson rebuilt from the driver's current laps.
+
+### Not yet
+
+- Incident frequency isn't part of a practice's result. Only clean laps are measured, and the share of clean laps isn't shown.
+- Lesson duration and the number of chapters don't change with the level. The template lessons are the same for everyone, and only the AI lessons' wording changes.
+- There's no Explain This Visually in Lap Compare, no lessons on the Track pages, and no Session Debrief link yet.
+
+### Tests
+
+- `scripts/visual-coaching-progress.test.mjs` covers:
+  - keys, bands and levels
+  - practice judgement on medians, noise and caveats
+  - the next lesson and formatting
+  - the generator's level guidance
+  - that nothing writes Driver Rating
+  - the route guards
+  - the tables' cascades and privacy coverage
+- `scripts/visual-coaching-db.test.mjs`, with `VISUAL_COACHING_TEST_DATABASE_URL`, runs the store against Postgres: progress, bookmarks, practice uniqueness and ownership, the dashboard summary, retention, account deletion and the level bands.
+- `e2e/visual-coaching.spec.ts` checks the My Progress and Saved Lessons tabs.
+
+## Membership
+
+Visual Coaching is for **Gold members and Admins** (the owner's decision of 2026-12-22). One rule decides it, `canUseVisualCoaching` in `src/lib/roles.ts` (the same as `canUseGoldVoices`). The page, every `/api/visual-coaching/*` route (through `visualCoachingViewer` in `guard.ts`), the nav link, the My Dashboard card and Live Radio's `control_visual_coaching` tool all use it. Bronze and Silver members get 404, as before. No price changed.
+
+- **Expert references:** a Gold member never reaches the Expert Reference Library.
+  - Their lessons compare only with references an Admin published (Make Public) with redistribution authorized. This is `PUBLIC_LAP`, the same rule Expert Laps' Set Target uses.
+  - The references are read through `listCoachingReferences`, `getCoachingReference` and `readCoachingReferenceCsv` in `src/lib/expertReferences/store.ts`.
+  - An Admin still sees exactly what the Library shows them, so their lessons are unchanged.
+  - The Race Engineer, the In-Car AI Coach's references and the Live target still use the Library's own readers, which stay Admins only.
+  - With no published reference of the car and layout, a Gold member's lesson says none is available (`noReference`).
+- **Only for Admins:** the teaching levels' editor (`PUT /api/visual-coaching/levels` answers a Gold member 403, and the panel is hidden) and the Admin preview badge.
+- **AI and speech:** the AI Lessons, the narration and the Coach count against the member's own AI limits, as before (`aiRateLimit`).
+
 ## Roadmap (from the spec, not built)
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 6 | Progress, saved lessons, practice results, Driver Rating difficulty: tables tied to `"Users"` with `ON DELETE CASCADE`, privacy inventory and export | Schema review |
 | 7 | Membership levels, 3D view, video export | Pricing review |

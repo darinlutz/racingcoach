@@ -215,6 +215,22 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await add('coaching/visual_lesson_narration.json', 'debriefs', json(narration), narration.length);
+      // Visual Coaching progress, bookmarks and practice (Phase 6): what was played and saved, and each practice's
+      // measured baseline and evaluation (values per lap, no telemetry)
+      const progress = await query(
+        `SELECT lesson_key, track_key, car, area_name, template, title, difficulty, duration_ms, last_position_ms, completion_pct,
+                view_count, saved, saved_at, first_viewed_at, last_viewed_at, completed_at, created_at
+         FROM racingcoach."VisualLessonProgress" WHERE user_id = $1 ORDER BY created_at`,
+        [userId]
+      );
+      await add('coaching/visual_lesson_progress.json', 'debriefs', json(progress), progress.length);
+      const practice = await query(
+        `SELECT id, lesson_key, track_key, car, area_name, template, finding, title, instructions, metric, unit, goal, difficulty,
+                driver_rating, plan, baseline, evaluation, status, assigned_at, evaluated_at, completed_at, expires_at
+         FROM racingcoach."VisualCoachingPractice" WHERE user_id = $1 AND expires_at > now() ORDER BY assigned_at`,
+        [userId]
+      );
+      await add('coaching/visual_coaching_practice.json', 'debriefs', json(practice), practice.length);
     }
 
     if (want('targetLap')) {
@@ -630,6 +646,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
         + (SELECT count(*) FROM racingcoach."VisualLessons" WHERE user_id = $1 AND expires_at > now())
         + (SELECT count(*) FROM racingcoach."VisualLessonNarration" n JOIN racingcoach."CollectorLaps" l ON l.id = n.driver_lap_id
            WHERE n.user_id = $1 AND l.expires_at > now())
+        + (SELECT count(*) FROM racingcoach."VisualLessonProgress" WHERE user_id = $1)
+        + (SELECT count(*) FROM racingcoach."VisualCoachingPractice" WHERE user_id = $1 AND expires_at > now())
         + (SELECT count(*) FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1))::int AS debriefs,
        (SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result)::int AS "raceResults",
        ${targetLap}::int AS "targetLap",

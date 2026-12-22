@@ -51,3 +51,19 @@ export function formatEvidence(e: Evidence, value: number, f: Formatters): strin
 // How far before (-) or after (+) the reference's the driver's place was (m), or null
 export const placeDifference = (e: Evidence): number | null =>
   e.driverValue !== null && e.referenceValue !== null ? e.driverValue - e.referenceValue : null;
+
+// A practice's gap to the reference (progressRules.ts' gapOf), as shown: always a size, the sign said in words
+export function formatGap(unit: Evidence['unit'], gap: number, f: Formatters): string {
+  const v = Math.abs(gap);
+  switch (unit) {
+    case 's': return f.seconds(v);
+    case 'm/s': return f.speed(v);
+    case 'deg': return f.deg(v);
+    case 'deg/s': return f.degPerS(v);
+    case 'm': return f.distance(v);
+    case 'count': return f.plain(v, 1);
+    case 'pct': return f.brake(v);
+    case 'offset': return f.lateral(v);
+    case 'position': return f.placeChange(v);
+  }
+}

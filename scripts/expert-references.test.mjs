@@ -398,8 +398,10 @@ describe('storage keys and route guards', () => {
 
   test('every library read carries the visibility rule in its SQL', () => {
     const store = readFileSync(new URL('store.ts', lib), 'utf8');
-    for (const match of store.matchAll(/\$\{SELECT_REFERENCE\}([^`]*)`/g)) assert.match(match[1], /\$\{VISIBLE\}/);
+    for (const match of store.matchAll(/\$\{SELECT_REFERENCE\}([^`]*)`/g)) assert.match(match[1], /\$\{VISIBLE\}|\$\{coachingWhere\(viewer\)\}/);
     assert.match(store, /const VISIBLE = `\(r\.owner_user_id = \$1 OR r\.visibility = 'admins'\)`/);
+    // Visual Coaching's read-only path: an Admin's Library visibility, anyone else published laps only
+    assert.match(store, /const coachingWhere = \(viewer: Viewer\) => \(isAdmin\(viewer\.role\) \? VISIBLE : `\(\$\{PUBLIC_LAP\} AND \$1::int IS NOT NULL\)`\);/);
     // Changes are the owner's only
     for (const statement of store.matchAll(/(UPDATE|DELETE FROM) racingcoach\."ExpertReferenceLaps"[^`]*`/g)) {
       assert.match(statement[0], /owner_user_id = \$/, statement[0].slice(0, 80));
@@ -573,7 +575,10 @@ describe('Race Engineer integration', () => {
     const route = readFileSync(new URL('../src/lib/engineeringTeam.ts', import.meta.url), 'utf8');
     assert.match(route, /isAdmin\(user\.role\) && snapshot \? withTimeout\(liveExpertReference/);
     const server = readFileSync(new URL('../src/lib/expertReferences/engineerReference.ts', import.meta.url), 'utf8');
-    assert.match(server, /listReferences\(viewer\)/);
+    // The Library's own list unless a caller passes another (Visual Coaching's listCoachingReferences)
+    assert.match(server, /list: \(viewer: Viewer\) => Promise<ReferenceView\[\]> = listReferences/);
+    assert.match(server, /\(await list\(viewer\)\)/);
+    assert.doesNotMatch(route, /listCoachingReferences/);
     assert.match(server, /readReferenceFile\(viewer, ref\.id, 'csv'\)/);
     assert.doesNotMatch(server, /\bquery\(/);
     const engineer = readFileSync(new URL('../src/lib/raceEngineer.ts', import.meta.url), 'utf8');

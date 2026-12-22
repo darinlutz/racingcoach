@@ -15,7 +15,6 @@ import {
   editableStatus,
   estimateWheelAnchors,
   modelFileUrl,
-  nonCommercial,
   type CameraView,
   type ModelAction,
   type ModelStatus,
@@ -117,7 +116,6 @@ export default function CarModelAssetManager() {
   const [file, setFile] = useState<File | null>(null);
   const [fileInput, setFileInput] = useState(0);
   const [source, setSource] = useState('');
-  const [license, setLicense] = useState('');
   const [attribution, setAttribution] = useState('');
   const [notes, setNotes] = useState('');
   const [previewId, setPreviewId] = useState<number | null>(null);
@@ -183,7 +181,6 @@ export default function CarModelAssetManager() {
     form.set('sharedCarIds', sharedCarIds.filter((id) => id !== Number(carId)).join(','));
     form.set('carKeys', carKeys);
     form.set('source', source);
-    form.set('license', license);
     form.set('attribution', attribution);
     form.set('notes', notes);
     form.set('file', file);
@@ -420,11 +417,10 @@ export default function CarModelAssetManager() {
             />
           </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-4">
+        <div className="grid gap-4 lg:grid-cols-3">
           {(
             [
               ['source', source, setSource, s.source, s.sourceHelp],
-              ['license', license, setLicense, s.license, s.licenseHelp],
               ['attribution', attribution, setAttribution, s.attribution, s.attributionHelp],
               ['notes', notes, setNotes, s.notes, s.notesHelp],
             ] as const
@@ -473,7 +469,6 @@ export default function CarModelAssetManager() {
                 <p className="text-xs text-muted-foreground">
                   {sh.label}: {model.sharedCars.length ? model.sharedCars.map((car) => car.name).join(', ') : sh.none}
                 </p>
-                {nonCommercial(model.license) && <p className="text-xs text-amber-600 dark:text-amber-400">{s.nonCommercial}</p>}
                 {model.warnings.map((w, i) => (
                   <p key={i} className="text-xs text-muted-foreground">
                     {fmt(s.warnings[w.code as keyof typeof s.warnings] ?? w.code, { detail: w.detail ?? '' })}
@@ -705,7 +700,7 @@ export default function CarModelAssetManager() {
                           </div>
                         ))}
                       </div>
-                      {(['source', 'license', 'attribution', 'notes'] as const).map((key) => (
+                      {(['source', 'attribution', 'notes'] as const).map((key) => (
                         <label key={key} className="block">
                           <span className={labelClass}>{s[key]}</span>
                           <textarea value={current[key]} onChange={(e) => change({ [key]: e.target.value })} rows={2} className={smallInput} />

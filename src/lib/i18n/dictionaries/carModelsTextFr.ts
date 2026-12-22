@@ -43,7 +43,7 @@ export const carModelsFr: CarModelsText = {
   admin: {
     title: 'Modèles 3D des voitures',
     intro:
-      'Le modèle GLB de chaque voiture, pour la vue 3D de la Comparaison de tours et l’onglet Suspension de la page Réglages, conservé dans le stockage d’objets et servi uniquement par le site. Une version est envoyée, configurée (axes, échelle, centres des roues) et soumise, puis approuvée ou rejetée ; une version approuvée dont la source, la licence et le crédit de l’auteur sont indiqués peut être activée : c’est la seule que voient les pilotes. Une voiture sans modèle actif affiche la voiture générique, signalée comme telle.',
+      'Le modèle GLB de chaque voiture, pour la vue 3D de la Comparaison de tours et l’onglet Suspension de la page Réglages, conservé dans le stockage d’objets et servi uniquement par le site. Une version est envoyée, configurée (axes, échelle, centres des roues) et soumise, puis approuvée ou rejetée ; une version approuvée dont la source est indiquée peut être activée : c’est la seule que voient les pilotes. Une voiture sans modèle actif affiche la voiture générique, signalée comme telle.',
     storageMissing: 'Le stockage d’objets n’est pas configuré (BROADCAST_VIDEO_S3_*), les modèles ne peuvent donc pas être envoyés.',
     cars: 'Voitures',
     filter: { all: 'Toutes', withModel: 'Avec un modèle', missing: 'Manquant' },
@@ -59,7 +59,6 @@ export const carModelsFr: CarModelsText = {
     source: 'Source',
     sourceHelp: 'D’où vient le modèle : son lien et son détenteur.',
     license: 'Licence',
-    licenseHelp: 'L’autorisation de l’utiliser, par exemple CC-BY-4.0. Nécessaire avant que la version puisse être activée.',
     attribution: 'Crédit de l’auteur',
     attributionHelp: 'Affiché aux pilotes sous le modèle, par exemple « Modèle de …, CC BY 4.0 ». Nécessaire pour une licence CC BY.',
     notes: 'Notes',
@@ -119,7 +118,6 @@ export const carModelsFr: CarModelsText = {
     shorter: 'plus court',
     geometry: 'Empattement {wheelbase} · voie avant {front} · voie arrière {rear}',
     stats: '{triangles} triangles · {meshes} maillages · {textures} textures · {size}',
-    nonCommercial: 'Sa licence semble non commerciale, ce qu’un site payant n’a peut-être pas le droit d’utiliser. Vérifiez avant de l’activer.',
     warnings: {
       manyTriangles: 'Il a {detail} triangles : la Comparaison de tours dessine deux modèles à chaque image, il peut donc être lent sur certains ordinateurs.',
       animations: 'Il a des animations, qui ne sont jamais lues.',
@@ -133,7 +131,7 @@ export const carModelsFr: CarModelsText = {
     failed: 'Un problème est survenu avec les modèles 3D des voitures. Réessayez.',
     notFound: 'Cette voiture ou cette version est introuvable.',
     wrongStatus: 'Ce n’est pas possible pour une version dans cet état.',
-    needsProvenance: 'Indiquez la source et la licence du modèle avant de l’activer.',
+    needsProvenance: 'Indiquez la source du modèle avant de l’activer.',
     needsAttribution: 'Sa licence demande le crédit de l’auteur : indiquez-le avant d’activer le modèle.',
     notActive: 'Cette version n’est pas active.',
     alreadyActive: 'Cette version est déjà active.',

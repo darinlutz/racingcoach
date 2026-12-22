@@ -180,8 +180,9 @@ describe('the review rules', () => {
     assert.equal(checkModelAction(v('approved', { active: true }), 'deactivate').ok, true);
   });
 
-  test('activating needs the source and licence, and a CC BY licence the author’s credit', () => {
-    assert.equal(checkModelAction(v('approved', { license: '' }), 'activate').code, 'needsProvenance');
+  test('activating needs the source, not a licence, and a CC BY licence the author’s credit', () => {
+    assert.equal(checkModelAction(v('approved', { source: ' ' }), 'activate').code, 'needsProvenance');
+    assert.equal(checkModelAction(v('approved', { license: '' }), 'activate').ok, true);
     assert.equal(checkModelAction(v('approved', { attribution: ' ' }), 'activate').code, 'needsAttribution');
     assert.equal(checkModelAction(v('approved', { license: 'Bought, standard licence', attribution: '' }), 'activate').ok, true);
     assert.ok(needsAttribution('CC BY-NC-SA 4.0') && needsAttribution('CC-BY-4.0') && !needsAttribution('CC0'));

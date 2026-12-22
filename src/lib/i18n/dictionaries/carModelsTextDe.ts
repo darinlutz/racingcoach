@@ -43,7 +43,7 @@ export const carModelsDe: CarModelsText = {
   admin: {
     title: '3D-Fahrzeugmodelle',
     intro:
-      'Das GLB-Modell jedes Autos für die 3D-Ansicht des Rundenvergleichs und den Fahrwerk-Tab der Setups-Seite, im Objektspeicher abgelegt und nur über die Website ausgeliefert. Eine Version wird hochgeladen, eingerichtet (Achsen, Maßstab, Radmitten) und eingereicht, dann freigegeben oder abgelehnt; eine freigegebene Version mit eingetragener Quelle, Lizenz und Urhebernennung kann aktiviert werden: Nur sie sehen die Fahrer. Ein Auto ohne aktives Modell zeigt das generische Auto, als solches gekennzeichnet.',
+      'Das GLB-Modell jedes Autos für die 3D-Ansicht des Rundenvergleichs und den Fahrwerk-Tab der Setups-Seite, im Objektspeicher abgelegt und nur über die Website ausgeliefert. Eine Version wird hochgeladen, eingerichtet (Achsen, Maßstab, Radmitten) und eingereicht, dann freigegeben oder abgelehnt; eine freigegebene Version mit eingetragener Quelle kann aktiviert werden: Nur sie sehen die Fahrer. Ein Auto ohne aktives Modell zeigt das generische Auto, als solches gekennzeichnet.',
     storageMissing: 'Der Objektspeicher ist nicht eingerichtet (BROADCAST_VIDEO_S3_*), daher können keine Modelle hochgeladen werden.',
     cars: 'Autos',
     filter: { all: 'Alle', withModel: 'Mit Modell', missing: 'Fehlend' },
@@ -59,7 +59,6 @@ export const carModelsDe: CarModelsText = {
     source: 'Quelle',
     sourceHelp: 'Woher das Modell stammt: sein Link und sein Rechteinhaber.',
     license: 'Lizenz',
-    licenseHelp: 'Die Erlaubnis, es zu nutzen, z. B. CC-BY-4.0. Nötig, bevor die Version aktiviert werden kann.',
     attribution: 'Urhebernennung',
     attributionHelp: 'Wird den Fahrern unter dem Modell gezeigt, z. B. „Modell von …, CC BY 4.0“. Nötig für eine CC-BY-Lizenz.',
     notes: 'Notizen',
@@ -119,7 +118,6 @@ export const carModelsDe: CarModelsText = {
     shorter: 'kürzer',
     geometry: 'Radstand {wheelbase} · Spurweite vorn {front} · Spurweite hinten {rear}',
     stats: '{triangles} Dreiecke · {meshes} Meshes · {textures} Texturen · {size}',
-    nonCommercial: 'Seine Lizenz scheint nicht kommerziell zu sein, was eine kostenpflichtige Website womöglich nicht nutzen darf. Prüfe das vor dem Aktivieren.',
     warnings: {
       manyTriangles: 'Es hat {detail} Dreiecke: Der Rundenvergleich zeichnet in jedem Frame zwei Modelle, daher kann es auf manchen Computern langsam sein.',
       animations: 'Es hat Animationen, die nie abgespielt werden.',
@@ -133,7 +131,7 @@ export const carModelsDe: CarModelsText = {
     failed: 'Bei den 3D-Fahrzeugmodellen ist etwas schiefgelaufen. Bitte versuche es noch einmal.',
     notFound: 'Dieses Auto oder diese Version wurde nicht gefunden.',
     wrongStatus: 'Das geht bei einer Version mit diesem Status nicht.',
-    needsProvenance: 'Trage die Quelle und die Lizenz des Modells ein, bevor du es aktivierst.',
+    needsProvenance: 'Trage die Quelle des Modells ein, bevor du es aktivierst.',
     needsAttribution: 'Seine Lizenz verlangt die Urhebernennung: Trage sie ein, bevor du das Modell aktivierst.',
     notActive: 'Diese Version ist nicht aktiv.',
     alreadyActive: 'Diese Version ist bereits aktiv.',

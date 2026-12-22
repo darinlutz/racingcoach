@@ -43,7 +43,7 @@ export const carModelsPt: CarModelsText = {
   admin: {
     title: 'Modelos 3D dos Carros',
     intro:
-      'O modelo GLB de cada carro, para a vista 3D do Comparar voltas e a aba Suspensão da página de Setups, guardado no armazenamento de objetos e servido só pelo site. Uma versão é enviada, configurada (eixos, escala, centros das rodas) e enviada para revisão, depois aprovada ou rejeitada; uma versão aprovada com a fonte, a licença e o crédito do autor registrados pode ser ativada: é a única que os pilotos veem. Um carro sem modelo ativo mostra o carro genérico, identificado como tal.',
+      'O modelo GLB de cada carro, para a vista 3D do Comparar voltas e a aba Suspensão da página de Setups, guardado no armazenamento de objetos e servido só pelo site. Uma versão é enviada, configurada (eixos, escala, centros das rodas) e enviada para revisão, depois aprovada ou rejeitada; uma versão aprovada com a fonte registrada pode ser ativada: é a única que os pilotos veem. Um carro sem modelo ativo mostra o carro genérico, identificado como tal.',
     storageMissing: 'O armazenamento de objetos não está configurado (BROADCAST_VIDEO_S3_*), então não é possível enviar modelos.',
     cars: 'Carros',
     filter: { all: 'Todos', withModel: 'Com modelo', missing: 'Sem modelo' },
@@ -59,7 +59,6 @@ export const carModelsPt: CarModelsText = {
     source: 'Fonte',
     sourceHelp: 'De onde veio o modelo: o link e o proprietário.',
     license: 'Licença',
-    licenseHelp: 'A permissão para usá-lo, por exemplo CC-BY-4.0. Necessária antes de a versão poder ser ativada.',
     attribution: 'Crédito do autor',
     attributionHelp: 'Mostrado aos pilotos abaixo do modelo, por exemplo “Modelo de …, CC BY 4.0”. Necessário para uma licença CC BY.',
     notes: 'Notas',
@@ -119,7 +118,6 @@ export const carModelsPt: CarModelsText = {
     shorter: 'mais curto',
     geometry: 'Entre-eixos {wheelbase} · bitola dianteira {front} · bitola traseira {rear}',
     stats: '{triangles} triângulos · {meshes} malhas · {textures} texturas · {size}',
-    nonCommercial: 'A licença parece não comercial, o que um site pago talvez não possa usar. Confira antes de ativá-lo.',
     warnings: {
       manyTriangles: 'Tem {detail} triângulos: o Comparar voltas desenha dois modelos a cada quadro, então pode ficar lento em alguns computadores.',
       animations: 'Tem animações, que nunca são reproduzidas.',
@@ -133,7 +131,7 @@ export const carModelsPt: CarModelsText = {
     failed: 'Algo deu errado com os modelos 3D dos carros. Tente novamente.',
     notFound: 'Esse carro ou essa versão não foi encontrado.',
     wrongStatus: 'Isso não pode ser feito com uma versão neste estado.',
-    needsProvenance: 'Registre a fonte e a licença do modelo antes de ativá-lo.',
+    needsProvenance: 'Registre a fonte do modelo antes de ativá-lo.',
     needsAttribution: 'A licença pede o crédito do autor: registre-o antes de ativar o modelo.',
     notActive: 'Essa versão não está ativa.',
     alreadyActive: 'Essa versão já está ativa.',

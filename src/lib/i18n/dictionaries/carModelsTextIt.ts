@@ -43,7 +43,7 @@ export const carModelsIt: CarModelsText = {
   admin: {
     title: 'Modelli 3D delle vetture',
     intro:
-      'Il modello GLB di ogni vettura, per la vista 3D del Confronto giri e la scheda Sospensioni della pagina Assetti, conservato nell’archivio di oggetti e servito solo tramite il sito. Una versione viene caricata, configurata (assi, scala, centri ruota) e inviata, poi approvata o rifiutata; una versione approvata con fonte, licenza e credito dell’autore registrati può essere attivata: è l’unica che vedono i piloti. Una vettura senza modello attivo mostra la vettura generica, indicata come tale.',
+      'Il modello GLB di ogni vettura, per la vista 3D del Confronto giri e la scheda Sospensioni della pagina Assetti, conservato nell’archivio di oggetti e servito solo tramite il sito. Una versione viene caricata, configurata (assi, scala, centri ruota) e inviata, poi approvata o rifiutata; una versione approvata con la fonte registrata può essere attivata: è l’unica che vedono i piloti. Una vettura senza modello attivo mostra la vettura generica, indicata come tale.',
     storageMissing: 'L’archivio di oggetti non è configurato (BROADCAST_VIDEO_S3_*), quindi non si possono caricare modelli.',
     cars: 'Vetture',
     filter: { all: 'Tutte', withModel: 'Con un modello', missing: 'Mancante' },
@@ -59,7 +59,6 @@ export const carModelsIt: CarModelsText = {
     source: 'Fonte',
     sourceHelp: 'Da dove viene il modello: il suo link e il suo titolare.',
     license: 'Licenza',
-    licenseHelp: 'Il permesso di usarlo, ad esempio CC-BY-4.0. Necessario prima di poter attivare la versione.',
     attribution: 'Credito dell’autore',
     attributionHelp: 'Mostrato ai piloti sotto il modello, ad esempio “Modello di …, CC BY 4.0”. Necessario per una licenza CC BY.',
     notes: 'Note',
@@ -119,7 +118,6 @@ export const carModelsIt: CarModelsText = {
     shorter: 'più corto',
     geometry: 'Passo {wheelbase} · carreggiata anteriore {front} · carreggiata posteriore {rear}',
     stats: '{triangles} triangoli · {meshes} mesh · {textures} texture · {size}',
-    nonCommercial: 'La sua licenza sembra non commerciale, che un sito a pagamento potrebbe non poter usare. Verifica prima di attivarlo.',
     warnings: {
       manyTriangles: 'Ha {detail} triangoli: il Confronto giri disegna due modelli a ogni fotogramma, quindi potrebbe essere lento su alcuni computer.',
       animations: 'Ha animazioni, che non vengono mai riprodotte.',
@@ -133,7 +131,7 @@ export const carModelsIt: CarModelsText = {
     failed: 'Qualcosa è andato storto con i modelli 3D delle vetture. Riprova.',
     notFound: 'Quella vettura o quella versione non è stata trovata.',
     wrongStatus: 'Non si può fare con una versione in questo stato.',
-    needsProvenance: 'Registra la fonte e la licenza del modello prima di attivarlo.',
+    needsProvenance: 'Registra la fonte del modello prima di attivarlo.',
     needsAttribution: 'La sua licenza richiede il credito dell’autore: registralo prima di attivare il modello.',
     notActive: 'Quella versione non è attiva.',
     alreadyActive: 'Quella versione è già attiva.',

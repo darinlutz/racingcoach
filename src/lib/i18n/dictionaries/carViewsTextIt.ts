@@ -39,7 +39,7 @@ export const carViewsIt: CarViewsText = {
     failed: 'Qualcosa è andato storto con i disegni delle vetture. Riprova.',
     notFound: 'Quella vettura o quella versione non è stata trovata.',
     wrongStatus: 'Non si può fare con una versione in questo stato.',
-    needsProvenance: 'Registra le fonti e la licenza del disegno prima di attivarlo.',
+    needsProvenance: 'Registra le fonti del disegno prima di attivarlo.',
     notActive: 'Quella versione non è attiva.',
     alreadyActive: 'Quella versione è già attiva.',
     carKeyTaken: 'I disegni attivi di un’altra vettura usano già uno di questi percorsi vettura ({car}).',
@@ -85,7 +85,7 @@ export const carViewsIt: CarViewsText = {
   admin: {
     title: 'Disegni tecnici delle vetture',
     intro:
-      'I disegni di ogni vettura in cinque viste per le schede tecniche della pagina Assetti, con gli ancoraggi su cui si posizionano le sovrapposizioni. Una versione passa da bozza a revisione e ad approvata, e una versione approvata con fonti e licenza registrate può essere attivata: è l’unica che vedono i piloti. Una vettura senza versione attiva mostra il disegno generico di una GT3, indicato come tale.',
+      'I disegni di ogni vettura in cinque viste per le schede tecniche della pagina Assetti, con gli ancoraggi su cui si posizionano le sovrapposizioni. Una versione passa da bozza a revisione e ad approvata, e una versione approvata con le fonti registrate può essere attivata: è l’unica che vedono i piloti. Una vettura senza versione attiva mostra il disegno generico di una GT3, indicato come tale.',
     car: 'Vettura',
     pickCar: 'Scegli una vettura',
     carKeys: 'Percorsi vettura di iRacing',
@@ -97,7 +97,6 @@ export const carViewsIt: CarViewsText = {
     sources: 'Fonti',
     sourcesHelp: 'Da dove vengono le forme del disegno: link, titolari e cosa verifica ciascuna.',
     license: 'Licenza',
-    licenseHelp: 'Il permesso di usare quelle fonti. Necessario prima di poter attivare la versione.',
     notes: 'Approssimazioni',
     notesHelp: 'Cosa è stimato invece che verificato.',
     saveDraft: 'Salva bozza',

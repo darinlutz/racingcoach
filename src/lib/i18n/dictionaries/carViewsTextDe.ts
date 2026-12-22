@@ -39,7 +39,7 @@ export const carViewsDe: CarViewsText = {
     failed: 'Bei den Fahrzeugzeichnungen ist etwas schiefgelaufen. Bitte versuche es noch einmal.',
     notFound: 'Dieses Auto oder diese Version wurde nicht gefunden.',
     wrongStatus: 'Das geht bei einer Version mit diesem Status nicht.',
-    needsProvenance: 'Trage die Quellen und die Lizenz der Zeichnung ein, bevor du sie aktivierst.',
+    needsProvenance: 'Trage die Quellen der Zeichnung ein, bevor du sie aktivierst.',
     notActive: 'Diese Version ist nicht aktiv.',
     alreadyActive: 'Diese Version ist bereits aktiv.',
     carKeyTaken: 'Die aktiven Zeichnungen eines anderen Autos nutzen bereits einen dieser Fahrzeugpfade ({car}).',
@@ -85,7 +85,7 @@ export const carViewsDe: CarViewsText = {
   admin: {
     title: 'Technische Fahrzeugzeichnungen',
     intro:
-      'Die Zeichnungen jedes Autos in fünf Ansichten für die Technik-Tabs der Setups-Seite, mit den Ankerpunkten, an denen die Überlagerungen sitzen. Eine Version geht vom Entwurf über die Prüfung zur Freigabe, und eine freigegebene Version mit eingetragenen Quellen und Lizenz kann aktiviert werden: Nur sie sehen die Fahrer. Ein Auto ohne aktive Version zeigt die generische Zeichnung eines GT3, als solche gekennzeichnet.',
+      'Die Zeichnungen jedes Autos in fünf Ansichten für die Technik-Tabs der Setups-Seite, mit den Ankerpunkten, an denen die Überlagerungen sitzen. Eine Version geht vom Entwurf über die Prüfung zur Freigabe, und eine freigegebene Version mit eingetragenen Quellen kann aktiviert werden: Nur sie sehen die Fahrer. Ein Auto ohne aktive Version zeigt die generische Zeichnung eines GT3, als solche gekennzeichnet.',
     car: 'Auto',
     pickCar: 'Wähle ein Auto',
     carKeys: 'iRacing-Fahrzeugpfade',
@@ -97,7 +97,6 @@ export const carViewsDe: CarViewsText = {
     sources: 'Quellen',
     sourcesHelp: 'Woher die Formen der Zeichnung stammen: Links, Rechteinhaber und was jede Quelle belegt.',
     license: 'Lizenz',
-    licenseHelp: 'Die Erlaubnis, diese Quellen zu nutzen. Nötig, bevor die Version aktiviert werden kann.',
     notes: 'Näherungen',
     notesHelp: 'Was geschätzt statt geprüft ist.',
     saveDraft: 'Entwurf speichern',

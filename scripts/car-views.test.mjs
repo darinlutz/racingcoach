@@ -267,14 +267,15 @@ describe('asset rules', () => {
     const bad = validateSharing({ sharedCarIds: 'x', carKeys: [] }, 0);
     assert.deepEqual(bad.problems.map((p) => p.code).sort(), ['carKeys', 'sharedCars']);
   });
-  test('the review workflow, and activation needs sources and a licence', () => {
+  test('the review workflow, and activation needs sources but not a licence', () => {
     const v = (status, extra = {}) => ({ status, active: false, sources: 's', license: 'l', ...extra });
     assert.deepEqual(checkAction(v('draft'), 'submit'), { ok: true, status: 'under_review' });
     assert.deepEqual(checkAction(v('under_review'), 'approve'), { ok: true, status: 'approved' });
     assert.deepEqual(checkAction(v('under_review'), 'reject'), { ok: true, status: 'rejected' });
     assert.deepEqual(checkAction(v('draft'), 'approve'), { ok: false, code: 'wrongStatus' });
     assert.deepEqual(checkAction(v('under_review'), 'activate'), { ok: false, code: 'wrongStatus' });
-    assert.deepEqual(checkAction(v('approved', { license: ' ' }), 'activate'), { ok: false, code: 'needsProvenance' });
+    assert.deepEqual(checkAction(v('approved', { sources: ' ' }), 'activate'), { ok: false, code: 'needsProvenance' });
+    assert.equal(checkAction(v('approved', { license: '' }), 'activate').ok, true);
     assert.deepEqual(checkAction(v('approved'), 'activate'), { ok: true, status: 'approved' });
     assert.deepEqual(checkAction(v('approved', { active: true }), 'activate'), { ok: false, code: 'alreadyActive' });
     assert.deepEqual(checkAction(v('approved'), 'deactivate'), { ok: false, code: 'notActive' });

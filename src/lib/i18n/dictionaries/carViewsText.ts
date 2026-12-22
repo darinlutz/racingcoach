@@ -41,7 +41,7 @@ export const carViewsEn = {
     failed: 'Something went wrong with the car drawings. Please try again.',
     notFound: 'That car or version wasn’t found.',
     wrongStatus: 'That can’t be done to a version with this status.',
-    needsProvenance: 'Record the drawing’s sources and licence before activating it.',
+    needsProvenance: 'Record the drawing’s sources before activating it.',
     notActive: 'That version isn’t active.',
     alreadyActive: 'That version is already active.',
     carKeyTaken: 'Another car’s active drawings already use one of these car paths ({car}).',
@@ -87,7 +87,7 @@ export const carViewsEn = {
   admin: {
     title: 'Engineering Car Drawings',
     intro:
-      'Each car’s drawings in five views for the Setups page’s engineering tabs, with the anchors the overlays are placed by. A version goes from draft to review to approved, and an approved version with its sources and licence recorded can be made active: the only one drivers see. A car without an active version shows the generic GT3-class drawing, labelled as such.',
+      'Each car’s drawings in five views for the Setups page’s engineering tabs, with the anchors the overlays are placed by. A version goes from draft to review to approved, and an approved version with its sources recorded can be made active: the only one drivers see. A car without an active version shows the generic GT3-class drawing, labelled as such.',
     car: 'Car',
     pickCar: 'Choose a car',
     carKeys: 'iRacing car paths',
@@ -99,7 +99,6 @@ export const carViewsEn = {
     sources: 'Sources',
     sourcesHelp: 'Where the drawing’s shapes came from: links, owners, and what each one verifies.',
     license: 'Licence',
-    licenseHelp: 'Permission to use those sources. Needed before the version can be activated.',
     notes: 'Approximations',
     notesHelp: 'What’s estimated rather than verified.',
     saveDraft: 'Save draft',

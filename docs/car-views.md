@@ -85,7 +85,7 @@ are approximations, and the Suspension tab says so ("Reference points approximat
   `car_keys` too.
 - `"CarEngineeringAssetEvents"`: each version's review history.
 - Workflow (`src/lib/carViews/assetRules.ts`): draft → under review → approved or rejected; an approved version with
-  sources and a licence can be activated, which deactivates the car's other version (activating an older approved
+  its sources recorded can be activated (no licence is required), which deactivates the car's other version (activating an older approved
   version is the rollback). A car path leads to only one active version: activating a version replaces the active
   drawings of its car and of every car it's shared with, and is refused (`carKeyTaken`) while another car's active
   drawings, ones it doesn't replace, claim one of its car paths (`src/lib/carViews/sharingDb.ts`). A version's

@@ -39,7 +39,7 @@ export const carViewsFr: CarViewsText = {
     failed: 'Un problème est survenu avec les dessins des voitures. Réessayez.',
     notFound: 'Cette voiture ou cette version est introuvable.',
     wrongStatus: 'Ce n’est pas possible pour une version dans cet état.',
-    needsProvenance: 'Indiquez les sources et la licence du dessin avant de l’activer.',
+    needsProvenance: 'Indiquez les sources du dessin avant de l’activer.',
     notActive: 'Cette version n’est pas active.',
     alreadyActive: 'Cette version est déjà active.',
     carKeyTaken: 'Les dessins actifs d’une autre voiture utilisent déjà l’un de ces chemins de voiture ({car}).',
@@ -85,7 +85,7 @@ export const carViewsFr: CarViewsText = {
   admin: {
     title: 'Dessins techniques des voitures',
     intro:
-      'Les dessins de chaque voiture en cinq vues pour les onglets techniques de la page Réglages, avec les ancres où se placent les superpositions. Une version passe de brouillon à révision puis à approuvée, et une version approuvée dont les sources et la licence sont indiquées peut être activée : c’est la seule que voient les pilotes. Une voiture sans version active affiche le dessin générique d’une GT3, signalé comme tel.',
+      'Les dessins de chaque voiture en cinq vues pour les onglets techniques de la page Réglages, avec les ancres où se placent les superpositions. Une version passe de brouillon à révision puis à approuvée, et une version approuvée dont les sources sont indiquées peut être activée : c’est la seule que voient les pilotes. Une voiture sans version active affiche le dessin générique d’une GT3, signalé comme tel.',
     car: 'Voiture',
     pickCar: 'Choisissez une voiture',
     carKeys: 'Chemins de voiture iRacing',
@@ -97,7 +97,6 @@ export const carViewsFr: CarViewsText = {
     sources: 'Sources',
     sourcesHelp: 'D’où viennent les formes du dessin : liens, détenteurs et ce que chacun vérifie.',
     license: 'Licence',
-    licenseHelp: 'L’autorisation d’utiliser ces sources. Nécessaire avant que la version puisse être activée.',
     notes: 'Approximations',
     notesHelp: 'Ce qui est estimé plutôt que vérifié.',
     saveDraft: 'Enregistrer le brouillon',

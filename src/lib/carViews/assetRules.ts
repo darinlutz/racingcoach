@@ -3,7 +3,7 @@
 //
 // A car's drawings are one version of up to five views, tied to Car Data's car (its id) and to the iRacing car paths
 // (CarPath, e.g. lamborghinievogt3) of the setups it's for, matched exactly, never by a similar name. A version is a
-// draft, then under review, then approved or rejected; an approved version with its sources and licence recorded can
+// draft, then under review, then approved or rejected; an approved version with its sources recorded can
 // be made the car's active one, which is the only one drivers see. A view the active version hasn't got, and every
 // car without one, shows the generic car, labelled as such: never another car's drawing.
 
@@ -51,7 +51,7 @@ export function checkAction(
   if (action === 'activate') {
     if (version.status !== 'approved') return { ok: false, code: 'wrongStatus' };
     if (version.active) return { ok: false, code: 'alreadyActive' };
-    if (!version.sources.trim() || !version.license.trim()) return { ok: false, code: 'needsProvenance' };
+    if (!version.sources.trim()) return { ok: false, code: 'needsProvenance' };
     return { ok: true, status: 'approved' };
   }
   if (action === 'deactivate') return version.active ? { ok: true, status: version.status } : { ok: false, code: 'notActive' };

@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useState, type MouseEvent } from 'react';
 import {
   ArrowRight, Bot, BookOpen, Car, ChartLine, ClipboardList, Download, Flag, FlaskConical, GraduationCap, LayoutDashboard, LifeBuoy, LogIn,
-  LogOut, Menu, Radio, Settings, ShieldCheck, Tag, Timer, TrendingUp, UserPlus, Wrench, X, type LucideIcon,
+  LogOut, Menu, MonitorPlay, Radio, Settings, ShieldCheck, Tag, Timer, TrendingUp, UserPlus, Wrench, X, type LucideIcon,
 } from 'lucide-react';
 import Brand from '@/components/Brand';
 import { buttonVariants } from '@/components/Button';
@@ -14,7 +14,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import LoginRequiredDialog from '@/components/LoginRequiredDialog';
 
 type NavigationProps = {
-  // isAdmin shows the Admin, My Race Trends and AI Lab links (the Model Learning accounts that aren't Admins open
+  // isAdmin shows the Admin, My Race Trends, Visual Coaching and AI Lab links (the Model Learning accounts that aren't Admins open
   // /model-learning by its address); canUpgrade is false for Gold subscribers. canCoach (Coaches and Admins) shows
   // the Coach link; pictureVersion is null for the red helmet
   user: { userName: string; canUpgrade: boolean; isAdmin: boolean; canCoach: boolean; pictureVersion: string | null } | null;
@@ -35,6 +35,7 @@ const links = [
   { href: '/cars-tracks', key: 'carsTracks', icon: Car },
   { href: '/setups', key: 'setups', icon: Wrench },
   { href: '/ai-coach', key: 'aiCoach', icon: Bot },
+  { href: '/visual-coaching', key: 'visualCoaching', icon: MonitorPlay },
   { href: '/expert-laps', key: 'expertLaps', icon: Timer },
   { href: '/prodrivinglesson', key: 'proDriverLesson', icon: GraduationCap },
   { href: '/learning', key: 'learning', icon: BookOpen },
@@ -62,6 +63,8 @@ export default function Navigation({ user, showPricing, showProDriverLesson, ena
   const hidePricing = !showPricing || (user !== null && !user.canUpgrade);
   const visibleLinks = links.filter(link => {
     if (link.key === 'aiCoach') return user !== null && enableAiFeatures;
+    // Visual Coaching is an Admin preview in Phase 1 (docs/visual-coaching.md)
+    if (link.key === 'visualCoaching') return user?.isAdmin === true;
     if (link.key === 'support' || link.key === 'expertLaps') return user !== null;
     if (link.key === 'proDriverLesson') return showProDriverLesson;
     return true;

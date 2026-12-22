@@ -13,6 +13,7 @@ import { carEnhancementIt } from './carEnhancementTextIt.ts';
 import { aiLabIt } from './aiLabTextIt.ts';
 import { aiMemoryIt } from './aiMemoryTextIt.ts';
 import { track3dIt } from './track3dTextIt.ts';
+import { visualCoachingIt } from './visualCoachingTextIt.ts';
 
 // Every piece of text on the site, in Italian (informal "tu", as sim racers talk). Same keys, {placeholders} and
 // { one, other } forms as en.ts.
@@ -167,6 +168,7 @@ export const it: Dictionary = {
     notice: "Domande e risposte vengono salvate nel tuo account. Parla invia l’audio a ElevenLabs. Premi In ascolto per terminare.",
   },
   nav: {
+    visualCoaching: 'Coaching Visivo',
     aiCoach: 'Coach IA',
     myDashboard: 'La mia dashboard',
     learning: 'Formazione',
@@ -4583,4 +4585,6 @@ export const it: Dictionary = {
   aiMemory: aiMemoryIt,
   // Lap Compare's 3D Track Analysis, in its own file (track3dTextIt.ts)
   track3d: track3dIt,
+  // Visual Coaching, in its own file (visualCoachingTextIt.ts)
+  visualCoaching: visualCoachingIt,
 };

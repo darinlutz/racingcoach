@@ -13,6 +13,7 @@ import { carEnhancementPt } from './carEnhancementTextPt.ts';
 import { aiLabPt } from './aiLabTextPt.ts';
 import { aiMemoryPt } from './aiMemoryTextPt.ts';
 import { track3dPt } from './track3dTextPt.ts';
+import { visualCoachingPt } from './visualCoachingTextPt.ts';
 
 // Every piece of text on the site, in Brazilian Portuguese. Same keys, {placeholders} and { one, other }
 // forms as en.ts.
@@ -167,6 +168,7 @@ export const pt: Dictionary = {
     notice: "Perguntas e respostas ficam salvas na sua conta. Falar envia áudio à ElevenLabs. Pressione Ouvindo para terminar.",
   },
   nav: {
+    visualCoaching: 'Coaching Visual',
     aiCoach: 'Treinador IA',
     myDashboard: 'Meu Painel',
     learning: 'Aprendizado',
@@ -4621,4 +4623,6 @@ export const pt: Dictionary = {
   aiMemory: aiMemoryPt,
   // Lap Compare's 3D Track Analysis, in its own file (track3dTextPt.ts)
   track3d: track3dPt,
+  // Visual Coaching, in its own file (visualCoachingTextPt.ts)
+  visualCoaching: visualCoachingPt,
 };

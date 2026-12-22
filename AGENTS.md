@@ -524,6 +524,16 @@ The Live Racing page's 3D map (`src/components/virtualCircuit/LiveVirtualCircuit
 - **Director and cues**: the TV Director cuts to three pit-wall cameras (`pitLaneCameras`, `pitLaneShot`) while the followed or pinned car is on pit road, then to each commentary line's camera cue (`src/lib/broadcastCues.ts`; `LiveRacing`'s `getCue`, `createCueResolver` in `sceneCue.ts`), then its rotation, in which the 3D Camera Manager's Cam 1-4 take a turn at least every two laps (`FIXED_EVERY_LAPS`, `fixedCameraFor` in `visionDirector.ts`: the camera whose quarter the car will be in halfway through the 8 s shot)
 - **Tests**: `npm run test:virtual-circuit`
 
+## Visual Coaching
+
+The nav bar's Visual Coaching (`/visual-coaching`, Admins only, 404 otherwise, as its expert references are): animated lessons comparing the driver's own lap with an expert reference, one per focus area, built from real telemetry by fixed rules (Phase 1: Steering Comparison at Paul Ricard by default). Assessment, design and roadmap in `docs/visual-coaching.md`.
+
+- **Engine** (`src/lib/visualCoaching/`, pure except `lessonSource.ts`): segments on one distance axis and map origin (`segment.ts`), distance- and time-aligned frames never mixed (`align.ts`), evidence with stable ids measured from samples (`evidence.ts`), the approved schema and `validateLesson` (`lessonSchema.ts`), `lessonStateAt` and `PlaybackClock` (`timeline.ts`), the template (`pocLesson.ts`)
+- **Lessons are data**: a `LessonDefinition` of registered actions only; a new action, scene, layout, marker or channel goes in `lessonSchema.ts`'s registries and the validator together, never code from a lesson. Every number a lesson shows has an evidence id; a channel a lap lacks is unavailable, never filled in; track edges and curbs aren't recorded and are never drawn
+- **Data**: the Admin's own clean iRacing laps with positions, and `pickLiveReference`'s reference through its visibility check; no reference, no lesson. No tables, AI calls or cookies yet
+- **Player** (`src/components/visualCoaching/`): one rAF loop on the clock, panels updated through refs; text in `visualCoachingText*.ts`
+- **Tests**: `npm run test:visual-coaching`, `e2e/visual-coaching.spec.ts`
+
 ## Tire Temperature Comparison
 
 Lap Compare's Tire Temp tab opens with a dashboard comparing the Target and Compare laps tire by tire around a top view of a GT3 (`src/components/TireTempDashboard.tsx`; the design came from the Lovable project `darinlutz/gt3-tire-temp-oracle`, adapted to the site's laps, units, languages and themes). Delta is always Compare minus Target; neither direction is called better. All calculations are in `src/lib/tireTempComparison.ts` (pure; `npm run test:tire-temps`).

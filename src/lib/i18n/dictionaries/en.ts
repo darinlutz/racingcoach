@@ -16,6 +16,7 @@ import { carEnhancementEn } from './carEnhancementText.ts';
 import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
+import { visualCoachingEn } from './visualCoachingText.ts';
 
 export const en = {
   common: {
@@ -169,6 +170,7 @@ export const en = {
     notice: "Your questions and answers are saved to your account. Speak streams audio to ElevenLabs. Press Listening to finish.",
   },
   nav: {
+    visualCoaching: 'Visual Coaching',
     aiCoach: 'AI Coach',
     myDashboard: 'My Dashboard',
     learning: 'Learning',
@@ -4693,6 +4695,8 @@ export const en = {
   aiMemory: aiMemoryEn,
   // Lap Compare's 3D Track Analysis, in its own file (track3dText.ts)
   track3d: track3dEn,
+  // Visual Coaching, in its own file (visualCoachingText.ts)
+  visualCoaching: visualCoachingEn,
 };
 
 export type Dictionary = typeof en;

@@ -3070,6 +3070,7 @@ export const en = {
       driverRating: "My Dashboard: Driver Rating (the Coach's Assessment)",
       liveRadio: 'Live Racing: Live Radio (AI Race Engineer connections)',
       broadcastDirector: 'TV Broadcast: Broadcast Director clip lines (site)',
+      circuitLoopReview: 'AI Lab: Circuit Factory automatic loop reviewer (site)',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {

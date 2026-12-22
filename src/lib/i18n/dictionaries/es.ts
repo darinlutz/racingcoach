@@ -3029,6 +3029,7 @@ export const es: Dictionary = {
       driverRating: 'Mi panel: valoración del piloto (la evaluación del coach)',
       liveRadio: 'Carreras en vivo: Radio en vivo (conexiones con el ingeniero de carrera IA)',
       broadcastDirector: 'Transmisión en TV: frases de clips del director de transmisión (sitio)',
+      circuitLoopReview: 'AI Lab: revisor automático de los ciclos de Circuit Factory (sitio)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Límites de uso',

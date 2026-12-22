@@ -2999,6 +2999,7 @@ export const fr: Dictionary = {
       driverRating: 'Mon tableau de bord : note du pilote (l’évaluation du coach)',
       liveRadio: 'Live Racing : Radio en direct (connexions à l’ingénieur de course IA)',
       broadcastDirector: 'Diffusion TV : phrases des clips du Réalisateur de diffusion (site)',
+      circuitLoopReview: 'AI Lab : relecteur automatique des boucles Circuit Factory (site)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitation du débit',

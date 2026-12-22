@@ -142,6 +142,38 @@ describe('agent platform with a database', { skip }, () => {
     await store.decideJob(stale.id, adminId, 'reject');
   });
 
+  test('a loop reviewed automatically runs one step at a time and the reviewer decides each step', async () => {
+    const loops = await import(new URL('../src/lib/agentPlatform/circuitLoops.ts', import.meta.url).href);
+    const { reviewLoopJob } = await import(new URL('../src/lib/agentPlatform/loopReview.ts', import.meta.url).href);
+    const { ROAD_ATLANTA: base } = await import('../src/lib/virtualCircuit/circuits/roadAtlanta.ts');
+    await client.query(`UPDATE racingcoach."AgentJobs" SET status = 'canceled' WHERE status IN ('queued','claimed','running','awaiting_approval')`);
+    const start = await loops.startImprovementLoop({ circuit: base.id, group: 'circuit', objectives: ['vegetation', 'curbs'], labels: {}, userId: adminId });
+    assert.equal(start.queued.length, 2);
+    const first = await store.claimJob('mac', [5]);
+    assert.equal(first.id, start.queued[0].jobId);
+    assert.equal(first.payload.autoReview, true);
+    assert.equal(await store.claimJob('mac', [5]), null, 'the next step waits for this one');
+    await store.completeJob(first.id, 'mac', { findings: {} }, false);
+    assert.equal((await store.getJob(first.id)).status, 'awaiting_approval');
+    assert.equal(await store.claimJob('mac', [5]), null, 'and for its review');
+    // No model in tests: the reviewer falls back to its automatic checks, which pass a clean landscape step
+    await reviewLoopJob(first.id);
+    const reviewed = await store.getJob(first.id);
+    assert.equal(reviewed.status, 'completed');
+    assert.equal(reviewed.result.review.decision, 'approve');
+    assert.equal(reviewed.result.review.reviewer, 'Circuit Factory reviewer');
+    const second = await store.claimJob('mac', [5]);
+    assert.equal(second.id, start.queued[1].jobId);
+    await store.completeJob(second.id, 'mac', { findings: { curbAnswer: '{"colors":["red","white"],"confidence":"low"}' } }, false);
+    await reviewLoopJob(second.id);
+    const curb = await store.getJob(second.id);
+    assert.equal(curb.status, 'rejected');
+    assert.match(curb.result.review.reason, /low confidence/);
+    const stats = await loops.circuitLoopStats(base.id);
+    assert.equal(stats.recent[0].statuses.vegetation, 'completed');
+    assert.equal(stats.recent[0].statuses.curbs, 'rejected');
+  });
+
   test('enqueue, claim, complete records an unapproved shared note; schedules skip circuit agents', async () => {
     await store.saveAgent('resource-probe', { enabled: true }, adminId);
     const job = await store.enqueueJob({ agentId: 'resource-probe', objective: 'Probe once', userId: adminId });

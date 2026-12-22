@@ -19,7 +19,8 @@ export async function GET(request: Request) {
   }
 }
 
-// POST { circuit, group, objectives, labels }: queue one job per checked objective as one improvement loop.
+// POST { circuit, group, objectives, labels, autoReview }: queue one job per checked objective as one improvement loop,
+// reviewed automatically unless autoReview is false.
 export async function POST(request: Request) {
   const { user, denied } = await labAdmin();
   if (denied) return denied;
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
   }
   if (!circuit || !group || !objectives.length) return bad('objectives');
   try {
-    return NextResponse.json(await startImprovementLoop({ circuit, group, objectives, labels, userId: user.id }));
+    return NextResponse.json(await startImprovementLoop({ circuit, group, objectives, labels, userId: user.id, autoReview: body.autoReview !== false }));
   } catch (error) {
     if (error instanceof Error && (error.message === 'unknownCircuit' || error.message === 'noObjectives')) return bad(error.message);
     return unavailable(error);

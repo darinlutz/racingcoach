@@ -51,7 +51,7 @@ export const isLiveFeature = (feature: string): feature is LiveFeature => (LIVE_
 // memoryProcessing is the Memory Service's frontier fallback (src/lib/memory/intelligence.ts), only when its policy allows it
 // broadcastLab is Admin > Broadcast Intelligence's Testing Lab (src/lib/broadcastIntel/lab.ts), reporterLab its Trackside
 // Reporter tab's scenarios and vocabulary generation (src/lib/reporter/lab.ts)
-export const SITE_AI_FEATURES = ['collectorLogReview', 'collectorDigest', 'broadcastDirector', 'localAiTest', 'aiLabPlayground', 'memoryProcessing', 'broadcastLab', 'reporterLab', 'driverRating'] as const;
+export const SITE_AI_FEATURES = ['collectorLogReview', 'collectorDigest', 'broadcastDirector', 'localAiTest', 'aiLabPlayground', 'memoryProcessing', 'broadcastLab', 'reporterLab', 'driverRating', 'circuitLoopReview'] as const;
 export type SiteAiFeature = (typeof SITE_AI_FEATURES)[number];
 export const SITE_TIER = 'Site';
 

@@ -787,6 +787,8 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
   const [visual, setVisual] = useState<Set<CircuitObjective>>(new Set());
   const [broadcast, setBroadcast] = useState<Set<string>>(new Set());
   const [coaching, setCoaching] = useState<Set<string>>(new Set());
+  // The automatic reviewer approves or rejects each step, so a loop runs through (src/lib/agentPlatform/loopReview.ts)
+  const [autoReview, setAutoReview] = useState(true);
   const [message, setMessage] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
 
   // Only the picked Track Type's circuits are loaded
@@ -829,7 +831,7 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
   };
 
   const startLoop = (group: 'circuit' | 'broadcast', objectives: CircuitObjective[]) =>
-    labApi<LoopResult>('/api/admin/agent-platform/circuits', { method: 'POST', body: { circuit, group, objectives, labels } });
+    labApi<LoopResult>('/api/admin/agent-platform/circuits', { method: 'POST', body: { circuit, group, objectives, labels, autoReview } });
 
   const report = (queued: number, refused: string[]) => {
     const parts = [];
@@ -973,10 +975,17 @@ function CircuitFactory({ busy, act, enqueue, tick }: { busy: boolean; act: (fn:
             return checkbox(visual.has(key), () => toggle(visual, key, setVisual), a.objectives[key], raOnly, ROAD_ATLANTA_ONLY.includes(key) ? c.roadAtlantaOnly : undefined);
           })}
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={autoReview} onChange={() => setAutoReview((v) => !v)} />
+          <span>
+            {c.autoReview}
+            <span className="block text-xs text-muted-foreground">{c.autoReviewHint}</span>
+          </span>
+        </label>
         <button type="button" className={primaryClass} disabled={busy || !circuit} onClick={runVisual}>
           {c.startLoop}
         </button>
-        <p className="text-xs text-muted-foreground">{c.draftNote}</p>
+        <p className="text-xs text-muted-foreground">{autoReview ? c.autoDraftNote : c.draftNote}</p>
         <a className="text-sm text-powder-500 underline" href="/admin/track-studio">
           {c.previewLive}
         </a>
@@ -1024,6 +1033,15 @@ function JobList({ jobs, busy, onAct }: { jobs: Job[]; busy: boolean; onAct: (fn
             {job.result.note} {typeof job.result.revision === 'number' && <a href="/admin/track-studio" className="underline">Review draft r{job.result.revision} in Track Studio</a>}
           </p>}
           {job.error && <Notice tone="error">{job.error}</Notice>}
+          {(() => {
+            const review = job.result?.review as { decision?: string; reason?: string } | undefined;
+            if (!review || typeof review.reason !== 'string') return null;
+            return (
+              <Notice tone={review.decision === 'approve' ? 'info' : 'warn'}>
+                {(review.decision === 'approve' ? a.jobs.autoApproved : a.jobs.autoRejected).replace('{reason}', review.reason)}
+              </Notice>
+            );
+          })()}
           {job.result && <pre className="text-xs overflow-auto bg-card rounded-lg p-2 max-h-48">{JSON.stringify(job.result, null, 2)}</pre>}
           <div className="flex flex-wrap gap-2">
             {job.status === 'queued' && (

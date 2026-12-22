@@ -68,6 +68,8 @@ export const agentPlatformEn = {
   },
   jobs: {
     empty: 'No jobs in this list.',
+    autoApproved: 'Approved automatically: {reason}',
+    autoRejected: 'Rejected automatically: {reason}',
     retry: 'Retry',
     cancel: 'Cancel',
     pause: 'Pause',
@@ -100,6 +102,9 @@ export const agentPlatformEn = {
     roadAtlantaOnly: 'Road Atlanta only',
     noneChecked: 'Check at least one agent.',
     draftNote: 'Approve improvements to create a Track Studio draft. Compare before and after in 3D, then validate and publish. Build Initial Environment creates a separate Blender reference.',
+    autoReview: 'Review automatically',
+    autoReviewHint: 'A reviewer agent reads each step’s result and approves or rejects it, so the whole loop runs through without you. Steps run one at a time, each on the one approved before it.',
+    autoDraftNote: 'Approved steps become Track Studio drafts. Nothing is published: compare before and after in 3D, then validate and publish. Each job’s review and reason are in its run history.',
     previewLive: 'Open Track Studio',
     historyTitle: 'Improvement history',
     loopsRun: 'Visual and performance improvement loops run',

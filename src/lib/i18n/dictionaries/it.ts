@@ -2999,6 +2999,7 @@ export const it: Dictionary = {
       driverRating: 'La mia dashboard: valutazione del pilota (il giudizio del coach)',
       liveRadio: 'Live Racing: Radio live (connessioni all’ingegnere di gara IA)',
       broadcastDirector: 'Trasmissione TV: frasi delle clip del Regista della trasmissione (sito)',
+      circuitLoopReview: 'AI Lab: revisore automatico dei cicli di Circuit Factory (sito)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitazione delle richieste',

@@ -612,3 +612,38 @@ describe('Circuit Factory Studio improvements', () => {
     assert.ok(lean.report.after.triangles < lean.report.before.triangles);
   });
 });
+
+// Circuit Factory's automatic loop reviewer (src/lib/agentPlatform/loopReviewRules.ts)
+describe('circuit loop reviewer rules', async () => {
+  const { reviewFacts, ruleVerdict, fallbackVerdict, reviewPrompt, isConflict } = await import('../src/lib/agentPlatform/loopReviewRules.ts');
+  const job = (result) => ({ circuit: 'road-atlanta', payload: { objective: 'vegetation', loopId: 'x', autoReview: true }, result });
+  const landscape = { note: 'Density 40 → 70', report: { changes: ['Density 40 → 70 trees/ha'], before: { trees: 100, triangles: 1000 }, after: { trees: 180, triangles: 1400 }, maxHeightChangeMeters: 0 } };
+
+  test('a sound landscape step goes to the model', () => {
+    assert.equal(ruleVerdict(reviewFacts(job(landscape))), null);
+    assert.match(reviewPrompt(reviewFacts(job(landscape))), /Density 40 → 70 trees\/ha/);
+  });
+  test('geometry blockers are rejected without the model', () => {
+    const v = ruleVerdict(reviewFacts(job({ findings: { geometry: { blockers: ['Triangle budget exceeded'], warnings: [] } } })));
+    assert.equal(v?.decision, 'reject');
+  });
+  test('a low-confidence curb guess is rejected', () => {
+    const v = ruleVerdict(reviewFacts(job({ colors: ['#ff0000', '#ffffff'], before: ['#0000ff', '#ffff00'], confidence: 'low', notes: 'no curbs visible' })));
+    assert.equal(v?.decision, 'reject');
+    assert.equal(ruleVerdict(reviewFacts(job({ colors: ['#ff0000', '#ffffff'], before: ['#0000ff', '#ffff00'], confidence: 'high' }))), null);
+  });
+  test('a draft that changes nothing is rejected', () => {
+    const v = ruleVerdict(reviewFacts(job({ report: { changes: [], before: { trees: 5 }, after: { trees: 5 }, maxHeightChangeMeters: 0 } })));
+    assert.equal(v?.decision, 'reject');
+  });
+  test('without the model: approve clean steps, reject ones with QA warnings', () => {
+    assert.equal(fallbackVerdict(reviewFacts(job(landscape))).decision, 'approve');
+    assert.equal(fallbackVerdict(reviewFacts(job({ findings: { geometry: { blockers: [], warnings: ['view2 is black'] } } }))).decision, 'reject');
+  });
+  test('stale-draft errors are recognized as conflicts', () => {
+    assert.ok(isConflict('Landscape settings changed. Reject this proposal and run it again.'));
+    assert.ok(isConflict('Track Studio changed during approval. Retry approval.'));
+    assert.ok(isConflict('Curb colors changed since this draft. Reject it and run Set Curb Colors again.'));
+    assert.ok(!isConflict('notFound'));
+  });
+});

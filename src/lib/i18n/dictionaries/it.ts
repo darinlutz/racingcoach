@@ -3003,6 +3003,8 @@ export const it: Dictionary = {
       broadcastDirector: 'Trasmissione TV: frasi delle clip del Regista della trasmissione (sito)',
       circuitLoopReview: 'AI Lab: revisore automatico dei cicli di Circuit Factory (sito)',
       visualLessonGenerator: 'Coaching visivo: generatore di lezioni visive',
+      visualLessonNarration: 'Coaching visivo: narrazione delle lezioni',
+      visualCoachingCoach: 'Coaching visivo: coach (domande e controllo delle lezioni)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitazione delle richieste',

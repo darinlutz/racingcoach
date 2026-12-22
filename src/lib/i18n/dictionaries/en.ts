@@ -3074,6 +3074,8 @@ export const en = {
       broadcastDirector: 'TV Broadcast: Broadcast Director clip lines (site)',
       circuitLoopReview: 'AI Lab: Circuit Factory automatic loop reviewer (site)',
       visualLessonGenerator: 'Visual Coaching: Visual Lesson Generator',
+      visualLessonNarration: 'Visual Coaching: lesson narration',
+      visualCoachingCoach: 'Visual Coaching: Coach (questions and lesson control)',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {

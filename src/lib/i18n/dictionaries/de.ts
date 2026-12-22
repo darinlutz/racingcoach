@@ -3062,6 +3062,8 @@ export const de: Dictionary = {
       broadcastDirector: 'TV-Übertragung: Clip-Sätze des Broadcast Directors (Website)',
       circuitLoopReview: 'AI Lab: automatischer Prüfer der Circuit-Factory-Schleifen (Website)',
       visualLessonGenerator: 'Visuelles Coaching: Visueller Lektionsgenerator',
+      visualLessonNarration: 'Visuelles Coaching: Lektionssprecher',
+      visualCoachingCoach: 'Visuelles Coaching: Coach (Fragen und Lektionssteuerung)',
     },
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {

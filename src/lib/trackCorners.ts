@@ -509,8 +509,12 @@ export async function renameTrackIds(client: PoolClient): Promise<void> {
 
 // Tracks whose category the corner count gets wrong, by track key: categorizeTracks runs once, and no page sets a
 // category, so fixTrackCategories puts these right at every start, on the caller's transaction. Concord Speedway's
-// half mile (concordhalf) is an oval its 5 corners made a Road Course
-const TRACK_CATEGORY_FIXES: [trackKey: string, category: string][] = [['concordhalf', 'Oval']];
+// half mile (concordhalf) is an oval its 5 corners made a Road Course, and Paul Ricard's Grand Prix without the
+// Mistral chicane (paulricard gpnochicane) a road course its 4 corners made an Oval
+const TRACK_CATEGORY_FIXES: [trackKey: string, category: string][] = [
+  ['concordhalf', 'Oval'],
+  ['paulricard gpnochicane', 'Road Course'],
+];
 
 export async function fixTrackCategories(client: PoolClient): Promise<void> {
   for (const [trackKey, category] of TRACK_CATEGORY_FIXES) {

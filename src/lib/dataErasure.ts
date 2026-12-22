@@ -34,6 +34,8 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."DebriefSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."LapSummaries" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."VisualLessons" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    // Narration clips: the trigger queues each one's object in the bucket for deletion
+    `DELETE FROM racingcoach."VisualLessonNarration" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     // Driver Rating (src/lib/driverRating/): the assessments made before the erasure, and the rating, history,
     // context performance and coaching built from them; a later session starts a new rating
     `DELETE FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,

@@ -206,6 +206,15 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await add('coaching/visual_lessons.json', 'debriefs', json(lessons), lessons.length);
+      // The narration's text and timing; the audio itself is the coach voice reading that text
+      const narration = await query(
+        `SELECT n.id, n.driver_lap_id, n.narration_text, n.spoken_text, n.provider, n.voice_id, n.model, n.language, n.audio_duration_ms,
+                n.alignment, n.words, n.characters, n.created_at, n.last_used_at
+         FROM racingcoach."VisualLessonNarration" n JOIN racingcoach."CollectorLaps" l ON l.id = n.driver_lap_id
+         WHERE n.user_id = $1 AND l.expires_at > now() ORDER BY n.created_at`,
+        [userId]
+      );
+      await add('coaching/visual_lesson_narration.json', 'debriefs', json(narration), narration.length);
     }
 
     if (want('targetLap')) {
@@ -619,6 +628,8 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
         + (SELECT count(*) FROM racingcoach."CoachQuestions" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."LapSummaries" WHERE user_id = $1 AND expires_at > now())
         + (SELECT count(*) FROM racingcoach."VisualLessons" WHERE user_id = $1 AND expires_at > now())
+        + (SELECT count(*) FROM racingcoach."VisualLessonNarration" n JOIN racingcoach."CollectorLaps" l ON l.id = n.driver_lap_id
+           WHERE n.user_id = $1 AND l.expires_at > now())
         + (SELECT count(*) FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1))::int AS debriefs,
        (SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result)::int AS "raceResults",
        ${targetLap}::int AS "targetLap",

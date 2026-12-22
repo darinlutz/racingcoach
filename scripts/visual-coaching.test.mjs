@@ -545,3 +545,405 @@ test('the evidence fingerprint and a generation cut short by a restart', () => {
   assert.deepEqual(currentStatus('generating', new Date(now - STALE_GENERATION_MS - 1), now), { status: 'failed', error: 'interrupted' });
   assert.deepEqual(currentStatus('ready', new Date(0), now), { status: 'ready', error: null });
 });
+
+// --- Phase 4: narration -----------------------------------------------------------------------------------------
+
+const { mp3DurationMs, retimeLesson, narrationAt, captionWordAt, captionWords, estimatedWords, wordsFromAlignment, clipsOverlap, needsResync, NARRATION_GAP_MS } =
+  await import('../src/lib/visualCoaching/narration.ts');
+const { NarrationSync } = await import('../src/lib/visualCoaching/narrationSync.ts');
+
+// MPEG-1 layer III frames, 128 kbps at 44.1 kHz: 417 bytes, 418 with padding, 1152 samples each
+function mp3Frames(count, { padEvery = 0, infoFrame = false, id3 = 0 } = {}) {
+  const parts = [];
+  if (id3) {
+    const header = Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, (id3 >> 7) & 0x7f, id3 & 0x7f]);
+    parts.push(header, Buffer.alloc(id3));
+  }
+  for (let k = 0; k < count + (infoFrame ? 1 : 0); k++) {
+    const padded = padEvery > 0 && k % padEvery === 0 ? 1 : 0;
+    const frame = Buffer.alloc(417 + padded);
+    frame.set([0xff, 0xfb, 0x90 | (padded << 1), 0x00]);
+    if (infoFrame && k === 0) frame.write('Info', 4 + 32, 'latin1');
+    parts.push(frame);
+  }
+  return Buffer.concat(parts);
+}
+
+test('an MP3’s duration is measured from its frames, never guessed', () => {
+  assert.equal(mp3DurationMs(mp3Frames(100)), Math.round((100 * 1152 * 1000) / 44100));
+  assert.equal(mp3DurationMs(mp3Frames(100, { padEvery: 3 })), Math.round((100 * 1152 * 1000) / 44100), 'padding changes the size, not the time');
+  assert.equal(mp3DurationMs(mp3Frames(100, { infoFrame: true })), Math.round((100 * 1152 * 1000) / 44100), 'LAME’s Info frame carries no audio');
+  assert.equal(mp3DurationMs(mp3Frames(50, { id3: 300 })), Math.round((50 * 1152 * 1000) / 44100), 'an ID3 tag is skipped');
+  assert.equal(mp3DurationMs(Buffer.from('not audio at all')), null);
+  assert.equal(mp3DurationMs(Buffer.alloc(0)), null);
+  const junk = Buffer.concat([mp3Frames(10), Buffer.from('garbage!'), mp3Frames(10)]);
+  assert.equal(mp3DurationMs(junk), null, 'junk between frames: refused, not half-measured');
+});
+
+const clip = (segmentId, startMs, durationMs, words = []) => ({ segmentId, url: `/a/${segmentId}`, startMs, durationMs, words, alignment: 'measured' });
+
+test('retiming fits every narration segment to its real audio, without overlap, and stays valid', () => {
+  const { definition, ctx } = lesson();
+  // Every clip longer than its window, by different amounts; one segment without audio
+  const durations = new Map(definition.narration.map((n, k) => [n.id, n.endMs - n.startMs + 400 * (k + 1)]));
+  const missing = definition.narration[1].id;
+  durations.delete(missing);
+  const retimed = retimeLesson(definition, durations);
+  assert.deepEqual(validateLesson(retimed, ctx), [], 'the retimed lesson passes the validator');
+  for (const n of retimed.narration) {
+    const audio = durations.get(n.id);
+    if (audio != null) assert.equal(n.endMs - n.startMs, audio, `${n.id} lasts exactly its audio`);
+  }
+  const clips = retimed.narration.filter((n) => durations.has(n.id)).map((n) => clip(n.id, n.startMs, durations.get(n.id)));
+  assert.equal(clipsOverlap(clips), false, 'no two clips ever play at once');
+  for (let k = 1; k < retimed.narration.length; k++) {
+    assert.ok(retimed.narration[k].startMs - retimed.narration[k - 1].endMs >= 0);
+  }
+  for (const n of retimed.narration) if (durations.has(n.id)) {
+    const next = retimed.narration.find((m) => m.startMs > n.startMs);
+    if (next) assert.ok(next.startMs - n.endMs >= NARRATION_GAP_MS, 'a moment of quiet between segments');
+  }
+  // Chapters still follow one another and the lesson is longer by the time added
+  assert.equal(retimed.chapters.at(-1).endMs, retimed.durationMs);
+  assert.ok(retimed.durationMs > definition.durationMs);
+  // An animation ending where time was added keeps its own pace (the cars hold); the lesson's steps stay in order
+  const before = definition.actions.filter((a) => a.type === 'animateVehicles');
+  const after = retimed.actions.filter((a) => a.type === 'animateVehicles');
+  assert.equal(after.length, before.length);
+  for (let k = 0; k < before.length; k++) assert.ok(after[k].endMs - after[k].startMs >= before[k].endMs - before[k].startMs);
+});
+
+test('retiming with short clips changes nothing but each segment’s end', () => {
+  const { definition } = lesson();
+  const durations = new Map(definition.narration.map((n) => [n.id, Math.max(1, Math.floor((n.endMs - n.startMs) / 2))]));
+  const retimed = retimeLesson(definition, durations);
+  assert.equal(retimed.durationMs, definition.durationMs);
+  assert.deepEqual(retimed.chapters, definition.chapters);
+  assert.deepEqual(retimed.actions, definition.actions);
+  retimed.narration.forEach((n, k) => {
+    assert.equal(n.startMs, definition.narration[k].startMs);
+    assert.equal(n.endMs - n.startMs, durations.get(n.id));
+  });
+  assert.deepEqual(retimeLesson(definition, new Map()), definition, 'no audio: the lesson as built');
+});
+
+test('words: from ElevenLabs’ alignment, or estimated; captions follow the spoken words', () => {
+  const words = wordsFromAlignment({
+    characters: [...'Turn in late'],
+    startSeconds: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55],
+    endSeconds: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6],
+  });
+  assert.deepEqual(words.map((w) => w.text), ['Turn', 'in', 'late']);
+  assert.equal(words[0].startMs, 0);
+  assert.equal(words[2].endMs, 600);
+  const est = estimatedWords('one two three four', 2000);
+  assert.equal(est.length, 4);
+  assert.equal(est[0].startMs, 0);
+  assert.equal(est.at(-1).endMs, 2000);
+  assert.ok(est.every((w, k) => k === 0 || w.startMs >= est[k - 1].startMs));
+  assert.equal(captionWordAt(3, words, -10), -1, 'before the first word');
+  assert.equal(captionWordAt(3, words, 0), 0);
+  assert.equal(captionWordAt(3, words, 300), 1);
+  assert.equal(captionWordAt(3, words, 5000), 2);
+  // Spoken text can have more words (units written out): the caption still ends on its last word
+  const spoken = estimatedWords('brake ten feet later than the reference', 1400);
+  assert.equal(captionWordAt(captionWords('brake 10 ft later than the reference').length, spoken, 1399), 6);
+});
+
+test('the narration follows the clock: one clip at a time, the right place, the clock’s rate', () => {
+  const clips = [clip('a', 1000, 2000), clip('b', 4000, 1500)];
+  assert.equal(narrationAt(clips, 500), null);
+  assert.deepEqual(narrationAt(clips, 1500), { clip: clips[0], offsetMs: 500 });
+  assert.equal(narrationAt(clips, 3000), null, 'between clips: quiet');
+  assert.equal(narrationAt(clips, 4100).clip.segmentId, 'b');
+  assert.equal(clipsOverlap(clips), false);
+  assert.equal(clipsOverlap([clip('a', 0, 2000), clip('b', 1500, 1000)]), true);
+  assert.equal(needsResync(1000, 1100), false);
+  assert.equal(needsResync(1000, 1400), true);
+});
+
+// A stand-in <audio> element: plays when asked unless told to refuse, and keeps time only when the test moves it
+function fakeAudio({ refuse = null } = {}) {
+  const log = [];
+  return {
+    log,
+    src: '',
+    currentTime: 0,
+    playbackRate: 1,
+    muted: false,
+    paused: true,
+    ended: false,
+    readyState: 4,
+    refuse,
+    play() {
+      log.push(`play ${this.src}`);
+      if (this.refuse) {
+        const error = Object.assign(new Error('refused'), { name: this.refuse });
+        return Promise.reject(error);
+      }
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      log.push('pause');
+      this.paused = true;
+    },
+  };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('NarrationSync: play, pause, seek, speed, restart and the end of a clip', async () => {
+  const audio = fakeAudio();
+  const sync = new NarrationSync(audio);
+  const clips = [clip('a', 1000, 2000), clip('b', 4000, 1500)];
+  assert.equal(sync.update(clips, 500, true, 1), null, 'no clip yet');
+  assert.ok(audio.paused);
+  assert.equal(sync.update(clips, 1500, true, 1).segmentId, 'a');
+  assert.equal(audio.src, '/a/a');
+  assert.equal(audio.currentTime, 0.5, 'starts where the clock is, not at the clip’s start');
+  assert.equal(audio.paused, false);
+  // Paused clock: the voice stops at once
+  sync.update(clips, 1600, false, 1);
+  assert.ok(audio.paused);
+  // Seeking inside the clip moves the audio there
+  audio.currentTime = 0.6;
+  sync.update(clips, 2500, true, 1);
+  assert.equal(audio.currentTime, 1.5);
+  // Small drift is left alone, large drift corrected
+  audio.currentTime = 1.55;
+  sync.update(clips, 2600, true, 1);
+  assert.equal(audio.currentTime, 1.55);
+  // Speed follows the clock
+  sync.update(clips, 2600, true, 2);
+  assert.equal(audio.playbackRate, 2);
+  // Seeking to the next clip swaps the source; the first never plays under it
+  sync.update(clips, 4200, true, 1);
+  assert.equal(audio.src, '/a/b');
+  assert.equal(audio.currentTime, 0.2);
+  // Past the clip: quiet
+  sync.update(clips, 6000, true, 1);
+  assert.ok(audio.paused);
+  // Restart: back to the first clip from its own place
+  sync.update(clips, 1000, true, 1);
+  assert.equal(audio.src, '/a/a');
+  assert.equal(audio.currentTime, 0);
+  // A clip that ended a little before the clock leaves its window isn't played again
+  audio.ended = true;
+  audio.paused = true;
+  audio.currentTime = 2;
+  const plays = audio.log.filter((l) => l.startsWith('play')).length;
+  sync.update(clips, 2990, true, 1);
+  assert.equal(audio.log.filter((l) => l.startsWith('play')).length, plays);
+  // Narration off: silent, the clock carries on
+  audio.ended = false;
+  sync.setEnabled(false);
+  assert.equal(sync.update(clips, 1500, true, 1), null);
+  assert.ok(audio.paused);
+});
+
+test('NarrationSync: the browser’s autoplay rules, and a clip that won’t play', async () => {
+  const audio = fakeAudio({ refuse: 'NotAllowedError' });
+  const states = [];
+  const sync = new NarrationSync(audio, (b) => states.push(b));
+  const clips = [clip('a', 0, 2000)];
+  sync.update(clips, 100, true, 1);
+  await tick();
+  assert.equal(sync.blocked, true, 'refused without a click: the player asks for one');
+  assert.deepEqual(states, [true]);
+  assert.equal(sync.update(clips, 200, true, 1), null, 'nothing is asked for again until the driver clicks');
+  audio.refuse = null;
+  sync.unblock();
+  assert.deepEqual(states, [true, false]);
+  assert.equal(sync.update(clips, 300, true, 1).segmentId, 'a');
+  assert.equal(audio.paused, false);
+
+  const broken = fakeAudio({ refuse: 'NotSupportedError' });
+  const s2 = new NarrationSync(broken);
+  s2.update(clips, 100, true, 1);
+  await tick();
+  assert.equal(s2.hasFailed('/a/a'), true);
+  const asked = broken.log.length;
+  assert.equal(s2.update(clips, 200, true, 1), null, 'a missing clip plays as captions only, and isn’t fetched every frame');
+  assert.equal(broken.log.length, asked);
+});
+
+test('narration routes: the text comes from the server’s own lesson, the audio only to its owner, the key never to a browser', async () => {
+  const { readFileSync } = await import('node:fs');
+  const route = readFileSync(new URL('../src/app/api/visual-coaching/narration/route.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(route, /body\??\.(text|narration|definition)/, 'never synthesizes text from the request');
+  assert.match(route, /visualCoachingViewer\(\)/);
+  assert.match(route, /aiRateLimit\(request, 'visualLessonNarration', ctx\.user, missing\)/);
+  const audio = readFileSync(new URL('../src/app/api/visual-coaching/narration/audio/[id]/route.ts', import.meta.url), 'utf8');
+  assert.match(audio, /readNarrationAudio\(ctx\.user\.id/);
+  const store = readFileSync(new URL('../src/lib/visualCoaching/narrationStore.ts', import.meta.url), 'utf8');
+  assert.match(store, /n\.user_id = \$2 AND l\.user_id = \$2 AND l\.expires_at > now\(\)/, 'owner and the lap’s retention checked in SQL');
+  assert.doesNotMatch(store, /getSignedUrl|presign/i, 'no storage URL leaves the server');
+  for (const file of ['src/components/visualCoaching/VisualLessonPlayer.tsx', 'src/lib/visualCoaching/narrationSync.ts']) {
+    assert.doesNotMatch(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /elevenlabs\.io|xi-api-key|ELEVENLABS/i, `${file} never reaches ElevenLabs`);
+  }
+});
+
+// Phase 5: conversational coaching
+
+const commandsModule = await import('../src/lib/visualCoaching/commands.ts');
+const coachRules = await import('../src/lib/visualCoaching/coachRules.ts');
+const bridge = await import('../src/lib/visualCoaching/radioBridge.ts');
+
+function commandContext(over = {}) {
+  const l = lesson();
+  return {
+    lesson: { chapters: l.definition.chapters.map((c) => c.id), charts: l.definition.charts },
+    lessons: new Set(['0:steering-comparison', '0:trail-braking', 'g12']),
+    areas: new Set([0, 1]),
+    aiEnabled: true,
+    driving: false,
+    ...over,
+  };
+}
+
+test('commands: only the closed set, rebuilt field by field, checked against the lesson and the lessons offered', () => {
+  const { parseCommand, validateCommands, MAX_COMMANDS } = commandsModule;
+  const ctx = commandContext();
+  const chapter = ctx.lesson.chapters[1];
+  assert.deepEqual(parseCommand({ type: 'pause', extra: '<script>' }), { type: 'pause' }, 'nothing rides along');
+  assert.equal(parseCommand({ type: 'runJavaScript', code: 'alert(1)' }), null);
+  assert.equal(parseCommand({ type: 'setSpeed', rate: 3 }), null, 'only the player’s speeds');
+  assert.deepEqual(parseCommand({ type: 'setSpeed', rate: 0.5 }), { type: 'setSpeed', rate: 0.5 });
+  assert.equal(parseCommand({ type: 'seekChapter', chapter: '"; DROP TABLE' }), null);
+  assert.equal(parseCommand({ type: 'setLayer', layer: 'innerHTML', visible: true }), null);
+  assert.equal(parseCommand({ type: 'emphasizeChannel', channel: 'tireWear' }), null, 'no channel the lessons don’t have');
+  assert.equal(parseCommand({ type: 'openLesson', lesson: '../../etc' }), null);
+  const { commands, rejected } = validateCommands(
+    [
+      { type: 'seekChapter', chapter },
+      { type: 'seekChapter', chapter: 'nope' },
+      { type: 'emphasizeChannel', channel: ctx.lesson.charts[0] },
+      { type: 'openLesson', lesson: '3:racing-line-comparison' },
+      { type: 'openLesson', lesson: 'g12' },
+      { type: 'generateLesson', areaIndex: 7, template: null },
+      { type: 'seekChapter', chapter },
+      { type: 'nonsense' },
+    ],
+    ctx
+  );
+  assert.deepEqual(commands.map((c) => c.type), ['seekChapter', 'emphasizeChannel', 'openLesson']);
+  assert.deepEqual(rejected.map((r) => r.reason), ['invalid', 'notOffered', 'notOffered', 'duplicate', 'unknown']);
+  // At most MAX_COMMANDS
+  const many = validateCommands(Array.from({ length: 8 }, (_, i) => ({ type: 'setSpeed', rate: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2][i % 7] })), ctx);
+  assert.equal(many.commands.length, MAX_COMMANDS);
+  // No lesson open: no player commands; AI off: no new lessons
+  assert.deepEqual(validateCommands([{ type: 'play' }], { ...ctx, lesson: null }).rejected[0].reason, 'noLesson');
+  assert.deepEqual(validateCommands([{ type: 'generateLesson', areaIndex: 0, template: null }], { ...ctx, aiEnabled: false }).rejected[0].reason, 'aiOff');
+});
+
+test('commands: nothing that plays or opens a lesson while the driver is out on track', () => {
+  const { validateCommands } = commandsModule;
+  const ctx = commandContext({ driving: true });
+  const { commands, rejected } = validateCommands(
+    [{ type: 'play' }, { type: 'replayChapter' }, { type: 'openLesson', lesson: 'g12' }, { type: 'generateLesson', areaIndex: 0, template: null }, { type: 'pause' }, { type: 'setSpeed', rate: 0.5 }],
+    ctx
+  );
+  assert.deepEqual(commands.map((c) => c.type), ['pause', 'setSpeed']);
+  assert.ok(rejected.every((r) => r.reason === 'driving'));
+});
+
+test('quick requests in six languages run without the AI; a real question never does', () => {
+  const { quickCommands, slower, faster } = commandsModule;
+  const at = (rate = 1) => ({ lesson: true, rate });
+  assert.deepEqual(quickCommands('Pause here.', 'en', at()).commands, [{ type: 'pause' }]);
+  assert.deepEqual(quickCommands('Coach, replay that please', 'en', at()).commands, [{ type: 'replayChapter' }]);
+  assert.deepEqual(quickCommands('Slow it down', 'en', at(1)).commands, [{ type: 'setSpeed', rate: 0.75 }]);
+  assert.deepEqual(quickCommands('slower', 'en', at(0.25)).commands, [{ type: 'setSpeed', rate: 0.25 }], 'never below the slowest');
+  assert.deepEqual(quickCommands('Show me only the expert', 'en', at()).commands, [{ type: 'showOnly', target: 'reference' }]);
+  assert.deepEqual(quickCommands('Zoom into the apex', 'en', at()).commands, [{ type: 'zoomCorner', on: true }]);
+  assert.deepEqual(quickCommands('Langsamer!', 'de', at(1)).commands, [{ type: 'setSpeed', rate: 0.75 }]);
+  assert.deepEqual(quickCommands('Mais devagar', 'pt', at(0.5)).commands, [{ type: 'setSpeed', rate: 0.25 }]);
+  assert.deepEqual(quickCommands('¡Otra vez!', 'es', at()).commands, [{ type: 'replayChapter' }]);
+  assert.deepEqual(quickCommands('Rejoue ça', 'fr', at()).commands, [{ type: 'replayChapter' }]);
+  assert.deepEqual(quickCommands('Più lento', 'it', at(2)).commands, [{ type: 'setSpeed', rate: 1.5 }]);
+  assert.deepEqual(quickCommands('pause', 'de', at()).commands, [{ type: 'pause' }]);
+  assert.equal(quickCommands('Where am I losing the most time?', 'en', at()), null);
+  assert.equal(quickCommands('Show me how I should release the brake', 'en', at()), null);
+  assert.equal(quickCommands('Pause and tell me why the reference brakes later', 'en', at()), null);
+  assert.equal(quickCommands('pause', 'en', { lesson: false, rate: 1 }), null, 'nothing to pause without a lesson');
+  assert.equal(slower(0.75), 0.5);
+  assert.equal(faster(2), 2);
+  // Every language's quick reply exists for every kind
+  for (const text of [visualCoachingEn, visualCoachingDe, visualCoachingPt, visualCoachingEs, visualCoachingFr, visualCoachingIt]) {
+    assert.deepEqual(Object.keys(text.coach.quick).sort(), Object.keys(visualCoachingEn.coach.quick).sort());
+  }
+});
+
+test('after a question the lesson carries on only when asked: the Coach and the narration never speak together', () => {
+  const { afterAnswer } = commandsModule;
+  assert.equal(afterAnswer([], true), 'stay', 'a question pauses a playing lesson, and it stays paused');
+  assert.equal(afterAnswer([{ type: 'play' }], false), 'play');
+  assert.equal(afterAnswer([{ type: 'replayChapter' }], false), 'play');
+  assert.equal(afterAnswer([{ type: 'setSpeed', rate: 0.5 }], true), 'play', 'slowing a playing lesson keeps it playing');
+  assert.equal(afterAnswer([{ type: 'setSpeed', rate: 0.5 }], false), 'stay');
+  assert.equal(afterAnswer([{ type: 'seekChapter', chapter: 'next' }], true), 'stay');
+});
+
+test('the Coach’s facts come from the lesson; its reply may state only their numbers, never a place on the track', () => {
+  const l = lesson();
+  const { driver, reference } = pair({ wobble: 6 });
+  const evidence = steeringEvidence(driver, reference, AREA.fromM, AREA.toM);
+  const f = formatters('metric', 'en-US');
+  const chapter = l.definition.chapters[1];
+  const open = { definition: l.definition, evidence, ms: chapter.startMs + 10, rate: 0.5, playing: true };
+  const facts = coachRules.frameFacts(open, f);
+  assert.match(facts[0], new RegExp(`chapter 2 of ${l.definition.chapters.length}: ${chapter.id}`));
+  assert.match(facts[0], /playing at 0\.5x/);
+  const { content, allowed } = coachRules.coachFacts({
+    track: 'Circuit Paul Ricard', car: 'Lamborghini Temerario GT3', areas: [{ index: 0, name: 'T1-2' }],
+    lessons: [{ key: '0:steering-comparison', areaIndex: 0, areaName: 'T1-2', template: 'steering-comparison', title: 'Steering', recommended: true, deltaSeconds: 0.31, generated: false }],
+    lesson: open, driving: false, aiEnabled: true, formatters: f,
+  });
+  assert.match(content, /0:steering-comparison \| T1-2 \| steering comparison \(recommended for this corner\)/);
+  assert.match(content, /0\.31 s slower than the reference/);
+  assert.ok(!/Lamborghini Temerario GT3.*driverValue/.test(content));
+  assert.deepEqual(coachRules.replyProblems('You lose 0.31 s here: watch the steering.', allowed), []);
+  assert.match(coachRules.replyProblems('You lose 0.84 s here.', allowed)[0], /numbers the facts don't hold/);
+  assert.ok(coachRules.replyProblems('Brake 300 m after the start/finish line.', allowed).length > 0);
+  assert.match(coachRules.replyProblems('<b>Now</b>', allowed).join(' '), /markup/);
+  assert.match(coachRules.replyProblems('', allowed)[0], /empty/);
+  assert.ok(coachRules.frameCaption(l.definition, chapter.startMs + 10));
+});
+
+test('Live Radio and Visual Coaching: one tab runs the engineer’s request, the radio’s connection is heard', async () => {
+  const seen = [];
+  const visible = bridge.listenToRadio({ onRadio: (c) => seen.push(c), onRequest: async (r) => ({ ok: true, reply: `did ${r}`, done: ['pause'] }), visible: () => true });
+  let hiddenRan = false;
+  const hidden = bridge.listenToRadio({ onRadio: () => {}, onRequest: async () => { hiddenRan = true; return { ok: true, reply: 'hidden', done: [] }; }, visible: () => false });
+  bridge.announceRadio(true);
+  const answer = await bridge.askVisualCoaching('pause here');
+  assert.deepEqual(answer, { ok: true, reply: 'did pause here', done: ['pause'] });
+  assert.equal(hiddenRan, false, 'only the visible tab runs it');
+  assert.deepEqual(seen, [true]);
+  visible();
+  hidden();
+  assert.deepEqual(await bridge.askVisualCoaching('replay that'), { ok: false, error: 'visualCoachingNotOpen' }, 'no Visual Coaching tab open');
+});
+
+test('coach routes: Admins only, the lesson rebuilt on the server, AI rate limited, nothing taken as the lesson from the page', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const route = read('src/app/api/visual-coaching/coach/route.ts');
+  assert.match(route, /visualCoachingViewer\(\)/);
+  assert.match(route, /lessonFromSource\(ctx, lessonIn\.source\)/);
+  assert.doesNotMatch(route, /lessonIn\??\.(definition|evidence|narration|text)/, 'only where the lesson is and how it plays come from the page');
+  assert.match(route, /aiRateLimit\(request, 'visualCoachingCoach', ctx\.user/);
+  assert.match(route, /readEngineerSnapshot\(ctx\.user\.id\)/, 'driving is the signed-in driver’s own');
+  assert.match(route, /quickCommands\(/);
+  const voice = read('src/app/api/visual-coaching/coach/voice/route.ts');
+  assert.match(voice, /visualCoachingViewer\(\)/);
+  assert.match(voice, /readBodyLimited\(request, MAX_RADIO_BYTES\)/);
+  const coach = read('src/lib/visualCoaching/coach.ts');
+  assert.match(coach, /chatModel\('visualCoachingCoach'/, 'the model is AI Model Control’s');
+  assert.match(coach, /validateCommands\(/);
+  const token = read('src/app/api/voice/conversation-token/route.ts');
+  assert.match(token, /tools\.includes\(VISUAL_COACHING_TOOL\.name\) && isAdmin\(user\.role\)/, 'the radio tool only for Admins');
+  for (const file of ['src/components/visualCoaching/CoachPanel.tsx', 'src/components/visualCoaching/VisualCoaching.tsx', 'src/lib/visualCoaching/radioBridge.ts']) {
+    assert.doesNotMatch(read(file), /elevenlabs\.io|xi-api-key|ELEVENLABS|OPENAI_API_KEY/i, `${file} never holds a key`);
+  }
+});

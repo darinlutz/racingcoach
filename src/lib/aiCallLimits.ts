@@ -34,6 +34,7 @@ export const AI_CALL_LIMITS = {
   circuitLoopReview: { maxOutputTokens: 1000, timeoutMs: 60_000, maxRetries: 1 },
   // One lesson's title, captions, notes and practice (at most one rewrite); generated in the background, nobody waits
   visualLessonGenerator: { maxOutputTokens: 6000, timeoutMs: 90_000, maxRetries: 1 },
+  visualCoachingCoach: { maxOutputTokens: 1500, timeoutMs: 30_000, maxRetries: 1 },
   // The Admin page's Local AI Test Console (not an AI feature: no AI Model Control row). Long, as a local model may
   // have to load first; no retry, so a test shows what happened
   localAiTest: { maxOutputTokens: 1500, timeoutMs: 120_000, maxRetries: 0 },

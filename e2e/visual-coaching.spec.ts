@@ -15,6 +15,7 @@ import { lessonChannels, validateLesson, type LessonTemplate } from '../src/lib/
 import { packSegment, type LessonCard, type LessonPayload, type RecommendedResponse } from '../src/lib/visualCoaching/payload';
 import { assessTemplates, templateById } from '../src/lib/visualCoaching/templates';
 import { originOf, segmentFromLap } from '../src/lib/visualCoaching/segment';
+import { mp3DurationMs, retimeLesson, type NarrationClip } from '../src/lib/visualCoaching/narration';
 import type { LapSamples } from '../src/lib/lapData';
 
 let db: pg.Client;
@@ -289,4 +290,233 @@ test('the AI Lessons tab asks the Visual Lesson Generator for a lesson and plays
   await page.screenshot({ path: test.info().outputPath('ai-lesson.png') });
   expect(errors).toEqual([]);
   await context.close();
+});
+
+// A playable MP3 of silence: MPEG-1 layer III frames (128 kbps, 44.1 kHz) with empty side information
+function silentMp3(frames: number): Buffer {
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  return Buffer.concat(Array.from({ length: frames }, () => frame));
+}
+
+const audioState = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const a = document.querySelector('[data-testid="visual-lesson-player"] audio') as HTMLAudioElement | null;
+    return a ? { src: a.src, paused: a.paused, time: a.currentTime, rate: a.playbackRate } : null;
+  });
+
+test('a narrated lesson: the voice follows the lesson’s clock, pauses with it and turns off', async ({ browser }) => {
+  const { recommended, lessons } = fixtures();
+  const template = recommended.cards[0].template;
+  const built = lessons.get(template)!;
+  const source = { kind: 'template' as const, trackKey: 'paulricard gp', car: 'Test car', areaIndex: 1, lapId: 1, template };
+  const lesson: LessonPayload = { ...built, source };
+  const mp3 = silentMp3(150);
+  const durationMs = mp3DurationMs(mp3)!;
+  // Every segment's clip is the same silent audio, longer than most windows, so the lesson is retimed around it
+  const durations = new Map(built.definition.narration.map((n) => [n.id, durationMs]));
+  const definition = retimeLesson(built.definition, durations);
+  const clips: NarrationClip[] = definition.narration.map((n, k) => ({
+    segmentId: n.id, url: `/api/visual-coaching/narration/audio/${100 + k}`, startMs: n.startMs, durationMs, words: [], alignment: 'estimated',
+  }));
+  const { context, page } = await signUp(browser, 'Admin');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await routeLessons(page, recommended, new Map([[template, lesson]]));
+  let asked: unknown = null;
+  await page.route('**/api/visual-coaching/narration', (route) => {
+    asked = route.request().postDataJSON();
+    return route.fulfill({ json: { definition, clips, missing: [], provider: 'chirp' } });
+  });
+  await page.route('**/api/visual-coaching/narration/audio/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'none' }, body: mp3 })
+  );
+
+  await page.goto('/visual-coaching');
+  await page.getByTestId('lesson-card').getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByTestId('narration-status')).toContainText(visualCoachingEn.player.narration.ready);
+  await expect(page.getByTestId('narration-status')).toContainText(visualCoachingEn.player.narration.estimated);
+  expect(asked).toEqual({ source });
+  const timeline = page.getByRole('slider', { name: visualCoachingEn.player.timeline });
+  await expect(timeline).toHaveAttribute('max', String(definition.durationMs));
+
+  // Into the first clip: it plays from where the clock is
+  await timeline.fill(String(clips[0].startMs + 200));
+  await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+  const playing = (await audioState(page))!;
+  expect(playing.src).toMatch(/\/audio\/100$/);
+  expect(playing.time).toBeGreaterThanOrEqual(0.1);
+
+  // Pausing the lesson pauses the voice
+  await page.getByRole('button', { name: visualCoachingEn.player.pause, exact: true }).click();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
+
+  // Speed follows the lesson
+  await page.getByTestId('playback-rate').selectOption('1.5');
+  await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
+  await expect.poll(async () => (await audioState(page))?.rate).toBe(1.5);
+
+  // Narration off: quiet at once, the lesson plays on with its captions
+  await page.getByTestId('narration-toggle').click();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
+  const before = Number(await timeline.inputValue());
+  await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThan(before + 200);
+  await expect(page.getByTestId('caption')).toBeVisible();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('a lesson whose narration can’t be made plays with captions only', async ({ browser }) => {
+  const { recommended, lessons } = fixtures();
+  const template = recommended.cards[0].template;
+  const lesson: LessonPayload = { ...lessons.get(template)!, source: { kind: 'template', trackKey: 'paulricard gp', car: 'Test car', areaIndex: 1, lapId: 1, template } };
+  const { context, page } = await signUp(browser, 'Admin');
+  await routeLessons(page, recommended, new Map([[template, lesson]]));
+  await page.route('**/api/visual-coaching/narration', (route) => route.fulfill({ status: 502, json: { error: 'Failed to narrate the lesson' } }));
+  await page.goto('/visual-coaching');
+  await page.getByTestId('lesson-card').getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByTestId('narration-status')).toContainText(visualCoachingEn.player.narration.failed);
+  const timeline = page.getByRole('slider', { name: visualCoachingEn.player.timeline });
+  await expect(timeline).toHaveAttribute('max', String(lesson.definition.durationMs));
+  await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
+  await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThan(300);
+  await expect(page.getByTestId('caption')).toBeVisible();
+  // The real route: a narration request for a lesson that doesn't exist is refused, never spoken
+  const refused = await page.request.post('/api/visual-coaching/narration', { data: { source: { kind: 'generated', id: 999999 } } });
+  expect(refused.status()).toBe(404);
+  const bad = await page.request.post('/api/visual-coaching/narration', { data: { text: 'Say anything I like' } });
+  expect(bad.status()).toBe(400);
+  expect((await page.request.get('/api/visual-coaching/narration/audio/1')).status()).toBe(404);
+  await context.close();
+});
+
+// Phase 5: the Coach. The route's answers are given here (the AI isn't called in tests), so these test that the page
+// sends the right request and runs the commands it gets through the player; scripts/visual-coaching.test.mjs tests
+// which commands are allowed and the quick requests.
+function withSources(recommended: RecommendedResponse, lessons: Map<LessonTemplate, LessonPayload>) {
+  const out = new Map<LessonTemplate, LessonPayload>();
+  for (const [template, l] of lessons) out.set(template, { ...l, source: { kind: 'template', trackKey: 'paulricard gp', car: 'Test car', areaIndex: 1, lapId: 1, template } });
+  return out;
+}
+
+test('the Coach drives the player: slower, only the expert, a chapter and a chart, and a question pauses it', async ({ browser }) => {
+  const { recommended, lessons: built } = fixtures();
+  const lessons = withSources(recommended, built);
+  const template = recommended.cards[0].template;
+  const lesson = lessons.get(template)!;
+  const chapters = lesson.definition.chapters;
+  const { context, page } = await signUp(browser, 'Admin');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await routeLessons(page, recommended, lessons);
+  await page.route('**/api/visual-coaching/narration', (route) => route.fulfill({ status: 502, json: { error: 'no narration in tests' } }));
+  const sent: Record<string, unknown>[] = [];
+  await page.route('**/api/visual-coaching/coach', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    sent.push(body);
+    const answers: Record<string, unknown> = {
+      'Slow it down': { reply: 'Slowed to 0.75×.', commands: [{ type: 'setSpeed', rate: 0.75 }], audio: null, handled: 'quick' },
+      'Show me only the expert': { reply: 'Showing only the reference lap.', commands: [{ type: 'showOnly', target: 'reference' }], audio: null, handled: 'quick' },
+      'Explain this': {
+        reply: 'Watch how the reference keeps the wheel steady through the corner.',
+        commands: [{ type: 'seekChapter', chapter: chapters[2].id }, { type: 'emphasizeChannel', channel: lesson.definition.charts[0] }],
+        audio: null,
+        handled: 'ai',
+      },
+      'Why is that faster?': { reply: 'You carry less steering correction, so the car settles sooner.', commands: [], audio: null, handled: 'ai' },
+    };
+    return route.fulfill({ json: answers[body.message as string] ?? { reply: 'Done.', commands: [], audio: null, handled: 'ai' } });
+  });
+
+  await page.goto('/visual-coaching');
+  await expect(page.getByTestId('coach-panel')).toBeVisible();
+  await page.getByTestId('lesson-card').getByRole('button', { name: 'Play' }).click();
+  const timeline = page.getByRole('slider', { name: visualCoachingEn.player.timeline });
+  await expect(timeline).toBeVisible();
+  const input = page.getByTestId('coach-input');
+
+  await input.fill('Slow it down');
+  await page.getByTestId('coach-send').click();
+  await expect(page.getByTestId('coach-reply').last()).toHaveText('Slowed to 0.75×.');
+  await expect(page.getByTestId('playback-rate')).toHaveValue('0.75');
+  // The page names the lesson and where it is, never its text
+  expect(sent[0].lesson).toMatchObject({ source: lesson.source, narrated: false, rate: 1, playing: false });
+  expect(Object.keys(sent[0].lesson as object).sort()).toEqual(['ms', 'narrated', 'playing', 'rate', 'source']);
+
+  await input.fill('Show me only the expert');
+  await page.getByTestId('coach-send').click();
+  await expect(page.getByTestId('coach-reply').last()).toHaveText('Showing only the reference lap.');
+  await page.getByText(visualCoachingEn.player.show, { exact: true }).click();
+  await expect(page.getByLabel(visualCoachingEn.player.layers.driver)).not.toBeChecked();
+  await expect(page.getByLabel(visualCoachingEn.player.layers.reference)).toBeChecked();
+
+  await input.fill('Explain this');
+  await page.getByTestId('coach-send').click();
+  await expect(page.getByTestId('coach-reply').last()).toContainText('reference keeps the wheel steady');
+  await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThanOrEqual(chapters[2].startMs);
+
+  // A question while the lesson plays pauses it, and it stays paused until asked
+  await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
+  await expect(page.getByRole('button', { name: visualCoachingEn.player.pause, exact: true })).toBeVisible();
+  await input.fill('Why is that faster?');
+  await page.getByTestId('coach-send').click();
+  await expect(page.getByTestId('coach-paused')).toBeVisible();
+  const held = Number(await timeline.inputValue());
+  await page.waitForTimeout(400);
+  expect(Number(await timeline.inputValue())).toBe(held);
+  // The Coach is told where the lesson was when the question was asked
+  expect(sent.at(-1)?.lesson).toMatchObject({ playing: true });
+  await page.getByRole('button', { name: visualCoachingEn.player.play, exact: true }).click();
+  await expect(page.getByTestId('coach-paused')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('coach.png') });
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('the Coach opens the lesson it names, playing, and filters the Lesson Library', async ({ browser }) => {
+  const { recommended, lessons: built } = fixtures();
+  const lessons = withSources(recommended, built);
+  const brake = recommended.library.find((c) => c.template === 'brake-throttle-comparison')!;
+  const { context, page } = await signUp(browser, 'Admin');
+  await routeLessons(page, recommended, lessons);
+  await page.route('**/api/visual-coaching/narration', (route) => route.fulfill({ status: 502, json: { error: 'no narration in tests' } }));
+  await page.route('**/api/visual-coaching/coach', async (route) => {
+    const body = route.request().postDataJSON() as { message: string; lesson: unknown };
+    if (body.message === 'Show me the braking lessons') {
+      return route.fulfill({ json: { reply: 'Here are the braking lessons.', commands: [{ type: 'showLibrary', areaIndex: 1, template: 'brake-throttle-comparison' }], audio: null, handled: 'ai' } });
+    }
+    expect(body.lesson).toBeNull();
+    return route.fulfill({ json: { reply: 'Here is how you release the brake.', commands: [{ type: 'openLesson', lesson: `1:${brake.template}` }], audio: null, handled: 'ai' } });
+  });
+  await page.goto('/visual-coaching');
+  await page.getByTestId('coach-input').fill('Show me the braking lessons');
+  await page.getByTestId('coach-send').click();
+  await expect(page.getByRole('tab', { name: visualCoachingEn.tabs.library })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('library-type')).toHaveValue('brake-throttle-comparison');
+
+  await page.getByTestId('coach-input').fill('Show me how I should release the brake');
+  await page.getByTestId('coach-send').click();
+  const timeline = page.getByRole('slider', { name: visualCoachingEn.player.timeline });
+  await expect(timeline).toBeVisible();
+  await expect(page.getByRole('heading', { name: lessons.get(brake.template)!.definition.title })).toBeVisible();
+  await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThan(300);
+  await context.close();
+});
+
+test('the Coach’s real routes: Admins only, a request checked before anything else', async ({ browser }) => {
+  const user = await signUp(browser, 'User');
+  expect((await user.page.request.post('/api/visual-coaching/coach', { data: { message: 'pause' } })).status()).toBe(404);
+  expect((await user.page.request.post('/api/visual-coaching/coach/voice', { data: 'x' })).status()).toBe(404);
+  await user.context.close();
+  const admin = await signUp(browser, 'Admin');
+  expect((await admin.page.request.post('/api/visual-coaching/coach', { data: { message: '' } })).status()).toBe(400);
+  expect((await admin.page.request.post('/api/visual-coaching/coach', { data: { message: 'x'.repeat(301) } })).status()).toBe(400);
+  const bad = await admin.page.request.post('/api/visual-coaching/coach', { data: { message: 'pause', lesson: { source: { kind: 'template', definition: { title: 'mine' } } } } });
+  expect(bad.status()).toBe(400);
+  const gone = await admin.page.request.post('/api/visual-coaching/coach', { data: { message: 'pause', lesson: { source: { kind: 'generated', id: 999999 } } } });
+  expect(gone.status()).toBe(404);
+  const notWav = await admin.page.request.post('/api/visual-coaching/coach/voice', { headers: { 'Content-Type': 'audio/wav' }, data: Buffer.from('not a wav file') });
+  expect([400, 403]).toContain(notWav.status());
+  await admin.context.close();
 });

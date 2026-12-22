@@ -1,6 +1,6 @@
 import { query, withClient } from './db';
 import { deleteLapObject, listLapObjects, telemetryStore } from './telemetryStorage';
-import { cleanupRetryDelayMs, isExpertLapObjectKey, isTargetLapObjectKey, STORAGE_PROVIDERS, STORAGE_STATUS, TELEMETRY_PREFIX } from './telemetryStorageRules';
+import { cleanupRetryDelayMs, isExpertLapObjectKey, isNarrationObjectKey, isTargetLapObjectKey, STORAGE_PROVIDERS, STORAGE_STATUS, TELEMETRY_PREFIX } from './telemetryStorageRules';
 import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { errorMessage, finishStorageRun, pruneStorageBookkeeping, startStorageRun, type StorageRunCounts } from './telemetryStorageMetrics';
 import { ensureUserSchema } from './users';
@@ -44,6 +44,8 @@ function referenceQuery(key: string): string {
   if (isExpertReferenceObjectKey(key)) return EXPERT_REFERENCE_REFERENCE_SQL;
   if (isCarSetupObjectKey(key))
     return 'SELECT 1 FROM racingcoach."CarSetups" WHERE storage_bucket = $1 AND (sto_key = $2 OR htm_key = $2)';
+  if (isNarrationObjectKey(key))
+    return 'SELECT 1 FROM racingcoach."VisualLessonNarration" WHERE storage_bucket = $1 AND storage_key = $2';
   if (isTargetLapObjectKey(key))
     return 'SELECT 1 FROM racingcoach."Users" WHERE "TargetLapStorageBucket" = $1 AND "TargetLapStorageKey" = $2';
   return `SELECT 1 FROM racingcoach."${isExpertLapObjectKey(key) ? 'ExpertLaps' : 'CollectorLaps'}" WHERE storage_bucket = $1 AND storage_key = $2`;

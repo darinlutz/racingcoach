@@ -18,6 +18,7 @@ import type { CommProfile } from '@/lib/liveRadio/comms';
 import type { DeskAnswer } from '@/lib/liveRadio/radioDesk';
 import { RADIO_CALL_HEADER } from '@/lib/liveRadio/radioEngine';
 import type { RadioSnapshot } from '@/lib/liveRadio/snapshot';
+import { announceRadio, askVisualCoaching, RADIO_PING_MS } from '@/lib/visualCoaching/radioBridge';
 
 // The Live Radio tab's connection (docs/live-radio.md): a WebRTC conversation with the ElevenLabs Race Engineer
 // agent, started with a single-use token from /api/voice/conversation-token (the API key never reaches the browser).
@@ -84,6 +85,8 @@ const DESK_POLL_MS = 1_500;
 // sendUserActivity this often while nobody is talking: the agent's turn timeout (1-30 s) re-engages a quiet driver
 const KEEP_ALIVE_MS = 4_000;
 const CONSULT_TOOL = 'consult_engineering_team';
+// Runs in this browser: the driver's request goes to an open Visual Coaching tab (src/lib/visualCoaching/radioBridge.ts)
+const VISUAL_COACHING_TOOL = 'control_visual_coaching';
 const ENGINEER_SOURCE = 'liveRadio.engineer';
 const DRIVER_SOURCE = 'liveRadio.driver';
 
@@ -308,6 +311,15 @@ export function useLiveRadio(messages: Messages, active: boolean) {
         names.map((name) => [
           name,
           async (parameters?: Record<string, unknown>) => {
+            if (name === VISUAL_COACHING_TOOL) {
+              const request = typeof parameters?.request === 'string' ? parameters.request.slice(0, 300) : '';
+              counters.current.toolCalls += 1;
+              const started = now();
+              const answer = request ? await askVisualCoaching(request) : ({ ok: false, error: 'unavailable' } as const);
+              if (!answer.ok) counters.current.toolErrors += 1;
+              pendingTools.current.push({ name, ok: answer.ok, ms: Math.round(now() - started) });
+              return JSON.stringify(answer);
+            }
             const token = tokenRef.current;
             // consult_engineering_team's one parameter, the driver's question; the gateway caps it
             const question = name === CONSULT_TOOL && typeof parameters?.question === 'string' ? parameters.question.slice(0, 300) : undefined;
@@ -670,6 +682,18 @@ export function useLiveRadio(messages: Messages, active: boolean) {
       }
     }, KEEP_ALIVE_MS);
     return () => clearInterval(timer);
+  }, [connection]);
+
+  // Visual Coaching in another tab hears that Live Radio is connected, and keeps its narration to captions meanwhile so
+  // the engineer and the narration never speak together (src/lib/visualCoaching/radioBridge.ts)
+  useEffect(() => {
+    if (connection !== 'connected') return;
+    announceRadio(true);
+    const timer = setInterval(() => announceRadio(true), RADIO_PING_MS);
+    return () => {
+      clearInterval(timer);
+      announceRadio(false);
+    };
   }, [connection]);
 
   // The driver's communication profile (null: automatic, by the session type), saved on their account

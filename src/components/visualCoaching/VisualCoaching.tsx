@@ -6,13 +6,17 @@
 // corner; AI Lessons the lessons the Visual Lesson Generator writes (Phase 3, AiLessons.tsx). The Progress and Saved
 // tabs come in later phases. See docs/visual-coaching.md.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { reportRateLimit } from '@/lib/rateLimitClient';
+import { afterAnswer, parseLessonKey, quickCommands, type CoachCommand } from '@/lib/visualCoaching/commands';
 import type { LessonCard as Card, LessonPayload, RecommendedResponse } from '@/lib/visualCoaching/payload';
 import { TEMPLATE_IDS, type LessonTemplate } from '@/lib/visualCoaching/lessonSchema';
+import { listenToRadio, RADIO_FRESH_MS, type BridgeAnswer } from '@/lib/visualCoaching/radioBridge';
 import AiLessons from './AiLessons';
+import CoachPanel, { type CoachTurn } from './CoachPanel';
 import LessonCard from './LessonCard';
-import VisualLessonPlayer from './VisualLessonPlayer';
+import VisualLessonPlayer, { type PlayerController } from './VisualLessonPlayer';
 
 type Tab = 'recommended' | 'library' | 'ai' | 'progress' | 'saved';
 const TABS: Tab[] = ['recommended', 'library', 'ai', 'progress', 'saved'];
@@ -20,6 +24,8 @@ const TABS: Tab[] = ['recommended', 'library', 'ai', 'progress', 'saved'];
 type Status = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; data: RecommendedResponse };
 
 const cardKey = (card: Card) => `${card.areaIndex}:${card.template}`;
+const PAGE_COMMANDS = new Set<CoachCommand['type']>(['openLesson', 'generateLesson', 'showLibrary']);
+const MAX_TURNS = 12;
 const LESSON_REASONS = ['noLaps', 'noReference', 'noTrack'] as const;
 
 function lapTime(seconds: number | null | undefined): string {
@@ -30,7 +36,7 @@ function lapTime(seconds: number | null | undefined): string {
 
 // aiEnabled: the site's Enable AI Features, without which there is no AI Lessons tab
 export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackKey?: string; aiEnabled?: boolean }) {
-  const { t, fmt } = useLanguage();
+  const { t, fmt, language } = useLanguage();
   const text = t.visualCoaching;
   const [tab, setTab] = useState<Tab>('recommended');
   const [car, setCar] = useState<string | null>(null);
@@ -40,6 +46,20 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
   const [cornerFilter, setCornerFilter] = useState<number | 'all'>('all');
   const [lessonError, setLessonError] = useState<string | null>(null);
   const [lesson, setLesson] = useState<LessonPayload | null>(null);
+  // Conversational coaching (Phase 5): the player the Coach drives, the conversation, and Live Radio in another tab
+  const player = useRef<PlayerController | null>(null);
+  const [autoplay, setAutoplay] = useState(false);
+  const [turns, setTurns] = useState<CoachTurn[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [pausedForQuestion, setPausedForQuestion] = useState(false);
+  const [replyAudio, setReplyAudio] = useState<string | null>(null);
+  const afterReply = useRef<(() => void) | null>(null);
+  const [radioActive, setRadioActive] = useState(false);
+  const turnId = useRef(0);
+  const statusRef = useRef(status);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,7 +78,7 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
   }, [trackKey, car]);
 
   const play = useCallback(
-    async (card: Card, data: RecommendedResponse) => {
+    async (card: Card, data: RecommendedResponse, startPlaying = false) => {
       setOpening(cardKey(card));
       setLessonError(null);
       try {
@@ -78,6 +98,7 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
           setLessonError(text.invalidLesson);
           return;
         }
+        setAutoplay(startPlaying);
         setLesson(body);
       } catch {
         setLessonError(text.error);
@@ -88,7 +109,163 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
     [text],
   );
 
-  if (lesson) return <VisualLessonPlayer payload={lesson} onClose={() => setLesson(null)} />;
+  const addTurn = useCallback((who: CoachTurn['who'], line: string, radio: boolean) => {
+    turnId.current += 1;
+    const id = turnId.current;
+    setTurns((all) => [...all, { id, who, text: line, radio }].slice(-MAX_TURNS));
+  }, []);
+
+  // The page's own commands: open a lesson offered, have one written, or show the Lesson Library
+  const runPageCommand = useCallback(
+    async (command: CoachCommand) => {
+      const data = statusRef.current.kind === 'ready' ? statusRef.current.data : null;
+      if (!data) return;
+      if (command.type === 'openLesson') {
+        const key = parseLessonKey(command.lesson);
+        if (key?.kind === 'template') {
+          const card = data.library.find((c) => c.areaIndex === key.areaIndex && c.template === key.template);
+          if (card) await play(card, data, true);
+        } else if (key?.kind === 'generated') {
+          const response = await fetch(`/api/visual-coaching/generated/${key.id}`, { cache: 'no-store' }).catch(() => null);
+          const body = response?.ok ? ((await response.json().catch(() => null)) as LessonPayload | null) : null;
+          if (body?.definition && body.validation.length === 0) {
+            setAutoplay(true);
+            setLesson(body);
+          } else setLessonError(text.coach.notAvailable);
+        }
+      } else if (command.type === 'generateLesson') {
+        const response = await fetch('/api/visual-coaching/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ track: data.track?.key, car: data.car, area: command.areaIndex, template: command.template }),
+        }).catch(() => null);
+        if (response?.status === 429) reportRateLimit(response, await response.json().catch(() => null));
+        setLesson(null);
+        setTab('ai');
+      } else if (command.type === 'showLibrary') {
+        setLesson(null);
+        setTab('library');
+        setTypeFilter(command.template ?? 'all');
+        setCornerFilter(command.areaIndex ?? 'all');
+      }
+    },
+    [play, text]
+  );
+
+  // A question or request to the Coach, typed, spoken or from Live Radio. A short playback request runs at once; a
+  // question pauses the lesson (and its narration) first, the Coach's spoken reply plays alone, then its commands run,
+  // and the lesson carries on only when they say so (commands.ts' afterAnswer): never two voices at once.
+  const ask = useCallback(
+    async (message: string, via: 'page' | 'radio'): Promise<BridgeAnswer> => {
+      addTurn('you', message, via === 'radio');
+      setPausedForQuestion(false);
+      const p = player.current;
+      if (via === 'page') p?.unlockSound();
+      const state = p?.state() ?? null;
+      const quick = quickCommands(message, language, { lesson: state !== null, rate: state?.rate ?? 1 });
+      const wasPlaying = !quick && p ? p.interrupt() : false;
+      const data = statusRef.current.kind === 'ready' ? statusRef.current.data : null;
+      setAsking(true);
+      try {
+        const response = await fetch('/api/visual-coaching/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message,
+            via,
+            speak: via === 'page',
+            track: data?.track?.key ?? trackKey ?? null,
+            car: data?.car ?? null,
+            lesson: state?.source ? { source: state.source, narrated: state.narrated, ms: state.ms, rate: state.rate, playing: state.playing } : null,
+          }),
+        });
+        const body = (await response.json().catch(() => null)) as { reply?: string; commands?: CoachCommand[]; audio?: string | null; error?: string } | null;
+        if (response.status === 429) reportRateLimit(response, body);
+        if (!response.ok || !body?.reply) {
+          const failed = body?.error ?? text.coach.failed;
+          addTurn('coach', failed, via === 'radio');
+          if (wasPlaying) setPausedForQuestion(true);
+          return { ok: false, error: 'unavailable', reply: failed };
+        }
+        const commands = Array.isArray(body.commands) ? body.commands : [];
+        addTurn('coach', body.reply, via === 'radio');
+        const finish = async () => {
+          for (const command of commands) {
+            if (PAGE_COMMANDS.has(command.type)) await runPageCommand(command);
+            else player.current?.run(command);
+          }
+          const opened = commands.some((c) => c.type === 'openLesson');
+          // The same lesson still open (the handle itself is renewed as the player re-renders)
+          const now = player.current;
+          if (!quick && !opened && now && state?.source && JSON.stringify(now.state().source) === JSON.stringify(state.source)) {
+            if (afterAnswer(commands, wasPlaying) === 'play') now.play();
+            else if (wasPlaying) setPausedForQuestion(true);
+          }
+        };
+        if (body.audio && via === 'page') {
+          afterReply.current = () => void finish();
+          setReplyAudio(body.audio);
+        } else await finish();
+        return { ok: true, reply: body.reply, done: commands.map((c) => c.type) };
+      } catch {
+        addTurn('coach', text.coach.failed, via === 'radio');
+        if (wasPlaying) setPausedForQuestion(true);
+        return { ok: false, error: 'unavailable', reply: text.coach.failed };
+      } finally {
+        setAsking(false);
+      }
+    },
+    [addTurn, language, runPageCommand, text, trackKey]
+  );
+
+  const onReplyDone = useCallback(() => {
+    setReplyAudio(null);
+    const next = afterReply.current;
+    afterReply.current = null;
+    next?.();
+  }, []);
+
+  // Live Radio in another tab of this browser: its connection, and the engineer's requests
+  const askRef = useRef(ask);
+  useEffect(() => {
+    askRef.current = ask;
+  }, [ask]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const stop = listenToRadio({
+      onRadio: (connected) => {
+        if (timer) clearTimeout(timer);
+        setRadioActive(connected);
+        if (connected) timer = setTimeout(() => setRadioActive(false), RADIO_FRESH_MS);
+      },
+      onRequest: (request) => askRef.current(request, 'radio'),
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      stop();
+    };
+  }, []);
+
+  const coachPanel = (
+    <CoachPanel turns={turns} busy={asking} paused={pausedForQuestion} aiEnabled={aiEnabled} onAsk={(m) => void ask(m, 'page')} replyAudio={replyAudio} onReplyDone={onReplyDone} />
+  );
+
+  if (lesson) {
+    return (
+      <div className="flex flex-col gap-4">
+        <VisualLessonPlayer
+          key={JSON.stringify(lesson.source ?? lesson.definition.title)}
+          payload={lesson}
+          onClose={() => setLesson(null)}
+          controller={player}
+          autoplay={autoplay}
+          radioActive={radioActive}
+          onPlayingChange={(playing) => playing && setPausedForQuestion(false)}
+        />
+        {coachPanel}
+      </div>
+    );
+  }
 
   const data = status.kind === 'ready' ? status.data : null;
   const top = data?.cards[0] ?? null;
@@ -128,6 +305,8 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
           </button>
         ))}
       </div>
+
+      {coachPanel}
 
       {tab === 'progress' || tab === 'saved' ? (
         <p className="rounded-xl border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">{text.laterPhase}</p>
@@ -212,7 +391,13 @@ export default function VisualCoaching({ trackKey, aiEnabled = false }: { trackK
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{data.cards.map((card) => renderCard(card, false))}</div>
           )}
 
-          {tab === 'ai' && aiEnabled && data && !data.reason && <AiLessons data={data} onPlay={setLesson} />}
+          {tab === 'ai' && aiEnabled && data && !data.reason && <AiLessons
+              data={data}
+              onPlay={(payload) => {
+                setAutoplay(false);
+                setLesson(payload);
+              }}
+            />}
 
           {tab === 'library' && data && library.length > 0 && (
             <section className="flex flex-col gap-4" aria-label={text.tabs.library}>

@@ -3003,6 +3003,8 @@ export const fr: Dictionary = {
       broadcastDirector: 'Diffusion TV : phrases des clips du Réalisateur de diffusion (site)',
       circuitLoopReview: 'AI Lab : relecteur automatique des boucles Circuit Factory (site)',
       visualLessonGenerator: 'Coaching visuel : générateur de leçons visuelles',
+      visualLessonNarration: 'Coaching visuel : narration des leçons',
+      visualCoachingCoach: 'Coaching visuel : coach (questions et contrôle des leçons)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitation du débit',

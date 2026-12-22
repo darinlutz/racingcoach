@@ -4,7 +4,7 @@ import { engineerFacts } from '../raceEngineer';
 import type { Units } from '../units';
 import { PROFILE_GUIDANCE, radioProfile } from './rules';
 import { RADIO_CALL_HEADER } from './radioEngine';
-import { CONSULT_TOOL, RADIO_TOOL_NAMES } from './tools';
+import { CONSULT_TOOL, RADIO_TOOL_NAMES, VISUAL_COACHING_TOOL } from './tools';
 
 // What Live Radio tells the ElevenLabs Race Engineer agent about the driver and their session (docs/live-radio.md,
 // Intelligent context awareness), sent by the browser as contextual updates: once when the radio connects, then again
@@ -27,6 +27,8 @@ export function connectContext(input: {
   engineer: EngineerSnapshot | null;
   toolsAvailable: boolean;
   consultAvailable?: boolean;
+  // The driver may have the engineer open and control Visual Coaching lessons (Admins, the tool in the agent)
+  visualCoachingAvailable?: boolean;
   // A renewed conversation of the same radio session: the name has had its one use already
   renewal?: boolean;
   // The driver's own memories (My Memories, when they turned AI Memory on), My In-Car AI Coach Instructions, and how
@@ -54,6 +56,9 @@ export function connectContext(input: {
     'Otherwise speak only when the driver talks to you. Never fill silence, never check in, and never repeat what you said on the last lap.',
     input.consultAvailable
       ? `For where time is lost and why, technique, consistency, setup and handling (brake bias included), and pit strategy, call ${CONSULT_TOOL.name} with the driver’s question and say its answer as your own.`
+      : '',
+    input.visualCoachingAvailable
+      ? `When the driver is reviewing a session and asks to see something in a Visual Coaching lesson (a corner, their line, their braking, a replay, slower, only the expert, explain this), call ${VISUAL_COACHING_TOOL.name} with their request and briefly say what it answers. Never while they are driving.`
       : '',
     input.toolsAvailable
       ? `RacingCoach tools give the latest data: ${RADIO_TOOL_NAMES.join(', ')}. Call one when the facts below may be out of date or do not cover the question.`

@@ -1,16 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import {
-  ChevronLeft, ChevronRight, Captions, CaptionsOff, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, X,
+  ChevronLeft, ChevronRight, Captions, CaptionsOff, Loader2, Maximize, Minimize, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
+import { AUDIO_PRIORITY, audioComms } from '@/lib/audioComms';
 import { LANGUAGE_LOCALES } from '@/lib/i18n/languages';
+import { reportRateLimit } from '@/lib/rateLimitClient';
 import { frameAtDistance, frameAtTime } from '@/lib/visualCoaching/align';
+import type { CoachCommand } from '@/lib/visualCoaching/commands';
 import type { Evidence } from '@/lib/visualCoaching/evidence';
-import type { LessonAction } from '@/lib/visualCoaching/lessonSchema';
-import { unpackSegment, type LessonPayload } from '@/lib/visualCoaching/payload';
+import type { ChartChannel, LessonAction, LessonDefinition } from '@/lib/visualCoaching/lessonSchema';
+import { captionWordAt, captionWords, type NarrationClip } from '@/lib/visualCoaching/narration';
+import { NarrationSync } from '@/lib/visualCoaching/narrationSync';
+import { unpackSegment, type LessonPayload, type LessonSource } from '@/lib/visualCoaching/payload';
 import { fill, formatEvidence, formatters, placeDifference } from '@/lib/visualCoaching/format';
 import {
   PLAYBACK_RATES, PlaybackClock, lessonStateAt, nextChapterStart, previousChapterStart, type LessonState,
@@ -26,18 +31,62 @@ const clockText = (ms: number) => {
 };
 
 // What React re-renders for: the parts of the lesson's state that last more than a frame
-type Shown = { chapterIndex: number; layout: LessonState['layout']; overlays: LessonAction[]; caption: string | null; mode: 'distance' | 'time'; holding: boolean; playing: boolean };
+type Shown = {
+  chapterIndex: number; layout: LessonState['layout']; overlays: LessonAction[]; caption: string | null; mode: 'distance' | 'time'; holding: boolean; playing: boolean;
+  // The caption word being said (-1: none, or no narration playing)
+  word: number;
+};
+
+// The lesson's narration (Phase 4): the lesson retimed to its clips' real audio, and the clips
+type Narration =
+  | { status: 'loading' | 'failed' | 'unavailable' }
+  | { status: 'ready'; definition: LessonDefinition; clips: NarrationClip[]; missing: string[]; estimated: boolean };
+const NARRATION_ID = 'visualLessonNarration';
+
+// What the Coach (docs/visual-coaching.md, Phase 5) can read and do on the player: where the lesson is and how it's
+// playing, pause it for a question, and run the closed commands of src/lib/visualCoaching/commands.ts
+export type PlayerController = {
+  state: () => { source: LessonSource | undefined; narrated: boolean; ms: number; rate: number; playing: boolean };
+  // Pauses for a question (the narration with it); whether it was playing
+  interrupt: () => boolean;
+  run: (command: CoachCommand) => void;
+  play: () => void;
+  // From a click: lets the narration start later without another one (browsers' autoplay rules)
+  unlockSound: () => void;
+};
 const overlayKey = (o: LessonAction[]) => o.map((a) => `${a.type}:${a.startMs}`).join('|');
 
 // The Visual Lesson Player (docs/visual-coaching.md): a lesson definition played on one master clock (PlaybackClock),
 // every panel moved from the same RenderFrame each animation frame, so the cars, wheels, charts and captions can't
 // drift apart whatever the speed, seeking or stepping
-export default function VisualLessonPlayer({ payload, onClose }: { payload: LessonPayload; onClose: () => void }) {
+// controller: what the Coach drives the player through. autoplay: start playing at once (a lesson the Coach opened).
+// radioActive: Live Radio is connected in another tab, so its engineer is the voice and the narration is captions only.
+export default function VisualLessonPlayer({
+  payload,
+  onClose,
+  controller,
+  autoplay = false,
+  radioActive = false,
+  onPlayingChange,
+}: {
+  payload: LessonPayload;
+  onClose: () => void;
+  controller?: Ref<PlayerController | null>;
+  autoplay?: boolean;
+  radioActive?: boolean;
+  onPlayingChange?: (playing: boolean) => void;
+}) {
   const { t, language } = useLanguage();
   const text = t.visualCoaching;
   const units = useUnits();
   const f = useMemo(() => formatters(units, LANGUAGE_LOCALES[language]), [units, language]);
-  const { definition: def, evidence } = payload;
+  const { evidence } = payload;
+  const [narrationOn, setNarrationOn] = useState(true);
+  const [narration, setNarration] = useState<Narration>(() => (payload.source ? { status: 'loading' } : { status: 'unavailable' }));
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  // The lesson as played: retimed to the narration's audio once it's in, else as built
+  const def = narration.status === 'ready' ? narration.definition : payload.definition;
+  const clips = useMemo(() => (narration.status === 'ready' ? narration.clips : []), [narration]);
   const driver = useMemo(() => unpackSegment(payload.segments.driver), [payload]);
   const reference = useMemo(() => unpackSegment(payload.segments.reference), [payload]);
 
@@ -52,17 +101,86 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
 
   const [shown, setShown] = useState<Shown>(() => {
     const s = lessonStateAt(def, 0);
-    return { chapterIndex: s.chapterIndex, layout: s.layout, overlays: s.overlays, caption: s.caption?.text ?? null, mode: s.cursor.mode, holding: s.holding, playing: false };
+    return { chapterIndex: s.chapterIndex, layout: s.layout, overlays: s.overlays, caption: s.caption?.text ?? null, mode: s.cursor.mode, holding: s.holding, playing: false, word: -1 };
   });
   const [rate, setRate] = useState(1);
   const [loopChapter, setLoopChapter] = useState(false);
   const [captions, setCaptions] = useState(true);
   const [layers, setLayers] = useState<Layers>(DEFAULT_LAYERS);
+  // The Coach's view changes over the lesson's own: the corner zoomed in or out, a chart brought forward
+  const [zoomOverride, setZoomOverride] = useState<boolean | null>(null);
+  const [emphasisOverride, setEmphasisOverride] = useState<ChartChannel | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const scrubber = useRef<HTMLInputElement>(null);
   const timeLabel = useRef<HTMLSpanElement>(null);
   const shownRef = useRef(shown);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const sync = useRef<NarrationSync | null>(null);
+  // Where to carry on when the narrated lesson replaces the one being played (its chapters move)
+  const resume = useRef<{ chapterIndex: number; playing: boolean } | null>(null);
+
+  // The narration: asked for once, by naming the lesson (the server builds it again and never takes its text from the
+  // page). Clips made before are reused, so playing a lesson again costs nothing.
+  useEffect(() => {
+    const source = payload.source;
+    if (!source) return;
+    const controller = new AbortController();
+    fetch('/api/visual-coaching/narration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => null)) as { definition: LessonDefinition; clips: NarrationClip[]; missing: string[] } | null;
+        if (response.status === 429) reportRateLimit(response, body);
+        if (!response.ok || !body?.definition || !Array.isArray(body.clips) || body.clips.length === 0) {
+          setNarration({ status: 'failed' });
+          return;
+        }
+        resume.current = { chapterIndex: shownRef.current.chapterIndex, playing: shownRef.current.playing };
+        setNarration({
+          status: 'ready',
+          definition: body.definition,
+          clips: body.clips,
+          missing: body.missing,
+          estimated: body.clips.some((c) => c.alignment === 'estimated'),
+        });
+      })
+      .catch((error) => {
+        if ((error as Error).name !== 'AbortError') setNarration({ status: 'failed' });
+      });
+    return () => controller.abort();
+  }, [payload.source]);
+
+  // The one audio element, kept on the master clock; it plays at the coaching level of the page's voices, so it's
+  // silenced under the Race Engineer and never speaks over the radio (src/lib/audioComms.ts)
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const controller = new NarrationSync(audio, setSoundBlocked);
+    sync.current = controller;
+    const unfollow = audioComms.follow(audio, AUDIO_PRIORITY.coaching, 1);
+    const onPlay = () => audioComms.activate(NARRATION_ID, AUDIO_PRIORITY.coaching);
+    const onQuiet = () => audioComms.deactivate(NARRATION_ID);
+    audio.addEventListener('playing', onPlay);
+    audio.addEventListener('pause', onQuiet);
+    audio.addEventListener('ended', onQuiet);
+    return () => {
+      controller.stop();
+      unfollow();
+      onQuiet();
+      audio.removeEventListener('playing', onPlay);
+      audio.removeEventListener('pause', onQuiet);
+      audio.removeEventListener('ended', onQuiet);
+      sync.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    sync.current?.setEnabled(narrationOn && !radioActive);
+  }, [narrationOn, radioActive]);
 
   // One frame: the lesson's state at the clock's time, each car's place for it, pushed to every panel
   const render = useCallback(() => {
@@ -78,6 +196,11 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
     for (const listener of listeners.current) listener(frame);
     if (scrubber.current && document.activeElement !== scrubber.current) scrubber.current.value = String(Math.round(ms));
     if (timeLabel.current) timeLabel.current.textContent = `${clockText(ms)} / ${clockText(def.durationMs)}`;
+    // The narration follows the clock, never the other way round
+    const speaking = sync.current?.update(clips, ms, clock.playing, clock.rate) ?? null;
+    const caption = state.caption;
+    const word =
+      speaking && caption && speaking.segmentId === caption.id ? captionWordAt(captionWords(caption.text).length, speaking.words, ms - speaking.startMs) : -1;
     const prev = shownRef.current;
     const next: Shown = {
       chapterIndex: state.chapterIndex,
@@ -87,15 +210,26 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
       mode: state.cursor.mode,
       holding: state.holding,
       playing: clock.playing,
+      word,
     };
     if (
-      prev.chapterIndex !== next.chapterIndex || prev.layout !== next.layout || prev.caption !== next.caption || prev.mode !== next.mode ||
+      prev.chapterIndex !== next.chapterIndex || prev.layout !== next.layout || prev.caption !== next.caption || prev.mode !== next.mode || prev.word !== next.word ||
       prev.holding !== next.holding || prev.playing !== next.playing || overlayKey(prev.overlays) !== overlayKey(next.overlays)
     ) {
       shownRef.current = next;
       setShown(next);
     }
-  }, [clock, def, driver, reference]);
+  }, [clock, def, driver, reference, clips]);
+
+  // The narrated lesson replaced the one built: carry on from the start of the same chapter
+  useEffect(() => {
+    const r = resume.current;
+    if (!r) return;
+    resume.current = null;
+    const c = def.chapters[Math.min(r.chapterIndex, def.chapters.length - 1)];
+    if (r.playing || (c && c.startMs > 0 && r.chapterIndex > 0)) clock.seek(c?.startMs ?? 0);
+    if (r.playing) clock.play();
+  }, [clock, def]);
 
   useEffect(() => {
     let raf = 0;
@@ -114,19 +248,135 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
   }, [loopChapter, shown.chapterIndex, def.chapters, clock]);
 
   const seek = useCallback((ms: number) => clock.seek(ms), [clock]);
+  // From a click or key: starts the clip that's due at once, inside the click, as some browsers only let a page start
+  // sound from one, and otherwise unlocks the audio for the clips to come
+  const startSound = useCallback(() => {
+    const s = sync.current;
+    if (!s || !clock.playing || clips.length === 0) return;
+    s.unblock();
+    if (!s.update(clips, clock.time(), true, clock.rate)) s.prime(clips[0].url);
+  }, [clock, clips]);
   const controls = useMemo(
     () => ({
-      toggle: () => clock.toggle(),
+      toggle: () => {
+        clock.toggle();
+        startSound();
+      },
       restart: () => {
         clock.seek(0);
         clock.play();
+        startSound();
       },
       previous: () => clock.seek(previousChapterStart(def.chapters, clock.time())),
       next: () => clock.seek(nextChapterStart(def.chapters, clock.time(), def.durationMs)),
       step: (frames: number) => clock.step(frames),
     }),
-    [clock, def]
+    [clock, def, startSound]
   );
+
+  // The Coach's commands, each through the same code as the player's own buttons
+  useImperativeHandle(
+    controller,
+    (): PlayerController => ({
+      state: () => ({ source: payload.source, narrated: narration.status === 'ready', ms: clock.time(), rate: clock.rate, playing: clock.playing }),
+      interrupt: () => {
+        const was = clock.playing;
+        clock.pause();
+        return was;
+      },
+      play: () => {
+        clock.play();
+        startSound();
+      },
+      unlockSound: () => {
+        const s = sync.current;
+        if (!s || clips.length === 0) return;
+        s.unblock();
+        if (!clock.playing) s.prime(clips[0].url);
+      },
+      run: (command) => {
+        switch (command.type) {
+          case 'play':
+            clock.play();
+            startSound();
+            break;
+          case 'pause':
+            clock.pause();
+            break;
+          case 'restart':
+            controls.restart();
+            break;
+          case 'replayChapter': {
+            const c = def.chapters[lessonStateAt(def, clock.time()).chapterIndex];
+            clock.seek(c?.startMs ?? 0);
+            clock.play();
+            startSound();
+            break;
+          }
+          case 'seekChapter': {
+            if (command.chapter === 'next') controls.next();
+            else if (command.chapter === 'previous') controls.previous();
+            else {
+              const c = def.chapters.find((x) => x.id === command.chapter);
+              if (c) clock.seek(c.startMs);
+            }
+            break;
+          }
+          case 'setSpeed':
+            setRate(command.rate);
+            break;
+          case 'loopChapter':
+            setLoopChapter(command.on);
+            break;
+          case 'showOnly':
+            setLayers((l) => ({ ...l, driver: command.target !== 'reference', reference: command.target !== 'driver' }));
+            break;
+          case 'setLayer':
+            setLayers((l) => ({ ...l, [command.layer]: command.visible }));
+            break;
+          case 'zoomCorner':
+            setZoomOverride(command.on);
+            break;
+          case 'emphasizeChannel':
+            setEmphasisOverride(command.channel);
+            break;
+          case 'captions':
+            setCaptions(command.on);
+            break;
+          case 'narration':
+            setNarrationOn(command.on);
+            break;
+          case 'closeLesson':
+            onClose();
+            break;
+          default:
+            // Page commands (openLesson, generateLesson, showLibrary) are the page's
+            break;
+        }
+      },
+    }),
+    [payload.source, narration.status, clock, clips, def, controls, startSound, onClose]
+  );
+
+  const playingChange = useRef(onPlayingChange);
+  useEffect(() => {
+    playingChange.current = onPlayingChange;
+  }, [onPlayingChange]);
+  useEffect(() => {
+    playingChange.current?.(shown.playing);
+  }, [shown.playing]);
+
+  // A lesson the Coach opened starts playing at once
+  const autoplayed = useRef(false);
+  useEffect(() => {
+    if (!autoplay || autoplayed.current) return;
+    autoplayed.current = true;
+    clock.play();
+    // A remount (React's development double run) plays it again
+    return () => {
+      autoplayed.current = false;
+    };
+  }, [autoplay, clock]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -153,6 +403,7 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
         ']': controls.next,
         f: toggleFullscreen,
         c: () => setCaptions((v) => !v),
+        n: () => setNarrationOn((v) => !v),
         r: controls.restart,
         Escape: () => (document.fullscreenElement ? undefined : onClose()),
       };
@@ -171,6 +422,17 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
   useEffect(() => {
     clock.setRate(rate);
   }, [rate, clock]);
+
+  // The overlays the panels draw: the lesson's, with the Coach's zoom and chart over them
+  const panelOverlays = useMemo(() => {
+    let out = shown.overlays;
+    if (zoomOverride === false) out = out.filter((o) => o.type !== 'zoomCorner');
+    else if (zoomOverride === true && !out.some((o) => o.type === 'zoomCorner')) {
+      out = [...out, { type: 'zoomCorner', startMs: 0, endMs: def.durationMs, fromM: def.area.fromM, toM: def.area.toM }];
+    }
+    if (emphasisOverride) out = [...out.filter((o) => o.type !== 'emphasizeChannel'), { type: 'emphasizeChannel', startMs: 0, endMs: def.durationMs, channel: emphasisOverride }];
+    return out;
+  }, [shown.overlays, zoomOverride, emphasisOverride, def]);
 
   const measurements = shown.overlays
     .filter((o): o is Extract<LessonAction, { type: 'showMeasurement' }> => o.type === 'showMeasurement')
@@ -211,6 +473,15 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
     return fill(diff < 0 ? text.player.earlier : text.player.later, { distance: shownValue });
   };
   const metaRef = payload.meta.reference;
+  const n = text.player.narration;
+  const narrationNote =
+    narration.status === 'loading'
+      ? n.preparing
+      : narration.status === 'ready'
+        ? [n.ready, narration.missing.length > 0 ? n.partial : '', narration.estimated ? n.estimated : ''].filter(Boolean).join(' ')
+        : narration.status === 'failed'
+          ? n.failed
+          : n.captionsOnly;
   const button = 'inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
 
   return (
@@ -258,13 +529,13 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
       {/* Stage */}
       <div className="relative grid grid-cols-1 gap-3 lg:grid-cols-12">
         <section className={`${panel.map} overflow-hidden rounded-lg border border-border bg-background/60 transition-all duration-500 motion-reduce:transition-none`}>
-          <CornerMap driver={driver} reference={reference} overlays={shown.overlays} layers={layers} subscribe={subscribe} areaFromM={def.area.fromM} areaToM={def.area.toM} />
+          <CornerMap driver={driver} reference={reference} overlays={panelOverlays} layers={layers} subscribe={subscribe} areaFromM={def.area.fromM} areaToM={def.area.toM} />
         </section>
         <section className={`${panel.wheels} rounded-lg border border-border bg-background/60 transition-all duration-500 motion-reduce:transition-none`}>
           <SteeringWheels driver={driver} reference={reference} evidence={evidence} overlays={shown.overlays} layers={layers} subscribe={subscribe} />
         </section>
         <section className={`${panel.charts} rounded-lg border border-border bg-background/60`}>
-          <TelemetryCharts driver={driver} reference={reference} charts={def.charts} areaFromM={def.area.fromM} areaToM={def.area.toM} overlays={shown.overlays} layers={layers} subscribe={subscribe} />
+          <TelemetryCharts driver={driver} reference={reference} charts={def.charts} areaFromM={def.area.fromM} areaToM={def.area.toM} overlays={panelOverlays} layers={layers} subscribe={subscribe} />
         </section>
         <section className={`${panel.practice} flex flex-col justify-center gap-3 rounded-lg border border-amber-500/50 bg-amber-500/5 p-6`}>
           <div className="text-xs font-semibold uppercase tracking-wide text-amber-500">{text.player.practice}</div>
@@ -303,7 +574,14 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
         {captions && shown.caption && (
           <div className="pointer-events-none lg:col-span-12" aria-live="polite">
             <p className="mx-auto max-w-3xl rounded-lg bg-black/80 px-4 py-2 text-center text-base leading-snug text-white sm:text-lg" data-testid="caption">
-              {shown.caption}
+              {shown.word < 0
+                ? shown.caption
+                : captionWords(shown.caption).map((w, i) => (
+                    <span key={i} className={i <= shown.word ? 'text-white' : 'text-white/60'}>
+                      {i > 0 ? ' ' : ''}
+                      {w}
+                    </span>
+                  ))}
             </p>
           </div>
         )}
@@ -363,6 +641,19 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
           </select>
         </label>
         <button type="button" className={`${button} ${loopChapter ? 'bg-secondary text-primary' : ''}`} onClick={() => setLoopChapter((v) => !v)} aria-pressed={loopChapter} aria-label={text.player.loop} title={text.player.loop}><Repeat className="h-4 w-4" /></button>
+        {narration.status !== 'unavailable' && (
+          <button
+            type="button"
+            className={`${button} ${narrationOn ? 'text-primary' : ''}`}
+            onClick={() => setNarrationOn((v) => !v)}
+            aria-pressed={narrationOn}
+            aria-label={narrationOn ? text.player.narration.on : text.player.narration.off}
+            title={narrationOn ? text.player.narration.on : text.player.narration.off}
+            data-testid="narration-toggle"
+          >
+            {narration.status === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : narrationOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+        )}
         <button type="button" className={button} onClick={() => setCaptions((v) => !v)} aria-pressed={captions} aria-label={text.player.captions} title={text.player.captions}>
           {captions ? <Captions className="h-4 w-4" /> : <CaptionsOff className="h-4 w-4" />}
         </button>
@@ -392,7 +683,24 @@ export default function VisualLessonPlayer({ payload, onClose }: { payload: Less
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">{text.player.boundariesMissing}</p>
       </details>
-      <p className="text-[11px] text-muted-foreground">{text.player.narrationLater} {text.player.shortcuts}</p>
+      {soundBlocked && narrationOn && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs" role="status" data-testid="sound-blocked">
+          <span>{text.player.narration.blocked}</span>
+          <button type="button" className="rounded bg-amber-500 px-2 py-1 font-semibold text-black" onClick={startSound}>
+            {text.player.narration.enableSound}
+          </button>
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground" data-testid="narration-status">
+        {narrationNote} {text.player.shortcuts}
+      </p>
+      {radioActive && narration.status === 'ready' && (
+        <p className="text-[11px] text-sky-500" data-testid="radio-captions">
+          {text.coach.radio}
+        </p>
+      )}
+      {/* The narration's one voice, played by NarrationSync on the master clock */}
+      <audio ref={audioRef} preload="auto" className="hidden" aria-hidden />
     </div>
   );
 }

@@ -16,7 +16,7 @@ The nav bar's Visual Coaching (`/visual-coaching`) turns a driver's own lap and 
 | Conditions | `compareConditions`, `conditionDifferenceFacts`, `conditionsFromRecordedLap` | The lesson header's comparability |
 | Driving line maps | Lap Compare's `TrackLineMap`, 3D views | Not reused: the player needs its own clock-driven SVG; geometry conventions kept (north up, meters) |
 | Units, languages, themes | `useUnits`, dictionaries in six languages, site color tokens | Everything the player shows |
-| Voices | ElevenLabs (`elevenLabs.ts`), Chirp, rate limits | **Not used yet** (Phase 4) |
+| Voices | ElevenLabs (`elevenLabs.ts`), Chirp, rate limits | Narration (Phase 4) |
 | AI | `chatModel`, `aiRateLimit`, answer checks | The AI Lessons tab (Phase 3) |
 
 Not available, so never drawn or claimed: **track edges and curbs** (Track Data has a centerline outline only; the "Track edges & curbs" layer is shown disabled with the reason), lateral position for laps without Lat/Lon, steering for files without it. VRS laps are resampled to 60 Hz on import, which the lesson header says.
@@ -81,7 +81,7 @@ Difficulty is fixed at intermediate until Driver Rating feeds it.
 - One `requestAnimationFrame` loop on `PlaybackClock` pushes each frame to the panels, which move SVG through refs. React re-renders only when the chapter, layout, overlays, caption, mode, holding or playing state changes.
 - Controls: play/pause, restart, chapters, ±1 frame, 0.25–2×, loop chapter, captions, fullscreen, a seekable timeline, and layer toggles.
 - Keys: Space/K, ←/→, [ ], F, C, R and Esc.
-- Reduced motion snaps the zoom. Narration is shown as captions only.
+- Reduced motion snaps the zoom. Narration was captions only until Phase 4.
 
 ### Security and cost
 
@@ -182,11 +182,99 @@ A generated lesson shows an AI badge and its "why this lesson" under the header 
 - `npm run test:visual-coaching`: the generator's rules: a good answer is applied, numbers and locked chapters are refused, invalid anchors and evidence ids are dropped, and anything left falls back to the template.
 - `e2e/visual-coaching.spec.ts`: the routes' guards against the database, and the tab's generate, wait, play flow with the generator's answers stubbed.
 
+## Phase 4: what was built
+
+Lessons are narrated in the driver's own coach voice, the one voice of the RacingCoach Coach and Race Engineer (the In-Car AI Coach's, with its pronunciations), in the lesson's language. There's no separate narrator. Captions follow the audio word by word, and audio and animation share the lesson's one master clock.
+
+### How a lesson is narrated
+
+- **The page names the lesson; it never sends the text.** `POST /api/visual-coaching/narration` `{ source }` takes a lesson's identity, which every payload now carries as `source`: `{ kind: 'template', trackKey, car, areaIndex, lapId, template }` or `{ kind: 'generated', id }`. The server builds that lesson again (`buildLesson` or `generatedLessonPayload`), refuses it unless it validates and is for the same lap, and speaks only its own narration segments. The route is for Admins only, like the page, and answers 404 to anyone else.
+- **One clip per narration segment** (`narrationStore.ts`). The written caption becomes the spoken text with `withPronunciations`, then `spokenText` in `coachVoice.ts` (turn names, time gaps and units written out). With the ElevenLabs RaceCoach voice (Gold members and Admins), `elevenLabsSpeechWithTimestamps` calls `/with-timestamps`, and its character alignment gives each word's time (`measured`). Chirp and the OpenAI fallback give no alignment, so word times are spread over the clip by word length (`estimated`), and the player says so.
+- **Real durations, never estimates.** Each clip's length is measured from its MP3 frames (`mp3DurationMs` in `narration.ts`: MPEG-1/2/2.5 layer III, ID3 and LAME Info frames skipped). A clip that can't be measured isn't used, and that segment plays as captions only. Checked against real audio: an ElevenLabs clip measured 5,616 ms (its last word ends at 5,573 ms), and Chirp's 32 kbps MP3 measured 6,048 ms.
+- **Retiming** (`retimeLesson`). Where a clip is longer than its segment's window, time is added right after the window, plus 300 ms of quiet (`NARRATION_GAP_MS`). Everything later moves on by that amount. Whatever was showing at that instant stays for the added time, and an animation ending there keeps its real pace, so the cars hold rather than slow down. Each segment then ends exactly when its audio does. The retimed lesson goes through `validateLesson` again. If it fails (for example, it would run past 5 minutes), the lesson plays as built, without narration.
+- **Cache.** A clip's identity is a SHA-256 of the spoken text, provider, voice, model, language, accent and `NARRATION_VERSION`. It is made once per lap and reused for as long as that lap is kept, so playing a lesson again costs nothing.
+
+### Storage and privacy
+
+- `racingcoach."VisualLessonNarration"` (`visualLessonSchema.ts`, created by `ensureUserSchema`) stores, for each clip:
+  - the user (cascade) and the lap (cascade, so a clip expires with its lap)
+  - the content hash, the narration and spoken text, the provider, voice id, model and language
+  - where the audio is, its bytes and its measured duration
+  - the word timings and their alignment kind
+  - the characters sent to the provider (ElevenLabs bills by character) and the generation time
+- **Where the audio is kept.** It goes in the private telemetry bucket when that's configured (`visual-coaching/narration/u{user}/{hash}.mp3`, a `pending` cleanup entry first, like the other objects there), else in the row.
+- **Deletion.** A deleted row's object is queued in `"TelemetryObjectCleanup"` by the `visual_lesson_narration_object_deleted` trigger, so Delete Account, erasure and lap retention need no code of their own. The cleanup worker keeps an object while any row still references its key (`isNarrationObjectKey` in `telemetryCleanup.ts`). Reconciliation lists only `telemetry/`, so it never touches these objects.
+- **Serving the audio.** `GET /api/visual-coaching/narration/audio/[id]` streams the MP3 only to its owner, and only while the lap it narrates is kept (owner and `expires_at` checked in SQL). No storage URL or key ever reaches a browser, and the ElevenLabs key stays on the server.
+- **Privacy data.** Narration is in the `debriefs` category of the inventory, the export (`coaching/visual_lesson_narration.json`: text and timing) and erasure.
+
+### Cost
+
+- Rate limited as `visualLessonNarration` (weight 1), one unit per clip to make, against the level's limit. A clip already made costs nothing. The call is refunded when no clip could be made. `assertMeteredServicesOn` (the emergency stop) applies to every provider call.
+- A typical lesson has 6-10 segments of 60-200 characters, so about 1,000-1,500 characters per lesson the first time, per lap, voice and language. Each row's `characters` records exactly what was sent, and `elevenLabsCharacters()` counts it too.
+- **Gate:** the roadmap's cost review comes before this is offered beyond Admins.
+
+### Player
+
+`NarrationSync` (`narrationSync.ts`) keeps one `<audio>` element on the master clock. Every frame it plays the clip due at the clock's time, from the clock's offset into it and at the clock's rate, and is silent otherwise.
+
+- **Sync.** Pausing, seeking, restarting, stepping, looping a chapter and speed changes carry the audio with them. Drift past 150 ms is corrected, and clips never overlap, so there's never more than one voice.
+- **When the narration arrives.** The page asks for it when the player opens; a spinner shows meanwhile. When it arrives the retimed lesson replaces the one built, carrying on from the start of the same chapter.
+- **Narration switch.** The speaker button, or **N**, turns narration on and off. With it off, captions carry on and the clock is unchanged.
+- **Autoplay.** Sound starts from inside the Play click. When the browser still refuses (`NotAllowedError`), a "Turn sound on" button appears.
+- **Missing or failed audio.** A clip that fails to play is left silent, never requested again each frame. A lesson whose narration can't be made plays with captions only, and the player says so.
+- **Captions** light up word by word as the voice says them, mapping the spoken words onto the written ones.
+- **No talking over the radio.** The narration plays at the `coaching` level of `audioComms`, so it's silenced under the Race Engineer.
+
+### Tests
+
+- `npm run test:visual-coaching`:
+  - MP3 frame measurement: padding, Info frames, ID3 and junk refused
+  - retiming: each segment lasts exactly its audio, no overlap, still valid, animations keep their pace, short clips change nothing
+  - words and caption mapping, and `narrationAt`
+  - `NarrationSync` with a stand-in element: play, pause, seek, rate, restart, the end of a clip, narration off, autoplay refusal and unblock, a broken clip not fetched again
+  - source guards: no text from the request, audio owner checks, no provider key in browser code
+- `e2e/visual-coaching.spec.ts`:
+  - a narrated lesson in Chromium with a real (silent) MP3: the voice plays from the clock's place, pauses with it, follows the speed and turns off
+  - captions only when narration fails
+  - the real route refusing text and unknown lessons
+- Checked by hand against the e2e database: clips stored in a bucket (an in-memory one) and in Postgres, reused on the second request, refused to another user, and deleted with their lap, with the objects queued for cleanup.
+
+## Phase 5: what was built
+
+The Coach on the Visual Coaching page: the driver types or holds to talk ("show me that again slower", "only the expert", "why is that faster?"), or asks over Live Radio, and the same Coach answers and drives the player. The AI never writes code or actions: it picks commands from a fixed list, and the page runs them through the player's existing controls.
+
+### Commands
+
+- **A fixed list** (`commands.ts`, pure): play, pause, restart, replayChapter, seekChapter, setSpeed (one of `PLAYBACK_RATES`), loopChapter, showOnly (driver, reference, both), setLayer, zoomCorner, emphasizeChannel, captions, narration, closeLesson, openLesson, generateLesson and showLibrary. `parseCommand` rebuilds each command field by field, so nothing else gets through.
+- **Checked against what's open** (`validateCommands`): a chapter, chart or layer must be the open lesson's; a lesson to open must be one the server offered; a corner must be a Track Data focus area. At most 4 commands, no duplicates, and `generateLesson` only while Enable AI Features is on. Each refusal has a reason (unknown, invalid, noLesson, notOffered, driving, aiOff, tooMany, duplicate).
+- **Not while driving.** While the driver is on track or on pit road (`readEngineerSnapshot`), anything that would start the lesson moving (play, restart, replayChapter, openLesson, generateLesson) is refused, and the Coach says it'll be ready when they're back in the garage.
+- **Quick requests cost nothing.** A message that is only a playback request ("pause", "slower", "next chapter", "only me"), in any of the six languages, is matched by `quickCommands` and runs at once, with a fixed reply from the dictionaries and no AI call.
+
+### Answers
+
+- **The page names the lesson, never its text.** `POST /api/visual-coaching/coach` takes `{ message (≤300 characters), via, speak, track, car, lesson: { source, narrated, ms, rate, playing } }`. The server rebuilds the lesson from its source (`lessonFromSource` in `src/app/api/visual-coaching/source.ts`, shared with the narration route), retimed to its narration when narrated, so the Coach sees exactly the frame on screen.
+- **Facts** (`coachRules.ts`, pure): the track and car, whether the driver is driving, the corners, the lessons offered (recommended and saved AI lessons), the open lesson's chapters and charts, what's on screen at that instant (`frameFacts`: chapter, caption, measurements, markers, highlights, zoom, emphasis), its evidence, practice exercise and speeds.
+- **Checked** (`coach.ts`, AI feature `visualCoachingCoach`, default gpt-6-luna, weight 1, 2 units when spoken): the reply may state only the facts' numbers (`allowedNumbers`), never a place on the track, no markup or code, at most 400 characters, in the driver's language. One rewrite, then a fixed reply. Only commands that pass `validateCommands` reach the page.
+- **Spoken** in the driver's coach voice (`synthesizeSpeech`, MP3) when asked from the page. `POST /api/visual-coaching/coach/voice` turns the Hold to Talk recording (WAV, `transcribeRadio`) into text. Both routes are for Admins only, like the page, and answer 404 to anyone else.
+
+### Interruptions
+
+- A question (anything that isn't a quick request) pauses the lesson and its narration first. The Coach's reply plays alone, then its commands run. The lesson carries on only when the commands say so (`afterAnswer`: play, restart or a replay; or only a change of view while it was playing). Otherwise it stays paused, with a note, until the driver presses Play. Never two voices at once.
+- While Live Radio is connected the narration is silent and the captions carry on, as the Race Engineer speaks there.
+
+### Live Radio
+
+- The Live Radio agent gets a client tool, `control_visual_coaching` (`{ request }`, at most 300 characters), offered only to Admins and only once the agent has it (`npm run live-radio:agent -- --apply`, with the owner's approval).
+- The radio and the Visual Coaching page are separate tabs, so they talk over a BroadcastChannel (`radioBridge.ts`): the radio announces itself while connected, the page answers the tool's request with the same `ask` the page uses (not spoken there, as the agent says the reply), and the tool says when no Visual Coaching page is open.
+
+### Tests
+
+- `npm run test:visual-coaching`: commands and their checks, the driving gate, quick requests in six languages, `afterAnswer`, the Coach's facts and reply checks, the radio bridge round trip, and route source guards.
+- `e2e/visual-coaching.spec.ts`: the Coach slowing the lesson, showing only the expert, moving to a chapter and emphasizing a chart; a question pausing a playing lesson until Play; the Coach opening a named lesson playing and filtering the Lesson Library; the real routes' checks.
+
 ## Roadmap (from the spec, not built)
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 4 | Narration via ElevenLabs (server only), cached audio in R2 (private), captions synced to audio | Cost review |
-| 5 | Conversational control ("show me that again slower") mapped to player commands only | — |
 | 6 | Progress, saved lessons, practice results, Driver Rating difficulty: tables tied to `"Users"` with `ON DELETE CASCADE`, privacy inventory and export | Schema review |
 | 7 | Membership levels, 3D view, video export | Pricing review |

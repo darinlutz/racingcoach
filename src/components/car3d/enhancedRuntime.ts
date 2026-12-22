@@ -56,8 +56,12 @@ export function createEnhancedInstance(scene: THREE.Object3D, asset: EnhancedAss
       if (color && !material.map) material.color.set(color);
       material.envMapIntensity = options.reflections ?? material.envMapIntensity;
       paint.push({ material, dry: material.roughness });
-    } else if (!material.emissive.getHex()) {
-      material.emissive.setHex(/^RC_Headlight/i.test(source.name) ? 0xfff3d9 : 0xff1406);
+    } else {
+      // A lamp's emissive factor is only its hue: the lights agent bakes a faint glow into it (Brake 0.12) for its
+      // still renders, which at the intensities below would barely tint the lens. Lit, it shines at full colour
+      const peak = Math.max(material.emissive.r, material.emissive.g, material.emissive.b);
+      if (peak > 0) material.emissive.multiplyScalar(1 / peak);
+      else material.emissive.setHex(/^RC_Headlight/i.test(source.name) ? 0xfff3d9 : 0xff1406);
     }
     return material;
   }

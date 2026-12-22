@@ -93,6 +93,19 @@ test('preserves maps, colors, PBR and shared resources, isolates lamps and dispo
   assert.equal(disposed, 1);
 });
 
+test('a lamp shines at full colour whatever faint glow the lights agent baked into its emissive factor', () => {
+  const { scene, asset } = fixture();
+  scene.getObjectByName('RC_Brake').material.emissive.setRGB(.12, .00036, .00024);
+  const car = createEnhancedInstance(scene, asset);
+  const brake = car.root.getObjectByName('RC_Brake').material;
+  near(brake.emissive.r, 1);
+  near(brake.emissive.g, .003);
+  near(scene.getObjectByName('RC_Brake').material.emissive.r, .12);
+  car.update({ ...motion, brake: .6 });
+  assert.ok(brake.emissiveIntensity * brake.emissive.r > 3);
+  car.dispose();
+});
+
 test('missing pivots disable actual rig animation and allow simulated faces', () => {
   const { scene, asset } = fixture();
   scene.getObjectByName('RC_LF_Spin').removeFromParent();

@@ -1,3 +1,4 @@
+import VehicleGenerationPilot from '@/components/carEnhancement/VehicleGenerationPilot';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import CarEnhancementStudio from '@/components/carEnhancement/CarEnhancementStudio';
@@ -25,6 +26,7 @@ export default async function CarEnhancementStudioPage({ searchParams }: {
     <section className="mx-auto max-w-[110rem] space-y-4 px-4 py-8">
       <Link href="/admin" className="text-sm text-muted-foreground hover:text-primary">← {t.nav.admin}</Link>
       <h1 className="font-display text-3xl font-bold uppercase">{t.carEnhancement.title}</h1>
+      <VehicleGenerationPilot />
       <CarEnhancementStudio initialId={Number.isSafeInteger(id) && id > 0 ? id : null} simulators={simulators} />
     </section>
   );

@@ -215,6 +215,11 @@ test('only approved car revisions reach drivers and an earlier publication can b
     };
     expect((await driver.get(endpoint)).status()).toBe(404);
     expect((await worker.get(endpoint)).status()).toBe(404);
+    expect((await driver.get('/api/admin/vehicle-generation')).status()).toBe(404);
+    expect((await worker.get('/api/admin/vehicle-generation')).status()).toBe(404);
+    const pilot = await admin.get('/api/admin/vehicle-generation');
+    expect(pilot.status(), await pilot.text()).toBe(200);
+    expect((await pilot.json()).configuration).toMatch(/MESHY/);
     expect((await driver.post(endpoint, { data: run })).status()).toBe(404);
     expect([401, 403, 404]).toContain((await worker.post(workerPath, { data: { action: 'claim', workerId: 'unsigned' } })).status());
     expect(await live()).toMatchObject({ id: modelId });
@@ -230,6 +235,8 @@ test('only approved car revisions reach drivers and an earlier publication can b
     expect([400, 409]).toContain((await command({ action: 'approve', revisionId: queued.id })).status());
 
     await page.goto(url);
+    await expect(page.getByTestId('vehicle-generation-pilot')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Generate a 3D vehicle' })).toBeVisible();
     await expect(page.getByTestId('studio-model')).toHaveValue(String(modelId));
     if (!realWorker) {
       await page.getByTestId('studio-rig').uncheck();

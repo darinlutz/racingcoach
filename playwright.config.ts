@@ -77,6 +77,9 @@ export default defineConfig({
       // broadcast tests' own object storage (BROADCAST_VIDEO_S3_*)
       CAR_MODEL_DEV_STORAGE_DIR: path.join(os.tmpdir(), 'racingcoach-e2e-car-models'),
       CAR_ENHANCEMENT_SECRET: process.env.CAR_ENHANCEMENT_SECRET,
+      // Never inherit a real Meshy key: the Temerario pilot would spend credits
+      MESHY_API_KEY: '',
+      MESHY_PILOT_CREDIT_LIMIT: '',
     },
   },
 });

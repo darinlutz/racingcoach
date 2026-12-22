@@ -6,6 +6,14 @@ export function ensureStudio(){
   return initialized ??= ensureUserSchema().then(()=>transaction(async c=>{
     await c.query('SELECT pg_advisory_xact_lock(55184210)');
     await c.query(`
+      CREATE TABLE IF NOT EXISTS racingcoach."VehicleGenerationPilot" (
+        singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+        car_id INTEGER NOT NULL REFERENCES racingcoach."Cars"(id), requested_by INTEGER REFERENCES racingcoach."Users"(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reference_sha TEXT NOT NULL, state TEXT NOT NULL,
+        task_id TEXT UNIQUE, progress INTEGER NOT NULL DEFAULT 0, credits INTEGER,
+        next_poll TIMESTAMPTZ NOT NULL DEFAULT now(), message TEXT NOT NULL DEFAULT '',
+        raw_key TEXT, model_id INTEGER REFERENCES racingcoach."CarModelAssets"(id) ON DELETE SET NULL
+      );
       CREATE TABLE IF NOT EXISTS racingcoach."CarEnhancements" (
         id SERIAL PRIMARY KEY, model_id INTEGER NOT NULL REFERENCES racingcoach."CarModelAssets"(id) ON DELETE CASCADE,
         source_hash TEXT NOT NULL, source_config JSONB NOT NULL, settings JSONB NOT NULL, agents TEXT[] NOT NULL,

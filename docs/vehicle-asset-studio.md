@@ -1,0 +1,64 @@
+# Vehicle Asset Studio implementation plan
+
+## Discovery and architecture
+
+The local racingcoach_dev snapshot contains 205 Cars, 43 SimulatorCars and zero CarModelAssets. Lamborghini Temerario GT3 has a Cars row and a catalog photograph. Its length, width and wheelbase are empty. Production inventory was outside this inspection.
+
+| Responsibility | Existing implementation and integration decision |
+| --- | --- |
+| Canonical identity | Cars.id identifies the physical vehicle. SimulatorCars.car_id links simulator records. Keep distinct generations separate. The pilot requires exactly one record named Lamborghini Temerario GT3 and its curated iRacing key lamborghinitemerariogt3. Never use the resolver's visual fallback to establish identity. |
+| Versions, files and approvals | CarModelAssetManager, carModelStore, carModelStorage and checkGlb already implement immutable versions, private delivery, review, activation and rollback. Preserve the current active model throughout generation. |
+| Processing and manifests | Car Enhancement Studio already persists source hashes, settings, leased jobs, per-agent executions, artifacts, validation, worker capabilities and publication history. Extend these records with provider inputs and tasks at the source boundary. |
+| Local processing | local-ai/car-enhancement runs deterministic Blender scripts for rigging, finishes, photography and validation. Its authenticated worker pulls from Render. Keep Blender on the Mac. |
+| Rendering | Car3DViewer and threeModels power the R3F viewer. Lap Compare has its own deck.gl pose and lite mesh. Setup Suspension uses wheel anchors. VirtualCars and liveCarsStore handle circuit traffic. Validate the runtime and LOD contract independently in each renderer before changing defaults. |
+| AI and activity | local-ai/gateway.ts and src/lib/localAi supply inference routing and activity. aiModels manages feature choices. The pilot has a deterministic catalog reference. local-ai/images/server.py already provides local image generation and editing via the gateway. Later generated references and visual QA should record model, prompt, cost and evidence with each revision. Meshy reports credits separately. |
+| Background work and notifications | src/instrumentation.ts starts existing job processors. Reuse its Node lifecycle for provider polling. ownerNotifications and spendMonitor are existing reporting integration points. |
+| Additional consumers | Setup Aerodynamics, Visual Coaching and AI Race Broadcast need feature-specific verification before they can consume animated capabilities. A working showroom preview establishes only source delivery. |
+
+## Implementation sequence
+
+1. Add a single-model Meshy pilot to the existing admin studio. Reserve one durable generation, record its task ID, poll independently of the browser, archive its GLB and create an uploaded model version. Review it in the existing viewer. Gate expansion on a real provider result.
+2. Extend the existing enhancement manifest with a schema version, physical identity, dimension evidence, input hash, axle origin, transformation matrix, four LOD files and hashes, verified component pivots, material names, capabilities and validation results. Keep the current meter-based +X forward, +Y left, +Z up convention and matrix adapter for Three.js. Require measured agreement across LODs before publication.
+3. Extend Blender processing and its deterministic fixtures for four independently rotating wheels, steering, light functions, pivot stability and supported suspension. Feed reference images and consistent rendered views to local vision QA. Keep unverified features explicitly unsupported.
+4. Unify catalog selection, provider budgets, reference provenance, queue, revision comparison and approval around these tables. Extend the existing publication pointer and rollback history. Add runtime animation and LOD selection one consumer at a time. Exercise a representative set and measure full-grid frame times before enabling batch work.
+
+## Configure and run the Temerario pilot
+
+On the Mac, set the following in the repository's ignored .env.local and run npm run dev. On Render, set them under the web service's Environment settings and redeploy the build containing the pilot.
+
+| Variable | Value |
+| --- | --- |
+| MESHY_API_KEY | Server-side API key from the Meshy developer dashboard. |
+| MESHY_PILOT_CREDIT_LIMIT | 30 to enable one textured 2K model. Zero or unset disables new submissions. A unique database reservation limits the entire pilot to one creation, even across servers and restarts. |
+| BROADCAST_VIDEO_S3_ENDPOINT | Cloudflare R2 S3 API endpoint from the existing model bucket settings. |
+| BROADCAST_VIDEO_S3_BUCKET | Existing private model bucket name. |
+| BROADCAST_VIDEO_S3_ACCESS_KEY_ID and BROADCAST_VIDEO_S3_SECRET_ACCESS_KEY | S3 credentials with object read/write access to that bucket. Browser access uses the existing signed-in site route. |
+| CAR_MODEL_DEV_STORAGE_DIR | Absolute persistent local folder for development with no R2 credentials. R2 takes precedence when configured. Copy both the raw object and model object before switching stores. |
+
+Sign in as Admin, open Car Enhancement Studio and choose **Test Meshy connection**. Inspect the linked catalog photograph and choose **Generate**. The app submits that exact JPEG to Meshy API v2 Image to 3D, with Meshy 7.5 geometry, Meshy 7 PBR texturing and a 100,000 triangle remesh target. The task runs at Meshy. The site collects progress, consumed credits and the result, including while the admin is away. The status persists across server restarts. The pilot reuses an active approved version when the canonical car already has one.
+
+On first access, ensureStudio creates VehicleGenerationPilot under the existing studio migration lock. It records the requesting admin, Cars ID, input checksum, provider task ID, progress, credits, raw key and model ID. Source bytes are archived under vehicle-generation/temerario-gt3/{taskId}/{sha256}.glb. A valid model also goes through the standard car-models/{carId}/{sha256}.glb upload path. Both keys are private. Keep the raw archive for later Blender reprocessing. The existing viewer requires a self-contained uncompressed GLB under 40 MiB. Incompatible output goes to **Needs review** with validation codes. The raw download cap is 128 MiB.
+
+**Inspect model** opens the generated version in the studio's original-model viewer. Enter verified normalization, license and credit in Admin → 3D Car Models before approval. Activation and rollback use that page's existing version controls. To process an enhancement, open its source model in the studio, select settings and agents, and queue the revision on the Blender worker.
+
+If the site loses the submission response, open Meshy's API task list and enter the existing task ID in the studio. **Resume existing task** verifies the original reference image checksum before reconnecting. A provider read or storage error backs off and retries. A failed provider task is terminal. HTTP 401 indicates key configuration, 402 indicates account credit or plan limits and 429 indicates provider throttling. Verify bucket permissions and free local disk space for repeated archive failures. Completed candidate bytes can be inspected after the provider's signed URL expires.
+
+Official provider references: [Image to 3D](https://docs.meshy.ai/api/v2/image-to-3d.md), [tasks](https://docs.meshy.ai/api/v2/tasks.md), [credits](https://docs.meshy.ai/api/pricing.md).
+
+## Existing Mac enhancement worker
+
+Install Node 24 and Blender in /Applications/Blender.app. From the repository run npm ci. In ~/.config/racingcoach/car-enhancement.env set CAR_ENHANCEMENT_SITE_URL to the site origin, CAR_WORKER_ID to a stable worker name and CAR_ENHANCEMENT_SECRET to the same random secret of at least 32 characters as the web service. Use chmod 600 on the environment file. CAR_BLENDER_PATH can point to another Blender app executable. Set CAR_OLLAMA_MODELS to a comma-separated list of installed local model names to enable local planning and visual review. local-ai/car-enhancement/ai.ts checks the worker's advertised model list and validates its structured output.
+
+For a foreground check run:
+```sh
+node --env-file="$HOME/.config/racingcoach/car-enhancement.env" local-ai/car-enhancement/worker.ts --once
+```
+
+Install and start the existing LaunchAgent once, then restart with kickstart after configuration changes:
+```sh
+python3 local-ai/car-enhancement/launchd/configure.py
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/app.racingcoach.car-enhancement.plist"
+launchctl kickstart -k "gui/$(id -u)/app.racingcoach.car-enhancement"
+```
+
+The existing Virtual Circuit runtime selects minimal, low, medium, high and ultra by projected size, focus and device performance, with hysteresis. Map the requested master and four deployment LODs onto these established delivery levels after validating consistent pivots and materials. The source-only pilot makes no articulation claim.

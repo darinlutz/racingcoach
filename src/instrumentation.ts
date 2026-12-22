@@ -8,6 +8,11 @@
 // them on elsewhere (the browser tests do, against their own database).
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+  // This poller only collects a task an admin already authorized, including in local development.
+  if (process.env.MESHY_API_KEY) {
+    const { startPilotPolling } = await import('./lib/vehicleGeneration/pilot');
+    startPilotPolling();
+  }
   const { backgroundJobsEnabled, monitorsEnabled } = await import('./lib/serverEnvironment');
   if (!backgroundJobsEnabled()) {
     console.log('Background jobs are off: not the live server (BACKGROUND_JOBS=on turns them on)');

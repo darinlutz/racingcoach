@@ -11,7 +11,7 @@ export class BodyTooLargeError extends Error {
 }
 
 // The body as bytes; throws BodyTooLargeError past maxBytes
-export async function readBodyLimited(request: Request, maxBytes: number): Promise<Buffer> {
+export async function readBodyLimited(request: Request | Response, maxBytes: number): Promise<Buffer> {
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new BodyTooLargeError(maxBytes);
   if (!request.body) return Buffer.alloc(0);

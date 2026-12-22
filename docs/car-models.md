@@ -294,6 +294,8 @@ Repeat for each car, with its own exact car paths (see `IRACING_CARS` in `src/li
 - `e2e/car-models.spec.ts` (in `npm run test:e2e`): upload, review, activation and delivery, the Admin preview in
   WebGL, and the Suspension tab's Interactive 3D view (rotate, preset, corner, switch back to 2D).
 - `node scripts/testCarGlb.mjs out.glb` writes the small test car, to try the upload locally.
+- Vehicle generation (Meshy Image to 3D, one Temerario GT3): `docs/vehicle-asset-studio.md`,
+  `scripts/vehicle-generation.test.mjs` with `CAR_MODELS_TEST_DATABASE_URL`.
 
 ## Future work
 

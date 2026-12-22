@@ -689,6 +689,10 @@ Debrief Coach and Lap Compare's Analyze Laps (with Provide summary checked) end 
 
 Shared schema, selection and sentence validation: `src/lib/practiceItems.ts`; rendering: `src/components/PracticeItems.tsx`. Both agents generate the items in their existing structured response and language, with one corrective rewrite for validation failures. Items must match the selected areas in order, contain exactly two sentences, and pass the existing position/language checks (Debrief also checks brake direction). Invalid advice fails rather than being assigned to another corner or padded. Items are included in saved summaries/debriefs and read-aloud text. Existing saved debriefs without practice items still render. Translated headings live in all six dictionaries. `npm run test:coaching` includes the selection and multilingual sentence-count regression tests.
 
+## Local AI Specialists
+
+Thirteen role-based local Ollama agents (architect, research, coder, debugger, planner, critic, vision-pro, vision, content, math, clarivex, utility, embeddings) that the primary agent routes self-contained subtasks to and verifies, through the T3 MCP server `local-specialists` (`specialist_route`, `specialist_run`, `specialist_chain`, `specialist_embed`) or `~/.claude/skills/local-specialists/run` (`local-ai/specialists/`). Registry, routing, fallbacks, queue, tools, benchmarks and per-project overrides (`.claude/specialists.json`) in `docs/local-specialists.md`; tests `node --test local-ai/specialists/specialists.test.ts`.
+
 ## Local Blender asset production
 
 For RacingCoach meshes and circuit tiles use `python3 local-ai/blender/run.py --qa` on the Mac. See [the Blender agent guide](local-ai/blender/README.md) for scripts, Ollama generation, GLB editing, review and revision. Inspect the JSON result and verify dimensions against the brief. Keep generated Python inside the runner. Upload only with explicit approval of the specific GLB digest.

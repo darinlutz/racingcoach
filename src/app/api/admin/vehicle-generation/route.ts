@@ -25,7 +25,7 @@ export async function POST(request: Request) {
       return Response.json(await pilotState());
     }
     if (command?.action === 'prepare' && typeof command.carKey === 'string') {
-      await requeuePrepare(command.carKey);
+      await requeuePrepare(command.carKey, command.swap === true);
       return Response.json(await pilotState());
     }
     if (command?.action !== 'generate') return Response.json({ error: 'Unknown action' }, { status: 400 });

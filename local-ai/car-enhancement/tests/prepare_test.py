@@ -86,7 +86,7 @@ def generated_car(path, scale=0.37, sliver=False, lights=True, turn=math.pi / 2)
 def args(folder, **extra):
     base = dict(input=str(folder / 'car.glb'), output=str(folder / 'out.glb'), report=str(folder / 'r.json'), up=None,
                 forward=None, wheelbase=None, length=None, tire_diameter=None, glass=False, mirror_box=None,
-                rotate_box=None, prior_forward=None)
+                rotate_box=None, prior_forward=None, swap_front=False)
     return Namespace(**{**base, **extra})
 
 
@@ -166,4 +166,14 @@ with TemporaryDirectory() as tmp:
     roof = [(o.matrix_world @ v.co) for o in bpy.context.scene.objects if o.type == 'MESH' for v in o.data.vertices]
     roof = [p.x for p in roof if p.z > 1.3]
     assert sum(roof) / len(roof) < 0, 'cabin ahead of the middle: car turned the wrong way'
+    # Swap front/back (an Admin saw it backwards): the same car turned round, its wheels named for the new ends
+    report = run(folder, wheelbase=WHEELBASE, prior_forward='+z', swap_front=True)
+    assert report.get('frontSwapped') is True
+    a = report['anchors']
+    assert a['LF']['x'] > 0 > a['LR']['x'] and a['LF']['y'] > 0 > a['RF']['y'], a
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(folder / 'out.glb'))
+    roof = [(o.matrix_world @ v.co) for o in bpy.context.scene.objects if o.type == 'MESH' for v in o.data.vertices]
+    roof = [p.x for p in roof if p.z > 1.3]
+    assert sum(roof) / len(roof) > 0, 'swap left the car facing the same way'
 print('prepare_generated: ok')

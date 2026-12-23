@@ -172,7 +172,7 @@ async function processJob(job: PilotRow) {
     notes: 'Reference: ' + car.photo + '. Verify identity and dimensions before approval; the Mac prepares it automatically.',
   }, job.requested_by);
   // The Mac's car-enhancement worker prepares it next (prepareQueue.ts)
-  await query(`UPDATE ${table} SET state='Ready to inspect',model_id=$1,message='',prepare_status='pending',prepare_attempts=0,
+  await query(`UPDATE ${table} SET state='Ready to inspect',model_id=$1,message='',prepare_status='pending',prepare_attempts=0,prepare_swap=false,
     prepare_error=NULL,prepared_model_id=NULL WHERE car_key=$2`, [model.id, job.car_key]);
 }
 

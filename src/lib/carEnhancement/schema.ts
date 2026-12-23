@@ -28,6 +28,7 @@ export function ensureStudio(){
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_expires TIMESTAMPTZ;
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_attempts INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_error TEXT;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_swap BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepared_model_id INTEGER
         REFERENCES racingcoach."CarModelAssets"(id) ON DELETE SET NULL;
       CREATE TABLE IF NOT EXISTS racingcoach."CarEnhancements" (

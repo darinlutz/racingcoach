@@ -12,7 +12,8 @@ interface Car {
   stage: ProgressStage;
   sharedFrom: string | null;
   ownModel: { id: number; version: number; active: boolean; status: string } | null;
-  job: { state: string; modelId: number | null; credits: number | null; progress: number; message: string } | null;
+  job: { state: string; modelId: number | null; credits: number | null; progress: number; message: string;
+    prepareStatus: string | null; prepareError: string | null; preparedModelId: number | null } | null;
 }
 interface State {
   configuration: string;
@@ -49,7 +50,7 @@ export default function VehicleGenerationPilot() {
   const car = state?.cars.find(c => c.carKey === carKey) ?? state?.cars[0];
   const job = car?.job;
 
-  async function command(action: 'generate' | 'test' | 'recover') {
+  async function command(action: 'generate' | 'test' | 'recover' | 'prepare') {
     setBusy(true);
     setMessage('');
     try {
@@ -103,6 +104,15 @@ export default function VehicleGenerationPilot() {
         </div>}
         {job && <p role="status">{job.state}{job.state === 'Processing' && ' · ' + job.progress + '%'}
           {job.credits != null && ' · ' + job.credits + ' credits'} {job.message}</p>}
+        {job?.modelId && <p role="status" data-testid="vehicle-generation-prepare">
+          {job.prepareStatus === 'pending' && 'Waiting for the Mac to prepare it (scale, wheels, materials)'}
+          {job.prepareStatus === 'processing' && 'Preparing on the Mac (scale, wheels, materials)…'}
+          {job.prepareStatus === 'done' && 'Prepared on the Mac: ready for the agents'}
+          {job.prepareStatus === 'failed' && 'Preparation failed: ' + (job.prepareError ?? 'unknown error')}
+          {!job.prepareStatus && 'Not prepared automatically'}
+          {(job.prepareStatus === 'failed' || !job.prepareStatus) && <button className={button + ' ml-2'} disabled={busy}
+            onClick={() => command('prepare')}>Prepare on the Mac</button>}
+        </p>}
         {message && <p role="status">{message}</p>}
       </div>
       {car && <a href={'/' + car.photo} className="block shrink-0 sm:w-72" title="Reference photograph sent to Meshy">

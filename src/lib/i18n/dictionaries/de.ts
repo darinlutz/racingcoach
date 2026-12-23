@@ -1222,6 +1222,8 @@ export const de: Dictionary = {
     failed: 'Debrief fehlgeschlagen: {error}',
     failedRun: 'Debrief konnte nicht gestartet werden',
     needLaps: 'Wähle mindestens 2 Runden der ausgewählten Strecke aus oder lade sie hoch und klicke dann auf Debrief starten.',
+    needOneLap: 'Wähle mindestens 1 Runde der ausgewählten Strecke aus oder lade sie hoch und klicke dann auf Debrief starten.',
+    tooManyLaps: 'Höchstens 6 Runden pro Debrief: wähle einige ab und klicke dann auf Debrief starten.',
     noTargetTitle: 'Wähle zuerst eine Zielrunde',
     noTargetBody: 'Wähle in der Spalte „Ziel“ eine Runde aus und klicke auf „Als Ziel setzen“.',
     pressRun: 'Klicke auf Debrief starten, um zu erfahren, woran du in der nächsten Session arbeiten solltest.',

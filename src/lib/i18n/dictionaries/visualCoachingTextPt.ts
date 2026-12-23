@@ -453,7 +453,7 @@ export const visualCoachingPt: VisualCoachingText = {
           detail: 'As curvas dos pedais têm a mesma forma, então a diferença de tempo aqui vem de outra coisa que não os pedais.',
         },
       },
-      caveat: 'O freio e o acelerador da referência são como a Virtual Racing School os gravou; o RacingCoach já viu esses canais, mas ainda não os verificou.',
+      caveat: 'O freio e o acelerador da referência são como a volta de referência os gravou; o RacingCoach já viu esses canais, mas ainda não os verificou.',
       practice: {
         brakeEarly: {
           title: 'Frear mais tarde, aos poucos',

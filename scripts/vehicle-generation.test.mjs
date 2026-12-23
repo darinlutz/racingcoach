@@ -90,4 +90,50 @@ test('two concurrent Generate requests reserve one task and resume to one unappr
   assert.match(await generatePilot(admin.id, 'kiaoptima').catch(e => e.message), /MESHY_PILOT_CREDIT_LIMIT \(30\) is used up/);
   assert.equal(submissions, 1);
   assert.equal((await pilotState()).credits.reserved, 30);
+
+  // The Mac prepares the generated model next: claimed once, leased by token, saved as the next version
+  const { claimPrepare, prepareSource, finishPrepare, failPrepare, requeuePrepare } = await import('../src/lib/vehicleGeneration/prepareQueue.ts');
+  assert.equal(job.prepareStatus, 'pending');
+  const { prepare } = await claimPrepare('mac');
+  assert.equal(prepare.carKey, temerario);
+  assert.equal(prepare.modelId, job.modelId);
+  assert.equal((await claimPrepare('mac')).prepare, null, 'a claimed model is not handed out twice');
+  await assert.rejects(() => prepareSource({ carKey: temerario, token: 'f'.repeat(64) }, 'mac'), /Invalid preparation lease/);
+  await assert.rejects(() => prepareSource({ carKey: temerario, token: prepare.token }, 'another-mac'), /Invalid preparation lease/);
+  const source = await prepareSource({ carKey: temerario, token: prepare.token }, 'mac');
+  assert.deepEqual(Buffer.from(source.data, 'base64'), Buffer.from(bytes));
+  // A different file, as the cleanup's output would be (same length, one material colour changed)
+  const prepared = Buffer.from(bytes);
+  const at = prepared.indexOf('0.85');
+  assert.ok(at > 0);
+  prepared.write('0.84', at);
+  const anchors = { LF: { x: 1.3, y: 0.8, z: 0.33, verified: true }, RF: { x: 1.3, y: -0.8, z: 0.33, verified: true },
+    LR: { x: -1.3, y: 0.8, z: 0.33, verified: true }, RR: { x: -1.3, y: -0.8, z: 0.33, verified: true } };
+  const normalization = { up: '+z', forward: '+x', scale: 1, yaw: 0, offset: [0, 0, 0] };
+  const refused = await finishPrepare({ carKey: temerario, token: prepare.token, data: prepared.toString('base64'),
+    report: { normalization: { up: 'sideways' }, anchors } }, 'mac');
+  assert.match(refused.error, /normalization/);
+  assert.equal((await jobOf(temerario)).job.prepareStatus, 'failed');
+  await requeuePrepare(temerario);
+  const again = (await claimPrepare('mac')).prepare;
+  await failPrepare({ carKey: temerario, token: again.token, message: 'Blender crashed' }, 'mac');
+  assert.equal((await jobOf(temerario)).job.prepareError, 'Blender crashed');
+  await requeuePrepare(temerario);
+  const third = (await claimPrepare('mac')).prepare;
+  const done = await finishPrepare({ carKey: temerario, token: third.token, data: prepared.toString('base64'),
+    report: { normalization, anchors, scale: { wheelbase: 2.7 }, warnings: ['tyres estimated'] } }, 'mac');
+  assert.equal(done.ok, true);
+  const after = await jobOf(temerario);
+  assert.equal(after.job.prepareStatus, 'done');
+  assert.equal(after.job.preparedModelId, done.modelId);
+  assert.equal(after.ownModel.id, done.modelId, 'the prepared version is the car\'s latest');
+  const [version] = await query('SELECT status, active, normalization, wheel_anchors, car_keys, notes FROM racingcoach."CarModelAssets" WHERE id=$1', [done.modelId]);
+  assert.equal(version.status, 'uploaded');
+  assert.equal(version.active, false);
+  assert.deepEqual(version.normalization, normalization);
+  assert.deepEqual(version.wheel_anchors, anchors);
+  assert.deepEqual(version.car_keys, [temerario]);
+  assert.match(version.notes, /Prepared automatically.*tyres estimated/s);
+  await assert.rejects(() => finishPrepare({ carKey: temerario, token: third.token, data: prepared.toString('base64'),
+    report: { normalization, anchors } }, 'mac'), /Invalid preparation lease/, 'a finished lease is spent');
 });

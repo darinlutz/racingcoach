@@ -453,7 +453,7 @@ export const visualCoachingEn = {
           detail: 'The pedal traces have the same shape, so the time difference here comes from something other than the pedals.',
         },
       },
-      caveat: 'The reference’s brake and throttle are as Virtual Racing School recorded them; RacingCoach has seen them but not yet verified them.',
+      caveat: 'The reference’s brake and throttle are as the reference lap recorded them; RacingCoach has seen them but not yet verified them.',
       practice: {
         brakeEarly: {
           title: 'Brake later, in steps',

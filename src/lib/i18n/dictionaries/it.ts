@@ -1193,6 +1193,8 @@ export const it: Dictionary = {
     failed: 'Debrief non riuscito: {error}',
     failedRun: 'Avvio del debrief non riuscito',
     needLaps: 'Scegli o carica almeno 2 giri del circuito selezionato, poi premi Avvia debrief.',
+    needOneLap: 'Scegli o carica almeno 1 giro del circuito selezionato, poi premi Avvia debrief.',
+    tooManyLaps: 'Il debrief riguarda al massimo 6 giri: deselezionane alcuni, poi premi Avvia debrief.',
     noTargetTitle: 'Scegli prima un giro obiettivo',
     noTargetBody: 'Scegli un giro nella colonna Obiettivo e premi Imposta obiettivo.',
     pressRun: 'Premi Avvia debrief per sapere cosa correggere nella prossima sessione.',

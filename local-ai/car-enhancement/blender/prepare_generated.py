@@ -578,6 +578,16 @@ def prune(obj):
     mesh.update()
 
 
+
+def finite_json(value):
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: finite_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite_json(v) for v in value]
+    return value
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -604,7 +614,8 @@ def main():
     except ValueError as error:
         report = dict(ok=False, error=str(error))
     with open(args.report, 'w') as out:
-        json.dump(report, out, indent=1)
+        # Strict JSON: a measurement that couldn't be made (an infinite fit residual) is written as null
+        json.dump(finite_json(report), out, indent=1, allow_nan=False)
     print('RC_PREPARE ' + json.dumps(dict(ok=report['ok'], warnings=report.get('warnings', []),
                                           error=report.get('error'))))
     if not report['ok']:

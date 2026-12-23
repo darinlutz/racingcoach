@@ -62,6 +62,9 @@ function debriefSpeech(debrief: Debrief, keepDoing: string): string {
   ].join('\n\n');
 }
 
+// The most laps one debrief takes (debriefSessionSchema's laps)
+const MAX_DEBRIEF_LAPS = 6;
+
 // onCompare: called with two recorded laps (fastest first) when the lap list's Compare button is pressed
 export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile, compare: LapFile) => void }) {
   const { t, fmt, plural, number } = useLanguage();
@@ -163,6 +166,11 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
   const otherLaps = allLaps.length - trackLaps.length;
   // What the coach calls each lap ("Lap 3"), shown beside the dropped files
   const trackLapNames = lapNames(trackLaps);
+  // At most 6 laps a debrief; with a Target Lap of this track one lap is enough (it's measured against the Target
+  // Lap), without one it takes two
+  const hasTarget = selectedTrack ? hasTargetLapTargets(selectedTrack.areas) : false;
+  const minLaps = hasTarget ? 1 : 2;
+  const tooMany = trackLaps.length > MAX_DEBRIEF_LAPS;
 
 
   const runDebrief = async () => {
@@ -261,7 +269,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
           <button
             type="button"
             onClick={() => void runDebrief()}
-            disabled={trackLaps.length < 2 || !selectedTrack?.areas.length || running}
+            disabled={trackLaps.length < minLaps || tooMany || !selectedTrack?.areas.length || running}
             className="px-6 py-3 font-semibold text-white bg-gradient-to-r from-primary to-primary-strong rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {running ? t.debrief.running : t.debrief.run}
@@ -274,7 +282,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
 
           {!debrief && !runError && !running && (
             <p className="text-sm text-muted-foreground">
-              {trackLaps.length < 2 ? t.debrief.needLaps : t.debrief.pressRun}
+              {tooMany ? t.debrief.tooManyLaps : trackLaps.length < minLaps ? (hasTarget ? t.debrief.needOneLap : t.debrief.needLaps) : t.debrief.pressRun}
             </p>
           )}
         </div>
@@ -427,6 +435,7 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
         <RecordedLaps
           tracks={tracks}
           onChange={pickRecordedLaps}
+          maxPicks={Math.max(0, MAX_DEBRIEF_LAPS - lapFiles.length)}
           onCompare={onCompare}
           onTargetLapSet={() => setTargetLapVersion((v) => v + 1)}
           targetLapVersion={targetLapVersion}

@@ -102,8 +102,8 @@ export const debriefSessionSchema = z.object({
   rotationCalibrated: z.boolean().optional(),
   laps: z
     .array(z.object({ id: z.string().max(20), lapTime: z.number(), shifting: shiftingSchema.nullable().optional() }))
-    .min(2)
-    .max(100),
+    .min(1)
+    .max(6),
   areas: z
     .array(
       z.object({
@@ -258,10 +258,18 @@ function describeRun(run: DebriefRun, u: UnitFormat, from: FromReference) {
 }
 
 // Average time lost to the area's best run
+// A single run has no best run to lose time to: it's measured against the Target Lap's time in the area instead
 function timeLost(area: DebriefArea) {
   const times = area.runs.map((r) => r.seconds);
+  if (times.length === 1 && area.targetSeconds) return times[0] - area.targetSeconds;
   return mean(times) - Math.min(...times);
 }
+
+// A debrief of one lap (allowed only with a Target Lap) compares it with the Target Lap, as there are no other laps
+const SINGLE_LAP_RULE =
+  ' Only one lap was analysed, so there are no faster or slower runs of it to compare: compare it with the Target ' +
+  'Lap instead (each area\'s Target Lap time, brakepoint and max brake), rank the fixes by the time it lost to the ' +
+  'Target Lap in each area, and never claim a consistency or lap-to-lap trend.';
 
 // Laps this much slower than the session's median lap are treated as incident laps (spins, offs, out laps)
 const INCIDENT_LAP_FACTOR = 1.1;
@@ -1282,6 +1290,7 @@ export async function runDebriefCoach(
       'Your last debriefs of this driver at this track in this car gave these fixes, and the driver has been working on them.'
     ) +
     memoryRule(memory) +
+    (cleanLaps.length === 1 ? SINGLE_LAP_RULE : '') +
     aiLanguageRule(language) + practiceRule(practiceAreas);
   // The model can still flip "later" and "earlier" or say where to brake, so check everything it wrote and give it
   // one chance to correct itself before dropping any fix, keep-doing item or sentence that still breaks the rules

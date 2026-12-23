@@ -15,8 +15,10 @@ const hash = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const budget = () => Number(process.env.MESHY_PILOT_CREDIT_LIMIT || 0);
 export class PilotError extends Error {}
 
-const JOB_COLUMNS = `car_key AS "carKey", state, progress, credits, message, model_id AS "modelId", task_id AS "taskId"`;
-type Job = { carKey: string; state: string; progress: number; credits: number | null; message: string; modelId: number | null; taskId: string | null };
+const JOB_COLUMNS = `car_key AS "carKey", state, progress, credits, message, model_id AS "modelId", task_id AS "taskId",
+  prepare_status AS "prepareStatus", prepare_error AS "prepareError", prepared_model_id AS "preparedModelId"`;
+type Job = { carKey: string; state: string; progress: number; credits: number | null; message: string; modelId: number | null; taskId: string | null;
+  prepareStatus: string | null; prepareError: string | null; preparedModelId: number | null };
 
 // Credits every generation has reserved: what Meshy charged, else a model's price for one not finished or declined
 async function reservedCredits() {
@@ -167,9 +169,11 @@ async function processJob(job: PilotRow) {
   const model = existing ?? await createCarModel({
     carId: job.car_id, sharedCarIds: [], carKeys: [car.carKey], fileName: car.carName + '.glb',
     bytes, info: checked.info, source: 'Meshy task ' + job.task_id, license: '', attribution: '',
-    notes: 'Reference: ' + car.photo + '. Verify identity and dimensions before approval; prepare it with npm run car:prepare.',
+    notes: 'Reference: ' + car.photo + '. Verify identity and dimensions before approval; the Mac prepares it automatically.',
   }, job.requested_by);
-  await query(`UPDATE ${table} SET state='Ready to inspect',model_id=$1,message='' WHERE car_key=$2`, [model.id, job.car_key]);
+  // The Mac's car-enhancement worker prepares it next (prepareQueue.ts)
+  await query(`UPDATE ${table} SET state='Ready to inspect',model_id=$1,message='',prepare_status='pending',prepare_attempts=0,
+    prepare_error=NULL,prepared_model_id=NULL WHERE car_key=$2`, [model.id, job.car_key]);
 }
 
 export async function tickPilot() {

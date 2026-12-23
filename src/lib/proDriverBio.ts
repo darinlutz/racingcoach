@@ -28,7 +28,7 @@ const en: ProDriverBio = {
       heading: 'Professional Coaching Experience',
       paragraphs: [
         'Beyond his extensive racing achievements, he has developed a distinguished career as a professional driving instructor and sim racing coach.',
-        'His coaching experience includes working with **Virtual Racing School (VRS)**, helping drivers improve their racing technique, consistency, and overall performance through advanced telemetry analysis and personalized instruction.',
+        'As a coach, he helps drivers improve their racing technique, consistency, and overall performance through advanced telemetry analysis and personalized instruction.',
         'His expertise also extends beyond virtual motorsport into real-world driver development. He has served as an instructor for Mercedes Driving Events Portugal and the Spanish Racing Drivers School, providing hands-on coaching at professional driving facilities throughout Portugal and Spain.',
         'Combining elite-level competitive experience with real-world motorsport instruction, he brings a comprehensive understanding of vehicle dynamics, racecraft, braking techniques, car control, and performance optimization.',
         'His coaching philosophy emphasizes developing fundamental driving skills, understanding vehicle behavior, and applying data-driven techniques to help drivers become faster, more consistent, and more competitive on track.',
@@ -57,7 +57,7 @@ const es: ProDriverBio = {
       heading: 'Experiencia como coach profesional',
       paragraphs: [
         'Más allá de sus amplios logros en pista, ha desarrollado una destacada carrera como instructor de manejo profesional y coach de simracing.',
-        'Su experiencia como coach incluye su trabajo con **Virtual Racing School (VRS)**, ayudando a los pilotos a mejorar su técnica, su consistencia y su rendimiento general mediante análisis avanzado de telemetría e instrucción personalizada.',
+        'Como coach, ayuda a los pilotos a mejorar su técnica, su consistencia y su rendimiento general mediante análisis avanzado de telemetría e instrucción personalizada.',
         'Su experiencia va más allá del automovilismo virtual y llega a la formación de pilotos en el mundo real. Ha sido instructor de Mercedes Driving Events Portugal y de la Spanish Racing Drivers School, dando clases prácticas en instalaciones profesionales de manejo en Portugal y España.',
         'Al combinar experiencia competitiva de élite con instrucción en automovilismo real, aporta un conocimiento integral de la dinámica del vehículo, el racecraft, las técnicas de frenado, el control del auto y la optimización del rendimiento.',
         'Su filosofía como coach se centra en desarrollar las habilidades fundamentales de manejo, entender el comportamiento del vehículo y aplicar técnicas basadas en datos para que los pilotos sean más rápidos, más consistentes y más competitivos en la pista.',
@@ -86,7 +86,7 @@ const pt: ProDriverBio = {
       heading: 'Experiência como coach profissional',
       paragraphs: [
         'Além de suas amplas conquistas nas pistas, construiu uma carreira de destaque como instrutor de pilotagem profissional e coach de simracing.',
-        'Sua experiência como coach inclui o trabalho com a **Virtual Racing School (VRS)**, ajudando pilotos a melhorar a técnica, a consistência e o desempenho geral por meio de análise avançada de telemetria e instrução personalizada.',
+        'Como coach, ele ajuda pilotos a melhorar a técnica, a consistência e o desempenho geral por meio de análise avançada de telemetria e instrução personalizada.',
         'Sua experiência vai além do automobilismo virtual e chega à formação de pilotos no mundo real. Foi instrutor da Mercedes Driving Events Portugal e da Spanish Racing Drivers School, dando aulas práticas em instalações profissionais de pilotagem em Portugal e na Espanha.',
         'Combinando experiência competitiva de elite com instrução de automobilismo real, traz um conhecimento completo de dinâmica veicular, racecraft, técnicas de frenagem, controle do carro e otimização de desempenho.',
         'Sua filosofia como coach enfatiza o desenvolvimento das habilidades fundamentais de pilotagem, a compreensão do comportamento do veículo e a aplicação de técnicas baseadas em dados para ajudar os pilotos a ficarem mais rápidos, mais consistentes e mais competitivos na pista.',
@@ -115,7 +115,7 @@ const de: ProDriverBio = {
       heading: 'Berufserfahrung als Coach',
       paragraphs: [
         'Neben seinen umfangreichen Rennerfolgen hat er sich eine angesehene Laufbahn als professioneller Fahrinstruktor und Sim-Racing-Coach aufgebaut.',
-        'Zu seiner Coaching-Erfahrung gehört die Arbeit mit der **Virtual Racing School (VRS)**, wo er Fahrern mit fortgeschrittener Telemetrieanalyse und persönlichem Unterricht hilft, ihre Renntechnik, Konstanz und Gesamtleistung zu verbessern.',
+        'Als Coach hilft er Fahrern mit fortgeschrittener Telemetrieanalyse und persönlichem Unterricht, ihre Renntechnik, Konstanz und Gesamtleistung zu verbessern.',
         'Seine Expertise reicht über den virtuellen Motorsport hinaus bis in die Fahrerentwicklung in der realen Welt. Er war als Instruktor für Mercedes Driving Events Portugal und die Spanish Racing Drivers School tätig und coachte praktisch auf professionellen Fahranlagen in ganz Portugal und Spanien.',
         'Durch die Verbindung von Wettkampferfahrung auf Spitzenniveau mit realem Motorsport-Unterricht bringt er ein umfassendes Verständnis von Fahrdynamik, Racecraft, Bremstechnik, Fahrzeugbeherrschung und Leistungsoptimierung mit.',
         'Seine Coaching-Philosophie legt den Schwerpunkt darauf, grundlegende Fahrfertigkeiten zu entwickeln, das Fahrzeugverhalten zu verstehen und datengestützte Techniken anzuwenden, damit Fahrer schneller, konstanter und konkurrenzfähiger werden.',
@@ -144,7 +144,7 @@ const fr: ProDriverBio = {
       heading: 'Expérience professionnelle de coach',
       paragraphs: [
         'Au-delà de son riche palmarès, il a bâti une carrière reconnue d’instructeur de pilotage professionnel et de coach en sim racing.',
-        'Son expérience de coach comprend son travail avec la **Virtual Racing School (VRS)**, où il aide les pilotes à améliorer leur technique, leur régularité et leurs performances grâce à une analyse poussée de la télémétrie et à un enseignement personnalisé.',
+        'En tant que coach, il aide les pilotes à améliorer leur technique, leur régularité et leurs performances grâce à une analyse poussée de la télémétrie et à un enseignement personnalisé.',
         'Son expertise dépasse le sport automobile virtuel et s’étend à la formation de pilotes dans le monde réel. Il a été instructeur pour Mercedes Driving Events Portugal et la Spanish Racing Drivers School, encadrant des pilotes sur des installations professionnelles au Portugal et en Espagne.',
         'Alliant une expérience de compétition au plus haut niveau à l’enseignement du sport automobile réel, il apporte une compréhension complète de la dynamique du véhicule, du racecraft, des techniques de freinage, du contrôle de la voiture et de l’optimisation des performances.',
         'Sa philosophie de coaching met l’accent sur le développement des compétences fondamentales de pilotage, la compréhension du comportement du véhicule et l’application de techniques fondées sur les données pour aider les pilotes à devenir plus rapides, plus réguliers et plus compétitifs en piste.',
@@ -173,7 +173,7 @@ const it: ProDriverBio = {
       heading: 'Esperienza professionale come coach',
       paragraphs: [
         'Oltre ai suoi numerosi successi in pista, ha costruito una carriera di rilievo come istruttore di guida professionista e coach di sim racing.',
-        'La sua esperienza da coach comprende il lavoro con la **Virtual Racing School (VRS)**, dove aiuta i piloti a migliorare tecnica di guida, costanza e prestazioni complessive grazie all’analisi avanzata della telemetria e a lezioni personalizzate.',
+        'Come coach, aiuta i piloti a migliorare tecnica di guida, costanza e prestazioni complessive grazie all’analisi avanzata della telemetria e a lezioni personalizzate.',
         'La sua competenza va oltre il motorsport virtuale e arriva alla formazione dei piloti nel mondo reale. È stato istruttore per Mercedes Driving Events Portugal e per la Spanish Racing Drivers School, seguendo i piloti in pista in strutture professionali in Portogallo e in Spagna.',
         'Unendo un’esperienza agonistica d’élite all’insegnamento del motorsport reale, offre una conoscenza completa di dinamica del veicolo, racecraft, tecniche di frenata, controllo della vettura e ottimizzazione delle prestazioni.',
         'La sua filosofia di coaching punta a sviluppare le abilità di guida fondamentali, a capire il comportamento della vettura e ad applicare tecniche basate sui dati per aiutare i piloti a diventare più veloci, più costanti e più competitivi in pista.',

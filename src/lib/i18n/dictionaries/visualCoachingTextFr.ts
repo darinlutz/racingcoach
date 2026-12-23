@@ -453,7 +453,7 @@ export const visualCoachingFr: VisualCoachingText = {
           detail: 'Les courbes des pédales ont la même forme, l’écart de temps ici vient donc d’autre chose que les pédales.',
         },
       },
-      caveat: 'Le frein et l’accélérateur de la référence sont tels que Virtual Racing School les a enregistrés ; RacingCoach a déjà vu ces canaux mais ne les a pas encore vérifiés.',
+      caveat: 'Le frein et l’accélérateur de la référence sont tels que le tour de référence les a enregistrés ; RacingCoach a déjà vu ces canaux mais ne les a pas encore vérifiés.',
       practice: {
         brakeEarly: {
           title: 'Freinez plus tard, par étapes',

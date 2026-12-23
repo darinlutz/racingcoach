@@ -1231,6 +1231,8 @@ export const en = {
     failed: 'Debrief failed: {error}',
     failedRun: 'Failed to run the debrief',
     needLaps: 'Pick or upload at least 2 laps from the selected track, then press Run Debrief.',
+    needOneLap: 'Pick or upload at least 1 lap from the selected track, then press Run Debrief.',
+    tooManyLaps: 'Debrief up to 6 laps at a time: untick some, then press Run Debrief.',
     noTargetTitle: 'Select a Target Lap first',
     noTargetBody: 'Select a lap in the Target column and press Set Target.',
     pressRun: 'Press Run Debrief to get the things to fix next session.',

@@ -18,6 +18,7 @@ import {
   type Track,
 } from '@/lib/lapData';
 import { STINT_LIMITS } from '@/lib/roles';
+import { simulatorShortName } from '@/lib/simulatorNames';
 import { sectorColors, type SectorColor } from '@/lib/sectorColors';
 import { targetLapParts, uploadTargetLap, type SavedTargetLap } from '@/lib/targetLapUpload';
 import { weatherFromLapConditions } from '@/lib/targetLapWeather';
@@ -132,6 +133,7 @@ export default function RecordedLaps({
   onCompare,
   onTargetLapSet,
   targetLapVersion = 0,
+  maxPicks = Infinity,
 }: {
   tracks: Track[];
   onChange: (laps: LapFile[]) => void;
@@ -140,6 +142,8 @@ export default function RecordedLaps({
   onTargetLapSet?: () => void;
   // Changes when the Target Lap is set or removed, so Compare to Target checks for it again
   targetLapVersion?: number;
+  // The most laps that can be ticked for the debrief; ticks past it are refused (Select clean ticks the first ones)
+  maxPicks?: number;
 }) {
   const { t: dictionary, fmt, plural, locale } = useLanguage();
   const t = dictionary.recordedLaps;
@@ -287,12 +291,12 @@ export default function RecordedLaps({
       const next = new Set(prev);
       for (const lap of clearFirst) next.delete(lap.id);
       for (const lap of picked) {
-        if (on) next.add(lap.id);
-        else next.delete(lap.id);
+        if (!on) next.delete(lap.id);
+        else if (next.size < maxPicks) next.add(lap.id);
       }
       return next;
     });
-    if (on) void loadCsvs(picked);
+    if (on) void loadCsvs(picked.slice(0, Math.max(0, maxPicks)));
   };
 
   // Only one target lap at a time: ticking one clears every other Target tick (in all sessions)
@@ -487,7 +491,7 @@ export default function RecordedLaps({
             <summary className="cursor-pointer px-4 py-3 text-sm">
               <span className="font-semibold text-red-500">{first.driver} • </span>
               <span className="font-semibold text-foreground">{first.track}</span>
-              <span className="text-muted-foreground"> • {first.car}</span>
+              <span className="text-muted-foreground"> • {simulatorShortName(first.simulator)} • {first.car}</span>
               {setupLap && (
                 <span className="text-muted-foreground">
                   {' • '}
@@ -619,6 +623,7 @@ export default function RecordedLaps({
                         id={`debrief-lap-${lap.id}`}
                         type="checkbox"
                         checked={selected.has(lap.id)}
+                        disabled={!selected.has(lap.id) && selected.size >= maxPicks}
                         onChange={(e) => select([lap], e.target.checked)}
                         className="accent-primary"
                       />

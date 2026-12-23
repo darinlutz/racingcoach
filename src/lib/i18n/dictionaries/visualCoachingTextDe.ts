@@ -453,7 +453,7 @@ export const visualCoachingDe: VisualCoachingText = {
           detail: 'Die Pedalkurven haben dieselbe Form, der Zeitunterschied hier kommt also nicht von den Pedalen.',
         },
       },
-      caveat: 'Bremse und Gas der Referenz sind so, wie Virtual Racing School sie aufgezeichnet hat; RacingCoach hat diese Kanäle gesehen, aber noch nicht überprüft.',
+      caveat: 'Bremse und Gas der Referenz sind so, wie die Referenzrunde sie aufgezeichnet hat; RacingCoach hat diese Kanäle gesehen, aber noch nicht überprüft.',
       practice: {
         brakeEarly: {
           title: 'Später bremsen, in Schritten',

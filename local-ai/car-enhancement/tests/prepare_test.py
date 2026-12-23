@@ -25,7 +25,7 @@ WHEELBASE, TRACK, RADIUS, WIDTH = 2.66, 1.7, 0.345, 0.3
 GREY, WHITE, RED = 0, 1, 2  # texels of a 4 x 1 texture
 
 
-def generated_car(path, scale=0.37):
+def generated_car(path, scale=0.37, sliver=False):
     """The car built in meters facing +X, then shrunk and turned to face glTF -Z (Blender +Y) like a generator's."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     image = bpy.data.images.new('Texture', 4, 1)
@@ -51,6 +51,14 @@ def generated_car(path, scale=0.37):
                                           matrix=Matrix.Translation((x, side * (TRACK / 2), RADIUS))
                                           @ Matrix.Rotation(math.pi / 2, 4, 'X'))
             del wheel
+    if sliver:
+        # A sliver of wheel-arch flare outboard of each front tyre, inside its cylinder: generators run the arches
+        # into the tyres, and cutting the cylinder out takes such pieces with the wheel (both sides, so the car's
+        # bounds, which centre it, stay symmetric)
+        for side in (1, -1):
+            x, y, z = WHEELBASE / 2, side * (TRACK / 2 + 0.35), RADIUS * 1.5
+            verts = [bm.verts.new((x + dx, y, z + dz)) for dx, dz in ((-0.03, 0), (0.03, 0), (0, 0.03))]
+            bm.faces.new(verts)
     uv = bm.loops.layers.uv.new('UVMap')
     bm.faces.ensure_lookup_table()
     for f in bm.faces:
@@ -136,4 +144,13 @@ with TemporaryDirectory() as tmp:
     # A box with no faces in it is reported, not an error
     report = run(folder, wheelbase=WHEELBASE, rotate_box=[[9, 10, 9, 10, 9, 10]])
     assert any('no faces' in w for w in report['warnings']), report['warnings']
+    # A sliver taken with a wheel goes back to the body, so the enhancement's rig resolves every wheel piece
+    generated_car(folder / 'car.glb', sliver=True)
+    report = run(folder, wheelbase=WHEELBASE)
+    assert report.get('wheelStrays') == {'Wheel_LF': 1, 'Wheel_RF': 1}, report.get('wheelStrays')
+    check(report, folder)
+    import rig
+    anchors = {c: dict(a, verified=True) for c, a in report['anchors'].items()}
+    parts, wheels, issues = rig._plan(dict(settings=dict(assignments={}, pivots={}), anchors=anchors))
+    assert len(wheels) == 4 and not issues, issues
 print('prepare_generated: ok')

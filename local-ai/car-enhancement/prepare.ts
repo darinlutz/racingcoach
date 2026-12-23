@@ -22,7 +22,7 @@ import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { checkGlb } from '../../src/lib/carModels/glb.ts';
-import { runPrepare } from './prepareRun.ts';
+import { MESHY_FORWARD, runPrepare } from './prepareRun.ts';
 
 const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
 const INCH = 0.0254;
@@ -145,7 +145,8 @@ async function main() {
   const reportPath = join(work, 'report.json');
   await blender([
     '--in', input, '--out', output, '--report', reportPath, ...scaleArgs,
-    ...(opt.up ? ['--up', opt.up] : []), ...(opt.forward ? ['--forward', opt.forward] : []), ...(opt.glass ? ['--glass'] : []),
+    // name=value: argparse reads a bare '-x' as another option
+    ...(opt.up ? [`--up=${opt.up}`] : []), ...(opt.forward ? [`--forward=${opt.forward}`] : [`--prior-forward=${MESHY_FORWARD}`]), ...(opt.glass ? ['--glass'] : []),
     ...(opt['mirror-box'] ?? []).flatMap((b) => ['--mirror-box', box(b)]),
     ...(opt['rotate-box'] ?? []).flatMap((b) => ['--rotate-box', box(b)]),
   ]).catch((e) => {

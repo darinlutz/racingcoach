@@ -25,7 +25,7 @@ WHEELBASE, TRACK, RADIUS, WIDTH = 2.66, 1.7, 0.345, 0.3
 GREY, WHITE, RED = 0, 1, 2  # texels of a 4 x 1 texture
 
 
-def generated_car(path, scale=0.37, sliver=False):
+def generated_car(path, scale=0.37, sliver=False, lights=True, turn=math.pi / 2):
     """The car built in meters facing +X, then shrunk and turned to face glTF -Z (Blender +Y) like a generator's."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     image = bpy.data.images.new('Texture', 4, 1)
@@ -64,9 +64,11 @@ def generated_car(path, scale=0.37, sliver=False):
     for f in bm.faces:
         c, n = f.calc_center_median(), f.normal
         texel = GREY
-        if c.x > 2.25 and n.x > 0.9 and 0.45 < c.z < 0.75 and abs(c.y) > 0.4:
+        if not lights:
+            pass
+        elif c.x > 2.25 and n.x > 0.9 and 0.45 < c.z < 0.75 and abs(c.y) > 0.4:
             texel = WHITE
-        if c.x < -2.25 and n.x < -0.9 and 0.6 < c.z < 0.85 and abs(c.y) > 0.45:
+        if lights and c.x < -2.25 and n.x < -0.9 and 0.6 < c.z < 0.85 and abs(c.y) > 0.45:
             texel = RED
         for loop in f.loops:
             loop[uv].uv = ((texel + 0.1) / 3, 0.5)
@@ -77,14 +79,14 @@ def generated_car(path, scale=0.37, sliver=False):
     obj = bpy.data.objects.new('Mesh_0', mesh)
     bpy.context.scene.collection.objects.link(obj)
     # glTF -Z forward is Blender +Y forward
-    obj.matrix_world = Matrix.Rotation(math.pi / 2, 4, 'Z') @ Matrix.Scale(scale, 4)
+    obj.matrix_world = Matrix.Rotation(turn, 4, 'Z') @ Matrix.Scale(scale, 4)
     bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', export_yup=True, export_apply=True)
 
 
 def args(folder, **extra):
     base = dict(input=str(folder / 'car.glb'), output=str(folder / 'out.glb'), report=str(folder / 'r.json'), up=None,
                 forward=None, wheelbase=None, length=None, tire_diameter=None, glass=False, mirror_box=None,
-                rotate_box=None)
+                rotate_box=None, prior_forward=None)
     return Namespace(**{**base, **extra})
 
 
@@ -153,4 +155,15 @@ with TemporaryDirectory() as tmp:
     anchors = {c: dict(a, verified=True) for c, a in report['anchors'].items()}
     parts, wheels, issues = rig._plan(dict(settings=dict(assignments={}, pivots={}), anchors=anchors))
     assert len(wheels) == 4 and not issues, issues
+    # No lamps to tell the ends apart (a livery red at both ends): the generator's facing decides, and the cabin,
+    # set back from the middle, ends up behind it
+    # (this one faces glTF +Z, the way an unhinted guess gets wrong)
+    generated_car(folder / 'car.glb', lights=False, turn=-math.pi / 2)
+    report = run(folder, wheelbase=WHEELBASE, prior_forward='+z')
+    assert report['frontDetection']['decidedBy'] == 'generator', report['frontDetection']
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(folder / 'out.glb'))
+    roof = [(o.matrix_world @ v.co) for o in bpy.context.scene.objects if o.type == 'MESH' for v in o.data.vertices]
+    roof = [p.x for p in roof if p.z > 1.3]
+    assert sum(roof) / len(roof) < 0, 'cabin ahead of the middle: car turned the wrong way'
 print('prepare_generated: ok')

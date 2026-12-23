@@ -30,3 +30,6 @@ export function scaleArgs(scale: { wheelbase?: number | null; length?: number | 
   if (scale.tireDiameter) return ['--tire-diameter', String(scale.tireDiameter)];
   return [];
 }
+
+// The glTF axis Meshy faces its cars (the Temerario GT3 and Veloster N TCR both): front and rear when the lights don't say
+export const MESHY_FORWARD = '-x';

@@ -45,6 +45,10 @@ DEFAULT_TIRE_DIAMETER = 0.69  # a GT3 tyre, e.g. 30/68-18 front, 31/71-18 rear
 GLTF_TO_BLENDER = {'x': (0, 1), 'y': (2, 1), 'z': (1, -1)}  # glTF axis -> (Blender axis index, sign)
 
 
+# Below this the lights don't settle which end is the front (the Veloster N TCR's red livery gave 0.011 the wrong way)
+CLEAR_LEAN = 0.05
+
+
 def axis_vector(axis):
     """A glTF axis name like '-x' as a Blender direction vector."""
     sign = -1 if axis[0] == '-' else 1
@@ -359,9 +363,17 @@ def prepare(args):
         lean = (plus[0] - plus[1]) - (minus[0] - minus[1])
         report['frontDetection'] = dict(plusX=dict(white=plus[0], red=plus[1]), minusX=dict(white=minus[0], red=minus[1]),
                                         lean=lean)
-        if lean < 0:
+        flip, decided = lean < 0, 'lights'
+        if abs(lean) < CLEAR_LEAN and args.prior_forward:
+            # A livery red at both ends (or no lit lamps) says little: go by the way the generator faces its cars
+            prior = axis_vector(args.prior_forward)
+            along = float(np.dot(prior, forward))
+            if abs(along) > 0.5:
+                flip, decided = along < 0, 'generator'
+        report['frontDetection'].update(decidedBy=decided, flipped=bool(flip))
+        if flip:
             transform(body, np.diag([-1.0, -1.0, 1.0, 1.0]))  # turn about Z
-        if abs(lean) < 0.01:
+        if decided == 'lights' and abs(lean) < 0.01:
             report['warnings'].append('Front and rear told apart weakly: pass --forward or check the car faces +X')
 
     # 2. Wheels, in model units
@@ -657,6 +669,9 @@ def main():
     parser.add_argument('--wheelbase', type=float)
     parser.add_argument('--length', type=float)
     parser.add_argument('--tire-diameter', type=float)
+    parser.add_argument('--prior-forward', choices=['+x', '-x', '+y', '-y', '+z', '-z'],
+                        help='The glTF axis the generator usually faces its cars (Meshy: -x): decides front and rear '
+                             'when the lights don\'t')
     parser.add_argument('--glass', action='store_true', help='Also look for windows (off: see Glass above)')
     parser.add_argument('--mirror-box', action='append', type=lambda v: [float(x) for x in v.split(',')],
                         help='x0,x1,y0,y1,z0,z1 in canonical meters: mirror the texture there (repeatable)')

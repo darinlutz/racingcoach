@@ -10,7 +10,7 @@ import { checkGlb } from '../../src/lib/carModels/glb.ts';
 import { path, sign } from './auth.ts';
 import { inspectImages, jsonResponse, models, pickModel, planEnhancement, refine } from './ai.ts';
 import { artifacts, blender, capabilities, limits, modelPattern, readArtifact, validateSource, type Event } from './runner.ts';
-import { runPrepare, scaleArgs } from './prepareRun.ts';
+import { MESHY_FORWARD, runPrepare, scaleArgs } from './prepareRun.ts';
 
 const jobSchema = z.object({
   jobId: z.number().int().positive(), token: z.string().min(1), sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -183,7 +183,8 @@ export async function prepareModel(api: Client, stop: AbortSignal, root = tmpdir
     const bytes = Buffer.from((await send('prepareSource', {}, signal)).data, 'base64');
     if (createHash('sha256').update(bytes).digest('hex') !== job.sha256) throw new Error('The generated model does not match its checksum');
     await writeFile(join(dir, 'source.glb'), bytes, { flag: 'wx', mode: 0o400 });
-    await run(['--in', join(dir, 'source.glb'), '--out', join(dir, 'prepared.glb'), '--report', report, ...scaleArgs(job.scale)], signal);
+    await run(['--in', join(dir, 'source.glb'), '--out', join(dir, 'prepared.glb'), '--report', report, ...scaleArgs(job.scale),
+      `--prior-forward=${MESHY_FORWARD}`], signal);
     const prepared = await readFile(join(dir, 'prepared.glb'));
     if (!checkGlb(prepared).ok) throw new Error('The prepared model failed the site GLB compatibility check');
     const result = await send('prepareFinish', { data: prepared.toString('base64'), report: JSON.parse(await readFile(report, 'utf8')) }, signal);

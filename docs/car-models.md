@@ -315,6 +315,9 @@ RENDER_SERVICE_ID=<racingcoach service> node --env-file=.env.local local-ai/car-
     Any piece cut out with a wheel that Car Enhancement's rig couldn't place on it (generators run the wheel arches
     into the tyres) goes back to the body, checked with the rig's own `_plan`, so the enhancement can rig all four
     wheels without manual assignments; the report lists them as `wheelStrays`.
+  - Front and rear from the lamps (white at the front, red at the back); when they don't settle it (a livery red at
+    both ends, as the Veloster N TCR's), the way the generator faces its cars, `--prior-forward` (Meshy's glTF -X,
+    `MESHY_FORWARD`, which the worker and `car:prepare` pass). `frontDetection.decidedBy` says which.
   - Body faces as Body Paint, Headlight and Brake Light (and Glass with `--glass`, off by default: a generated car
     has no interior). Each is decided by where the face is, which way it faces and the texture's colour under it.
   - Decals the generator painted wrong, baked in place: `--mirror-box` (back to front) or `--rotate-box` (upside

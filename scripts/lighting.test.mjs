@@ -91,6 +91,18 @@ describe('the event contract', () => {
       lightingChanges(none, all).map((d) => d.data.flag),
       ['whiteFlag', 'debrisFlag', 'blackFlag', 'blueFlag']
     );
+    for (const bit of [0x0008, 0x0100, 0x4000, 0x8000]) {
+      assert.deepEqual(lightingChanges(none, lightingStateOf(update({ sessionFlags: bit }))), [{ eventType: 'flag.changed', data: { flag: 'yellowFlag', active: true } }]);
+    }
+    // The yellow flag's rule from before it had a source (off, solid) becomes the LED by LED one
+    const before = JSON.parse(JSON.stringify(defaultConfig()));
+    before.rules = before.rules.filter((r) => r.event !== 'yellowFlag');
+    before.rules.push({ id: 'yellow-flag', name: 'Yellow flag', event: 'yellowFlag', enabled: false, priority: 20, zones: 'automatic', look: { on: true, color: [255, 180, 0, 0], brightness: 140, effect: 0 }, durationSeconds: 0 });
+    const yellow = parseLightingConfig(before).config.rules.filter((r) => r.event === 'yellowFlag');
+    assert.equal(yellow.length, 1);
+    assert.equal(yellow[0].enabled, true);
+    assert.equal(yellow[0].alternate.everyMs, 500);
+    assert.equal(yellow[0].alternate.everyLed, true);
     assert.deepEqual(lightingChanges(green, none), [{ eventType: 'flag.changed', data: { flag: 'greenFlag', active: false } }]);
     assert.equal(lightingChanges(null, none).some((d) => d.eventType === 'flag.changed'), false);
   });

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 const home = mkdtempSync(join(tmpdir(), 'rc-lighting-'));
 process.env.RC_LIGHTING_HOME = home;
 
-const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF, DARK_GREEN, LIGHT_GREEN, YELLOW, PURPLE } = await import('../src/lib/lighting/model.ts');
+const { defaultConfig, configProblems, isLocalHost, BLUE, RED, WHITE, ORANGE, OFF, DARK_GREEN, LIGHT_GREEN, YELLOW, DARK_YELLOW, LIGHT_YELLOW, PURPLE } = await import('../src/lib/lighting/model.ts');
 const { decide, nextChangeAt } = await import('../lighting-agent/lib/stateMachine.ts');
 const { SseParser } = await import('../lighting-agent/lib/sse.ts');
 const { WledProvider, wledStateBody, parseWledInfo, patternRanges, repeatedColors } = await import('../lighting-agent/lib/wled.ts');
@@ -218,13 +218,19 @@ describe('the state machine', () => {
     assert.equal(live.cockpit.reason, 'rule:red-flag');
   });
 
-  test('the Yellow Flag Test tries the meatball; a live yellow flag doesn’t', () => {
+  test('a live yellow flag swaps dark and light yellow LED by LED every half second; its test tries the meatball', () => {
     const config = allZones();
-    const test = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'local', since: 1000 }] })));
-    assert.equal(test.cockpit.reason, 'rule:meatball-flag');
-    assert.deepEqual(test.cockpit.look.pattern, [WHITE, ORANGE, WHITE, ORANGE]);
-    const live = byZone(decide(config, inputs({ events: [{ event: 'yellowFlag', source: 'live', since: 0 }] })));
-    assert.equal(live.cockpit.reason, 'baseline');
+    const at = (source, now) => byZone(decide(config, inputs({ now, events: [{ event: 'yellowFlag', source, since: 0 }] }))).cockpit;
+    const live = at('live', 0);
+    assert.equal(live.reason, 'rule:yellow-flag');
+    assert.deepEqual(live.look.pattern, [DARK_YELLOW, LIGHT_YELLOW]);
+    assert.deepEqual(at('live', 500).look.pattern, [LIGHT_YELLOW, DARK_YELLOW]);
+    assert.deepEqual(at('live', 1000).look.pattern, [DARK_YELLOW, LIGHT_YELLOW]);
+    const test = at('local', 0);
+    assert.equal(test.reason, 'rule:meatball-flag');
+    assert.deepEqual(test.look.pattern, [WHITE, ORANGE, WHITE, ORANGE]);
+    config.rules.find((r) => r.event === 'yellowFlag').enabled = false;
+    assert.equal(at('live', 0).reason, 'baseline');
   });
 
   test('disabled zones are never sent anything', () => {
@@ -473,18 +479,18 @@ describe('the runtime, end to end', () => {
     assert.equal(runtime.testEvent('pitLimiter', 'toggle'), false);
     await settle();
     assert.notDeepEqual(cockpit().color, BLUE);
-    // The yellow flag rule is off by default and the Yellow Flag Test tries the meatball: with the meatball off too, the
-    // test is in force but changes nothing
+    // With the yellow flag and meatball rules off, the Yellow Flag Test is in force but changes nothing
+    runtime.config.rules.find((r) => r.event === 'yellowFlag').enabled = false;
     assert.equal(runtime.ruleFollows('yellowFlag'), true);
     runtime.config.rules.find((r) => r.event === 'meatballFlag').enabled = false;
     assert.equal(runtime.ruleFollows('yellowFlag'), false);
     runtime.testEvent('yellowFlag', true);
     await settle();
-    assert.notDeepEqual(cockpit().color, [255, 180, 0, 0]);
+    assert.notDeepEqual(cockpit().color, DARK_YELLOW);
     runtime.config.rules.find((r) => r.event === 'yellowFlag').enabled = true;
     runtime.testEvent('yellowFlag', true);
     await runtime.apply();
-    assert.deepEqual(cockpit().color, [255, 180, 0, 0]);
+    assert.deepEqual(cockpit().color, DARK_YELLOW, 'with the meatball off, the test reaches the yellow flag');
   });
 
   test('the meatball from the stream swaps on the second and ends when the flag goes in', async () => {

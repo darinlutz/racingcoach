@@ -68,7 +68,8 @@ src/lib/lighting/events.ts. Events are never stored; each driver keeps the last 
 - `eventType`: `pitLimiter.changed` (`data.active` true, false or null), `meatballFlag.changed` (`data.active` true or
   false: iRacing's repair flag, `0x100000` of the live update's `sessionFlags`, told only when it changes),
   `checkeredFlag.changed` (`data.active` true or false: iRacing's checkered flag, `0x0001` of `sessionFlags`, told only
-  when it changes), `flag.changed` (`data.flag` and `data.active`: `greenFlag` `0x0004`, `whiteFlag` `0x0002`,
+  when it changes), `flag.changed` (`data.flag` and `data.active`: `greenFlag` `0x0004`, `yellowFlag` (any of
+  `0x0008`, `0x0100`, `0x4000`, `0x8000`: yellow, yellow waving, caution, caution waving), `whiteFlag` `0x0002`,
   `debrisFlag` `0x0040`, and the driver's own `blackFlag` `0x010000` and `blueFlag` `0x0020`, `FLAG_BITS` in events.ts,
   told only when one changes), `fastestLap.set` (`data.lapTime`: the field's fastest best lap became the driver's, a
   moment rather than a state; never on the first update of a session), `session.changed`, `session.ended`.
@@ -122,7 +123,9 @@ lighting-agent/ (TypeScript, no npm packages, Node 22.18+):
   meatball). The Red Flag Test button (`racingcoach-lighting test flag red`) tries it, over the red flag rule when
   that's enabled; the Checkered Flag Test does too. Built in like the meatball.
 - **The other flags and the fastest lap** (`ledRule` in model.ts, the owner's designs, built in like the meatball, all
-  in Race Mode, LED by LED on segments 0-3, moving every second): green flag dark green, light green; debris flag red,
+  in Race Mode, LED by LED on segments 0-3, moving every second): green flag dark green, light green; yellow flag dark
+  yellow, light yellow, swapping every half second (the Yellow Flag Test still tries the meatball, which outranks it;
+  with the meatball rule off it shows the yellow); debris flag red,
   yellow; white flag white, off, never moving; black flag red, off, white (LED n red, off, white over three seconds,
   LED n+1 off, white, red); blue flag blue, blue, orange (blue, orange, blue a second later, then orange, blue, blue);
   the driver setting the session's fastest lap purple, off, for 4 s (`MOMENTARY_EVENT_MS`: each fastest lap starts it

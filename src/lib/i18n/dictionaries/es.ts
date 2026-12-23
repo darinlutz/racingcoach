@@ -1198,6 +1198,8 @@ export const es: Dictionary = {
     failed: 'El debrief falló: {error}',
     failedRun: 'No se pudo hacer el debrief',
     needLaps: 'Elige o sube al menos 2 vueltas de la pista seleccionada y presiona Hacer debrief.',
+    needOneLap: 'Elige o sube al menos 1 vuelta de la pista seleccionada y presiona Hacer debrief.',
+    tooManyLaps: 'Haz el debrief de hasta 6 vueltas a la vez: desmarca algunas y presiona Hacer debrief.',
     noTargetTitle: 'Primero elige una vuelta objetivo',
     noTargetBody: 'Elige una vuelta en la columna Objetivo y presiona Definir objetivo.',
     pressRun: 'Presiona Hacer debrief para ver qué corregir en la próxima sesión.',

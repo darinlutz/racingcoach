@@ -858,7 +858,7 @@ export default function LiveRacing({
                         ))}
                       </div>
                       <span className={`text-xs font-semibold ${streamHere.status === 'LIVE' ? 'text-red-400' : 'text-muted-foreground'}`}>
-                        {streamHere.name} · {t.liveVideo.status[streamHere.status]}
+                        {t.liveVideo.status[streamHere.status]}
                       </span>
                       {trackView !== 'map' && (
                         <label className="flex items-center gap-2 text-xs text-muted-foreground" title={t.liveVideo.views.syncHint}>

@@ -20,6 +20,16 @@ export function ensureStudio(){
       ALTER TABLE racingcoach."VehicleGenerationPilot" DROP COLUMN IF EXISTS singleton;
       ALTER TABLE racingcoach."VehicleGenerationPilot" ALTER COLUMN car_key SET NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS vehicle_generation_car ON racingcoach."VehicleGenerationPilot"(car_key);
+      -- The Mac's automatic cleanup of each generated model (vehicleGeneration/prepareQueue.ts): pending until a worker
+      -- claims it, processing under a lease, then done (prepared_model_id) or failed
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_status TEXT;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_token TEXT;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_worker TEXT;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_expires TIMESTAMPTZ;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_error TEXT;
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepared_model_id INTEGER
+        REFERENCES racingcoach."CarModelAssets"(id) ON DELETE SET NULL;
       CREATE TABLE IF NOT EXISTS racingcoach."CarEnhancements" (
         id SERIAL PRIMARY KEY, model_id INTEGER NOT NULL REFERENCES racingcoach."CarModelAssets"(id) ON DELETE CASCADE,
         source_hash TEXT NOT NULL, source_config JSONB NOT NULL, settings JSONB NOT NULL, agents TEXT[] NOT NULL,

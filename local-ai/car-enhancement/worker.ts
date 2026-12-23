@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,6 +10,7 @@ import { checkGlb } from '../../src/lib/carModels/glb.ts';
 import { path, sign } from './auth.ts';
 import { inspectImages, jsonResponse, models, pickModel, planEnhancement, refine } from './ai.ts';
 import { artifacts, blender, capabilities, limits, modelPattern, readArtifact, validateSource, type Event } from './runner.ts';
+import { runPrepare, scaleArgs } from './prepareRun.ts';
 
 const jobSchema = z.object({
   jobId: z.number().int().positive(), token: z.string().min(1), sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -30,9 +32,9 @@ export function client(site: string, secret: string, workerId: string) {
     const response = await fetch(url, {
       method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', ...sign(body, secret) },
       body: new Uint8Array(body.buffer, body.byteOffset, body.length),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(['source','artifact'].includes(action) ? 120000 : 20000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(['source','artifact','prepareSource','prepareFinish'].includes(action) ? 120000 : 20000)]),
     });
-    return jsonResponse(response, action === 'source' ? 56 << 20 : 2 << 20);
+    return jsonResponse(response, action === 'source' || action === 'prepareSource' ? 56 << 20 : 2 << 20);
   };
 }
 type Client = ReturnType<typeof client>;
@@ -160,6 +162,44 @@ export async function processJob(raw: unknown, api: Client, machine: Payload, st
   }
 }
 
+const prepareSchema = z.object({
+  carKey: z.string().min(1).max(100), token: z.string().length(64), modelId: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  scale: z.object({ wheelbase: z.number().positive().optional(), length: z.number().positive().optional() }),
+});
+
+// A generated car model waiting for its cleanup (the site's vehicleGeneration/prepareQueue.ts): claimed, downloaded,
+// run through blender/prepare_generated.py and sent back as the car's next version. False when none is waiting
+export async function prepareModel(api: Client, stop: AbortSignal, root = tmpdir(), run = runPrepare) {
+  const { prepare: raw } = await api('prepareClaim', {}, stop);
+  if (!raw) return false;
+  const job = prepareSchema.parse(raw);
+  const send: Client = (action, payload, signal) => api(action, { ...payload, carKey: job.carKey, token: job.token }, signal);
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(14 * 60 * 1000)]);
+  const dir = await mkdtemp(join(await realpath(root), prefix + process.pid + '-'));
+  const report = join(dir, 'report.json');
+  try {
+    console.log('Preparing generated model', job.modelId, 'for', job.carKey);
+    const bytes = Buffer.from((await send('prepareSource', {}, signal)).data, 'base64');
+    if (createHash('sha256').update(bytes).digest('hex') !== job.sha256) throw new Error('The generated model does not match its checksum');
+    await writeFile(join(dir, 'source.glb'), bytes, { flag: 'wx', mode: 0o400 });
+    await run(['--in', join(dir, 'source.glb'), '--out', join(dir, 'prepared.glb'), '--report', report, ...scaleArgs(job.scale)], signal);
+    const prepared = await readFile(join(dir, 'prepared.glb'));
+    if (!checkGlb(prepared).ok) throw new Error('The prepared model failed the site GLB compatibility check');
+    const result = await send('prepareFinish', { data: prepared.toString('base64'), report: JSON.parse(await readFile(report, 'utf8')) }, signal);
+    console.log('Prepared', job.carKey, result.ok ? 'as model ' + result.modelId : 'refused: ' + result.error);
+  } catch (error) {
+    if (stop.aborted) return true;
+    const scriptError = await readFile(report, 'utf8').then(text => JSON.parse(text).error as string | undefined).catch(() => undefined);
+    const message = (scriptError || (error instanceof Error ? error.message : 'Preparation failed')).slice(0, 1000);
+    console.error('Preparation failed for', job.carKey, message);
+    await send('prepareFail', { message }, stop).catch(() => {});
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  return true;
+}
+
 async function main() {
   process.umask(0o077);
   const api = client(process.env.CAR_ENHANCEMENT_SITE_URL ?? '', process.env.CAR_ENHANCEMENT_SECRET ?? '',
@@ -178,6 +218,8 @@ async function main() {
         await heartbeat();
         const { job } = await api('claim', {}, stop.signal);
         if (job) await processJob(job, api, machine, stop.signal);
+        // Between enhancement jobs, any newly generated model waiting for its cleanup
+        else await prepareModel(api, stop.signal);
       } catch (error) {
         if (stop.signal.aborted) break;
         if (once) throw error;

@@ -754,10 +754,12 @@ test('straight oval pit roads follow the entry-exit chord through start/finish r
     };
     const [x, y] = center(pit.from);
     const [endX, endY] = center(pit.to);
+    // The surface is paved from under the track's edge to the lane's far side: no grass between track and pit road
     const vertices = meshes.pitRoad.positions;
-    for (let i = 0; i < vertices.length; i += 9) {
-      const cx = (vertices[i] + vertices[i + 6]) / 2, cy = (vertices[i + 1] + vertices[i + 7]) / 2;
-      near(((cx - x) * (endY - y) - (cy - y) * (endX - x)) / Math.hypot(endX - x, endY - y), 0, 0.1);
+    const trackDistance = (vx, vy) => Math.min(...line.samples.map(t => Math.hypot(vx - t.position[0], vy - t.position[1]) - t.width / 2));
+    for (let i = 0; i < vertices.length; i += 27) {
+      const ends = [[vertices[i], vertices[i + 1]], [vertices[i + 6], vertices[i + 7]]];
+      assert.ok(Math.min(...ends.map(([vx, vy]) => trackDistance(vx, vy))) <= 0.5, 'pit road reaches the track');
     }
     for (let i = 1; i < 20; i++) {
       const pct = (pit.from + ((pit.to - pit.from + 1) % 1) * i / 20) % 1;

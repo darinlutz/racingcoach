@@ -9,6 +9,7 @@ import { isNight, type LiveWeather } from '@/lib/liveWeather';
 import type { LiveCarInput } from '@/lib/virtualCircuit/carMotion';
 import { InstantReplay } from '@/lib/virtualCircuit/instantReplay';
 import { circuitForTrackKey } from '@/lib/virtualCircuit/registry';
+import { CAMERA_KINDS, type CameraKind } from '@/lib/virtualCircuit/cameras';
 import { useVirtualCircuitCatalog } from './useVirtualCircuitCatalog';
 import type { Programme } from '@/lib/virtualCircuit/visionDirector';
 import { weatherFor } from '@/lib/virtualCircuit/weather';
@@ -33,6 +34,19 @@ const MemoScene = memo(function MemoScene(props: VirtualCircuitSceneProps) {
 const LIVE: MotionSource = { kind: 'live' };
 const STILL_CLOCK = { current: { seconds: 0, playing: false, speed: 1 } };
 const noop = () => undefined;
+
+// The camera picker over the map: the director (the default) or one shot held, kept in the browser. Cinematic is the
+// replays' camera, so it isn't offered live
+const CAMERA_KEY = 'liveRacing.camera';
+const LIVE_CAMERAS: readonly CameraKind[] = CAMERA_KINDS.filter((kind) => kind !== 'cinematic');
+function savedCamera(): CameraKind {
+  try {
+    const saved = window.localStorage.getItem(CAMERA_KEY) as CameraKind | null;
+    return saved && LIVE_CAMERAS.includes(saved) ? saved : 'director';
+  } catch {
+    return 'director';
+  }
+}
 
 export default function LiveVirtualCircuit({
   trackKey,
@@ -65,6 +79,19 @@ export default function LiveVirtualCircuit({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- known only in the browser
     setWebgl(webglAvailable());
   }, []);
+  const [camera, setCamera] = useState<CameraKind>('director');
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the saved choice is known only in the browser
+    setCamera(savedCamera());
+  }, []);
+  const pickCamera = (kind: CameraKind) => {
+    setCamera(kind);
+    try {
+      window.localStorage.setItem(CAMERA_KEY, kind);
+    } catch {
+      // storage unavailable: the choice lasts until the page closes
+    }
+  };
   const [lost, setLost] = useState(false);
   const onContextLost = useCallback(() => setLost(true), []);
 
@@ -112,7 +139,7 @@ export default function LiveVirtualCircuit({
         motion={LIVE}
         liveCarsRef={liveCarsRef}
         clockRef={STILL_CLOCK}
-        camera="director"
+        camera={camera}
         selectedId={selectedId}
         resetToken={0}
         labels
@@ -128,6 +155,22 @@ export default function LiveVirtualCircuit({
         onContextLost={onContextLost}
         cueSource={cueSource}
       />
+      <label className="absolute left-2 top-2 z-10 flex items-center gap-2 rounded bg-black/60 px-2 py-1 text-xs text-white">
+        {t.virtualCircuit.camera}
+        <select
+          value={camera}
+          onChange={(event) => pickCamera(event.target.value as CameraKind)}
+          className="rounded border border-white/20 bg-black/70 px-1.5 py-0.5 text-xs text-white"
+          data-testid="live-camera-picker"
+          data-track="liveRacing.camera"
+        >
+          {LIVE_CAMERAS.map((kind) => (
+            <option key={kind} value={kind}>
+              {t.virtualCircuit.cameras[kind]}
+            </option>
+          ))}
+        </select>
+      </label>
       {build.terrain.landscape && (
         <span className="pointer-events-none absolute bottom-0 right-0 bg-black/60 px-2 py-0.5 text-[10px] text-white">{build.terrain.landscape.source.credit}</span>
       )}

@@ -228,6 +228,9 @@ export type NewCarModel = {
   license: string;
   attribution: string;
   notes: string;
+  // What a cleanup measured (the Mac's car prepare, vehicleGeneration/prepareQueue.ts); else the defaults and an estimate
+  normalization?: Normalization;
+  wheelAnchors?: WheelAnchors;
 };
 
 // A new version of a car's model: the file stored first (content-addressed, so a retry writes the same object), then
@@ -244,8 +247,8 @@ export async function createCarModel(input: NewCarModel, userId: number): Promis
   const [existing] = await query<{ version: number }>('SELECT version FROM racingcoach."CarModelAssets" WHERE storage_key = $1', [key]);
   if (existing) throw new CarModelError('duplicate', String(existing.version));
 
-  const normalization = DEFAULT_NORMALIZATION;
-  const wheelAnchors = estimateWheelAnchors(canonicalBounds(normalization, input.info.bounds), car.wheelbase_in ? car.wheelbase_in * 0.0254 : null);
+  const normalization = input.normalization ?? DEFAULT_NORMALIZATION;
+  const wheelAnchors = input.wheelAnchors ?? estimateWheelAnchors(canonicalBounds(normalization, input.info.bounds), car.wheelbase_in ? car.wheelbase_in * 0.0254 : null);
   await store.put(key, input.bytes);
   try {
     const created = await transaction(async (client) => {

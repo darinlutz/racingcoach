@@ -14,7 +14,6 @@
 // environment through the Render CLI's key (~/.render/cli.yaml) when RENDER_SERVICE_ID is set. Scale comes from
 // --wheelbase, --length or --tire-diameter (meters), else Car Data's wheelbase, else its length, else a GT3 tyre.
 
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -23,8 +22,8 @@ import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { checkGlb } from '../../src/lib/carModels/glb.ts';
+import { runPrepare } from './prepareRun.ts';
 
-const HERE = import.meta.dirname;
 const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
 const INCH = 0.0254;
 
@@ -102,23 +101,7 @@ async function storage() {
   };
 }
 
-function blender(args: string[]): Promise<void> {
-  const binary = process.env.CAR_BLENDER_PATH || '/Applications/Blender.app/Contents/MacOS/Blender';
-  return new Promise((done, reject) => {
-    const child = spawn(binary, ['-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1',
-      '-P', join(HERE, 'blender', 'prepare_generated.py'), '--', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let tail = '';
-    const keep = (chunk: Buffer) => { tail = (tail + chunk.toString()).slice(-6000); };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    child.on('error', reject);
-    child.on('close', (code) => {
-      const line = tail.split('\n').find((l) => l.startsWith('RC_PREPARE '));
-      if (code === 0 && line) return done();
-      reject(new Error(line ? line.slice(11) : `Blender exited ${code}\n${tail}`));
-    });
-  });
-}
+const blender = (args: string[]) => runPrepare(args);
 
 type Report = {
   ok: boolean; error?: string; warnings: string[]; scale: Record<string, unknown>; dimensions: Record<string, number>;

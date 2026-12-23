@@ -249,6 +249,7 @@ describe('source guards', () => {
     const allowed = new Set([
       'components/ActivityTracker.tsx', // activitySessionId (analytics, inside ConsentGate)
       'components/LiveRacing.tsx', // liveRacing.* checkboxes
+      'components/virtualCircuit/LiveVirtualCircuit.tsx', // liveRacing.camera
       'components/virtualCircuit/VirtualCircuitTab.tsx', // virtualCircuit.settings
       'components/TvApp.tsx', // tv.screenEdges
       'components/TvBroadcast.tsx', // tv.* commentary and volume choices

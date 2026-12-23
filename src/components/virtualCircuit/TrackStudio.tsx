@@ -84,18 +84,20 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
   const visibleUnbuilt = showUnpublished
     ? pending.filter(track => category === 'All' || track.category === category)
     : [];
-  const selectedCircuit = visibleCircuits.find(circuit => circuit.id === id);
-  const selectedUnbuilt = visibleUnbuilt.find(track => track.id === id);
   // Built and not-yet-built layouts together, in alphabetical order
   const circuitOptions = [
     ...visibleCircuits.map(base => ({ id: base.id, name: base.name, label: `${base.name} · ${published.has(base.id) ? 'Published' : 'Unpublished'}` })),
     ...visibleUnbuilt.map(track => ({ id: track.id, name: track.name, label: `${track.name} · No Track Yet` })),
   ].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
-  const selectedId = selectedCircuit?.id ?? selectedUnbuilt?.id ?? circuitOptions[0]?.id;
+  // The circuit picked, or, when the filters hide it, the first one they show (what the picker shows too), so the
+  // editor opens on it rather than saying nothing matches
+  const selectedId = circuitOptions.some(option => option.id === id) ? id : circuitOptions[0]?.id;
+  const selectedCircuit = visibleCircuits.find(circuit => circuit.id === selectedId);
+  const selectedUnbuilt = visibleUnbuilt.find(track => track.id === selectedId);
   function filter(type: string, live: boolean, unpublished: boolean) {
     const current = selectedCircuit;
     if (current && !matches(current, type, live, unpublished) && !canLeave()) return;
-    if (current) setId(current.id);
+    // The picked circuit is kept (not the first one a filter showed in its place), so it's back when the filters show it
     setCategory(type);
     setShowPublished(live);
     setShowUnpublished(unpublished);

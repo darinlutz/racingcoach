@@ -1193,6 +1193,8 @@ export const fr: Dictionary = {
     failed: 'Échec du debrief : {error}',
     failedRun: 'Échec du lancement du debrief',
     needLaps: 'Choisis ou envoie au moins 2 tours du circuit sélectionné, puis clique sur Lancer le debrief.',
+    needOneLap: 'Choisis ou envoie au moins 1 tour du circuit sélectionné, puis clique sur Lancer le debrief.',
+    tooManyLaps: 'Le debrief porte sur 6 tours au plus : décoche-en quelques-uns, puis clique sur Lancer le debrief.',
     noTargetTitle: 'Choisis d’abord un tour cible',
     noTargetBody: 'Choisis un tour dans la colonne Cible et clique sur Définir la cible.',
     pressRun: 'Clique sur Lancer le debrief pour savoir quoi corriger à la prochaine session.',

@@ -5,7 +5,7 @@
 // Those read a lap file as iRacing's 60 Hz rows (areaStats counts each row as lapSeconds / rows long), while VRS
 // samples are spaced by distance. So the CSV is resampled by RacingCoach to 60 Hz by the reference's own time channel:
 // continuous channels linearly between the two samples around each instant, discrete ones (Gear, ABSActive) held from
-// the sample at or before it, never interpolated. It's labelled as resampled in its file name's id (VRS60) and the
+// the sample at or before it, never interpolated. It's labelled as resampled in its file name's id (EXP60) and the
 // reference's provenance; the stored normalized.json keeps the provider's samples. A channel the reference doesn't
 // have is an empty column (lapSamplesFromText reads it as NaN), never zeros.
 
@@ -91,7 +91,7 @@ export function referenceLapCsv(ref: NormalizedReference): string {
 }
 
 // A Target Lap file name the site recognizes (targetLap.ts' LAP_FILE_NAME): RacingCoach - driver - car - track -
-// m.ss.mmm - VRS60<id>.csv, the track Track Data's name, so the collector and the overlays match it. Names lose any
+// m.ss.mmm - EXP60<id>.csv, the track Track Data's name, so the collector and the overlays match it. Names lose any
 // " - " and characters a file name can't hold.
 export function referenceLapFileName(parts: { driver: string; car: string; track: string; lapSeconds: number; id: string }): string {
   const clean = (s: string) => s.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim() || 'Unknown';
@@ -100,6 +100,6 @@ export function referenceLapFileName(parts: { driver: string; car: string; track
   const minutes = Math.floor(ms / 60000);
   const rest = ms - minutes * 60000;
   const lapTime = `${minutes}.${String(Math.floor(rest / 1000)).padStart(2, '0')}.${String(rest % 1000).padStart(3, '0')}`;
-  const id = `VRS60${parts.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`;
+  const id = `EXP60${parts.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)}`;
   return `RacingCoach - ${clean(parts.driver)} - ${clean(parts.car)} - ${clean(parts.track)} - ${lapTime} - ${id}.csv`;
 }

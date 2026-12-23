@@ -8,7 +8,7 @@ import { path, sign, verify } from '../auth.ts';
 import { signRequest } from '../../../src/lib/localAi/signing.ts';
 import { jsonResponse, refine, review } from '../ai.ts';
 import { artifacts, readArtifact, validateSource } from '../runner.ts';
-import { cleanupInterrupted, client, processJob } from '../worker.ts';
+import { cleanupInterrupted, client, prepareModel, processJob } from '../worker.ts';
 import { AGENTS, DEFAULT_SETTINGS } from '../../../src/lib/carEnhancement/contracts.ts';
 import { testCarGlb } from '../../../scripts/testCarGlb.mjs';
 
@@ -109,4 +109,42 @@ test('subjective review cannot override validation, stop rules, or enabled opera
   for (const change of [{ script: 'bad' }, { scores: {} }, { overall: 102 },
     { deltas: { ...vision.deltas, tint: .9 } }, { deltas: { ...vision.deltas, pivots: {} } }])
     assert.equal(review.safeParse({ ...vision, ...change }).success, false);
+});
+
+test('generated models are claimed, prepared with Car Data\'s scale and sent back, or reported failed', async t => {
+  const dir = await workspace(t);
+  const calls = [];
+  const lease = { carKey: 'kiaoptima', token: 'a'.repeat(64), modelId: 9, sha256: hash(source), scale: { wheelbase: 2.805 } };
+  let waiting = [lease, lease];
+  const api = async (action, payload) => {
+    calls.push({ action, payload });
+    if (action === 'prepareClaim') return { prepare: waiting.shift() ?? null };
+    if (action === 'prepareSource') return { data: source.toString('base64') };
+    return { ok: true, modelId: 10 };
+  };
+  let args;
+  const run = async (given) => {
+    args = given;
+    const at = name => given[given.indexOf(name) + 1];
+    await writeFile(at('--out'), source);
+    await writeFile(at('--report'), JSON.stringify({ ok: true, normalization: { up: '+z' }, anchors: {}, warnings: [] }));
+  };
+  assert.equal(await prepareModel(api, new AbortController().signal, dir, run), true);
+  assert.deepEqual(args.slice(-2), ['--wheelbase', '2.8050']);
+  const finish = calls.find(c => c.action === 'prepareFinish');
+  assert.equal(finish.payload.carKey, 'kiaoptima');
+  assert.equal(finish.payload.token, lease.token);
+  assert.deepEqual(Buffer.from(finish.payload.data, 'base64'), source);
+  assert.deepEqual(finish.payload.report.normalization, { up: '+z' });
+
+  calls.length = 0;
+  const broken = async (given) => {
+    await writeFile(given[given.indexOf('--report') + 1], JSON.stringify({ ok: false, error: 'No wheels found' }));
+    throw new Error('Blender exited 1');
+  };
+  assert.equal(await prepareModel(api, new AbortController().signal, dir, broken), true);
+  assert.deepEqual(calls.find(c => c.action === 'prepareFail').payload.message, 'No wheels found');
+  assert.equal(calls.some(c => c.action === 'prepareFinish'), false);
+  assert.equal(await prepareModel(api, new AbortController().signal, dir, run), false, 'nothing waiting');
+  assert.deepEqual(await readdir(dir), [], 'work folders removed');
 });

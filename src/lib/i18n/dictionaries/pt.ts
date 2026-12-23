@@ -1198,6 +1198,8 @@ export const pt: Dictionary = {
     failed: 'O debrief falhou: {error}',
     failedRun: 'Não foi possível fazer o debrief',
     needLaps: 'Escolha ou envie pelo menos 2 voltas da pista selecionada e clique em Fazer debrief.',
+    needOneLap: 'Escolha ou envie pelo menos 1 volta da pista selecionada e clique em Fazer debrief.',
+    tooManyLaps: 'Faça o debrief de até 6 voltas por vez: desmarque algumas e clique em Fazer debrief.',
     noTargetTitle: 'Primeiro escolha uma volta alvo',
     noTargetBody: 'Escolha uma volta na coluna Alvo e clique em Definir alvo.',
     pressRun: 'Clique em Fazer debrief para ver o que corrigir na próxima sessão.',

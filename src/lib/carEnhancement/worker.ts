@@ -7,6 +7,7 @@ import { AGENTS, LODS, settingsSchema } from './contracts';
 import { requireStudio } from './rules';
 import { ensureStudio } from './schema';
 import { readChecked, writeArtifact } from './storage';
+import { claimPrepare, failPrepare, finishPrepare, prepareSource } from '../vehicleGeneration/prepareQueue';
 
 const object=z.record(z.string(),z.unknown());
 const reportSchema=z.object({
@@ -15,7 +16,8 @@ const reportSchema=z.object({
 }).passthrough();
 const requestSchema=z.object({
  workerId:z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
- action:z.enum(['heartbeat','claim','pulse','progress','source','artifact','finish','next','fail'])
+ action:z.enum(['heartbeat','claim','pulse','progress','source','artifact','finish','next','fail',
+  'prepareClaim','prepareSource','prepareFinish','prepareFail'])
 });
 const leaseSchema=z.object({jobId:z.number().int().positive(),token:z.string().length(64)});
 const progressSchema=z.object({agent:z.enum(AGENTS),status:z.enum(['running','completed','failed','skipped']),progress:z.number().min(0).max(100),
@@ -50,6 +52,11 @@ export async function workerAction(raw:unknown){
    return {ok:true};
  }
  if(action==='claim')return transaction(c=>claim(c,workerId));
+ // Generated models' automatic cleanup (vehicleGeneration/prepareQueue.ts), leased by car path and token
+ if(action==='prepareClaim')return claimPrepare(workerId);
+ if(action==='prepareSource')return prepareSource(raw,workerId);
+ if(action==='prepareFinish')return finishPrepare(raw,workerId);
+ if(action==='prepareFail')return failPrepare(raw,workerId);
  const {jobId:id,token}=leaseSchema.parse(raw);
  const args=[id,workerId,token];
  const valid="j.id=$1 AND j.worker=$2 AND j.token=$3 AND j.status='processing' AND j.expires>now()";

@@ -97,7 +97,7 @@ export default function TrackStudio({ publishedIds, categories, references, unbu
   function filter(type: string, live: boolean, unpublished: boolean) {
     const current = selectedCircuit;
     if (current && !matches(current, type, live, unpublished) && !canLeave()) return;
-    if (current) setId(current.id);
+    // The picked circuit is kept (not the first one a filter showed in its place), so it's back when the filters show it
     setCategory(type);
     setShowPublished(live);
     setShowUnpublished(unpublished);

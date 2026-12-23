@@ -29,9 +29,19 @@ export async function publishedEnhancement(modelId:number){
  FROM racingcoach."CarModelAssets" m JOIN racingcoach."CarEnhancements" r ON m.id=r.model_id WHERE m.id=$1 AND ${liveCondition}`,[modelId]);
  return r?assetOf(r):null;
 }
+// A generated car's earlier versions once the Mac has prepared a later one: the raw Meshy model (one mesh, one
+// material, no separate wheels) and any earlier prepare. Enhancing them can only fail validation, so the studio
+// leaves them out and sends a request for one to the version that replaced it. An active version is never hidden.
+const REPLACED_SQL=`SELECT old.id,prep.id AS "useId",prep.version FROM racingcoach."VehicleGenerationPilot" p
+ JOIN racingcoach."CarModelAssets" prep ON prep.id=p.prepared_model_id
+ JOIN racingcoach."CarModelAssets" old ON old.car_id=prep.car_id AND old.version<prep.version AND NOT old.active`;
+type Replaced={id:number,useId:number,version:number};
 export async function studioState(requested:number):Promise<StudioState>{
  await ensureStudio();
- const models=(await listCarModels()).map(m=>({...m,matrix:normalizationMatrix(m.normalization,m.rawBounds),originalUrl:modelFileUrl(m.id,m.sha256)}));
+ const replaced=new Map((await query<Replaced>(REPLACED_SQL)).map(r=>[r.id,r.useId]));
+ requested=replaced.get(requested)??requested;
+ const models=(await listCarModels()).filter(m=>!replaced.has(m.id))
+   .map(m=>({...m,matrix:normalizationMatrix(m.normalization,m.rawBounds),originalUrl:modelFileUrl(m.id,m.sha256)}));
  const modelId=(models.find(m=>m.id===requested)??models.find(m=>/720s.*gt3.*evo/i.test(m.carName)&&m.active)??models.find(m=>/720s.*gt3.*evo/i.test(m.carName))??models[0])?.id??null;
  const [rows,workers,presets,[queue],[publication]]=await Promise.all([
  query<Revision & {family:number}>(`SELECT r.id,r.model_id AS "modelId",r.source_hash AS "sourceHash",r.settings,r.agents,r.approval,r.report,
@@ -81,6 +91,8 @@ export async function command(cmd:StudioCommand,user:number){
    }
    if('modelId' in cmd){
      const {m,publication}=await lockModel(c,cmd.modelId);
+     const {rows:[newer]}=await c.query<Replaced>(REPLACED_SQL+' WHERE old.id=$1',[m.id]);
+     requireStudio(!newer,newer?`Version ${m.version} was replaced when the Mac prepared version ${newer.version}. Enhance version ${newer.version}.`:'');
      const {rows:[row]}=await c.query(`INSERT INTO racingcoach."CarEnhancements"(model_id,source_hash,source_config,settings,agents,created_by,base_publication)
        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[m.id,m.sha256,{normalization:m.normalization,anchors:m.wheel_anchors,bounds:m.raw_bounds},cmd.settings,stages(cmd.agents,cmd.settings),user,publication]);
      await c.query('INSERT INTO racingcoach."CarEnhancementJobs"(id,status) VALUES($1,$2)',[row.id,cmd.action==='run'?'queued':'draft']);return row.id as number;

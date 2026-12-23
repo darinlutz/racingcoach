@@ -99,6 +99,26 @@ describe('car enhancement jobs and publication', { skip }, () => {
     for (const action of ['submit', 'approve', 'activate']) await models.applyCarModelAction(modelId, action, admin);
   });
 
+  test('a generated car\'s versions replaced by the Mac\'s prepare are hidden and refused', async () => {
+    const [car] = await query('INSERT INTO racingcoach."Cars" (car_name) VALUES ($1) RETURNING id', ['Generated ' + randomUUID()]);
+    const version = async fileName => (await models.createCarModel({
+      carId: Number(car.id), carKeys: [], fileName, bytes, info: checkGlb(bytes).info,
+      source: 'Meshy', license: 'CC-BY-4.0', attribution: 'Test', notes: '',
+    }, admin)).id;
+    const raw = await version('raw.glb');
+    // The test has one GLB, and a car's versions must differ
+    await query(`UPDATE racingcoach."CarModelAssets" SET storage_key=storage_key||'.raw' WHERE id=$1`, [raw]);
+    const prepared = await version('prepared.glb');
+    await query(`INSERT INTO racingcoach."VehicleGenerationPilot" (car_key,car_id,reference_sha,state,model_id,prepare_status,prepared_model_id)
+      VALUES ($1,$2,'x','Ready to inspect',$3,'done',$4)`, ['generated' + car.id, car.id, raw, prepared]);
+    const shown = await studio.studioState(raw);
+    assert.equal(shown.modelId, prepared);
+    assert.ok(!shown.models.some(m => m.id === raw));
+    assert.ok(shown.models.some(m => m.id === modelId), 'other cars stay listed');
+    await assert.rejects(studio.command({ action: 'run', modelId: raw, settings, agents: ['validate'] }, admin), /Enhance version 2/);
+    assert.ok(await studio.command({ action: 'draft', modelId: prepared, settings, agents: ['validate'] }, admin));
+  });
+
   test('pause blocks claims, drafts stay private and cancellation invalidates an active lease', async () => {
     const draft = await enqueue('draft');
     const queued = await enqueue();

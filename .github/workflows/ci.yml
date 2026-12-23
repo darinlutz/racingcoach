@@ -1,6 +1,8 @@
 # The website's checks, on every push and pull request: lint, types, every test that needs no paid service (unit,
-# database, collector core and browser tests, each database suite against this job's own throwaway Postgres) and the
-# production build. Render deploys main only after these pass (its Auto-Deploy set to "After CI checks pass").
+# database, collector core and browser tests, each database suite against its job's own throwaway Postgres) and the
+# production build. The work is split across parallel jobs; the two gate jobs at the end carry the names the main
+# branch's ruleset requires ("Lint, types, tests and build" and "Browser tests"), so a PR merges only when every part
+# passed. Render deploys each commit to main as it lands: nothing reaches main without these checks passing first.
 # The collector's Windows tests and its signed release are in collector-release.yml.
 name: CI
 # A fixed Ubuntu rather than ubuntu-latest: Playwright's --with-deps knows only the versions it was released for, and
@@ -22,15 +24,60 @@ concurrency:
 env:
   # Never a real service: the tests stub or skip anything paid, and nothing here has a key
   NEXT_TELEMETRY_DISABLED: '1'
+  # Every unit and database suite but virtual-circuit, whose per-circuit checks every test job shares
+  # (VIRTUAL_CIRCUIT_SHARD). A new suite goes here, and its *_TEST_DATABASE_URL in the tests job's env.
+  # driver-rating stays first: it needs a database without the app's schema
+  SUITES: driver-rating marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed video-director live-video tire-temps track3d broadcast-cameras expert-references answer-markup lap-events visual-coaching track-outlines rotation my-dashboard telemetry-storage privacy-rights cookie-consent simulators lap-retention launch-hardening engineering wet-weather coaching read-aloud race-strategy live-radio live-radio-comms collector-digest local-ai ai-lab memory setups alignment suspension brakes tires setup-dashboards car-views car-models car-enhancement car-setup-library elevenlabs-voices lighting lighting-agent ptz lighting-db streamdeck-plugin
 
 jobs:
-  checks:
-    name: Lint, types, tests and build
+  lint:
+    name: Lint and types
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .eslintcache
+          key: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
+      - run: npm ci
+      - run: npx eslint --cache --cache-location .eslintcache --cache-strategy content
+      - run: npx tsc --noEmit -p .
+
+  build:
+    name: Production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      # Next.js's own build cache: only what changed is compiled again
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ hashFiles('package-lock.json') }}-
+      - run: npm ci
+      - run: npm run build
+
+  tests:
+    name: Tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
-        # postgres 17 with pgvector (the memory service's HNSW indexes); otherwise the same as postgres:17
         image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: test
@@ -39,8 +86,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      # Each database suite drops and recreates the racingcoach schema; they run one after another
-      # Driver Rating runs first because it requires a database without an existing app schema.
+      # postgres 17 with pgvector (the memory service's HNSW indexes). Each database suite drops and recreates the
+      # racingcoach schema; within a job they run one after another
       DRIVER_RATING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       LAP_RETENTION_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       COOKIE_CONSENT_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
@@ -66,6 +113,7 @@ jobs:
       BROADCAST_INTEL_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       REPORTER_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       VISUAL_COACHING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
+      VIRTUAL_CIRCUIT_SHARD: ${{ matrix.shard }}/4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -77,26 +125,33 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: npm ci
-      - run: npm run lint
-      - run: npx tsc --noEmit -p .
       - name: Unit and database tests
         run: |
           set -e
-          for suite in driver-rating marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed video-director live-video tire-temps track3d broadcast-cameras virtual-circuit expert-references answer-markup lap-events visual-coaching track-outlines rotation \
-                       my-dashboard telemetry-storage privacy-rights cookie-consent simulators lap-retention launch-hardening engineering wet-weather coaching read-aloud race-strategy live-radio live-radio-comms collector-digest local-ai ai-lab memory setups alignment suspension brakes tires setup-dashboards car-views car-models car-enhancement car-setup-library elevenlabs-voices lighting lighting-agent ptz lighting-db streamdeck-plugin; do
-            echo "::group::test:$suite"
-            npm run "test:$suite"
-            echo "::endgroup::"
+          i=0
+          for suite in $SUITES; do
+            if [ $(( i % 4 + 1 )) -eq ${{ matrix.shard }} ]; then
+              echo "::group::test:$suite"
+              npm run "test:$suite"
+              echo "::endgroup::"
+            fi
+            i=$(( i + 1 ))
           done
+          echo "::group::test:virtual-circuit ($VIRTUAL_CIRCUIT_SHARD)"
+          npm run test:virtual-circuit
+          echo "::endgroup::"
       - name: Collector core tests
+        if: matrix.shard == 1
         run: npm run test:collector-core
-      - name: Production build
-        run: npm run build
 
-  e2e:
-    name: Browser tests
+  e2e-shard:
+    name: Browser tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -119,11 +174,32 @@ jobs:
       # minutes when Ubuntu's package mirrors are unreachable
       - run: npx playwright install chromium
         timeout-minutes: 5
-      - run: npm run test:e2e
+      - run: npx playwright test --shard=${{ matrix.shard }}/3
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  # The gates the ruleset requires: they pass only when every job they need passed
+  checks:
+    name: Lint, types, tests and build
+    if: always()
+    needs: [lint, build, tests]
+    runs-on: ubuntu-24.04
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "Every part passed"
+
+  e2e:
+    name: Browser tests
+    if: always()
+    needs: [e2e-shard]
+    runs-on: ubuntu-24.04
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "Every part passed"

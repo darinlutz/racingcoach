@@ -507,6 +507,12 @@ const surfacePeakMeters = new Map(Object.entries({
 }));
 const expansion = new Set(ROAD_COURSE_SPECS.map(spec => spec.id));
 
+// CI splits the per-circuit checks, which take most of this file's time, across its test jobs:
+// VIRTUAL_CIRCUIT_SHARD=<index>/<total> (from 1) runs every total-th circuit; unset runs them all
+const [shardIndex, shardTotal] = (process.env.VIRTUAL_CIRCUIT_SHARD ?? '1/1').split('/').map(Number);
+assert.ok(shardTotal >= 1 && shardIndex >= 1 && shardIndex <= shardTotal, 'VIRTUAL_CIRCUIT_SHARD is <index>/<total>');
+const inShard = (_, index) => index % shardTotal === shardIndex - 1;
+
 for (const [config, outline, path, graded, kindsKnown] of [
   [ROAD_ATLANTA, fixture, 'road-atlanta/v2', false, false],
   [LIME_ROCK_GP, limeRockFixture, 'lime-rock/v1', true, true],
@@ -527,7 +533,7 @@ for (const [config, outline, path, graded, kindsKnown] of [
     const graded = landscapes.get(config.id).graded === 'summer';
     return [config, outline, landscapes.get(config.id).base.replace('/assets/circuits/', ''), graded, null];
   }),
-]) {
+].filter(inShard)) {
   test(`${config.name}: Track Studio accepts the registered layout`, () => {
     const draft = studioConfig(config, config);
     assert.ok(draft);

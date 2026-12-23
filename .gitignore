@@ -92,3 +92,4 @@ local-ai/openwebui/backups/
 /vrs-*.txt
 
 /.blender-jobs/
+.eslintcache

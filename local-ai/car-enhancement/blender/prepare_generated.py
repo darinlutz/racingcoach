@@ -26,8 +26,10 @@ invented: a part that can't be found is left in Body Paint and reported. The rep
 the canonical frame, in meters, for the version's wheel anchors.
 """
 import argparse
+from collections import defaultdict
 import json
 import math
+from pathlib import Path
 import sys
 
 import bmesh
@@ -35,9 +37,16 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rig  # noqa: E402  (the enhancement's own wheel check, so a prepared car passes it)
+
 CORNERS = ('LF', 'RF', 'LR', 'RR')
 DEFAULT_TIRE_DIAMETER = 0.69  # a GT3 tyre, e.g. 30/68-18 front, 31/71-18 rear
 GLTF_TO_BLENDER = {'x': (0, 1), 'y': (2, 1), 'z': (1, -1)}  # glTF axis -> (Blender axis index, sign)
+
+
+# Below this the lights don't settle which end is the front (the Veloster N TCR's red livery gave 0.011 the wrong way)
+CLEAR_LEAN = 0.05
 
 
 def axis_vector(axis):
@@ -272,6 +281,54 @@ def separate(body, face_mask, name):
     return obj
 
 
+def return_strays(body, pieces, wheels):
+    """Gives the body back any piece of a wheel the enhancement's rig couldn't place on that wheel.
+
+    A generated car's wheel arches and fender lining run into the tyre, so cutting a cylinder out takes slivers of
+    them too. The rig (rig._plan, the same check the enhancement's validation runs) leaves such a piece unresolved
+    and refuses to rig the corner. Returns the faces moved per wheel."""
+    if not pieces:
+        return {}
+    job = dict(settings=dict(assignments={}, pivots={}),
+               anchors={c: dict(x=w['x'], y=w['y'], z=w['z'], verified=True) for c, w in wheels.items()})
+    names = {obj.name: obj for obj in pieces.values()}
+    moved = {}
+    # The wheels were just moved onto their axles: matrix_world isn't current until the scene updates
+    bpy.context.view_layer.update()
+    for _ in range(3):
+        try:
+            parts, _, _ = rig._plan(job)
+        except ValueError:
+            # Too fragmented to check here: the enhancement's validation will say which wheel to assign
+            break
+        loose = defaultdict(list)
+        for part in parts:
+            if part.name in names and part.role in rig.MOVING and not part.target:
+                loose[part.name].append(part.faces)
+        if not loose:
+            break
+        for name, faces in loose.items():
+            wheel = names[name]
+            mask = np.zeros(len(wheel.data.polygons), bool)
+            mask[np.concatenate(faces)] = True
+            stray = separate(wheel, mask, name + '_stray')
+            stray.data.transform(wheel.matrix_world)
+            # Back in the body's first slot: step 6 gives every body face its material again
+            stray.data.polygons.foreach_set('material_index', np.zeros(len(stray.data.polygons), np.int32))
+            bm = bmesh.new()
+            bm.from_mesh(body.data)
+            bm.from_mesh(stray.data)
+            bm.to_mesh(body.data)
+            bm.free()
+            body.data.update()
+            mesh = stray.data
+            bpy.data.objects.remove(stray)
+            bpy.data.meshes.remove(mesh)
+            prune(wheel)
+            moved[name] = moved.get(name, 0) + int(mask.sum())
+    return moved
+
+
 def luminance(c):
     return 0.2126 * c[:, 0] + 0.7152 * c[:, 1] + 0.0722 * c[:, 2]
 
@@ -306,9 +363,17 @@ def prepare(args):
         lean = (plus[0] - plus[1]) - (minus[0] - minus[1])
         report['frontDetection'] = dict(plusX=dict(white=plus[0], red=plus[1]), minusX=dict(white=minus[0], red=minus[1]),
                                         lean=lean)
-        if lean < 0:
+        flip, decided = lean < 0, 'lights'
+        if abs(lean) < CLEAR_LEAN and args.prior_forward:
+            # A livery red at both ends (or no lit lamps) says little: go by the way the generator faces its cars
+            prior = axis_vector(args.prior_forward)
+            along = float(np.dot(prior, forward))
+            if abs(along) > 0.5:
+                flip, decided = along < 0, 'generator'
+        report['frontDetection'].update(decidedBy=decided, flipped=bool(flip))
+        if flip:
             transform(body, np.diag([-1.0, -1.0, 1.0, 1.0]))  # turn about Z
-        if abs(lean) < 0.01:
+        if decided == 'lights' and abs(lean) < 0.01:
             report['warnings'].append('Front and rear told apart weakly: pass --forward or check the car faces +X')
 
     # 2. Wheels, in model units
@@ -406,6 +471,11 @@ def prepare(args):
         assign(obj, fr >= 0.66 * w['radius'], tire_mat)
         assign(obj, fr < 0.66 * w['radius'], rim_mat)
         prune(obj)
+    strays = return_strays(body, pieces, wheels)
+    if strays:
+        report['wheelStrays'] = strays
+    if any(not obj.data.polygons for obj in pieces.values()):
+        raise ValueError('A wheel lost every face to the body: check the wheel fit')
 
     # 6. The body's materials
     centers, normals, colors = face_data(body)
@@ -599,6 +669,9 @@ def main():
     parser.add_argument('--wheelbase', type=float)
     parser.add_argument('--length', type=float)
     parser.add_argument('--tire-diameter', type=float)
+    parser.add_argument('--prior-forward', choices=['+x', '-x', '+y', '-y', '+z', '-z'],
+                        help='The glTF axis the generator usually faces its cars (Meshy: -x): decides front and rear '
+                             'when the lights don\'t')
     parser.add_argument('--glass', action='store_true', help='Also look for windows (off: see Glass above)')
     parser.add_argument('--mirror-box', action='append', type=lambda v: [float(x) for x in v.split(',')],
                         help='x0,x1,y0,y1,z0,z1 in canonical meters: mirror the texture there (repeatable)')

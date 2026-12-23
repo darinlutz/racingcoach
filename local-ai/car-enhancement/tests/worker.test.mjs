@@ -130,7 +130,7 @@ test('generated models are claimed, prepared with Car Data\'s scale and sent bac
     await writeFile(at('--report'), JSON.stringify({ ok: true, normalization: { up: '+z' }, anchors: {}, warnings: [] }));
   };
   assert.equal(await prepareModel(api, new AbortController().signal, dir, run), true);
-  assert.deepEqual(args.slice(-2), ['--wheelbase', '2.8050']);
+  assert.deepEqual(args.slice(-3), ['--wheelbase', '2.8050', '--prior-forward=-x']);
   const finish = calls.find(c => c.action === 'prepareFinish');
   assert.equal(finish.payload.carKey, 'kiaoptima');
   assert.equal(finish.payload.token, lease.token);

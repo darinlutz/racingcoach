@@ -73,7 +73,7 @@ export const RULE_EVENTS = [
   'positionChange',
 ] as const;
 export type RuleEvent = (typeof RULE_EVENTS)[number];
-export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag', 'checkeredFlag', 'greenFlag', 'debrisFlag', 'whiteFlag', 'blackFlag', 'blueFlag', 'fastestLap'];
+export const SUPPORTED_RULE_EVENTS: readonly RuleEvent[] = ['pitLimiter', 'meatballFlag', 'checkeredFlag', 'greenFlag', 'yellowFlag', 'debrisFlag', 'whiteFlag', 'blackFlag', 'blueFlag', 'fastestLap'];
 // Events that happen at a moment rather than stay on (the session's fastest lap): each one starts the rule's look
 // again, for this long
 export const MOMENTARY_EVENTS: readonly RuleEvent[] = ['fastestLap'];
@@ -143,6 +143,8 @@ export const ORANGE: Rgbw = [255, 80, 0, 0];
 export const DARK_GREEN: Rgbw = [0, 70, 0, 0];
 export const LIGHT_GREEN: Rgbw = [90, 255, 40, 0];
 export const YELLOW: Rgbw = [255, 170, 0, 0];
+export const DARK_YELLOW: Rgbw = [110, 70, 0, 0];
+export const LIGHT_YELLOW: Rgbw = [255, 230, 40, 0];
 export const PURPLE: Rgbw = [128, 0, 255, 0];
 
 // The most colors an alternating rule cycles through
@@ -202,7 +204,7 @@ export function checkeredRule(zones: Pick<Zone, 'id' | 'segmentId' | 'controller
 // before it, moving one step every second (the white flag's never move), each tried by its own Stream Deck key
 // (src/lib/lighting/streamDeckLayout.ts). The fastest lap's shows for MOMENTARY_EVENT_MS after the driver sets the
 // session's fastest lap
-function ledRule(id: string, name: string, event: RuleEvent, priority: number, colors: Rgbw[], extra: Partial<Rule> = {}) {
+function ledRule(id: string, name: string, event: RuleEvent, priority: number, colors: Rgbw[], extra: Partial<Rule> = {}, everyMs = 1000) {
   return (zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule => {
     const named = strandZones(zones);
     return {
@@ -215,13 +217,16 @@ function ledRule(id: string, name: string, event: RuleEvent, priority: number, c
       look: { on: true, color: colors[0], brightness: 200, effect: 0, transitionMs: 0 },
       durationSeconds: 0,
       scenes: ['race'],
-      alternate: { colors, everyMs: 1000, everyLed: true },
+      alternate: { colors, everyMs, everyLed: true },
       ...extra,
     };
   };
 }
 
 export const greenFlagRule = ledRule('green-flag', 'Green flag', 'greenFlag', 15, [DARK_GREEN, LIGHT_GREEN]);
+// The yellow flag (a local yellow or a full-course caution, waved or not): every LED dark yellow, light yellow, dark
+// yellow, ..., swapping every half second
+export const yellowFlagRule = ledRule('yellow-flag', 'Yellow flag', 'yellowFlag', 20, [DARK_YELLOW, LIGHT_YELLOW], {}, 500);
 export const debrisFlagRule = ledRule('debris-flag', 'Debris flag', 'debrisFlag', 18, [RED, YELLOW]);
 export const blueFlagRule = ledRule('blue-flag', 'Blue flag', 'blueFlag', 22, [BLUE, BLUE, ORANGE]);
 export const whiteFlagRule = (zones: Pick<Zone, 'id' | 'segmentId' | 'controllerId'>[]): Rule => {
@@ -235,6 +240,7 @@ const BUILT_IN_RULES = [
   ['meatballFlag', meatballRule],
   ['checkeredFlag', checkeredRule],
   ['greenFlag', greenFlagRule],
+  ['yellowFlag', yellowFlagRule],
   ['debrisFlag', debrisFlagRule],
   ['whiteFlag', whiteFlagRule],
   ['blackFlag', blackFlagRule],
@@ -242,14 +248,15 @@ const BUILT_IN_RULES = [
   ['fastestLap', fastestLapRule],
 ] as const;
 
-// A configuration from before a built-in rule gets it (once it has one, the owner's changes to it are kept)
+// A configuration from before a built-in rule gets it (once it has one, the owner's changes to it are kept). The
+// yellow flag's rule from before it had a source (off, one solid color) is replaced by the LED by LED one
 export function withBuiltInRules(config: LightingConfig): LightingConfig {
-  let rules = config.rules;
+  let rules = config.rules.filter((r) => !(r.event === 'yellowFlag' && !r.alternate && !r.enabled));
   for (const [event, make] of BUILT_IN_RULES) {
     if (rules.some((r) => r.event === event) || rules.length >= CONFIG_LIMITS.rules) continue;
     rules = [...rules, make(config.zones)];
   }
-  return rules === config.rules ? config : { ...config, rules };
+  return rules.length === config.rules.length && rules.every((r, i) => r === config.rules[i]) ? config : { ...config, rules };
 }
 
 export const DEFAULT_LOOK: ZoneLook = { on: true, color: WHITE, brightness: 128, effect: 0, transitionMs: 300 };
@@ -300,8 +307,7 @@ export function defaultConfig(): LightingConfig {
         look: { on: true, color: BLUE, brightness: 128, effect: 0, transitionMs: 150 },
         durationSeconds: 0,
       },
-      // Ready for when the collector sends flags; their source isn't verified yet, so they're off
-      { id: 'yellow-flag', name: 'Yellow flag', event: 'yellowFlag', enabled: false, priority: 20, zones: 'automatic', look: { on: true, color: [255, 180, 0, 0], brightness: 140, effect: 0 }, durationSeconds: 0 },
+      // Ready for when the collector sends the red flag; its source isn't verified yet, so it's off
       { id: 'red-flag', name: 'Red flag', event: 'redFlag', enabled: false, priority: 30, zones: 'automatic', look: { on: true, color: RED, brightness: 160, effect: 0 }, durationSeconds: 0 },
     ],
     settings: { staleTelemetryMs: 5000, testEventMaxMs: 5 * 60_000, masterBrightness: 1, minChangeIntervalMs: 250, defaultTransitionMs: 300 },

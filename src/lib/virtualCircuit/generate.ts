@@ -140,6 +140,9 @@ const withinRange = (pct: number, from: number, to: number) => wrap(pct - from) 
 
 export type OutlineInput = { points: LatLon[]; alts?: number[] | null; landscape?: Landscape | null };
 
+// How far a straight pit road's surface carries on past its entry and exit points, into the track (meters)
+const STRAIGHT_PIT_EXTENSION_M = 8;
+
 export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput, quality: GraphicsQuality, now: () => number = () => 0): CircuitBuild | null {
   const started = now();
   const q = QUALITY[quality];
@@ -254,9 +257,7 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
     const pitAt = pits.find(p => withinRange(s.pct, p.from, p.to));
     if (!pitAt || Math.sign(offset) !== sideSign(line, pitAt.side)) return false;
     const [near, far] = pitEdges(line, pitAt, s.pct, s.width);
-    // A straight pit road is paved from the track's edge (its surface below), so runoff never shows in between
-    const inner = pitAt.straight ? Math.min(near, edgeOf(s)) : near;
-    return Math.abs(offset) > inner - 0.5 && Math.abs(offset) < far + 0.5;
+    return Math.abs(offset) > near - 0.5 && Math.abs(offset) < far + 0.5;
   };
   runoff.forEach((r, i) => {
     const sign = resolveSide(line, r.side, r);
@@ -296,13 +297,14 @@ export function buildCircuit(config: VirtualCircuitConfig, outline: OutlineInput
       return sign > 0 ? [at(from), at(to)] : [-at(to), -at(from)];
     };
     // Its surface, with a column at the track's edge so it meets the track along that edge. A straight pit road is a
-    // chord beside a curved stretch, so its surface is paved from under the track's edge out to the lane: no grass is
-    // left between them (the lane, its markings and the cars stay on the chord)
+    // chord beside a curved stretch that touches the track's edge only at its two ends, so it's carried on along the
+    // same straight line a little past each end (STRAIGHT_PIT_EXTENSION_M), where it runs under the track's edge and
+    // the two join smoothly. Nothing is paved between the chord and the track
+    const extend = pit.straight ? STRAIGHT_PIT_EXTENSION_M / line.length : 0;
     const laneMesh = buildStrip(line, {
-      range: pit,
+      range: { from: wrap(pit.from - extend), to: wrap(pit.to + extend) },
       columns: (s) => {
-        const [lane, far] = edges(s);
-        const near = pit.straight ? Math.min(lane, edgeOf(s) - Math.min(pit.width / 2, edgeOf(s) * 0.6)) : lane;
+        const [near, far] = edges(s);
         const edge = Math.min(far, Math.max(near, edgeOf(s)));
         return sign > 0 ? [near, edge, far] : [-far, -edge, -near];
       },

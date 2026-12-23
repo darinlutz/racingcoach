@@ -99,7 +99,9 @@ export const REPAIR_FLAG = 0x100000;
 export const CHECKERED_FLAG = 0x0001;
 // The other flags the lights follow, by iRacing's SessionFlags bits (src/lib/raceFlags.ts): the session's green (shown
 // at the start and restarts), white (the last lap) and debris, and the driver's own black and blue
-export const FLAG_BITS = { greenFlag: 0x0004, whiteFlag: 0x0002, debrisFlag: 0x0040, blackFlag: 0x010000, blueFlag: 0x0020 } as const;
+// The yellow flag is any of iRacing's yellow (0x0008), yellow waving (0x0100), caution (0x4000) and caution waving
+// (0x8000) bits
+export const FLAG_BITS = { greenFlag: 0x0004, yellowFlag: 0xc108, whiteFlag: 0x0002, debrisFlag: 0x0040, blackFlag: 0x010000, blueFlag: 0x0020 } as const;
 export type FlagEvent = keyof typeof FLAG_BITS;
 export const FLAG_EVENTS = Object.keys(FLAG_BITS) as FlagEvent[];
 

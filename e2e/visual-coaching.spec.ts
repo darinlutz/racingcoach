@@ -555,3 +555,43 @@ test('the Coach’s real routes: Gold members and Admins only, a request checked
   expect([400, 403]).toContain(notWav.status());
   await admin.context.close();
 });
+
+test('the Visual Coaching admin area: Admins only; turning a level on lets its members in, and the AI lesson limit is said', async ({ browser }) => {
+  const silver = await signUp(browser, 'User', 'Silver');
+  expect((await silver.page.goto('/admin/visual-coaching'))?.status()).toBe(404);
+  expect((await silver.page.request.get('/api/admin/visual-coaching')).status()).toBe(404);
+  expect((await silver.page.request.get('/api/admin/visual-coaching/lessons')).status()).toBe(404);
+
+  const admin = await signUp(browser, 'Admin');
+  await admin.page.goto('/admin/visual-coaching');
+  await expect(admin.page.getByRole('heading', { name: 'Visual Coaching', level: 1 })).toBeVisible();
+  await expect(admin.page.getByText('AI lessons', { exact: true }).first()).toBeVisible();
+  await admin.page.getByRole('tab', { name: 'Lesson Inspector' }).click();
+  await expect(admin.page.getByText('The newest AI lessons')).toBeVisible();
+  await admin.page.getByRole('tab', { name: 'Templates' }).click();
+  await expect(admin.page.getByRole('switch', { name: 'Trail braking' })).toHaveAttribute('aria-checked', 'true');
+
+  // Silver on, with no AI lessons a month
+  await admin.page.getByRole('tab', { name: 'Entitlements' }).click();
+  await admin.page.getByRole('checkbox', { name: 'Silver Access' }).check();
+  await admin.page.getByRole('checkbox', { name: 'Silver AI Lessons' }).check();
+  await admin.page.getByRole('spinbutton', { name: 'Silver AI lessons a month' }).fill('0');
+  await admin.page.getByRole('button', { name: 'Save' }).click();
+  await expect(admin.page.getByText('Saved.')).toBeVisible();
+  try {
+    expect((await silver.page.goto('/visual-coaching'))?.status()).toBe(200);
+    const refused = await silver.page.request.post('/api/visual-coaching/generate', { data: { area: 0, track: 'nowhere gp' } });
+    // No laps at a made-up track answers before the limit (404); the limit itself is checked in the unit and database tests
+    expect([404, 429]).toContain(refused.status());
+    // An invalid save is refused with the fields named
+    const bad = await admin.page.request.put('/api/admin/visual-coaching', { data: { settings: { levels: {} } } });
+    expect(bad.status()).toBe(400);
+  } finally {
+    await admin.page.getByRole('button', { name: 'Restore defaults' }).click();
+    await admin.page.getByRole('button', { name: 'Save' }).click();
+    await expect(admin.page.getByText('Saved.')).toBeVisible();
+  }
+  expect((await silver.page.goto('/visual-coaching'))?.status()).toBe(404);
+  await silver.context.close();
+  await admin.context.close();
+});

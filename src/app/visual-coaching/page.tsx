@@ -3,7 +3,8 @@ import { notFound, redirect } from 'next/navigation';
 import VisualCoaching from '@/components/visualCoaching/VisualCoaching';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { withReturnTo } from '@/lib/returnTo';
-import { canUseVisualCoaching, isAdmin } from '@/lib/roles';
+import { isAdmin } from '@/lib/roles';
+import { visualCoachingEntitlement } from '@/lib/visualCoaching/entitlements';
 import { getCurrentUser } from '@/lib/session';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
 
@@ -12,11 +13,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: `${t.nav.visualCoaching} | RacingCoach.app` };
 }
 
-// Visual Coaching: Gold members and Admins (canUseVisualCoaching, docs/visual-coaching.md). Anyone else gets 404.
+// Visual Coaching: whoever the Admin page's entitlements let in (Gold members and Admins by default, docs/visual-coaching.md). Anyone else gets 404.
 export default async function VisualCoachingPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect(withReturnTo('/login', '/visual-coaching'));
-  if (!canUseVisualCoaching(user)) notFound();
+  const { entitlement } = await visualCoachingEntitlement(user);
+  if (!entitlement.access) notFound();
   const admin = isAdmin(user.role);
   const t = getDictionary(await getLanguage()).visualCoaching;
   return (
@@ -29,7 +31,7 @@ export default async function VisualCoachingPage({ searchParams }: { searchParam
         <p className="mt-2 max-w-3xl text-muted-foreground">{t.intro}</p>
         <p className="mt-1 max-w-3xl text-xs text-muted-foreground">{t.previewNote}</p>
       </header>
-      <VisualCoaching aiEnabled={await getEnableAiFeatures()} admin={admin} initialTab={(await searchParams).tab} />
+      <VisualCoaching aiEnabled={(await getEnableAiFeatures()) && entitlement.aiLessons} coach={entitlement.coach} admin={admin} initialTab={(await searchParams).tab} />
     </div>
   );
 }

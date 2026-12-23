@@ -145,12 +145,9 @@ test('Visual Coaching never writes Driver Rating', () => {
 });
 
 test('Visual Coaching is for Gold members and Admins; a Gold member never reaches the Library or the teaching levels', () => {
-  // roles.ts imports without extensions, so it's read rather than run: Visual Coaching follows the Gold rule exactly
-  const roles = readFileSync('src/lib/roles.ts', 'utf8');
-  assert.match(roles, /export const canUseVisualCoaching = canUseGoldVoices;/);
-  assert.match(roles, /canUseGoldVoices = \(user: \{ membershipLevel: string; role: string \}\) =>\s*user\.role === ROLES\.admin \|\| user\.membershipLevel === MEMBERSHIP_LEVEL\.gold;/);
+  // Who gets in is the Admin page's entitlements (Phase 7, visual-coaching-entitlements.test.mjs); the guard asks them
   const guard = readFileSync('src/app/api/visual-coaching/guard.ts', 'utf8');
-  assert.match(guard, /canUseVisualCoaching\(user\)/);
+  assert.match(guard, /visualCoachingEntitlement\(user\)/);
   assert.match(readFileSync('src/app/api/visual-coaching/levels/route.ts', 'utf8'), /if \(!ctx\.admin\) return NextResponse\.json\(\{ error: 'Forbidden' \}, \{ status: 403 \}\)/);
   const source = readFileSync('src/lib/visualCoaching/lessonSource.ts', 'utf8');
   assert.match(source, /listCoachingReferences/);
@@ -160,7 +157,7 @@ test('Visual Coaching is for Gold members and Admins; a Gold member never reache
   assert.match(store, /const coachingWhere = \(viewer: Viewer\) => \(isAdmin\(viewer\.role\) \? VISIBLE : `\(\$\{PUBLIC_LAP\}/);
 });
 
-test('the new routes are Gold members and Admins only and read the driver from the session', () => {
+test('the new routes follow the page’s access and read the driver from the session', () => {
   for (const file of [
     'src/app/api/visual-coaching/progress/route.ts', 'src/app/api/visual-coaching/saved/route.ts', 'src/app/api/visual-coaching/practice/route.ts',
     'src/app/api/visual-coaching/practice/[id]/route.ts', 'src/app/api/visual-coaching/levels/route.ts',

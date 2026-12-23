@@ -5,13 +5,14 @@ import { getEnableAiFeatures } from '@/lib/siteSettings';
 import { prepareGeneratedLesson, startGeneratedLesson } from '@/lib/visualCoaching/generatedLessons';
 import { LESSON_TEMPLATES, type LessonTemplate } from '@/lib/visualCoaching/lessonSchema';
 import { DEFAULT_TRACK_KEY, LessonNotAvailableError } from '@/lib/visualCoaching/lessonSource';
-import { cleanCar, cleanTrackKey, visualCoachingViewer } from '../guard';
+import { cleanCar, cleanTrackKey, refusalResponse, visualCoachingViewer } from '../guard';
 
 // Asks the Visual Lesson Generator (docs/visual-coaching.md, Phase 3) for a lesson on one corner:
 // { track, car, area, template? } (template: one of LESSON_TEMPLATES, else the AI picks among the corner's lessons).
 // Answers 202 with the queued lesson, which is written in the background (GET /api/visual-coaching/generated), or 200
 // with the lesson already written from exactly the same evidence, which costs no AI call. 409 while another of the
-// driver's lessons is being written; 403 while Enable AI Features is off.
+// driver's lessons is being written; 403 while Enable AI Features is off or the member's level has no AI Lessons, 429
+// past a monthly limit (refusalResponse).
 export async function POST(request: Request) {
   const ctx = await visualCoachingViewer();
   if (!ctx) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
     const prepared = await prepareGeneratedLesson(ctx.viewer, lessonRequest, ctx.text, ctx.units, ctx.language);
     if (prepared.kind === 'existing') return NextResponse.json({ lesson: prepared.lesson, reused: true });
     if (prepared.kind === 'busy') return NextResponse.json({ error: ctx.text.generator.busy, reason: 'busy' }, { status: 409 });
+    // A lesson already written costs nothing, so only a new one meets the entitlements and monthly limits
+    const refused = await refusalResponse(ctx, 'aiLesson');
+    if (refused) return refused;
     const limit = await aiRateLimit(request, 'visualLessonGenerator', ctx.user);
     if (limit.response) return limit.response;
     const lesson = await startGeneratedLesson(ctx.viewer, lessonRequest, prepared.prepared, limit, ctx.language, ctx.units);

@@ -2324,6 +2324,7 @@ export const fr: Dictionary = {
         trackMaps: 'Gestionnaire de cartes de circuit',
         broadcastCameras: 'Gestionnaire de caméras 3D',
         driverRating: 'Note du pilote',
+        visualCoaching: 'Coaching Visuel',
         expertReferences: 'Références d’experts',
         broadcastIntelligence: 'Intelligence de diffusion',
         liveRadio: 'Live Radio',

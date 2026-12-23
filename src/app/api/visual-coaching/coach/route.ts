@@ -16,7 +16,7 @@ import { DEFAULT_TRACK_KEY, recommendedLessons } from '@/lib/visualCoaching/less
 import { narratedLesson, planNarration } from '@/lib/visualCoaching/narrationStore';
 import type { LessonPayload } from '@/lib/visualCoaching/payload';
 import { PLAYBACK_RATES } from '@/lib/visualCoaching/timeline';
-import { cleanCar, cleanTrackKey, visualCoachingViewer } from '../guard';
+import { cleanCar, cleanTrackKey, refusalResponse, visualCoachingViewer } from '../guard';
 import { lessonFromSource } from '../source';
 
 // Conversational Visual Coaching (docs/visual-coaching.md, Phase 5): the driver's question or request about a lesson,
@@ -34,6 +34,8 @@ import { lessonFromSource } from '../source';
 export async function POST(request: Request) {
   const ctx = await visualCoachingViewer();
   if (!ctx) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  // Not in the member's level: no Coach at all, not even the quick playback requests
+  if (!ctx.entitlement.coach) return NextResponse.json({ error: ctx.text.limits.notIncluded, reason: 'notIncluded', visualCoachingLimit: true }, { status: 403 });
   const body = (await readJsonLimited(request, 4096).catch(() => null)) as Record<string, unknown> | null;
   const message = typeof body?.message === 'string' ? body.message.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '';
   if (!body || !message || message.length > MAX_MESSAGE_LENGTH) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
@@ -105,6 +107,9 @@ export async function POST(request: Request) {
     areas.delete(-1);
     const context: CommandContext = { lesson: lessonContext, lessons: new Set(lessons.map((l) => l.key)), areas: new Set(areas.keys()), aiEnabled, driving };
 
+    // The monthly cost limit (the quick requests above cost nothing and carry on)
+    const refused = await refusalResponse(ctx, 'coach');
+    if (refused) return refused;
     limit = await aiRateLimit(request, 'visualCoachingCoach', ctx.user, speak ? 2 : 1);
     if (limit.response) return limit.response;
     const result = await limit.track(() =>

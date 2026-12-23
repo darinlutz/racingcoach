@@ -2379,6 +2379,7 @@ export const de: Dictionary = {
         trackMaps: 'Streckenkarten-Manager',
         broadcastCameras: '3D-Kameramanager',
         driverRating: 'Fahrerbewertung',
+        visualCoaching: 'Visuelles Coaching',
         expertReferences: 'Expertenreferenzen',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',

@@ -18,6 +18,8 @@ import { formatters } from './format.ts';
 import { evidenceFingerprint, type GeneratorCandidate } from './generatorRules.ts';
 import { lessonChannels, validateLesson, type LessonDefinition, type LessonTemplate, type ValidationContext } from './lessonSchema.ts';
 import { assessTemplates, templateById } from './templates.ts';
+import { enabledTemplates } from './entitlementRules.ts';
+import { readVisualCoachingSettings } from './entitlements';
 import { packSegment, type LessonCard, type LessonMeta, type LessonPayload, type RecommendedResponse } from './payload.ts';
 import { originOf, segmentFromLap, type TelemetrySegment } from './segment.ts';
 
@@ -131,7 +133,11 @@ async function loadPair(viewer: Viewer, trackKeyIn: string, carIn: string | null
   if (!driver) return { reason: 'noLaps' as const, track, cars, car };
   const reference = await pickReference(viewer, driver.lap, trackKey, referenceId);
   if (!reference) return { reason: 'noReference' as const, track, cars, car };
-  return { reason: null, track, cars, car, driver, reference };
+  // The templates the Admin page has on (Phase 7); a failure reading the settings keeps them all on
+  const templates = await readVisualCoachingSettings()
+    .then(enabledTemplates)
+    .catch(() => null);
+  return { reason: null, track, cars, car, driver, reference, templates };
 }
 
 function areaSegments(track: TrackData, index: number, driver: { samples: LapSamples; lapSeconds: number }, reference: { samples: LapSamples; lapSeconds: number }) {
@@ -156,7 +162,8 @@ function cornerOf(pair: Ready, index: number) {
   const segs = areaSegments(pair.track, index, pair.driver, pair.reference);
   if (!segs) return null;
   const evidence = lessonEvidence(segs.driver, segs.reference, segs.area.fromM, segs.area.toM);
-  return { segs, evidence, assessments: assessTemplates(evidence) };
+  const assessments = assessTemplates(evidence).filter((a) => !pair.templates || pair.templates.includes(a.template));
+  return { segs, evidence, assessments };
 }
 
 function validationContext(segs: Segments, evidence: Evidence[]): ValidationContext {

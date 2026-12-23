@@ -2391,6 +2391,7 @@ export const en = {
         trackMaps: 'Track Map Manager',
         broadcastCameras: '3D Camera Manager',
         driverRating: 'Driver Rating',
+        visualCoaching: 'Visual Coaching',
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',

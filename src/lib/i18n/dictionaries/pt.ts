@@ -2350,6 +2350,7 @@ export const pt: Dictionary = {
         trackMaps: 'Gerenciador de Mapas de Pista',
         broadcastCameras: 'Gerenciador de Câmeras 3D',
         driverRating: 'Avaliação do piloto',
+        visualCoaching: 'Coaching Visual',
         expertReferences: 'Referências de Especialistas',
         broadcastIntelligence: 'Inteligência de Transmissão',
         liveRadio: 'Live Radio',

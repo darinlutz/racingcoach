@@ -1,6 +1,6 @@
 # Visual Coaching & Interactive Lesson Engine
 
-Status: **Phases 1-6 built; for Gold members and Admins** (`canUseVisualCoaching` in `src/lib/roles.ts`; see Membership below). First track: Circuit Paul Ricard (Grand Prix, `paulricard gp`), the Lamborghini Temerario GT3 against its VRS expert reference.
+Status: **Phases 1-7 built; for Gold members and Admins by default**, set per membership level in Admin > Visual Coaching (`src/lib/visualCoaching/entitlements.ts`; see Membership below). First track: Circuit Paul Ricard (Grand Prix, `paulricard gp`), the Lamborghini Temerario GT3 against its VRS expert reference.
 
 The nav bar's Visual Coaching (`/visual-coaching`) turns a driver's own lap and an expert reference lap into short animated lessons, one per focus area. A lesson is **data**: a lesson definition validated against a fixed schema and action registry, then played by a deterministic engine on one master clock. Neither AI nor a person ever writes code that runs in the player.
 
@@ -360,21 +360,63 @@ Phase 6 adds two tables. Both are additive, live in `src/lib/visualLessonSchema.
 - `scripts/visual-coaching-db.test.mjs`, with `VISUAL_COACHING_TEST_DATABASE_URL`, runs the store against Postgres: progress, bookmarks, practice uniqueness and ownership, the dashboard summary, retention, account deletion and the level bands.
 - `e2e/visual-coaching.spec.ts` checks the My Progress and Saved Lessons tabs.
 
+## Phase 7: what was built
+
+Production hardening: entitlements per level, cost controls, an admin area, keyboard control of the player, and tests.
+
+### Entitlements (`entitlementRules.ts` pure, `entitlements.ts` server)
+
+- Saved as JSON in `"SiteSettings"` key `visual_coaching`, cached 30 s on `globalThis` (Next.js gives pages and route handlers separate copies of a module, and an Admin's save must reach both at once). A bad or missing field falls back to its default (`parseVisualCoachingSettings`); a read failure uses the defaults.
+- Per level (Bronze, Silver, Gold): Access, AI Lessons with a monthly count, Narration with a monthly clip count, the Coach, and how many lessons may be saved. Empty means unlimited. Without Access, nothing else applies.
+- Defaults (`DEFAULT_SETTINGS`): Bronze and Silver nothing; Gold everything, 60 AI lessons and 1,500 narration clips a month, 500 saved lessons. This is what Phase 6 gave Gold, with limits added. Admins always get everything, unlimited (`ADMIN_ENTITLEMENT`).
+- Templates: each of the five can be turned off for everyone (`enabledTemplates`); an off template is left out of recommendations, the library and the AI Lessons' choices (`lessonSource.ts`). At least one must stay on.
+- Months are calendar months in UTC (`monthWindow`). Usage is counted from the rows Visual Coaching already keeps (`readMonthUsage`): AI lessons that didn't fail, narration clips made and their characters, and the AI cost of `visualLessonGenerator` and `visualCoachingCoach` from `"AiUsage"` at `AI_MODEL_PRICES`. No new table.
+
+### Cost controls
+
+- Site-wide caps, all optional: AI lessons a month, narration characters a month, and an AI cost limit in USD a month (narration is added at the price per 1,000 characters when one is set).
+- `refusalFor` checks in order: not included (403), the member's monthly limit, the site's cap, the cost limit (429, each with its own message in the six languages, `limits` in the dictionaries). Admins are refused only for a feature that is off. When usage can't be read, members are refused (`siteLimit`) rather than let through uncounted.
+- Checked before any AI or speech call: `generate` (before `aiRateLimit`), `narration` (only when clips are missing), `coach` and `coach/voice` (before transcription). Saving a lesson past the saved limit answers 409 `savedLimit`, unless it's already saved.
+- These are on top of the site's own rate limits, the emergency stop and the spend monitor, which are unchanged.
+
+### Admin > Visual Coaching (`/admin/visual-coaching`, Admins only, 404 otherwise)
+
+- `VisualCoachingAdmin.tsx`, `adminReport.ts`, `GET`/`PUT /api/admin/visual-coaching`, `GET /api/admin/visual-coaching/lessons` (`?failed=1`) and `/lessons/[id]`. Linked from the Admin page's Visual Coaching section.
+- **Overview:** this month's AI lessons (ready, failed, generation time, drivers), lessons opened and completed by template, narration clips, characters and providers, stored narration, practices started, achieved, stopped and active, and the AI cost against the limit.
+- **Entitlements:** each level's settings, the site caps and prices; Save checks them (`settingsProblems`, 400 with the problems), Restore defaults.
+- **Templates:** a switch per template.
+- **Lesson Inspector:** recent AI lessons, failed ones first on request, each with its definition, validation result and narration timing. It shows the account number, never a name or email, and only unexpired lessons.
+
+### Player keyboard (`playerKeys.ts`)
+
+Space or K plays and pauses, Home restarts, J and L go to the previous and next chapter, the left and right arrows step. Ignored while typing in a field or with a modifier key; the buttons carry `aria-keyshortcuts`.
+
+### Not yet
+
+- The spec's Configuration tab's model choice stays in AI Model Control, where it already is.
+- No testing sandbox, no editing of the templates' thresholds or descriptions, and no setting for how many lessons generate at once.
+
+### Tests
+
+- `scripts/visual-coaching-entitlements.test.mjs`: the rules (defaults, parsing, refusal order, Admins, months, costs), the player keys, and source guards (every route checks before its AI call; the admin routes are Admins only).
+- `scripts/visual-coaching-db.test.mjs`: settings saved and read, monthly usage, refusals, the overview and the inspector against Postgres.
+- `e2e/visual-coaching.spec.ts`: the admin area is Admins only, and turning Silver on lets a Silver member in.
+
 ## Membership
 
-Visual Coaching is for **Gold members and Admins** (the owner's decision of 2026-12-22). One rule decides it, `canUseVisualCoaching` in `src/lib/roles.ts` (the same as `canUseGoldVoices`). The page, every `/api/visual-coaching/*` route (through `visualCoachingViewer` in `guard.ts`), the nav link, the My Dashboard card and Live Radio's `control_visual_coaching` tool all use it. Bronze and Silver members get 404, as before. No price changed.
+Visual Coaching is for **Gold members and Admins** by default (the owner's decision of 2026-12-22). Since Phase 7 what each level gets is a setting, not code: Admin > Visual Coaching > Entitlements (see Phase 7). `canUseVisualCoachingNow(user)` and `visualCoachingEntitlement(user)` in `src/lib/visualCoaching/entitlements.ts` decide it. The page, every `/api/visual-coaching/*` route (through `visualCoachingViewer` in `guard.ts`), the nav link, the My Dashboard card and Live Radio's `control_visual_coaching` tool all use them. A level without access gets 404, as before. No price changed.
 
-- **Expert references:** a Gold member never reaches the Expert Reference Library.
+- **Expert references:** a member never reaches the Expert Reference Library.
   - Their lessons compare only with references an Admin published (Make Public) with redistribution authorized. This is `PUBLIC_LAP`, the same rule Expert Laps' Set Target uses.
   - The references are read through `listCoachingReferences`, `getCoachingReference` and `readCoachingReferenceCsv` in `src/lib/expertReferences/store.ts`.
   - An Admin still sees exactly what the Library shows them, so their lessons are unchanged.
   - The Race Engineer, the In-Car AI Coach's references and the Live target still use the Library's own readers, which stay Admins only.
-  - With no published reference of the car and layout, a Gold member's lesson says none is available (`noReference`).
-- **Only for Admins:** the teaching levels' editor (`PUT /api/visual-coaching/levels` answers a Gold member 403, and the panel is hidden) and the Admin preview badge.
-- **AI and speech:** the AI Lessons, the narration and the Coach count against the member's own AI limits, as before (`aiRateLimit`).
+  - With no published reference of the car and layout, a member's lesson says none is available (`noReference`).
+- **Only for Admins:** the teaching levels' editor (`PUT /api/visual-coaching/levels` answers anyone else 403, and the panel is hidden), the Admin preview badge and Admin > Visual Coaching.
+- **AI and speech:** the AI Lessons, the narration and the Coach count against the member's own AI limits, as before (`aiRateLimit`), and also against Visual Coaching's own monthly limits (Phase 7).
 
 ## Roadmap (from the spec, not built)
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 7 | Membership levels, 3D view, video export | Pricing review |
+| 8 | 3D lessons, video export | Licensing of exported telemetry and references |

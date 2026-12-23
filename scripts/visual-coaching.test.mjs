@@ -959,7 +959,7 @@ test('coach routes: Gold members and Admins only, the lesson rebuilt on the serv
   assert.match(coach, /chatModel\('visualCoachingCoach'/, 'the model is AI Model Control’s');
   assert.match(coach, /validateCommands\(/);
   const token = read('src/app/api/voice/conversation-token/route.ts');
-  assert.match(token, /tools\.includes\(VISUAL_COACHING_TOOL\.name\) && canUseVisualCoaching\(user\)/, 'the radio tool only for those who may use Visual Coaching');
+  assert.match(token, /tools\.includes\(VISUAL_COACHING_TOOL\.name\) && \(await visualCoachingEntitlement\(user\)\)\.entitlement\.coach/, 'the radio tool only for those whose level has the Coach');
   for (const file of ['src/components/visualCoaching/CoachPanel.tsx', 'src/components/visualCoaching/VisualCoaching.tsx', 'src/lib/visualCoaching/radioBridge.ts']) {
     assert.doesNotMatch(read(file), /elevenlabs\.io|xi-api-key|ELEVENLABS|OPENAI_API_KEY/i, `${file} never holds a key`);
   }

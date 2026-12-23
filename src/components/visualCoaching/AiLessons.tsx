@@ -67,8 +67,9 @@ export default function AiLessons({ data, onPlay }: { data: RecommendedResponse;
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ track: data.track?.key, car: data.car, area: corner, template: template === 'ai' ? null : template }),
       });
-      const body = (await response.json().catch(() => null)) as { lesson?: GeneratedLessonSummary; reused?: boolean; error?: string; reason?: string } | null;
-      if (response.status === 429) {
+      const body = (await response.json().catch(() => null)) as { lesson?: GeneratedLessonSummary; reused?: boolean; error?: string; reason?: string; rateLimit?: unknown } | null;
+      // The AI rate limit opens its dialog; Visual Coaching's own monthly limits (no rateLimit) are said here
+      if (response.status === 429 && body?.rateLimit) {
         reportRateLimit(response, body);
         return;
       }

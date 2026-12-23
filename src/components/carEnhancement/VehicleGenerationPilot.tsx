@@ -50,12 +50,12 @@ export default function VehicleGenerationPilot() {
   const car = state?.cars.find(c => c.carKey === carKey) ?? state?.cars[0];
   const job = car?.job;
 
-  async function command(action: 'generate' | 'test' | 'recover' | 'prepare') {
+  async function command(action: 'generate' | 'test' | 'recover' | 'prepare', swap = false) {
     setBusy(true);
     setMessage('');
     try {
       const response = await fetch(api, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, taskId, carKey: car?.carKey }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, taskId, carKey: car?.carKey, swap }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
@@ -112,6 +112,10 @@ export default function VehicleGenerationPilot() {
           {!job.prepareStatus && 'Not prepared automatically'}
           {(job.prepareStatus === 'failed' || !job.prepareStatus) && <button className={button + ' ml-2'} disabled={busy}
             onClick={() => command('prepare')}>Prepare on the Mac</button>}
+          {job.prepareStatus === 'done' && <button className={button + ' ml-2'} disabled={busy} data-testid="vehicle-generation-swap"
+            title="The headlights are at the back or the rear wheels steer: prepare it again turned round, as the next version"
+            onClick={() => { if (confirm('Prepare ' + car?.carName + ' again with its front and back swapped? It becomes the next version; enhance that one.')) void command('prepare', true); }}>
+            Swap front/back</button>}
         </p>}
         {message && <p role="status">{message}</p>}
       </div>

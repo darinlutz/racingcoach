@@ -33,8 +33,8 @@ export async function claimPrepare(workerId: string) {
     await c.query(`UPDATE ${table} SET prepare_status='failed', prepare_token=NULL,
         prepare_error='The Mac worker stopped ${PREPARE_ATTEMPTS} times while preparing this model'
       WHERE prepare_status='processing' AND prepare_expires<now() AND prepare_attempts>=$1`, [PREPARE_ATTEMPTS]);
-    const { rows: [row] } = await c.query<{ car_key: string; model_id: number; sha256: string; wheelbase_in: number | null; length_in: number | null }>(
-      `SELECT g.car_key, g.model_id, m.sha256, c.wheelbase_in, c.length_in FROM ${table} g
+    const { rows: [row] } = await c.query<{ car_key: string; model_id: number; sha256: string; wheelbase_in: number | null; length_in: number | null; prepare_swap: boolean }>(
+      `SELECT g.car_key, g.model_id, m.sha256, g.prepare_swap, c.wheelbase_in, c.length_in FROM ${table} g
          JOIN racingcoach."CarModelAssets" m ON m.id = g.model_id JOIN racingcoach."Cars" c ON c.id = g.car_id
        WHERE g.prepare_status='pending' OR (g.prepare_status='processing' AND g.prepare_expires<now())
        ORDER BY g.created_at LIMIT 1 FOR UPDATE OF g SKIP LOCKED`);
@@ -43,7 +43,7 @@ export async function claimPrepare(workerId: string) {
     await c.query(`UPDATE ${table} SET prepare_status='processing', prepare_token=$2, prepare_worker=$3, prepare_expires=${LEASE},
         prepare_attempts=prepare_attempts+1, prepare_error=NULL WHERE car_key=$1`, [row.car_key, token, workerId]);
     const scale = row.wheelbase_in ? { wheelbase: row.wheelbase_in * INCH } : row.length_in ? { length: row.length_in * INCH } : {};
-    return { prepare: { carKey: row.car_key, token, modelId: row.model_id, sha256: row.sha256, scale } };
+    return { prepare: { carKey: row.car_key, token, modelId: row.model_id, sha256: row.sha256, scale, swapFront: row.prepare_swap } };
   });
 }
 
@@ -104,9 +104,13 @@ export async function failPrepare(raw: unknown, workerId: string) {
   return { ok: true };
 }
 
-// An Admin asks for the cleanup again (after a failure, or for a model generated before it was automatic)
-export async function requeuePrepare(carKey: string) {
-  const rows = await query(`UPDATE ${table} SET prepare_status='pending', prepare_attempts=0, prepare_error=NULL, prepare_token=NULL
-    WHERE car_key=$1 AND model_id IS NOT NULL AND COALESCE(prepare_status, '') <> 'processing' RETURNING car_key`, [carKey]);
-  requireStudio(rows.length, 'This car has no generated model to prepare');
+// An Admin asks for the cleanup again (after a failure, or for a model generated before it was automatic). With swap,
+// the prepared car came out backwards: prepare it again turned the other way round, saved as the next version
+export async function requeuePrepare(carKey: string, swap = false) {
+  const rows = await query(`UPDATE ${table} SET prepare_status='pending', prepare_attempts=0, prepare_error=NULL, prepare_token=NULL,
+      prepare_swap = prepare_swap <> $2
+    WHERE car_key=$1 AND model_id IS NOT NULL AND COALESCE(prepare_status, '') <> 'processing'
+      AND (NOT $2 OR prepare_status='done') RETURNING car_key`, [carKey, swap]);
+  requireStudio(rows.length, swap ? 'Only a prepared model can be swapped, and not while the Mac is preparing it'
+    : 'This car has no generated model to prepare');
 }

@@ -166,6 +166,7 @@ const prepareSchema = z.object({
   carKey: z.string().min(1).max(100), token: z.string().length(64), modelId: z.number().int().positive(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   scale: z.object({ wheelbase: z.number().positive().optional(), length: z.number().positive().optional() }),
+  swapFront: z.boolean().default(false),
 });
 
 // A generated car model waiting for its cleanup (the site's vehicleGeneration/prepareQueue.ts): claimed, downloaded,
@@ -184,7 +185,7 @@ export async function prepareModel(api: Client, stop: AbortSignal, root = tmpdir
     if (createHash('sha256').update(bytes).digest('hex') !== job.sha256) throw new Error('The generated model does not match its checksum');
     await writeFile(join(dir, 'source.glb'), bytes, { flag: 'wx', mode: 0o400 });
     await run(['--in', join(dir, 'source.glb'), '--out', join(dir, 'prepared.glb'), '--report', report, ...scaleArgs(job.scale),
-      `--prior-forward=${MESHY_FORWARD}`], signal);
+      `--prior-forward=${MESHY_FORWARD}`, ...(job.swapFront ? ['--swap-front'] : [])], signal);
     const prepared = await readFile(join(dir, 'prepared.glb'));
     if (!checkGlb(prepared).ok) throw new Error('The prepared model failed the site GLB compatibility check');
     const result = await send('prepareFinish', { data: prepared.toString('base64'), report: JSON.parse(await readFile(report, 'utf8')) }, signal);

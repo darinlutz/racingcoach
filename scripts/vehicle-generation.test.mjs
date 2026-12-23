@@ -97,6 +97,8 @@ test('two concurrent Generate requests reserve one task and resume to one unappr
   const { prepare } = await claimPrepare('mac');
   assert.equal(prepare.carKey, temerario);
   assert.equal(prepare.modelId, job.modelId);
+  assert.equal(prepare.swapFront, false);
+  await assert.rejects(() => requeuePrepare(temerario, true), /Only a prepared model can be swapped/);
   assert.equal((await claimPrepare('mac')).prepare, null, 'a claimed model is not handed out twice');
   await assert.rejects(() => prepareSource({ carKey: temerario, token: 'f'.repeat(64) }, 'mac'), /Invalid preparation lease/);
   await assert.rejects(() => prepareSource({ carKey: temerario, token: prepare.token }, 'another-mac'), /Invalid preparation lease/);
@@ -127,6 +129,21 @@ test('two concurrent Generate requests reserve one task and resume to one unappr
   assert.equal(after.job.prepareStatus, 'done');
   assert.equal(after.job.preparedModelId, done.modelId);
   assert.equal(after.ownModel.id, done.modelId, 'the prepared version is the car\'s latest');
+  // Swap front/back: prepared again turned round, then a second swap turns it back
+  await requeuePrepare(temerario, true);
+  const swapped = (await claimPrepare('mac')).prepare;
+  assert.equal(swapped.swapFront, true);
+  await failPrepare({ carKey: temerario, token: swapped.token, message: 'stop' }, 'mac');
+  await requeuePrepare(temerario);
+  const retried = (await claimPrepare('mac')).prepare;
+  assert.equal(retried.swapFront, true, 'a retry keeps the swap');
+  await finishPrepare({ carKey: temerario, token: retried.token, data: prepared.toString('base64'),
+    report: { normalization, anchors, scale: { wheelbase: 2.7 }, warnings: [] } }, 'mac');
+  await requeuePrepare(temerario, true);
+  const back = (await claimPrepare('mac')).prepare;
+  assert.equal(back.swapFront, false);
+  await finishPrepare({ carKey: temerario, token: back.token, data: prepared.toString('base64'),
+    report: { normalization, anchors, scale: { wheelbase: 2.7 }, warnings: [] } }, 'mac');
   const [version] = await query('SELECT status, active, normalization, wheel_anchors, car_keys, notes FROM racingcoach."CarModelAssets" WHERE id=$1', [done.modelId]);
   assert.equal(version.status, 'uploaded');
   assert.equal(version.active, false);

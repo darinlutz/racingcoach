@@ -375,6 +375,10 @@ def prepare(args):
             transform(body, np.diag([-1.0, -1.0, 1.0, 1.0]))  # turn about Z
         if decided == 'lights' and abs(lean) < 0.01:
             report['warnings'].append('Front and rear told apart weakly: pass --forward or check the car faces +X')
+    if args.swap_front:
+        # An Admin saw the result backwards (the studio's Swap front/back): turn it the other way round
+        transform(body, np.diag([-1.0, -1.0, 1.0, 1.0]))
+        report['frontSwapped'] = True
 
     # 2. Wheels, in model units
     points = verts(body)
@@ -672,6 +676,8 @@ def main():
     parser.add_argument('--prior-forward', choices=['+x', '-x', '+y', '-y', '+z', '-z'],
                         help='The glTF axis the generator usually faces its cars (Meshy: -x): decides front and rear '
                              'when the lights don\'t')
+    parser.add_argument('--swap-front', action='store_true',
+                        help='Turn the result 180 degrees: the front the detection picked becomes the rear')
     parser.add_argument('--glass', action='store_true', help='Also look for windows (off: see Glass above)')
     parser.add_argument('--mirror-box', action='append', type=lambda v: [float(x) for x in v.split(',')],
                         help='x0,x1,y0,y1,z0,z1 in canonical meters: mirror the texture there (repeatable)')

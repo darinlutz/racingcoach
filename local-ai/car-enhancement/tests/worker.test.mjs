@@ -136,6 +136,11 @@ test('generated models are claimed, prepared with Car Data\'s scale and sent bac
   assert.equal(finish.payload.token, lease.token);
   assert.deepEqual(Buffer.from(finish.payload.data, 'base64'), source);
   assert.deepEqual(finish.payload.report.normalization, { up: '+z' });
+  waiting = [{ ...lease, swapFront: true }];
+  assert.equal(await prepareModel(api, new AbortController().signal, dir, run), true);
+  assert.equal(args.at(-1), '--swap-front');
+  waiting = [lease];
+  calls.length = 0;
 
   calls.length = 0;
   const broken = async (given) => {

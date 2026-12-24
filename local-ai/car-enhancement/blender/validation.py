@@ -160,6 +160,12 @@ def transform(node):
                                Vector(node.get("scale", (1,)*3)))
 
 
+def within_bounds(actual, reference):
+    """Whether a level's [min, max] box stays within tolerance of the source's: 2.5 cm, or 3.5% of each dimension"""
+    size = actual[1] - actual[0]
+    return bool(np.all(abs(actual - reference) < np.maximum(.025, size * .035)))
+
+
 def verify(path, reference, inspection, expected, warnings):
     doc, arrays, stats = read(path)
     materials = doc.get("materials", [])
@@ -211,8 +217,7 @@ def verify(path, reference, inspection, expected, warnings):
     size = actual[1] - actual[0]
     require(1.5 < size[0] < 12 and .7 < size[1] < 5 and .35 < size[2] < 4 and size[0] > size[1],
             "Check normalization, orientation and vehicle dimensions in metres")
-    require(np.all(abs(actual - reference) < np.maximum(.025, size * .035)),
-            "Geometry moved outside the source bounds tolerance")
+    require(within_bounds(actual, reference), "Geometry moved outside the source bounds tolerance")
     stats["bounds"] = actual.tolist()
     stats["dimensions"] = size.tolist()
     if inspection["rigged"]:

@@ -232,7 +232,8 @@ export const IRACING_CARS: [string, string, ...string[]][] = [
   ['audi90gto', 'audi-90-gto', 'Audi 90 GTO', 'Audi 90 Quattro GTO'],
   ['audir18', 'audi-r18-lmp1', 'Audi R18', 'Audi R18 LMP1'],
   ['audir8lmsevo2gt3', 'audi-r8-lms-evo-ii-gt3', 'Audi R8 LMS EVO II GT3'],
-  ['audirs3lms', 'audi-rs-3-lms-tcr', 'Audi RS3 LMS TCR'],
+  ['audirs3lms', 'audi-rs-3-lms-tcr', 'Audi RS3 LMS TCR', 'Audi RS 3 LMS TCR'],
+  ['audirs3lmsgen2', 'audi-rs3-lms-gen2-tcr', 'Audi RS3 LMS Gen2 TCR'],
   ['bmwlmdh', 'bmw-m-hybrid-v8-evo', 'BMW M Hybrid V8', 'BMW M Hybrid V8 Evo'],
   // iRacing's list says bmwrn2csr, which looks like a typo
   ['bmwm2csr', 'bmw-m2-cs-racing', 'BMW M2 CSR', 'BMW M2 CS Racing'],

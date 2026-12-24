@@ -25,3 +25,18 @@ export function setupCarKeys(setup: { car: string | null; carKey: string | null 
 
 // Whether a setup is for the Car Data car named carName
 export const setupIsForCar = (setup: { car: string | null; carKey: string | null }, carName: string) => setupCarKeys(setup).has(carNameKey(carName));
+
+// Whether two setups are for the same car: the same car path when both have one, else a name either goes by in common
+export function sameSetupCar(a: { car: string | null; carKey: string | null }, b: { car: string | null; carKey: string | null }): boolean {
+  if (a.carKey && b.carKey) return pathKey(a.carKey) === pathKey(b.carKey);
+  const keys = setupCarKeys(b);
+  return [...setupCarKeys(a)].some((k) => keys.has(k));
+}
+
+// The setup pickers' order: by car name (setups with no car last), then by setup name
+export function byCarThenName(a: { car: string | null; name: string }, b: { car: string | null; name: string }): number {
+  const ca = a.car?.trim() ?? '';
+  const cb = b.car?.trim() ?? '';
+  if (!ca !== !cb) return ca ? -1 : 1;
+  return ca.localeCompare(cb, undefined, { sensitivity: 'base' }) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}

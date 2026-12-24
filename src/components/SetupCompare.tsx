@@ -7,6 +7,7 @@ import EngineeringCarView from '@/components/EngineeringCarView';
 import { useLanguage } from '@/components/LanguageProvider';
 import { Notice, Panel } from '@/components/SetupBadges';
 import SetupRevisionPicker, { type RevisionChoice } from '@/components/SetupRevisionPicker';
+import { sameSetupCar } from '@/lib/setupCarMatch';
 import { useSetupCarFilter } from '@/components/SetupCarFilter';
 import { formatDifference } from '@/lib/setupCompare';
 import { lapTime, setupsRequest, type CompareResponse, type CompareRow, type LapsSummary } from '@/lib/setupClient';
@@ -64,13 +65,22 @@ export default function SetupCompare({
     const b = isForCar(value.b?.setupId) ? value.b : null;
     if (a !== value.a || b !== value.b) onChange({ a, b });
   });
+  // The Comparison picker offers only setups of the Baseline's car, and picking a Baseline of another car lets go of
+  // the Comparison
+  const baselineSetup = setups.find((x) => x.id === value.a?.setupId) ?? null;
+  const comparisonSetups = baselineSetup ? carFilter.filtered.filter((x) => sameSetupCar(x, baselineSetup)) : carFilter.filtered;
+  const pickBaseline = (a: RevisionChoice) => {
+    const picked = setups.find((x) => x.id === a?.setupId);
+    const other = setups.find((x) => x.id === value.b?.setupId);
+    onChange({ a, b: picked && other && !sameSetupCar(picked, other) ? null : value.b });
+  };
   const differences = current ?current.result.rows.filter((r) => r.status !== 'same' && (showReadings || r.kind === 'setting')).length : 0;
   return (
     <div className="space-y-5">
       <Panel>
         {carFilter.controls}
         <div className="grid items-end gap-4 md:grid-cols-[1fr_auto_1fr]">
-          <SetupRevisionPicker label={c.baseline} setups={carFilter.filtered} value={value.a} onChange={(a) => onChange({ ...value, a })} />
+          <SetupRevisionPicker label={c.baseline} setups={carFilter.filtered} value={value.a} onChange={pickBaseline} carFirst />
           <button
             type="button"
             onClick={() => onChange({ a: value.b, b: value.a })}
@@ -79,7 +89,7 @@ export default function SetupCompare({
             <ArrowLeftRight className="size-4" aria-hidden />
             {c.swap}
           </button>
-          <SetupRevisionPicker label={c.comparison} setups={carFilter.filtered} value={value.b} onChange={(b) => onChange({ ...value, b })} />
+          <SetupRevisionPicker label={c.comparison} setups={comparisonSetups} value={value.b} onChange={(b) => onChange({ ...value, b })} carFirst />
         </div>
       </Panel>
       {systems}

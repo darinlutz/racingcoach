@@ -2,24 +2,27 @@
 
 import { useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { byCarThenName } from '@/lib/setupCarMatch';
 import { setupsRequest, type RevisionSummary, type SetupDetailResponse, type SetupSummary } from '@/lib/setupClient';
 
 export type RevisionChoice = { setupId: number; revisionId: number } | null;
 
 // Picks one of the user's setups and one of its revisions (its latest when the setup is picked). Archived setups are
-// offered only when already picked
+// offered only when already picked. With carFirst (the Compare pickers) each is listed as "car · setup", by car name
 export default function SetupRevisionPicker({
   label,
   setups,
   value,
   onChange,
   noneLabel,
+  carFirst,
 }: {
   label: string;
   setups: SetupSummary[];
   value: RevisionChoice;
   onChange: (choice: RevisionChoice) => void;
   noneLabel?: string;
+  carFirst?: boolean;
 }) {
   const { t, fmt } = useLanguage();
   const s = t.setups;
@@ -38,7 +41,8 @@ export default function SetupRevisionPicker({
   }, [setupId]);
 
   const list = revisions && revisions.setupId === setupId ? revisions.list : [];
-  const choices = setups.filter((x) => !x.archived || x.id === setupId);
+  const offered = setups.filter((x) => !x.archived || x.id === setupId);
+  const choices = carFirst ? [...offered].sort(byCarThenName) : offered;
   const select = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm font-medium text-foreground';
   return (
     <fieldset className="min-w-0 space-y-2">
@@ -55,8 +59,7 @@ export default function SetupRevisionPicker({
         <option value="">{noneLabel ?? s.common.selectSetup}</option>
         {choices.map((x) => (
           <option key={x.id} value={x.id} disabled={!x.latestRevisionId}>
-            {x.name}
-            {x.car ? ` · ${x.car}` : ''}
+            {carFirst ? (x.car ? `${x.car} · ${x.name}` : x.name) : `${x.name}${x.car ? ` · ${x.car}` : ''}`}
             {x.latestRevisionId ? '' : ` (${s.library.noValues})`}
           </option>
         ))}

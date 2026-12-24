@@ -12,6 +12,7 @@ import { readStoFile, cleanStoFileName } from '../src/lib/stoFile.ts';
 import { compareSetups, formatDifference } from '../src/lib/setupCompare.ts';
 import { applyChanges, checkProposals, changeSheet } from '../src/lib/setupChanges.ts';
 import { fixedSetupSession, inspectionResult, preliminaryValidation } from '../src/lib/setupInspection.ts';
+import { sameSetupCar, byCarThenName } from '../src/lib/setupCarMatch.ts';
 
 const fixture = fs.readFileSync(new URL('./fixtures/setups/bmwm4gt3-fixed-carsetup.yaml', import.meta.url), 'utf8');
 const parsed = parseCarSetupYaml(fixture);
@@ -292,5 +293,23 @@ describe('garage revision identity', () => {
     for (const [from, to] of [['223 N/mm', '230 N/mm'], ['Dry', 'Wet'], ['WingAngle: 6', 'WingAngle: 7'], ['StartingPressure: 159', 'StartingPressure: 160']]) {
       assert.notEqual(signature(fixture.replace(from, to).replace('51.00%', '52.00%')), signature(fixture));
     }
+  });
+});
+
+describe('Compare pickers', () => {
+  test('same car by car path, else by name', () => {
+    assert.equal(sameSetupCar({ car: 'Audi RS3 LMS TCR', carKey: 'audirs3lms' }, { car: 'x', carKey: 'audirs3lms' }), true);
+    assert.equal(sameSetupCar({ car: 'Audi RS3 LMS TCR', carKey: 'audirs3lms' }, { car: 'Audi RS3 LMS Gen2 TCR', carKey: 'audirs3lmsgen2' }), false);
+    assert.equal(sameSetupCar({ car: 'Audi RS 3 LMS TCR', carKey: null }, { car: 'Audi RS3 LMS TCR', carKey: 'audirs3lms' }), true);
+    assert.equal(sameSetupCar({ car: null, carKey: null }, { car: 'BMW M4 GT3', carKey: null }), false);
+  });
+  test('sorted by car, then setup, cars before none', () => {
+    const rows = [
+      { car: 'Porsche 911 GT3 R (992)', name: 'b' },
+      { car: null, name: 'a' },
+      { car: 'audi R8', name: 'z' },
+      { car: 'Porsche 911 GT3 R (992)', name: 'a' },
+    ].sort(byCarThenName);
+    assert.deepEqual(rows.map((r) => `${r.car}/${r.name}`), ['audi R8/z', 'Porsche 911 GT3 R (992)/a', 'Porsche 911 GT3 R (992)/b', 'null/a']);
   });
 });

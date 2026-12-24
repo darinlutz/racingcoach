@@ -20,7 +20,7 @@ export async function GET() {
       query<{ model: string | null; input: string; cached: string; output: string; calls: string }>(
         `SELECT model, COALESCE(sum(input_tokens), 0) AS input, COALESCE(sum(cached_input_tokens), 0) AS cached, COALESCE(sum(output_tokens), 0) AS output, count(*) AS calls
            FROM racingcoach."AiUsage"
-          WHERE created_at > now() - interval '24 hours' AND feature IN ('raceAnnouncer', 'raceAnnouncerRoutine', 'broadcastLab') AND allowed
+          WHERE occurred_at > now() - interval '24 hours' AND feature IN ('raceAnnouncer', 'raceAnnouncerRoutine', 'broadcastLab') AND allowed
           GROUP BY model`
       ),
       recentQualityRuns(20),

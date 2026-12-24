@@ -46,8 +46,51 @@ def resize(limit):
         image.pack()
 
 
-def export_levels(folder, settings, multi):
+def mesh_box(obj, depsgraph):
+    """The [min, max] box of a mesh as it would export, modifiers applied, in the scene's (Z-up) frame; None when it
+    has no faces"""
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    try:
+        # Only vertices of faces: glTF exports no loose vertices or edges, which collapsing leaves behind
+        if not len(mesh.loops):
+            return None
+        co = np.empty(len(mesh.vertices) * 3, np.float64)
+        mesh.vertices.foreach_get("co", co)
+        used = np.empty(len(mesh.loops), np.int64)
+        mesh.loops.foreach_get("vertex_index", used)
+        co = co.reshape(-1, 3)[np.unique(used)]
+        world = np.array(evaluated.matrix_world)
+        xyz = co @ world[:3, :3].T + world[:3, 3]
+        return np.stack((xyz.min(axis=0), xyz.max(axis=0)))
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def keep_outline(added, full, tolerance):
+    """Collapsing an open shell (generated models often are) drags its boundary edges, so a reduced mesh's outline can
+    leave the source's. Decimate each mesh that moved further than validation's tolerance (validation.within_bounds)
+    a little less until none does: a level over its triangle target is only a warning, a moved outline an error"""
+    for _ in range(40):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        moved = []
+        for obj, modifier in added:
+            box = mesh_box(obj, depsgraph)
+            if modifier.ratio < 1 and (box is None or np.any(abs(box - full[obj.name]) >= tolerance * .9)):
+                moved.append(modifier)
+        if not moved:
+            return
+        for modifier in moved:
+            modifier.ratio = min(1.0, modifier.ratio * 1.2)
+
+
+def export_levels(folder, settings, multi, reference=None):
     objects = [(obj, len(obj.data.loop_triangles)) for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    full = {obj.name: mesh_box(obj, depsgraph) for obj, _ in objects}
+    tolerance = None
+    if reference is not None:
+        tolerance = np.maximum(.025, (reference[1] - reference[0]) * .035)
     total = sum(count for _, count in objects)
     targets = {}
     for level, (budget, texture) in LEVELS.items():
@@ -65,6 +108,8 @@ def export_levels(folder, settings, multi):
             modifier.ratio = max(32 / count, target / total)
             modifier.use_collapse_triangulate = True
             added.append((obj, modifier))
+        if tolerance is not None:
+            keep_outline([(obj, m) for obj, m in added if full[obj.name] is not None], full, tolerance)
         try:
             result = bpy.ops.export_scene.gltf(
                 filepath=str(folder / (level + ".glb")), export_format="GLB", export_yup=True,
@@ -130,7 +175,7 @@ def process(folder, job):
             report["materials"].extend(changes)
             emit(agent, 100, f"Updated {len(changes)} materials")
 
-    targets = export_levels(folder, settings, "lod" in agents and settings["lod"])
+    targets = export_levels(folder, settings, "lod" in agents and settings["lod"], reference)
     emit("validate", 0, "Checking exported transforms, textures, geometry and rig")
     expected = {m["name"] for m in report["materials"]}
     previous = None

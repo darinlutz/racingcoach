@@ -36,7 +36,7 @@
     "test:suspension": "node --experimental-transform-types --no-warnings --test scripts/suspension.test.mjs",
     "test:car-models": "node --experimental-transform-types --no-warnings --test scripts/car-models.test.mjs scripts/car-models-lite.test.mjs && node --experimental-transform-types --no-warnings --test scripts/car-models-db.test.mjs",
     "car:prepare": "node local-ai/car-enhancement/prepare.ts",
-    "test:car-enhancement": "node --experimental-transform-types --no-warnings --test scripts/car-enhancement.test.mjs tests/enhancedRuntime.test.mjs local-ai/car-enhancement/tests/worker.test.mjs && node --experimental-transform-types --no-warnings --test scripts/vehicle-generation.test.mjs",
+    "test:car-enhancement": "node --experimental-transform-types --no-warnings --test scripts/car-enhancement.test.mjs tests/enhancedRuntime.test.mjs local-ai/car-enhancement/tests/worker.test.mjs && node --experimental-transform-types --no-warnings --test scripts/vehicle-generation.test.mjs scripts/vehicle-generation-templates.test.mjs",
     "test:elevenlabs-voices": "node --experimental-transform-types --no-warnings --test scripts/elevenlabs-voices.test.mjs",
     "test:car-setup-library": "node --experimental-transform-types --no-warnings --test scripts/car-setup-library.test.mjs && node --experimental-transform-types --no-warnings --test scripts/car-setup-library-db.test.mjs",
     "test:car-views": "node --experimental-transform-types --no-warnings --test scripts/car-views.test.mjs scripts/car-drawings.test.mjs && node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/car-views-db.test.mjs scripts/car-types-db.test.mjs",

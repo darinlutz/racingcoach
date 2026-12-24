@@ -31,6 +31,10 @@ export function ensureStudio(){
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepare_swap BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS prepared_model_id INTEGER
         REFERENCES racingcoach."CarModelAssets"(id) ON DELETE SET NULL;
+      -- A template's cars (vehicleGeneration/cars.ts): the other cars its model is shared with, and every car path it
+      -- answers to, its own GT3 car's included; given to its generated and prepared versions
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS shared_car_ids INTEGER[] NOT NULL DEFAULT '{}';
+      ALTER TABLE racingcoach."VehicleGenerationPilot" ADD COLUMN IF NOT EXISTS car_keys TEXT[];
       CREATE TABLE IF NOT EXISTS racingcoach."CarEnhancements" (
         id SERIAL PRIMARY KEY, model_id INTEGER NOT NULL REFERENCES racingcoach."CarModelAssets"(id) ON DELETE CASCADE,
         source_hash TEXT NOT NULL, source_config JSONB NOT NULL, settings JSONB NOT NULL, agents TEXT[] NOT NULL,

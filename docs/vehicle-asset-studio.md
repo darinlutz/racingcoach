@@ -71,3 +71,9 @@ launchctl kickstart -k "gui/$(id -u)/app.racingcoach.car-enhancement"
 ```
 
 The existing Virtual Circuit runtime selects minimal, low, medium, high and ultra by projected size, focus and device performance, with hysteresis. Map the requested master and four deployment LODs onto these established delivery levels after validating consistent pivots and materials. The source-only pilot makes no articulation claim.
+
+## Templates and regenerating a car
+
+- **Templates** (`McLaren_GT_Template`, `Mercedes_GT_Template`, `Ferrari_GT_Template` in `GENERATION_CARS`): one model several cars share. Each is generated from its GT3 car's catalog photograph and saved as a version of that car (the holder), shared with the cars ticked under "Cars that use …" in the studio (Save cars: `POST /api/admin/vehicle-generation` `{ action: 'assign', carKey, sharedCarIds }`). The assignment is kept on the generation (`shared_car_ids`, and `car_keys`: the holder's path plus each assigned car's known iRacing path), given to the generated and prepared versions, and once the template has a model, saved on its newest version with `updateCarModelSharing`, so an active template takes over those cars at once. A template only assigned has the state `Not generated`, which holds no credits.
+- **Generate a new model with Meshy**: a car whose own active model didn't enhance well (e.g. the Renault Clio, which holds the old TouringCar template) can be generated again from its photograph (`replace`); the current model stays active until the new version is activated.
+- **Credits**: `MESHY_PILOT_CREDIT_LIMIT` is RacingCoach's own cap; the credits themselves are bought in the Meshy account (meshy.ai → Settings → Subscription / Credits). `GET https://api.meshy.ai/openapi/v1/balance` shows the balance.

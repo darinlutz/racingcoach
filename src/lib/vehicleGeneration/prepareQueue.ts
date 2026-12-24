@@ -11,7 +11,7 @@ import { checkGlb } from '../carModels/glb';
 import { parseNormalization, parseWheelAnchors } from '../carModels/modelRules';
 import { readChecked } from '../carEnhancement/storage';
 import { requireStudio } from '../carEnhancement/rules';
-import { generationCar } from './cars';
+import { generationCar, generationLabel } from './cars';
 
 const table = 'racingcoach."VehicleGenerationPilot"';
 const INCH = 0.0254;
@@ -50,8 +50,8 @@ export async function claimPrepare(workerId: string) {
 async function leased(raw: unknown, workerId: string) {
   const { carKey, token } = leaseSchema.parse(raw);
   const [row] = await query<{ car_key: string; car_id: number; requested_by: number | null; model_id: number; storage_key: string;
-    sha256: string; car_keys: string[]; source: string; notes: string; version: number }>(
-    `SELECT g.car_key, g.car_id, g.requested_by, g.model_id, m.storage_key, m.sha256, m.car_keys, m.source, m.notes, m.version
+    sha256: string; car_keys: string[]; shared_car_ids: number[]; source: string; notes: string; version: number }>(
+    `SELECT g.car_key, g.car_id, g.requested_by, g.model_id, m.storage_key, m.sha256, m.car_keys, m.shared_car_ids, m.source, m.notes, m.version
        FROM ${table} g JOIN racingcoach."CarModelAssets" m ON m.id = g.model_id
      WHERE g.car_key=$1 AND g.prepare_token=$2 AND g.prepare_worker=$3 AND g.prepare_status='processing' AND g.prepare_expires>now()`,
     [carKey, token, workerId]);
@@ -88,7 +88,7 @@ export async function finishPrepare(raw: unknown, workerId: string) {
   const note = `Prepared automatically on the Mac from version ${row.version} (blender/prepare_generated.py): ${JSON.stringify(report.scale ?? {})}.`
     + (report.warnings.length ? ` Warnings: ${report.warnings.join('; ')}` : '');
   const model = existing ?? await createCarModel({
-    carId: row.car_id, sharedCarIds: [], carKeys: row.car_keys, fileName: `${car?.carName ?? row.car_key}-prepared.glb`,
+    carId: row.car_id, sharedCarIds: row.shared_car_ids, carKeys: row.car_keys, fileName: `${car ? generationLabel(car) : row.car_key}-prepared.glb`,
     bytes, info: checked.info, source: row.source, license: '', attribution: '',
     notes: `${note}\n\n${row.notes}`.slice(0, 4000), normalization: normalization!, wheelAnchors: wheelAnchors!,
   }, row.requested_by!);

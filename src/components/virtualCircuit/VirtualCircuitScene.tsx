@@ -130,6 +130,8 @@ export default function VirtualCircuitScene(props: VirtualCircuitSceneProps) {
       key={props.quality}
       shadows={q.shadows}
       dpr={[1, q.maxDpr]}
+      // TV's stage is CSS-scaled: measure layout dimensions so the canvas isn't scaled twice.
+      resize={{ offsetSize: true }}
       gl={{ antialias: q.antialias, powerPreference: 'high-performance', logarithmicDepthBuffer: false }}
       camera={{ fov: 40, near: 0.5, far: 12000, position: [0, 900, 900] }}
       onCreated={({ gl }) => {

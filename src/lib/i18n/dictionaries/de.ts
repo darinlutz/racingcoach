@@ -5,6 +5,7 @@ import { setupsDe } from './setupsTextDe.ts';
 import { lightingDe } from './lightingTextDe.ts';
 import { driverRatingDe } from './driverRatingTextDe.ts';
 import { liveRadioDe } from './liveRadioTextDe.ts';
+import { agentStudioDe } from './agentStudioTextDe.ts';
 import { ptzCameraDe } from './ptzCameraTextDe.ts';
 import { broadcastCamerasDe } from './broadcastCamerasTextDe.ts';
 import { virtualCircuitDe } from './virtualCircuitTextDe.ts';
@@ -2385,6 +2386,7 @@ export const de: Dictionary = {
         expertReferences: 'Expertenreferenzen',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
+        agentStudio: 'Agent Studio',
         siteSettings: 'Website-Einstellungen',
         monitoring: 'Überwachung',
         aiModels: 'KI-Modellsteuerung',
@@ -3067,6 +3069,7 @@ export const de: Dictionary = {
       visualLessonGenerator: 'Visuelles Coaching: Visueller Lektionsgenerator',
       visualLessonNarration: 'Visuelles Coaching: Lektionssprecher',
       visualCoachingCoach: 'Visuelles Coaching: Coach (Fragen und Lektionssteuerung)',
+      agentStudio: 'Agent Studio: orchestrierte Agenten (Driver-Coach-Synthese)',
     },
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {
@@ -4663,6 +4666,7 @@ export const de: Dictionary = {
   lightingControl: lightingDe,
   driverRating: driverRatingDe,
   liveRadio: liveRadioDe,
+  agentStudio: agentStudioDe,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraDe,
   // 3D Camera Manager (broadcastCamerasText.ts)

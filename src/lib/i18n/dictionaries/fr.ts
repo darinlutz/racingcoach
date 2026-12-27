@@ -5,6 +5,7 @@ import { setupsFr } from './setupsTextFr.ts';
 import { lightingFr } from './lightingTextFr.ts';
 import { driverRatingFr } from './driverRatingTextFr.ts';
 import { liveRadioFr } from './liveRadioTextFr.ts';
+import { agentStudioFr } from './agentStudioTextFr.ts';
 import { ptzCameraFr } from './ptzCameraTextFr.ts';
 import { broadcastCamerasFr } from './broadcastCamerasTextFr.ts';
 import { virtualCircuitFr } from './virtualCircuitTextFr.ts';
@@ -2330,6 +2331,7 @@ export const fr: Dictionary = {
         expertReferences: 'Références d’experts',
         broadcastIntelligence: 'Intelligence de diffusion',
         liveRadio: 'Live Radio',
+        agentStudio: 'Agent Studio',
         siteSettings: 'Paramètres du site',
         monitoring: 'Surveillance',
         aiModels: 'Contrôle des modèles d’IA',
@@ -3008,6 +3010,7 @@ export const fr: Dictionary = {
       visualLessonGenerator: 'Coaching visuel : générateur de leçons visuelles',
       visualLessonNarration: 'Coaching visuel : narration des leçons',
       visualCoachingCoach: 'Coaching visuel : coach (questions et contrôle des leçons)',
+      agentStudio: 'Agent Studio : agents orchestrés (synthèse du Driver Coach)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limitation du débit',
@@ -4573,6 +4576,7 @@ export const fr: Dictionary = {
   lightingControl: lightingFr,
   driverRating: driverRatingFr,
   liveRadio: liveRadioFr,
+  agentStudio: agentStudioFr,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraFr,
   // 3D Camera Manager (broadcastCamerasText.ts)

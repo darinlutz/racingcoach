@@ -24,6 +24,14 @@ export const GENERATION_CARS: readonly GenerationCar[] = [
     photo: 'assets/carPics/mercedes-amg-gt3-2020.jpg' },
   { carKey: 'ferrari_gt_template', template: 'Ferrari_GT_Template', carName: 'Ferrari 296 GT3', holderKey: 'ferrari296gt3',
     photo: 'assets/carPics/ferrari-296-gt3.jpg' },
+  { carKey: 'bmw_gt_template', template: 'BMW_GT_Template', carName: 'BMW M4 GT3 EVO', holderKey: 'bmwm4gt3',
+    photo: 'assets/carPics/bmw-m4-gt3-evo.jpg' },
+  { carKey: 'ford_gt_template', template: 'Ford_GT_Template', carName: 'Ford Mustang GT3', holderKey: 'fordmustanggt3',
+    photo: 'assets/carPics/ford-mustang-gt3.jpg' },
+  { carKey: 'chevrolet_gt_template', template: 'Chevrolet_GT_Template', carName: 'Chevrolet Corvette Z06 GT3.R',
+    holderKey: 'chevyvettez06rgt3', photo: 'assets/carPics/chevrolet-corvette-z06-gt3-r.jpg' },
+  { carKey: 'astonmartin_gt_template', template: 'AstonMartin_GT_Template', carName: 'Aston Martin Vantage GT3 EVO',
+    holderKey: 'amvantageevogt3', photo: 'assets/carPics/aston-martin-vantage-gt3-evo.jpg' },
 ];
 
 // The name a generation goes by: a template's, else its car's

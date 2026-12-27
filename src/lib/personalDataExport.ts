@@ -231,6 +231,12 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await add('coaching/visual_coaching_practice.json', 'debriefs', json(practice), practice.length);
+      const agentRuns = await query(
+        `SELECT id, workflow_id, workflow_version, mode, status, input, result, error, created_at, finished_at, published_at
+         FROM racingcoach."AgentStudioExecutions" WHERE subject_user_id = $1 ORDER BY created_at`,
+        [userId]
+      );
+      await add('coaching/agent_studio_executions.json', 'debriefs', json(agentRuns), agentRuns.length);
     }
 
     if (want('targetLap')) {

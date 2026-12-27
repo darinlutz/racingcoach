@@ -44,6 +44,9 @@ export async function register() {
     // Driver Rating: assesses settled sessions, runs Admins' backfills and clears expired evidence (src/lib/driverRating/jobs.ts)
     const { startDriverRatingJobs } = await import('./lib/driverRating/jobs');
     startDriverRatingJobs();
+    // Agent Studio's durable queue worker and its retention sweep (src/lib/agentStudio/queue.ts)
+    const { startAgentStudioJobs } = await import('./lib/agentStudio/queue');
+    startAgentStudioJobs();
     // Deletes AI Lab audit entries older than a year (src/lib/aiLab/store.ts), daily
     const { purgeOldAudit } = await import('./lib/aiLab/store');
     const purgeAudit = () => purgeOldAudit().catch((error) => console.error('Failed to purge the AI Lab audit log:', error));

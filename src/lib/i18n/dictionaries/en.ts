@@ -8,6 +8,7 @@ import { setupsEn } from './setupsText.ts';
 import { lightingEn } from './lightingText.ts';
 import { driverRatingEn } from './driverRatingText.ts';
 import { liveRadioEn } from './liveRadioText.ts';
+import { agentStudioEn } from './agentStudioText.ts';
 import { ptzCameraEn } from './ptzCameraText.ts';
 import { broadcastCamerasEn } from './broadcastCamerasText.ts';
 import { virtualCircuitEn } from './virtualCircuitText.ts';
@@ -2397,6 +2398,7 @@ export const en = {
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
+        agentStudio: 'Agent Studio',
         siteSettings: 'Site Settings',
         monitoring: 'Monitoring',
         aiModels: 'AI Model Control',
@@ -3079,6 +3081,7 @@ export const en = {
       visualLessonGenerator: 'Visual Coaching: Visual Lesson Generator',
       visualLessonNarration: 'Visual Coaching: lesson narration',
       visualCoachingCoach: 'Visual Coaching: Coach (questions and lesson control)',
+      agentStudio: 'Agent Studio: orchestrated agents (Driver Coach synthesis)',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
     rateLimits: {
@@ -4681,6 +4684,7 @@ export const en = {
   driverRating: driverRatingEn,
   // RacingCoach Live Radio, the Live Racing page's AI Race Engineer tab (liveRadioText.ts)
   liveRadio: liveRadioEn,
+  agentStudio: agentStudioEn,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraEn,
   // 3D Camera Manager (broadcastCamerasText.ts)

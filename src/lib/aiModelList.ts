@@ -33,6 +33,8 @@ export const AI_FEATURES = {
   visualLessonGenerator: 'gpt-6-luna',
   // Visual Coaching's Coach (src/lib/visualCoaching/coach.ts): answers the driver about a lesson and picks player commands
   visualCoachingCoach: 'gpt-6-luna',
+  // Agent Studio's orchestrated LLM agents (src/lib/agentStudio/handlers.ts), e.g. the Driver Coach's synthesis
+  agentStudio: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;
 
 export type AiFeature = keyof typeof AI_FEATURES;

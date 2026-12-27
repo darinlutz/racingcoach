@@ -340,6 +340,15 @@ The AI Lab page's tabs (`src/components/aiLab/`, Admins only): Overview, Models,
 - **Routes**: `/api/admin/ai-lab/{status,models,playground,saved,settings}`, each starting with `labAdmin()` (404 otherwise), size-capped bodies, per-Admin limits
 - **Tests**: `npm run test:ai-lab` (rules and guards, the gateway against stand-ins for Ollama, Open WebUI and the registry, then the database part with `AI_LAB_TEST_DATABASE_URL`) and `e2e/ai-lab.spec.ts`
 
+## Agent Studio
+
+Admin > AI Management > Agent Studio (`/admin/agent-studio`, `src/components/agentStudio/`, Admins only, 404 otherwise): multi-agent workflows as versioned graphs, the Agent Registry, live execution, the task queue, history and replay, evaluation and the Testing Lab. Architecture, decisions (own graph engine, PostgreSQL queue, no Redis, OpenTelemetry deferred) and deviations in `docs/agent-studio.md`.
+
+- **Code** (`src/lib/agentStudio/`): pure `types.ts`, `graph.ts` (validation and scheduler), `handlerSpecs.ts`, `catalog.ts`, `agentConfig.ts`, `templates.ts`, `findings.ts`, `quality.ts`, `live.ts`, `queueRules.ts`; server `schema.ts` (tables, run by `ensureUserSchema`), `store.ts`, `handlers.ts`, `engine.ts` (the deterministic Master Orchestrator), `queue.ts` (SKIP LOCKED lanes, leases, dead letter; started from `instrumentation.ts`), `service.ts`; routes `/api/admin/agent-studio/*` (event stream `executions/[id]/stream`, SSE)
+- **Rules**: model calls only through `structuredCall` (`chatModel` or the cloud model, inside `siteAiCall('agentStudio')`); a handler works only for the execution's subject (`ctx.subject`), never a user from its inputs, and manual runs use the signed-in Admin's own account; a consequential handler runs once per execution and node (`onceEffect`) and needs an approved approval node when its agent requires one; graphs and agent versions are frozen into each execution; routing suggestions are never applied automatically. A new handler goes in `HANDLER_SPECS` and `handlers.ts` together
+- **Privacy**: executions cascade with the subject account (category `debriefs`, exported and erased); kept 90 days (test runs 30)
+- **Tests**: `npm run test:agent-studio`
+
 ## Memory Service
 
 The Clarivex Memory Service: centralized AI memory with PostgreSQL authoritative and Mem0 a replaceable intelligence provider, managed from AI Lab's Memory Manager sub-tab (Admins only). Architecture, per-user memory and security, setup (Mac, Render, Cloudflare), API, Open WebUI, operations and tests in `docs/AI_MEMORY_*.md`.

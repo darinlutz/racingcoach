@@ -5,6 +5,7 @@ import { setupsPt } from './setupsTextPt.ts';
 import { lightingPt } from './lightingTextPt.ts';
 import { driverRatingPt } from './driverRatingTextPt.ts';
 import { liveRadioPt } from './liveRadioTextPt.ts';
+import { agentStudioPt } from './agentStudioTextPt.ts';
 import { ptzCameraPt } from './ptzCameraTextPt.ts';
 import { broadcastCamerasPt } from './broadcastCamerasTextPt.ts';
 import { virtualCircuitPt } from './virtualCircuitTextPt.ts';
@@ -2356,6 +2357,7 @@ export const pt: Dictionary = {
         expertReferences: 'Referências de Especialistas',
         broadcastIntelligence: 'Inteligência de Transmissão',
         liveRadio: 'Live Radio',
+        agentStudio: 'Agent Studio',
         siteSettings: 'Configurações do site',
         monitoring: 'Monitoramento',
         aiModels: 'Controle de modelos de IA',
@@ -3038,6 +3040,7 @@ export const pt: Dictionary = {
       visualLessonGenerator: 'Coaching visual: gerador de lições visuais',
       visualLessonNarration: 'Coaching visual: narração das lições',
       visualCoachingCoach: 'Coaching visual: coach (perguntas e controle das lições)',
+      agentStudio: 'Agent Studio: agentes orquestrados (síntese do Driver Coach)',
     } as Record<string, string>,
     rateLimits: {
       title: 'Limites de uso',
@@ -4611,6 +4614,7 @@ export const pt: Dictionary = {
   lightingControl: lightingPt,
   driverRating: driverRatingPt,
   liveRadio: liveRadioPt,
+  agentStudio: agentStudioPt,
   // PTZ camera (ptzCameraText.ts)
   ptzCamera: ptzCameraPt,
   // 3D Camera Manager (broadcastCamerasText.ts)

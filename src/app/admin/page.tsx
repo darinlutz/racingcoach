@@ -61,7 +61,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
   'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'visualCoaching', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
-  'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveRadio', 'liveVideo', 'userRoles',
+  'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveRadio', 'agentStudio', 'liveVideo', 'userRoles',
   'lapRetention', 'telemetryStorage', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
 // Address parameters that aren't the Activity Log's filters
@@ -304,6 +304,19 @@ export default async function AdminPage({
             </div>
             <Link href="/admin/live-radio" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.liveRadio.admin.open}
+            </Link>
+          </div>
+        </AdminSection>
+
+        {/* Agent Studio: multi-agent workflows, the agent registry, live execution and evaluation (docs/agent-studio.md) */}
+        <AdminSection section="agentStudio">
+          <div className="bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.agentStudio.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.agentStudio.linkHint}</p>
+            </div>
+            <Link href="/admin/agent-studio" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.agentStudio.open}
             </Link>
           </div>
         </AdminSection>

@@ -4,6 +4,7 @@ import { isLiveServer } from './serverEnvironment';
 import { DRIVER_RATING_SCHEMA, launchDriverRating } from './driverRating/schema';
 import { VISUAL_COACHING_PRACTICE_SCHEMA, VISUAL_LESSON_NARRATION_SCHEMA, VISUAL_LESSON_PROGRESS_SCHEMA, VISUAL_LESSON_SCHEMA } from './visualLessonSchema';
 import { LIGHTING_SCHEMA } from './lighting/lightingSchema';
+import { AGENT_STUDIO_SCHEMA } from './agentStudio/schema';
 import { CAR_VIEW_SCHEMA } from './carViews/carViewSchema';
 import { TRACK_MAP_SCHEMA } from './track3d/trackMapSchema';
 import { TRACK_CAMERA_SCHEMA } from './broadcastCameras/cameraSchema';
@@ -786,6 +787,8 @@ export function ensureUserSchema(): Promise<void> {
       for (const statement of CAR_SETUP_LIBRARY_SCHEMA) await client.query(statement);
       // The lighting agents and their pairing codes (lighting/lightingSchema.ts, docs/lighting/README.md)
       for (const statement of LIGHTING_SCHEMA) await client.query(statement);
+      // Agent Studio's registry, workflows, executions, queue and approvals (agentStudio/schema.ts, docs/agent-studio.md)
+      for (const statement of AGENT_STUDIO_SCHEMA) await client.query(statement);
       // The telemetry collector's activity log, sent as it's written (src/lib/collectorLogs.ts). A run is one start
       // of the collector; seq numbers its lines, so a batch sent twice is stored once
       await client.query(`CREATE TABLE IF NOT EXISTS racingcoach."CollectorLogs" (

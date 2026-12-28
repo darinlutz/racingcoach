@@ -20,7 +20,7 @@ interface Car {
 }
 interface State {
   configuration: string;
-  allCars: { id: number; name: string }[];
+  allCars: { id: number; name: string; enhanced: boolean }[];
   credits: { reserved: number; limit: number };
   cars: Car[];
 }
@@ -80,8 +80,9 @@ export default function VehicleGenerationPilot() {
   const enhanced = state?.cars.filter(c => c.stage === 'enhanced').length ?? 0;
   const picked = assigned ?? car?.assigned ?? [];
   const holderId = car?.carId;
+  // Cars that already have an enhanced model aren't offered; the ones ticked stay, so they can be unticked
   const choices = (state?.allCars ?? []).filter(c => c.id !== holderId
-    && (picked.includes(c.id) || c.name.toLowerCase().includes(filter.trim().toLowerCase())));
+    && (picked.includes(c.id) || (!c.enhanced && c.name.toLowerCase().includes(filter.trim().toLowerCase()))));
   const option = (c: Car) => <option key={c.carKey} value={c.carKey}>{c.label} · {STAGE_LABELS[c.stage]}</option>;
   const left = state ? state.credits.limit - state.credits.reserved : 0;
   return <section className={panel} data-testid="vehicle-generation-pilot">

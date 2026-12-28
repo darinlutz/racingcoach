@@ -62,7 +62,12 @@ export async function pilotState() {
     `SELECT m.id, m.version, m.active, m.status, m.file_name,
        m.active AND EXISTS (SELECT 1 FROM racingcoach."CarEnhancementPublications" p WHERE p.model_id = m.id) AS enhanced
      FROM racingcoach."CarModelAssets" m WHERE m.id = ANY($1::int[])`, [templateModelIds]);
-  const allCars = await query<{ id: number; name: string }>('SELECT id, car_name AS name FROM racingcoach."Cars" ORDER BY lower(car_name)');
+  // Every car, and whether the active model it uses (its own or one shared with it) has a published enhancement
+  const allCars = await query<{ id: number; name: string; enhanced: boolean }>(
+    `SELECT c.id, c.car_name AS name,
+       EXISTS (SELECT 1 FROM racingcoach."CarModelAssets" m JOIN racingcoach."CarEnhancementPublications" p ON p.model_id = m.id
+         WHERE m.active AND (m.car_id = c.id OR c.id = ANY(m.shared_car_ids))) AS enhanced
+     FROM racingcoach."Cars" c ORDER BY lower(c.car_name)`);
   const reserved = await reservedCredits();
   const cars = GENERATION_CARS.map(car => {
     const job = jobs.find(j => j.carKey === car.carKey) ?? null;

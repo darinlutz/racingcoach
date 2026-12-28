@@ -1,6 +1,6 @@
 // Runs once when a Next.js server instance starts (Next.js's instrumentation hook). Starts the hourly lap retention
 // cleanup (src/lib/lapRetention.ts), the daily purge of expired cookie consent records
-// (src/lib/cookieConsentRecords.ts), the broadcast video worker (src/lib/videoProcessing.ts) and the privacy request
+// (src/lib/cookieConsentRecords.ts), the one-time broadcast video purge (src/lib/broadcastVideoPurge.ts) and the privacy request
 // worker (src/lib/privacyJobs.ts) in the Node.js server only.
 //
 // Only on the live server (src/lib/serverEnvironment.ts): they delete laps, purge records and call paid services, so a
@@ -25,8 +25,11 @@ export async function register() {
     startLapRetentionSchedule();
     const { startConsentRecordPurge } = await import('./lib/cookieConsentRecords');
     startConsentRecordPurge();
-    const { startVideoProcessing } = await import('./lib/videoProcessing');
-    startVideoProcessing();
+    // Once: deletes the removed Broadcast Video Library's files from object storage and drops its tables
+    const { purgeBroadcastVideos } = await import('./lib/broadcastVideoPurge');
+    setTimeout(() => {
+      void purgeBroadcastVideos().catch((error) => console.error('Broadcast video purge failed:', error instanceof Error ? error.message : error));
+    }, 60_000).unref();
     const { startPrivacyJobs } = await import('./lib/privacyJobs');
     startPrivacyJobs();
     // The lap telemetry store's cleanup queue, reconciliation and counters (src/lib/telemetryStorageJobs.ts)

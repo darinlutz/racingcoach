@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { TvState } from '@/lib/tvBroadcast';
-import { nextClockOffset } from '@/lib/videoDirector';
 
 // TV Broadcast Mode's live race (src/lib/tvBroadcast.ts): GET /api/tv/stream (Server-Sent Events), opened again after
 // it drops (the browser does that itself, and this does too when nothing arrives for WATCHDOG_MS or the TV comes back
@@ -27,8 +26,8 @@ async function stillPaired(): Promise<boolean> {
 }
 
 // A picture of the race with when this page received it (performance.now()), which the map's dots and the inputs
-// count their ages from, and how far the server's clock is ahead of this page's (ms), which the Broadcast Director's
-// schedule is read with
+// count their ages from, and how far the server's clock is ahead of this page's (ms), which the weather radar's cycle is
+// read with, so every TV changes together
 export type ReceivedTvState = TvState & { receivedAt: number; clockOffset: number };
 
 export function useTvFeed(driver: number | null, onUnpaired: () => void): { state: ReceivedTvState | null; status: FeedStatus } {
@@ -155,4 +154,11 @@ export function useTvFeed(driver: number | null, onUnpaired: () => void): { stat
   }, [driver]);
 
   return { state, status };
+}
+
+// The server's clock minus this page's, from each picture's server time. Network delay only makes a sample smaller, so
+// the largest seen is the closest
+function nextClockOffset(previous: number | null, serverAt: number, localNow: number): number {
+  const sample = serverAt - localNow;
+  return previous == null ? sample : Math.max(previous, sample);
 }

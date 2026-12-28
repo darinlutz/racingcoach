@@ -3,7 +3,6 @@
 import { Maximize, Minimize, Mic, Minus, Play, Plus, Settings, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import BroadcastVideoSwitcher from '@/components/BroadcastVideoSwitcher';
 import DriverCarStatus from '@/components/DriverCarStatus';
 import { useLanguage } from '@/components/LanguageProvider';
 import TvEventFeed from '@/components/TvEventFeed';
@@ -21,7 +20,6 @@ import type { EngineBedConfig } from '@/lib/engineBedConfig';
 import { formatLapTime } from '@/lib/liveRacingFormat';
 import type { FlagKind } from '@/lib/raceFlags';
 import { toneWav } from '@/lib/tvAudio';
-import { isNewerSnapshot, type DirectorSnapshot } from '@/lib/videoDirector';
 
 // TV Broadcast Mode's broadcast (src/app/tv/): the race the paired account may watch, as a TV graphics package on a
 // 1920×1080 stage. Across the top the session, its flag, lap and time left, and the Weather Center (the conditions now
@@ -32,10 +30,8 @@ import { isNewerSnapshot, type DirectorSnapshot } from '@/lib/videoDirector';
 // after a button press, so commentary waits for it), Test sound, commentary and each announcer on or off, volume, mute,
 // next driver, full screen where the browser allows it, and Settings (screen edges and unpair), which the remote's
 // Back closes. The choices are kept in the browser. While the broadcast runs the screen is
-// kept awake (Wake Lock) where the browser allows it. The Broadcast Director (src/lib/videoDirector.ts) cuts the map's
-// panel, and only it, to a recorded clip and back (BroadcastVideoSwitcher): the map carries on live behind the clip,
-// as does the race information. While it's raining or the followed driver is on wet tires, the map
-// switches to the weather radar (WeatherRadar) for 10 seconds of every minute, except during a clip. Beside the
+// kept awake (Wake Lock) where the browser allows it. While it's raining or the followed driver is on wet tires, the map
+// switches to the weather radar (WeatherRadar) for 10 seconds of every minute. Beside the
 // followed driver's name, their tires and a fuel gauge with the laps and time the fuel lasts.
 
 const KEYS = {
@@ -96,10 +92,8 @@ const controlClass =
   'focus:ring-[6px] focus:ring-[#ffd400] disabled:opacity-40';
 const buttonClass = `${controlClass} bg-[#1b222d]`;
 
-function StatusPill({ status, recorded, t }: { status: FeedStatus; recorded: boolean; t: ReturnType<typeof useLanguage>['t']['tv'] }) {
+function StatusPill({ status, t }: { status: FeedStatus; t: ReturnType<typeof useLanguage>['t']['tv'] }) {
   const live = status === 'live' || status === 'fallback';
-  // Label a recorded clip even while live telemetry continues to arrive
-  if (recorded && live) return <span className="rounded-lg bg-[#3a4350] px-4 py-1 text-[26px] font-bold tracking-wide text-[#e6ebf2]">{t.director.recorded}</span>;
   return (
     <span
       className={`rounded-lg px-4 py-1 text-[26px] font-bold tracking-wide ${live ? 'bg-[#e10600] text-white' : 'bg-[#3a4350] text-[#e6ebf2]'}`}
@@ -131,14 +125,6 @@ export default function TvBroadcast({
   const unpaired = useCallback(() => window.location.reload(), []);
   const { state, status } = useTvFeed(driver, unpaired);
   const focus = state?.focus ?? null;
-  // The Director's latest word: an older message arriving late doesn't undo it
-  const incoming = focus?.director ?? null;
-  const [director, setDirector] = useState<DirectorSnapshot | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the feed
-    setDirector((current) => (!incoming ? null : isNewerSnapshot(current, incoming) ? incoming : current));
-  }, [incoming]);
-  const [recorded, setRecorded] = useState(false);
 
   const [started, setStarted] = useState(false);
   const [audioError, setAudioError] = useState('');
@@ -186,11 +172,10 @@ export default function TvBroadcast({
     focus,
     { started, enabled: announcers && commentaryOn, lead, color, reporter: !!reporterName && reporter, volume, muted },
     audioRef,
-    director,
     state?.clockOffset ?? 0
   );
 
-  const radar = useRadarCycle(!!focus?.wet && !focus.offline, recorded, state?.clockOffset ?? 0);
+  const radar = useRadarCycle(!!focus?.wet && !focus.offline, false, state?.clockOffset ?? 0);
 
   const keepAwake = useCallback(async () => {
     try {
@@ -328,7 +313,7 @@ export default function TvBroadcast({
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 font-display text-[34px] font-bold leading-[1.05]">{focus?.track ?? t.tv.title}</p>
             <div className="mt-1.5 flex min-w-0 items-center gap-3">
-              <StatusPill status={status} recorded={recorded} t={t.tv} />
+              <StatusPill status={status} t={t.tv} />
               {focus?.flag && flagColors && (
                 <span className="shrink-0 rounded-lg px-3 py-0.5 text-[22px] font-bold uppercase" style={{ backgroundColor: flagColors.bg, color: flagColors.fg }}>
                   {fmt(t.tv.eventFlag, { flag: t.tv.flags[focus.flag] })}
@@ -458,23 +443,14 @@ export default function TvBroadcast({
 
             <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#0a0d12] p-2" data-testid="tv-map-panel">
               {focus && state && (
-                <BroadcastVideoSwitcher
-                  director={director}
-                  clockOffset={state.clockOffset}
-                  volume={volume}
-                  muted={muted}
-                  duck={!!speaking}
-                  onRecordedChange={setRecorded}
-                >
-                  <TvVirtualCircuit
-                    key={focus.trackKey}
-                    trackKey={focus.trackKey}
-                    cars={focus.mapCars}
-                    receivedAt={state.receivedAt}
-                    weather={focus.weather}
-                    getCue={getCue}
-                  />
-                </BroadcastVideoSwitcher>
+                <TvVirtualCircuit
+                  key={focus.trackKey}
+                  trackKey={focus.trackKey}
+                  cars={focus.mapCars}
+                  receivedAt={state.receivedAt}
+                  weather={focus.weather}
+                  getCue={getCue}
+                />
               )}
               {focus?.wet && <WeatherRadar weather={focus.weather} wetTires={focus.tire?.kind === 'wet' || focus.tire?.kind === 'intermediate'} visible={radar} size="tv" />}
             </div>

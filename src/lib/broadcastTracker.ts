@@ -169,7 +169,7 @@ export type TrackerPitCar = {
 // a tow, a repair or a caution
 export const PIT_LOSS_RANGE = { min: 3, max: 200 };
 
-// The race's own moments, for the Broadcast Director (src/lib/videoDirector.ts): where the race is (on the grid before
+// The race's own moments: where the race is (on the grid before
 // the cars roll, the parade lap, racing, or the checkered flag is out), how far (seconds) the overall leader is from the
 // checkered flag while on the last lap, and the finishing order of the driver's class as it's known
 export type RaceStage = 'grid' | 'parade' | 'racing' | 'finished';

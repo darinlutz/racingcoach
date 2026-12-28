@@ -690,7 +690,7 @@ export async function listLapOwners(viewer: LapViewer): Promise<LapOwner[]> {
 // Either way the first copy's completion time and expiry stay. Throws LapExpiredError for a lap past its retention
 // period at the user's level, or one the cleanup job already deleted.
 //
-// With TELEMETRY_STORAGE_MODE=r2 the CSV goes to the telemetry store first and the row is written after, so a row
+// Unless TELEMETRY_STORAGE_MODE=postgres, the CSV goes to the telemetry store first and the row is written after, so a row
 // never points at an object that isn't there. Before the object is written a 'pending' cleanup entry names it, and
 // the transaction that writes the row removes it: an upload that fails or dies half way leaves an entry the cleanup
 // worker deletes the object for, never an orphan nobody knows about. When the store can't take it, the lap is stored
@@ -907,7 +907,7 @@ async function storeLapObject(
   if (!store) {
     if (!warnedUnconfigured) {
       warnedUnconfigured = true;
-      console.error('TELEMETRY_STORAGE_MODE is r2 but TELEMETRY_S3_* is not set: storing laps in Postgres');
+      console.error('TELEMETRY_S3_* is not set: storing laps in Postgres');
     }
     return null;
   }

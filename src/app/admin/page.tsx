@@ -5,8 +5,6 @@ import AdminSection, { AdminSectionsProvider, type AdminSectionKey } from '@/com
 import AdminTimeZone from '@/components/AdminTimeZone';
 import AiModelCostTable from '@/components/AiModelCostTable';
 import AiModelManager from '@/components/AiModelManager';
-import BroadcastDirectorManager from '@/components/BroadcastDirectorManager';
-import BroadcastVideoLibrary from '@/components/BroadcastVideoLibrary';
 import LiveVideoControl from '@/components/LiveVideoControl';
 import EngineAudioLibrary from '@/components/EngineAudioLibrary';
 import ElevenLabsVoiceManager from '@/components/ElevenLabsVoiceManager';
@@ -20,7 +18,6 @@ import SiteSettingsManager from '@/components/SiteSettingsManager';
 import PrivacyRequestsLinkCard from '@/components/PrivacyRequestsLinkCard';
 import SubscribersLinkCard from '@/components/SubscribersLinkCard';
 import { lightingEnabled } from '@/lib/lighting/devices';
-import TelemetryStorageManager from '@/components/TelemetryStorageManager';
 import EngineeringKnowledgeManager from '@/components/EngineeringKnowledgeManager';
 import CarModelAssetManager from '@/components/CarModelAssetManager';
 import CarViewAssetManager from '@/components/CarViewAssetManager';
@@ -50,7 +47,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 
 // The site owner's Admin page: a link to Subscribers (src/app/admin/subscribers/), Site Settings (src/components/SiteSettingsManager.tsx), AI Model Control
 // (src/components/AiModelManager.tsx; Local AI Server Mode, AI Inference Monitoring and the Local AI Test Console are on
-// the AI Lab page, src/app/model-learning/), AI Model Costs (src/components/AiModelCostTable.tsx), Rate Limiting (src/components/RateLimitManager.tsx), the Broadcast Video Library, Engine Sounds and Broadcast Director (src/components/BroadcastVideoLibrary.tsx, EngineAudioLibrary.tsx, BroadcastDirectorManager.tsx), User Roles (src/components/UserRoleManager.tsx), Collector Logs
+// the AI Lab page, src/app/model-learning/), AI Model Costs (src/components/AiModelCostTable.tsx), Rate Limiting (src/components/RateLimitManager.tsx), Engine Sounds (src/components/EngineAudioLibrary.tsx), User Roles (src/components/UserRoleManager.tsx), Collector Logs
 // (src/components/CollectorLogsViewer.tsx), then racingcoach."ActivityLog",
 // every page view and click, filtered through the URL (so a filtered view can be bookmarked), with totals,
 // the top pages and controls, and a CSV export.
@@ -61,8 +58,8 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
   'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'visualCoaching', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
-  'aiCosts', 'rateLimits', 'videoLibrary', 'engineSounds', 'elevenLabsVoices', 'broadcastDirector', 'broadcastIntelligence', 'liveRadio', 'agentStudio', 'liveVideo', 'userRoles',
-  'lapRetention', 'telemetryStorage', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
+  'aiCosts', 'rateLimits', 'engineSounds', 'elevenLabsVoices', 'broadcastIntelligence', 'liveRadio', 'agentStudio', 'liveVideo', 'userRoles',
+  'lapRetention', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
 // Address parameters that aren't the Activity Log's filters
 const NOT_ACTIVITY_PARAMS = new Set(['tz', 'logUser', 'logRun']);
@@ -198,8 +195,6 @@ export default async function AdminPage({
               <h2 className="text-xl font-bold text-foreground">{t.broadcastCameras.title}</h2>
               <p className="text-sm text-muted-foreground">{t.broadcastCameras.adminLinkHint}</p>
             </div>
-            <Link href="/admin/track-studio" className="px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">Track Studio</Link>
-            <Link href="/admin/car-enhancement-studio" className="inline-block px-5 py-2 rounded-lg text-sm font-semibold border border-border hover:bg-card">{t.carEnhancement.title}</Link>
             <Link href="/admin/broadcast-cameras" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.broadcastCameras.open}
             </Link>
@@ -265,10 +260,6 @@ export default async function AdminPage({
           <RateLimitManager settings={rateLimits} overrides={rateLimitOverrides} users={users} timeZone={filters.timeZone} />
         </AdminSection>
 
-        <AdminSection section="videoLibrary">
-          <BroadcastVideoLibrary />
-        </AdminSection>
-
         <AdminSection section="engineSounds">
           <EngineAudioLibrary />
         </AdminSection>
@@ -276,10 +267,6 @@ export default async function AdminPage({
         {/* The ElevenLabs voices of each role and language (src/lib/elevenLabsVoices.ts) */}
         <AdminSection section="elevenLabsVoices">
           <ElevenLabsVoiceManager />
-        </AdminSection>
-
-        <AdminSection section="broadcastDirector">
-          <BroadcastDirectorManager />
         </AdminSection>
 
         {/* The Broadcast Intelligence Engine's own page (docs/broadcast-intelligence.md) */}
@@ -337,10 +324,6 @@ export default async function AdminPage({
             locale={locale}
             timeZone={filters.timeZone}
           />
-        </AdminSection>
-
-        <AdminSection section="telemetryStorage">
-          <TelemetryStorageManager timeZone={filters.timeZone} />
         </AdminSection>
 
         <AdminSection section="engineeringKnowledge">

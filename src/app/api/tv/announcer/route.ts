@@ -6,7 +6,6 @@ import { canUseVoiceAi } from '@/lib/roles';
 import { getEnableAiFeatures } from '@/lib/siteSettings';
 import { getTvSession } from '@/lib/tvAuth';
 import { readJsonLimited } from '@/lib/requestBody';
-import { commentaryHeldFor, noteCommentaryPlaying } from '@/lib/videoDirectorRuntime';
 
 const bodySchema = z.object({
   driverId: z.number().int().positive(),
@@ -48,14 +47,12 @@ export async function POST(request: Request) {
     const { driverId } = parsed.data;
     const before = heard.get(session.id);
     const after = before?.driverId === driverId ? Math.max(parsed.data.after, before.seq) : parsed.data.after;
-    const result = await commentate({ request, user: session.user, ...parsed.data, after, format: 'mp3', held: commentaryHeldFor(session.user.id), viewerKey: `tv:${session.id}` });
+    const result = await commentate({ request, user: session.user, ...parsed.data, after, format: 'mp3', viewerKey: `tv:${session.id}` });
     if (result.kind === 'notLive') {
       return NextResponse.json({ error: t.driverNotLive }, { status: 404 });
     }
     if (result.kind === 'refused') return result.response;
-    if (result.kind === 'held') return NextResponse.json({ seq: result.seq, lines: [], held: true });
     heard.set(session.id, { driverId, seq: Math.max(result.seq, after) });
-    noteCommentaryPlaying(session.user.id, result.lines.reduce((sum, line) => sum + line.durationMs, 0));
     return NextResponse.json({ seq: result.seq, lines: result.lines, replaceQueued: result.replaceQueued, engineBed: result.engineBed });
   } catch (error) {
     console.error('TV Race Announcer error:', error);

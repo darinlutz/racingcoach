@@ -178,7 +178,7 @@ describe('telemetry object storage in the database', { skip }, () => {
     assert.equal((await migration.verifyTelemetryObjects({ batchSize: 50 })).failed, 0);
   });
 
-  test('switching reads serves the same CSV from the object; rolling back reads Postgres again and deletes nothing', async () => {
+  test('switching reads serves the same CSV from the object', async () => {
     const userId = await makeUser();
     const lap = await legacyLap(userId);
     await migration.backfillTelemetry({ batchSize: 50 });
@@ -192,41 +192,39 @@ describe('telemetry object storage in the database', { skip }, () => {
     assert.equal(await laps.readCollectorLapCsv({ id: userId, role: 'User' }, lap.id), lap.csv);
     assert.equal(store.calls.get, gets + 1, 'read from the object store');
     assert.equal(await laps.readCollectorLapCsv({ id: await makeUser(), role: 'User' }, lap.id), null, "another User can't read it");
-
-    const queuedBefore = (await q('SELECT count(*)::int AS n FROM racingcoach."TelemetryObjectCleanup"'))[0].n;
-    assert.ok((await migration.rollbackReadsToPostgres()) >= 1);
-    const back = await lapRow(lap.id);
-    assert.equal(back.storage_provider, 'postgres');
-    assert.equal(back.storage_key, row.storage_key, 'the key stays, so switching again needs no copy');
-    assert.equal((await q('SELECT count(*)::int AS n FROM racingcoach."TelemetryObjectCleanup"'))[0].n, queuedBefore);
-    const gets2 = store.calls.get;
-    assert.equal(await laps.readCollectorLapCsv({ id: userId, role: 'User' }, lap.id), lap.csv);
-    assert.equal(store.calls.get, gets2, 'read from Postgres');
   });
 
-  test('purging legacy copies needs the typed word and a backup, and only clears verified object rows', async () => {
+  test('clearing inline copies only clears verified object rows', async () => {
     const userId = await makeUser();
     const lap = await legacyLap(userId);
     await toObjects();
     const inline = await legacyLap(userId); // not copied yet
-    await assert.rejects(() => migration.purgeLegacyTelemetry({ confirm: 'purge', backupTaken: true, startedBy: userId }), migration.PurgeNotConfirmedError);
-    await assert.rejects(() => migration.purgeLegacyTelemetry({ confirm: 'PURGE', backupTaken: false, startedBy: userId }), migration.PurgeNotConfirmedError);
-    assert.ok((await lapRow(lap.id)).csv_gzip, 'nothing cleared without confirmation');
-
-    const result = await migration.purgeLegacyTelemetry({ confirm: 'PURGE', backupTaken: true, startedBy: userId });
+    const result = await migration.clearInlineCopies(userId);
     assert.ok(result.succeeded >= 1);
     assert.ok(result.bytes > 0);
     assert.equal((await lapRow(lap.id)).csv_gzip, null);
     assert.ok((await lapRow(inline.id)).csv_gzip, 'an inline lap keeps its only copy');
-    const [run] = await q(`SELECT details, started_by FROM racingcoach."TelemetryStorageRuns" WHERE kind = 'purgeLegacy' ORDER BY id DESC LIMIT 1`);
-    assert.equal(run.details.backupTaken, true);
+    const [run] = await q(`SELECT started_by FROM racingcoach."TelemetryStorageRuns" WHERE kind = 'purgeLegacy' ORDER BY id DESC LIMIT 1`);
     assert.equal(run.started_by, userId);
     assert.equal(await laps.readCollectorLapCsv({ id: userId, role: 'User' }, lap.id), lap.csv, 'still readable from its object');
-    const [{ n }] = await q(`SELECT count(*)::int AS n FROM racingcoach."CollectorLaps" WHERE id = $1 AND storage_provider = 'r2'`, [lap.id]);
-    await migration.rollbackReadsToPostgres();
-    assert.equal(n, 1);
-    assert.equal((await lapRow(lap.id)).storage_provider, 'r2', 'a purged row cannot roll back');
     await assert.rejects(() => q('UPDATE racingcoach."CollectorLaps" SET storage_provider = \'postgres\' WHERE id = $1', [lap.id]), /collector_laps_storage_check/);
+  });
+
+  test('the hourly move takes every inline lap to the bucket and leaves no inline copy', async () => {
+    const userId = await makeUser();
+    const lap = await legacyLap(userId);
+    const moved = await migration.moveInlineTelemetryToObjectStorage();
+    assert.ok(moved.laps.copied >= 1);
+    const row = await lapRow(lap.id);
+    assert.equal(row.storage_provider, 'r2');
+    assert.equal(row.csv_gzip, null);
+    assert.equal(await laps.readCollectorLapCsv({ id: userId, role: 'User' }, lap.id), lap.csv);
+    process.env.TELEMETRY_STORAGE_MODE = 'postgres';
+    try {
+      assert.equal(await migration.moveInlineTelemetryToObjectStorage(), null, 'not while laps are kept in Postgres');
+    } finally {
+      delete process.env.TELEMETRY_STORAGE_MODE;
+    }
   });
 
   test('the retention job deletes an expired lap, and the cleanup worker then deletes its object', async () => {
@@ -323,18 +321,10 @@ describe('telemetry object storage in the database', { skip }, () => {
     }
   });
 
-  test('the report and the counters', async () => {
+  test('the counters', async () => {
     const metrics = await import(new URL('../src/lib/telemetryStorageMetrics.ts', import.meta.url).href);
-    const report = await import(new URL('../src/lib/telemetryStorageReport.ts', import.meta.url).href);
     assert.ok((await metrics.flushStorageMetrics()) > 0);
-    const r = await report.readTelemetryStorageReport();
-    assert.ok(r.objects.count > 0);
-    assert.ok(r.objects.bytes > 0);
-    assert.equal(r.configured, true);
-    assert.ok(r.migration.switched > 0);
-    assert.ok(r.counters.some((c) => c.metric === 'put_ok' && c.count > 0));
-    assert.ok(r.runs.some((run) => run.kind === 'backfill'));
-    assert.ok(r.postgres.databaseBytes > 0);
-    assert.equal(typeof r.estimatedMonthlyCost, 'number');
+    const counters = await q(`SELECT metric FROM racingcoach."TelemetryStorageCounters" WHERE metric = 'put_ok'`);
+    assert.ok(counters.length > 0);
   });
 });

@@ -23,10 +23,10 @@ export const LAP_COMPRESSION = 'gzip';
 export const TELEMETRY_PREFIX = 'telemetry/';
 
 // TELEMETRY_STORAGE_MODE: where new laps are written. Reads always follow each row's storage_provider, so both kinds
-// work side by side whatever the mode. Anything but "r2" is postgres, the safe default (Phase A).
+// work side by side whatever the mode. Every lap belongs in the bucket, so anything but "postgres" is r2.
 export type TelemetryStorageMode = 'postgres' | 'r2';
 export function parseStorageMode(value: string | undefined): TelemetryStorageMode {
-  return value?.trim().toLowerCase() === 'r2' ? 'r2' : 'postgres';
+  return value?.trim().toLowerCase() === 'postgres' ? 'postgres' : 'r2';
 }
 
 export function sha256Hex(bytes: Uint8Array): string {

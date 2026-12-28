@@ -11,7 +11,7 @@
 //   so it can be enforced once a while of real use shows nothing legitimate would be blocked. Scripts still need
 //   'unsafe-inline': Next.js's own inline scripts would need a nonce per response to drop it.
 // The browser only leaves the site for Stripe checkout and the sign-in providers (navigations, which CSP doesn't
-// govern), the Broadcast Video Library's files in Cloudflare R2 (uploaded and played from the bucket's address) and
+// govern), privacy exports downloaded from Cloudflare R2 and
 // Cloudflare Stream's live video (played from customer-<code>.cloudflarestream.com).
 
 const R2 = 'https://*.r2.cloudflarestorage.com';

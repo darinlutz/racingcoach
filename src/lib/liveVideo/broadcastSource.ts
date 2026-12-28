@@ -1,7 +1,6 @@
 // Live video's settings (docs/live-video.md), saved in "SiteSettings" (key live_video) from the Admin page's Live Video
 // & Broadcast Control. There's no camera to choose any more: TV Broadcast Mode always shows the OBS live video beside
-// the track map, and the Broadcast Director's recorded clips (src/lib/videoDirector.ts) take the map's panel in turn
-// with the map. No imports, so client components and Node's tests use it directly (npm run test:live-video).
+// the track map. No imports, so client components and Node's tests use it directly (npm run test:live-video).
 
 // What a TV's map panel shows, for its diagnostics: the live track map, or a recorded clip over it
 export type MapPanelSource = 'TRACK_MAP' | 'VIDEO_CLIP';

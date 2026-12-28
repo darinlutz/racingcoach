@@ -160,13 +160,6 @@ describe('Expert Laps in object storage', { skip }, () => {
     assert.equal((await expert.readExpertLap(a.id)).csv, csv('a'));
     assert.deepEqual(await queued(), []);
     assert.equal((await expert.readExpertLapStorage()).stored, 2);
-
-    assert.deepEqual(await expert.moveExpertLapsToPostgres(), { moved: 2, failed: 0, errors: [] });
-    const back = await row(b.id);
-    assert.equal(back.storage_provider, 'postgres');
-    assert.equal(back.storage_key, null);
-    assert.equal((await expert.readExpertLap(b.id)).csv, csv('b'));
-    assert.equal((await queued()).length, 2, 'their objects are queued for deletion');
   });
 
   test('without the bucket there is nothing to move to', async () => {

@@ -26,7 +26,6 @@
     "test:broadcast-intelligence": "node --experimental-transform-types --no-warnings --test scripts/broadcast-intelligence.test.mjs && node --experimental-transform-types --no-warnings --test scripts/broadcast-intelligence-db.test.mjs",
     "test:engine-bed": "node --test scripts/engine-bed.test.mjs",
     "test:live-video": "node --experimental-transform-types --no-warnings --test scripts/live-video.test.mjs",
-    "test:video-director": "node --experimental-transform-types --no-warnings --test scripts/video-director.test.mjs",
     "test:answer-markup": "node --experimental-transform-types --no-warnings --test scripts/answer-markup.test.mjs",
     "test:broadcast-cameras": "node --experimental-transform-types --no-warnings --test scripts/broadcast-cameras.test.mjs && node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/broadcast-cameras-db.test.mjs",
     "test:expert-references": "node --experimental-transform-types --no-warnings --test scripts/expert-references.test.mjs && node --experimental-transform-types --no-warnings --test --test-concurrency=1 scripts/expert-references-db.test.mjs",

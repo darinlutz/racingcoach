@@ -11,7 +11,7 @@ import { LAP_COMPRESSION, LAP_CONTENT_TYPE, parseStorageMode, sha256Hex, STORAGE
 // authorization (LapViewer in collectorLaps.ts) first.
 //
 // Configured by TELEMETRY_S3_ENDPOINT, TELEMETRY_S3_BUCKET, TELEMETRY_S3_ACCESS_KEY_ID, TELEMETRY_S3_SECRET_ACCESS_KEY,
-// TELEMETRY_S3_REGION (default auto). TELEMETRY_STORAGE_MODE=r2 writes new laps there; without it laps stay in
+// TELEMETRY_S3_REGION (default auto). TELEMETRY_STORAGE_MODE=postgres keeps new laps in
 // Postgres. Tuning: TELEMETRY_STORAGE_TIMEOUT_MS (each request, default 15000), TELEMETRY_STORAGE_MAX_ATTEMPTS (the
 // SDK's retries with backoff, default 4), TELEMETRY_STORAGE_CONCURRENCY (requests at once per server, default 8),
 // TELEMETRY_CACHE_MB (objects kept in memory, default 100; 0 turns the cache off).

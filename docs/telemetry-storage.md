@@ -3,6 +3,14 @@
 How uploaded lap telemetry moves out of Postgres into a private Cloudflare R2 bucket: design, setup, rollout,
 rollback and verification. The summary is in AGENTS.md (Lap Telemetry Storage).
 
+**Status (2026-12-28): done.** Every lap, Expert Lap and Target Lap CSV is in R2 (1,796 laps, 8 Expert Laps, 8 Target
+Laps, none inline). The Admin page's Telemetry Storage section and its route were removed, and so were the ways back to
+Postgres (Roll back reads, Move ... back to PostgreSQL) and the manual purge and VACUUM. R2 is now the default
+(`TELEMETRY_STORAGE_MODE=postgres` is the only way to keep new laps in Postgres), and every hour
+`moveInlineTelemetryToObjectStorage` (`src/lib/telemetryMigration.ts`) moves any CSV stored inline, such as an upload made
+while R2 was failing, to the bucket: copy, verify, switch reads, clear `csv_gzip`, then the Expert and Target Laps. The
+Rollout and Rollback sections below are the history of the migration.
+
 ## Why
 
 Measured on 2026-11-05: the database was 519 MB of Render's 1 GB, and `"CollectorLaps"` was 483 MB of it, all but
@@ -100,10 +108,8 @@ rather than size: there's at most one per car and track.
 - **Deletes and replacements**: the triggers `expert_laps_object_deleted` and `expert_laps_object_replaced` queue the old
   object; the cleanup worker deletes it once no Expert Lap references its key (`referenced` in `telemetryCleanup.ts`
   looks in `"ExpertLaps"` for `expert-laps/` keys)
-- **Moving the existing ones**: Admin > Telemetry Storage > Expert Laps > **Move Expert Laps to object storage**
-  (`moveExpertLapsToObjectStorage`): copies each inline one, checks the object's size and checksum, then points the row at
-  it and clears `csv_gzip` in one statement. No separate verify or purge step: there are only a few. **Move Expert Laps
-  back to PostgreSQL** is the rollback: it downloads each object, stores it inline, and queues the object for deletion
+- **Moving the existing ones**: the hourly move (`moveExpertLapsToObjectStorage`): copies each inline one, checks the object's size and checksum, then points the row at
+  it and clears `csv_gzip` in one statement. No separate verify or purge step: there are only a few
 
 ## Target Laps
 
@@ -113,8 +119,8 @@ Each user's Target Lap (`src/lib/targetLap.ts`) works the same way as an Expert 
 
 - **Keys**: `target-laps/u{userId}/{sha256}.csv.gz` (`targetLapObjectKey`), outside `telemetry/`, so the reconciliation
   never lists them
-- **Writes, reads, moves**: as Expert Laps (the shared helper is `src/lib/lapObjects.ts`); Admin > Telemetry Storage >
-  Target Laps has **Move Target Laps to object storage** and **Move Target Laps back to PostgreSQL**
+- **Writes, reads, moves**: as Expert Laps (the shared helper is `src/lib/lapObjects.ts`); the hourly move takes
+  inline ones to the bucket
 - **Deletion**: the triggers `users_target_lap_object_replaced` (a new Target Lap, Remove, a privacy erasure, which clears
   the key with the rest, `targetLapStatements` in `dataErasure.ts`) and `users_target_lap_object_deleted` (Delete
   Account) queue the old object with the user's ID; the cleanup worker deletes it once no user references the key
@@ -139,7 +145,7 @@ Each user's Target Lap (`src/lib/targetLap.ts`) works the same way as an Expert 
 | `TELEMETRY_S3_BUCKET` | `racingcoach-telemetry` |
 | `TELEMETRY_S3_ACCESS_KEY_ID`, `TELEMETRY_S3_SECRET_ACCESS_KEY` | The bucket-scoped token |
 | `TELEMETRY_S3_REGION` | Optional, default `auto` |
-| `TELEMETRY_STORAGE_MODE` | `postgres` (default) or `r2`: where **new** laps are written |
+| `TELEMETRY_STORAGE_MODE` | `r2` (default) or `postgres`: where **new** laps are written |
 | `TELEMETRY_STORAGE_TIMEOUT_MS` | Optional, each request's timeout, default 15000 |
 | `TELEMETRY_STORAGE_MAX_ATTEMPTS` | Optional, the SDK's attempts per request, default 4 |
 | `TELEMETRY_STORAGE_CONCURRENCY` | Optional, requests at once per server, default 8 |

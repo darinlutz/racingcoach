@@ -15,11 +15,10 @@ import { ensureUserSchema } from './users';
 // Where the CSV is kept follows the uploaded laps' and Expert Laps' design (docs/telemetry-storage.md):
 // "Users"."TargetLapStorageProvider" says postgres (inline in "TargetLap") or r2 (an object in the telemetry bucket,
 // target-laps/u{userId}/{sha256}.csv.gz, its bucket, key, size and SHA-256 in the other "TargetLapStorage..." columns).
-// A new one goes to the bucket when TELEMETRY_STORAGE_MODE is r2 and the store is configured, else inline (also when
-// the bucket fails). Reads follow the row. Triggers on "Users" queue the object for deletion whenever the row moves off
-// it (a new Target Lap, Remove, a privacy erasure, a move back to Postgres) or is deleted (Delete Account), and the
-// cleanup worker deletes it once nothing references it. The Admin page's Telemetry Storage section moves the existing
-// ones across, or back.
+// A new one goes to the bucket when the store is configured (unless TELEMETRY_STORAGE_MODE is postgres), else inline
+// (also when the bucket fails). Reads follow the row. Triggers on "Users" queue the object for deletion whenever the
+// row moves off it (a new Target Lap, Remove, a privacy erasure) or is deleted (Delete Account), and the cleanup worker
+// deletes it once nothing references it. Inline ones are moved across hourly (src/lib/telemetryMigration.ts).
 
 // The largest CSV accepted, as for laps dropped on the Racing page
 export const MAX_TARGET_LAP_BYTES = 25 * 1024 * 1024;
@@ -230,7 +229,7 @@ export async function clearTargetLap(userId: number): Promise<void> {
 
 export type TargetLapStorage = { inline: number; inlineBytes: number; stored: number; storedBytes: number };
 
-// How many Target Laps are kept where, for the Admin page
+// How many Target Laps are kept where
 export async function readTargetLapStorage(): Promise<TargetLapStorage> {
   await ensureTargetLapSchema();
   const [row] = await query<{ inline: string; inline_bytes: string | null; stored: string; stored_bytes: string | null }>(
@@ -243,7 +242,7 @@ export async function readTargetLapStorage(): Promise<TargetLapStorage> {
   return { inline: Number(row.inline), inlineBytes: Number(row.inline_bytes ?? 0), stored: Number(row.stored), storedBytes: Number(row.stored_bytes ?? 0) };
 }
 
-// The Admin page's Move Target Laps to object storage: copies each inline Target Lap to the bucket, checks the stored
+// Moves inline Target Laps to object storage (hourly, src/lib/telemetryMigration.ts): copies each inline Target Lap to the bucket, checks the stored
 // object's size and checksum, then points the user's row at it and clears "TargetLap" in one UPDATE, only if it's still
 // the same inline lap (one set meanwhile leaves the pending entry to delete the copy). Null without the bucket.
 export async function moveTargetLapsToObjectStorage(): Promise<LapObjectMove | null> {
@@ -278,32 +277,6 @@ export async function moveTargetLapsToObjectStorage(): Promise<LapObjectMove | n
         return (rowCount ?? 0) > 0;
       });
       if (updated) result.moved++;
-    } catch (error) {
-      result.failed++;
-      result.errors.push({ id: row.id, error: moveError(error) });
-    }
-  }
-  return result;
-}
-
-// Move Target Laps back to PostgreSQL: the rollback. Downloads each object (checking its checksum), stores it inline and
-// forgets the key, which queues the object for deletion. A Target Lap whose object is gone is reported and left alone.
-export async function moveTargetLapsToPostgres(): Promise<LapObjectMove> {
-  await ensureTargetLapSchema();
-  const rows = await query<StorageRow>(`SELECT ${STORAGE_COLUMNS} FROM racingcoach."Users" WHERE "TargetLapStorageProvider" <> 'postgres' ORDER BY id`);
-  const result: LapObjectMove = { moved: 0, failed: 0, errors: [] };
-  for (const row of rows) {
-    try {
-      const gzip = await getLapObject(row.bucket!, row.key!, row.checksum);
-      if (!gzip) throw new Error('its object is missing from the telemetry bucket');
-      const updated = await query(
-        `UPDATE racingcoach."Users"
-         SET "TargetLapStorageProvider" = 'postgres', "TargetLap" = $3, "TargetLapStorageBucket" = NULL,
-             "TargetLapStorageKey" = NULL, "TargetLapStoredBytes" = NULL, "TargetLapChecksum" = $4
-         WHERE id = $1 AND "TargetLapStorageKey" = $2 RETURNING id`,
-        [row.id, row.key, gzip, sha256Hex(gzip)]
-      );
-      if (updated.length > 0) result.moved++;
     } catch (error) {
       result.failed++;
       result.errors.push({ id: row.id, error: moveError(error) });

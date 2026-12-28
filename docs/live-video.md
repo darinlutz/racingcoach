@@ -14,7 +14,6 @@ Site Settings emergency stop (Paid AI, speech and map services) also stops the l
 | Settings (pure) | `src/lib/liveVideo/broadcastSource.ts` |
 | Timeline: buffer, interpolation, delay, commentary timing (pure) | `src/lib/liveVideo/broadcastTimeline.ts` |
 | Cloudflare helpers: statuses, URLs, token claims (pure) | `src/lib/liveVideo/streamRules.ts` |
-| What the Broadcast Director hears: a session's OBS stream is live | `src/lib/liveVideo/rotationLink.ts` |
 | Cloudflare API, status cache, signed tokens (server only) | `src/lib/liveVideo/cloudflareStream.ts` |
 | Runtime: each race session's stream and viewers, TV reports | `src/lib/liveVideo/broadcastSourceRuntime.ts` |
 | Tables and settings | `src/lib/liveVideoDb.ts` |

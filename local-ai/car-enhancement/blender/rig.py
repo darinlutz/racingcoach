@@ -157,6 +157,16 @@ def _inspect(obj, job, report):
             role = forced or 'body'
         parts.append(Part(obj.name, faces, role, center, size, _round(xyz, center, size),
                           corner if forced else ''))
+    # One wheel's tyre can come in several pieces (a generated car's tread and sidewall aren't joined), none round
+    # alone: in an object that is itself a wheel or tyre, they're judged together as that one tyre
+    tires = [part for part in parts if part.role == 'tire']
+    if not manual and _role(obj.name) in MOVING and len(tires) > 1 and not any(part.circular for part in tires):
+        faces = np.concatenate([part.faces for part in tires])
+        xyz = points[indices[np.concatenate([np.arange(starts[f], starts[f] + counts[f]) for f in faces])]]
+        lo, hi = xyz.min(0), xyz.max(0)
+        center, size = (hi + lo) / 2, hi - lo
+        if _round(xyz, center, size):
+            parts = [part for part in parts if part.role != 'tire'] + [Part(obj.name, faces, 'tire', center, size, True)]
     if report is not None:
         edges = np.bincount(_array(mesh.loops, 'edge_index'), minlength=len(mesh.edges))
         areas = _array(mesh.polygons, 'area', dtype=np.float32)

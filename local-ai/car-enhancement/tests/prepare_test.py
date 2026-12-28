@@ -25,7 +25,7 @@ WHEELBASE, TRACK, RADIUS, WIDTH = 2.66, 1.7, 0.345, 0.3
 GREY, WHITE, RED = 0, 1, 2  # texels of a 4 x 1 texture
 
 
-def generated_car(path, scale=0.37, sliver=False, lights=True, turn=math.pi / 2):
+def generated_car(path, scale=0.37, sliver=False, lights=True, turn=math.pi / 2, hidden_tops=False):
     """The car built in meters facing +X, then shrunk and turned to face glTF -Z (Blender +Y) like a generator's."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     image = bpy.data.images.new('Texture', 4, 1)
@@ -50,6 +50,10 @@ def generated_car(path, scale=0.37, sliver=False, lights=True, turn=math.pi / 2)
             wheel = bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=RADIUS, radius2=RADIUS, depth=WIDTH,
                                           matrix=Matrix.Translation((x, side * (TRACK / 2), RADIUS))
                                           @ Matrix.Rotation(math.pi / 2, 4, 'X'))
+            if hidden_tops:
+                # A prototype's bodywork over the tyre: the generator leaves the top of the tyre out, flat
+                for v in wheel['verts']:
+                    v.co.z = min(v.co.z, RADIUS + 0.8 * RADIUS)
             del wheel
     if sliver:
         # A sliver of wheel-arch flare outboard of each front tyre, inside its cylinder: generators run the arches
@@ -155,6 +159,16 @@ with TemporaryDirectory() as tmp:
     anchors = {c: dict(a, verified=True) for c, a in report['anchors'].items()}
     parts, wheels, issues = rig._plan(dict(settings=dict(assignments={}, pivots={}), anchors=anchors))
     assert len(wheels) == 4 and not issues, issues
+    # The tops of the tyres hidden by the bodywork: each tyre completed from its other side, so the rig spins it
+    generated_car(folder / 'car.glb', hidden_tops=True)
+    report = run(folder, wheelbase=WHEELBASE)
+    assert report.get('tiresCompleted') == {c: [8, 9] for c in prep.CORNERS}, report.get('tiresCompleted')
+    check(report, folder)
+    anchors = {c: dict(a, verified=True) for c, a in report['anchors'].items()}
+    parts, wheels, issues = rig._plan(dict(settings=dict(assignments={}, pivots={}), anchors=anchors))
+    assert len(wheels) == 4 and not issues, issues
+    top = max((o.matrix_world @ v.co).z for o in bpy.data.objects if o.name == 'Wheel_LF' for v in o.data.vertices)
+    close(top, 2 * RADIUS, 0.01, 'completed tyre top')
     # No lamps to tell the ends apart (a livery red at both ends): the generator's facing decides, and the cabin,
     # set back from the middle, ends up behind it
     # (this one faces glTF +Z, the way an unhinted guess gets wrong)

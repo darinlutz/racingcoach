@@ -329,6 +329,72 @@ def return_strays(body, pieces, wheels):
     return moved
 
 
+SECTORS = 12  # rig._round's sectors round the axle
+HIDDEN = 0.95  # a sector whose tyre reaches less of the radius than this is missing
+
+
+def complete_tire(obj, radius):
+    """Completes a tyre whose arc the generator left out, from the tyre itself.
+
+    A prototype's or open-wheel car's bodywork comes down over the top of the tyre, and the generator leaves out what
+    it hid: the tyre isn't round, so the enhancement's rig (rig._round) can't spin it, and a spinning tyre would show
+    the gap. A tyre is the same all the way round, so its faces opposite the missing sectors are copied, turned
+    180 degrees about the axle, in place of the missing arc's. Only when at most a third of the tyre is missing and
+    the opposite side is all there. Returns the sectors completed (0 is the rear, counting up over the top)."""
+    mesh = obj.data
+    names = [m.name if m else '' for m in mesh.materials]
+    if 'Tire' not in names:
+        return []
+    n = len(mesh.polygons)
+    materials = np.empty(n, np.int32)
+    mesh.polygons.foreach_get('material_index', materials)
+    tire = materials == names.index('Tire')
+    totals = np.empty(n, np.int64)
+    mesh.polygons.foreach_get('loop_total', totals)
+    idx = np.empty(int(totals.sum()), np.int64)
+    mesh.polygons.foreach_get('vertices', idx)
+    face_of = np.repeat(np.arange(n), totals)
+    co = verts(obj)[idx]  # local: the origin is on the axle
+
+    def sector(x, z):
+        return np.floor((np.arctan2(z, x) + math.pi) * (SECTORS / math.tau)).astype(int) % SECTORS
+
+    on_tire = tire[face_of]
+    outer = np.zeros(SECTORS)
+    np.maximum.at(outer, sector(co[on_tire, 0], co[on_tire, 2]),
+                  np.hypot(co[on_tire, 0], co[on_tire, 2]) / radius)
+    missing = outer < HIDDEN
+    opposite = np.roll(missing, SECTORS // 2)
+    if not missing.any() or missing.sum() > SECTORS // 3 or (missing & opposite).any():
+        return []
+    centers = np.empty(n * 3)
+    mesh.polygons.foreach_get('center', centers)
+    centers = centers.reshape(-1, 3)
+    face_sector = sector(centers[:, 0], centers[:, 2])
+    drop = tire & missing[face_sector]
+    source = tire & opposite[face_sector]
+    if not source.any():
+        return []
+    patch = bmesh.new()
+    patch.from_mesh(mesh)
+    patch.faces.ensure_lookup_table()
+    bmesh.ops.delete(patch, geom=[f for f in patch.faces if not source[f.index]], context='FACES')
+    bmesh.ops.transform(patch, matrix=Matrix.Rotation(math.pi, 4, 'Y'), verts=patch.verts)
+    temp = bpy.data.meshes.new('tire_patch')
+    patch.to_mesh(temp)
+    patch.free()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if drop[f.index]], context='FACES')
+    bm.from_mesh(temp)
+    bm.to_mesh(mesh)
+    bm.free()
+    bpy.data.meshes.remove(temp)
+    mesh.update()
+    return np.flatnonzero(missing).tolist()
+
+
 def luminance(c):
     return 0.2126 * c[:, 0] + 0.7152 * c[:, 1] + 0.0722 * c[:, 2]
 
@@ -475,6 +541,11 @@ def prepare(args):
         assign(obj, fr >= 0.66 * w['radius'], tire_mat)
         assign(obj, fr < 0.66 * w['radius'], rim_mat)
         prune(obj)
+        completed = complete_tire(obj, w['radius'])
+        if completed:
+            report.setdefault('tiresCompleted', {})[corner] = completed
+            report['warnings'].append(f'{corner}: the top of the tyre was hidden by the bodywork; completed from its '
+                                      'other side')
     strays = return_strays(body, pieces, wheels)
     if strays:
         report['wheelStrays'] = strays

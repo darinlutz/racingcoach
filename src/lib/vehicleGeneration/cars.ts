@@ -1,7 +1,7 @@
 // The cars Car Enhancement Studio's Generate a 3D vehicle offers (docs/vehicle-asset-studio.md), each by its exact iRacing
 // car path, its Car Data name and the catalog photograph sent to Meshy. Pure.
 //
-// A template (template set) is one model several cars share: generated from its GT3 car's photograph, held by that
+// A template (template set) is one model several cars share: generated from its car's photograph, held by that
 // car (carName, whose own car path is holderKey) and assigned in the studio to any number of other cars, which it is
 // shared with (shared_car_ids and their car paths). Its carKey only names the generation; it is never a car path.
 
@@ -31,19 +31,26 @@ export const GENERATION_CARS: readonly GenerationCar[] = [
     holderKey: 'amvantageevogt3', photo: 'assets/carPics/aston-martin-vantage-gt3-evo.jpg' },
   { carKey: 'audirs3_template', template: 'AudiRS3_Template', carName: 'Audi RS 3 LMS TCR', holderKey: 'audirs3lms',
     photo: 'assets/carPics/audi-rs-3-lms-tcr.jpg' },
-  { carKey: 'audirs3gen2_template', template: 'AudiRS3Gen2_Template', carName: 'Audi RS3 LMS Gen2 TCR', holderKey: 'audirs3lmsgen2',
-    photo: 'assets/carPics/audi-rs3-lms-gen2-tcr.jpg' },
   { carKey: 'renaultclio_template', template: 'RenaultClio_Template', carName: 'Renault Clio R.S. V', holderKey: 'renaultcliocup',
     photo: 'assets/carPics/renault-clio-r-s-v.jpg' },
   { carKey: 'mazdamx5_template', template: 'MazdaMX5_Template', carName: 'Global Mazda MX-5 Cup', holderKey: 'mx5 mx52016',
     photo: 'assets/carPics/global-mazda-mx-5-cup.jpg' },
   { carKey: 'toyotagr86_template', template: 'ToyotaGR86_Template', carName: 'Toyota GR86', holderKey: 'toyotagr86',
     photo: 'assets/carPics/toyota-gr86.jpg' },
+  { carKey: 'stockcar_template', template: 'StockCar_Template', carName: 'NASCAR Gen 4 Cup', holderKey: 'stockcars2 chevy gen4cup',
+    photo: 'assets/carPics/nascar-gen-4-cup.jpg' },
+  { carKey: 'prototype_template', template: 'Prototype_Template', carName: 'Acura ARX-06 GTP', holderKey: 'acuraarx06gtp',
+    photo: 'assets/carPics/acura-arx-06-gtp.jpg' },
+  { carKey: 'bigformula_template', template: 'BigFormula_Template', carName: 'Mercedes-AMG F1 W13 E Performance', holderKey: 'mercedesw13',
+    photo: 'assets/carPics/mercedes-amg-f1-w13-e-performance.jpg' },
+  { carKey: 'smallformula_template', template: 'SmallFormula_Template', carName: 'Dallara DW12', holderKey: 'dallaradw12',
+    photo: 'assets/carPics/dallara-dw12.jpg' },
 ];
 
 // Generations taken off the list, cleared with the models they made (retiredGenerations in pilot.ts): the two Audis'
-// and the Clio's own generations, replaced by templates of their own so each gets a new model other cars can share
-export const RETIRED_GENERATIONS: readonly string[] = ['audirs3lms', 'audirs3lmsgen2', 'renaultcliocup'];
+// and the Clio's own generations, replaced by templates of their own so each gets a new model other cars can share, and
+// the AudiRS3Gen2 template, as the Gen2 shares AudiRS3_Template's model
+export const RETIRED_GENERATIONS: readonly string[] = ['audirs3lms', 'audirs3lmsgen2', 'renaultcliocup', 'audirs3gen2_template'];
 
 // The name a generation goes by: a template's, else its car's
 export const generationLabel = (car: GenerationCar) => car.template ?? car.carName;

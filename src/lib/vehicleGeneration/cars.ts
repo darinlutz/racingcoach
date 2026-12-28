@@ -13,11 +13,8 @@ export const GENERATION_CARS: readonly GenerationCar[] = [
   { carKey: 'cadillacctsvr', carName: 'Cadillac CTS-V', photo: 'assets/carPics/cadillac-cts-v.jpg' },
   { carKey: 'jettatdi', carName: 'Volkswagen Jetta TDi', photo: 'assets/carPics/volkswagen-jetta-tdi.jpg' },
   { carKey: 'hyundaielantracn7', carName: 'Hyundai Elantra N TCR', photo: 'assets/carPics/hyundai-elantra-n-tcr.jpg' },
-  { carKey: 'audirs3lms', carName: 'Audi RS 3 LMS TCR', photo: 'assets/carPics/audi-rs-3-lms-tcr.jpg' },
   { carKey: 'kiaoptima', carName: 'Kia Optima', photo: 'assets/carPics/kia-optima.jpg' },
-  { carKey: 'audirs3lmsgen2', carName: 'Audi RS3 LMS Gen2 TCR', photo: 'assets/carPics/audi-rs3-lms-gen2-tcr.jpg' },
   { carKey: 'hondacivictyper', carName: 'Honda Civic Type R TCR', photo: 'assets/carPics/honda-civic-type-r-tcr.jpg' },
-  { carKey: 'renaultcliocup', carName: 'Renault Clio R.S. V', photo: 'assets/carPics/renault-clio-r-s-v.jpg' },
   { carKey: 'mclaren_gt_template', template: 'McLaren_GT_Template', carName: 'McLaren 720S GT3 EVO', holderKey: 'mclaren720sgt3',
     photo: 'assets/carPics/mclaren-720s-gt3-evo.jpg' },
   { carKey: 'mercedes_gt_template', template: 'Mercedes_GT_Template', carName: 'Mercedes-AMG GT3 2020', holderKey: 'mercedesamgevogt3',
@@ -32,7 +29,21 @@ export const GENERATION_CARS: readonly GenerationCar[] = [
     holderKey: 'chevyvettez06rgt3', photo: 'assets/carPics/chevrolet-corvette-z06-gt3-r.jpg' },
   { carKey: 'astonmartin_gt_template', template: 'AstonMartin_GT_Template', carName: 'Aston Martin Vantage GT3 EVO',
     holderKey: 'amvantageevogt3', photo: 'assets/carPics/aston-martin-vantage-gt3-evo.jpg' },
+  { carKey: 'audirs3_template', template: 'AudiRS3_Template', carName: 'Audi RS 3 LMS TCR', holderKey: 'audirs3lms',
+    photo: 'assets/carPics/audi-rs-3-lms-tcr.jpg' },
+  { carKey: 'audirs3gen2_template', template: 'AudiRS3Gen2_Template', carName: 'Audi RS3 LMS Gen2 TCR', holderKey: 'audirs3lmsgen2',
+    photo: 'assets/carPics/audi-rs3-lms-gen2-tcr.jpg' },
+  { carKey: 'renaultclio_template', template: 'RenaultClio_Template', carName: 'Renault Clio R.S. V', holderKey: 'renaultcliocup',
+    photo: 'assets/carPics/renault-clio-r-s-v.jpg' },
+  { carKey: 'mazdamx5_template', template: 'MazdaMX5_Template', carName: 'Global Mazda MX-5 Cup', holderKey: 'mx5 mx52016',
+    photo: 'assets/carPics/global-mazda-mx-5-cup.jpg' },
+  { carKey: 'toyotagr86_template', template: 'ToyotaGR86_Template', carName: 'Toyota GR86', holderKey: 'toyotagr86',
+    photo: 'assets/carPics/toyota-gr86.jpg' },
 ];
+
+// Generations taken off the list, cleared with the models they made (retiredGenerations in pilot.ts): the two Audis'
+// and the Clio's own generations, replaced by templates of their own so each gets a new model other cars can share
+export const RETIRED_GENERATIONS: readonly string[] = ['audirs3lms', 'audirs3lmsgen2', 'renaultcliocup'];
 
 // The name a generation goes by: a template's, else its car's
 export const generationLabel = (car: GenerationCar) => car.template ?? car.carName;

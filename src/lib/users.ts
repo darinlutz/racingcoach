@@ -38,7 +38,7 @@ import { DEFAULT_THEME, isTheme, type Theme } from './theme';
 import { DEFAULT_BRAKE_BEEPS_VOLUME, isBrakeBeepsVolume } from './brakeBeepsVolume';
 import { DEFAULT_UNITS, isUnits, type Units } from './units';
 import type { PolicyVersions } from './policyVersions';
-import { BROADCAST_VIDEO_SCHEMA } from './broadcastVideoDb';
+import { ENGINE_AUDIO_SCHEMA } from './engineAudioDb';
 import { END_LAPSED_MEMBERSHIPS_SQL, LAP_RETENTION_SCHEMA } from './lapRetentionDb';
 import { PRIVACY_SCHEMA } from './privacyDb';
 import { MARKETING_SCHEMA } from './marketing/schema';
@@ -743,8 +743,8 @@ export function ensureUserSchema(): Promise<void> {
       // Where each lap's CSV is (Postgres or the telemetry object store), and the queue of objects to delete
       // (telemetryStorageSchema.ts, docs/telemetry-storage.md)
       for (const statement of TELEMETRY_STORAGE_SCHEMA) await client.query(statement);
-      // The Broadcast Video Library and Broadcast Director (broadcastVideoDb.ts)
-      for (const statement of BROADCAST_VIDEO_SCHEMA) await client.query(statement);
+      // The Admin page's Engine Sounds (engineAudioDb.ts)
+      for (const statement of ENGINE_AUDIO_SCHEMA) await client.query(statement);
       // The Setups page's setups, revisions, values, inspections and Setup Engineer proposals (setupSchema.ts)
       for (const statement of SETUP_SCHEMA) await client.query(statement);
       // Driver Rating: session assessments, the rating, its history and configurations (driverRating/schema.ts)

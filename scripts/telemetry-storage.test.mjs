@@ -73,10 +73,11 @@ describe('object keys', () => {
 });
 
 describe('settings and estimates', () => {
-  test('only r2 turns object storage on', () => {
-    assert.equal(rules.parseStorageMode(undefined), 'postgres');
+  test('only postgres keeps laps out of object storage', () => {
+    assert.equal(rules.parseStorageMode(undefined), 'r2');
     assert.equal(rules.parseStorageMode(' R2 '), 'r2');
-    assert.equal(rules.parseStorageMode('s3'), 'postgres');
+    assert.equal(rules.parseStorageMode('s3'), 'r2');
+    assert.equal(rules.parseStorageMode('postgres'), 'postgres');
   });
 
   test('backoff grows, is capped and jittered', () => {

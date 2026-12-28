@@ -4,7 +4,6 @@ import { meteredServicesOn } from '../meteredServices';
 import type { User } from '../users';
 import type { LiveVideoSettings } from './broadcastSource';
 import { cachedHealth, playbackFor, streamConfig, streamHealth, type Playback } from './cloudflareStream';
-import { noteObsLive } from './rotationLink';
 import type { StreamStatus } from './streamRules';
 
 // The live video each TV gets with its picture of the race (docs/live-video.md): the OBS stream of the session it
@@ -129,7 +128,6 @@ export async function observeLiveVideo(
   const chosen = session.offline ? null : streamFor(streams, session.driverId, allowed);
   const stream = chosen ? await viewerStream(chosen) : null;
   found.stream = stream ? { id: stream.id, name: stream.name, status: stream.status } : null;
-  noteObsLive(session.key, stream?.status === 'LIVE', now);
   return { stream, sync: settings.sync, obsVolume: settings.obsVolume, duckLevel: settings.duckLevel };
 }
 

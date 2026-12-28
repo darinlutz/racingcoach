@@ -39,7 +39,7 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}),
-        // A particular browser build: e2e/broadcast-director.spec.ts needs one that plays H.264
+        // A particular browser build, when one is needed
         ...(process.env.E2E_BROWSER_PATH ? { launchOptions: { executablePath: process.env.E2E_BROWSER_PATH } } : {}),
       },
     },
@@ -55,8 +55,8 @@ export default defineConfig({
       NODE_ENV: 'test',
       // The spam guards (src/lib/abuseGuards.ts) would refuse the tests' quick signups from one address
       ABUSE_GUARDS: 'off',
-      // The background jobs run only on the live server (src/lib/serverEnvironment.ts); the tests want the video
-      // worker and the rest, against their own database
+      // The background jobs run only on the live server (src/lib/serverEnvironment.ts); the tests want them
+      // against their own database
       BACKGROUND_JOBS: 'on',
       DATABASE_URL: databaseUrl,
       // Its own address, which a production build (E2E_SERVER_COMMAND) requires for email and redirect links
@@ -66,7 +66,7 @@ export default defineConfig({
       // Empty, so nothing reaches a real service even if the shell has them set
       STRIPE_SECRET_KEY: '',
       RESEND_API_KEY: '',
-      // e2e/broadcast-director.spec.ts's stand-in for the speech service (its header says how); no real key belongs here
+      // Empty unless a test brings its own stand-in; no real key belongs here
       OPENAI_API_KEY: process.env.E2E_OPENAI_API_KEY ?? '',
       ANTHROPIC_API_KEY: '',
       DEEPSEEK_API_KEY: '',

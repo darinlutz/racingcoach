@@ -209,10 +209,7 @@ export type CommentaryResult =
   // more than any less important ones still waiting to be played, which the page drops. engineBed: the listener's
   // engine sound preferences as they are now, when there are lines to play over it
   | { kind: 'lines'; seq: number; lines: SpokenLine[]; replaceQueued: boolean; engineBed?: EngineBedConfig }
-  | { kind: 'refused'; response: Response }
-  // A clip's sequence is under way on the TV (src/lib/videoDirector.ts) and this can wait: nothing was spent, and these
-  // events are asked about again when it's over
-  | { kind: 'held'; seq: number };
+  | { kind: 'refused'; response: Response };
 
 const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
   Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms))]);
@@ -259,8 +256,6 @@ export async function commentate(input: {
   // The Trackside & Pit Lane Reporter, when the listener has it on (and the Admin's rollout gives it to them)
   reporter?: boolean;
   format: SpeechFormat;
-  // The Broadcast Director is holding commentary: only a P0 moment gets through
-  held?: boolean;
   // Who is listening, for what they've already heard: a TV session, else the account (default)
   viewerKey?: string;
 }): Promise<CommentaryResult> {
@@ -313,7 +308,6 @@ export async function commentate(input: {
       channel.busy = null;
     }
     if (outcome.kind === 'refused') return { kind: 'refused', response: outcome.response };
-    if (outcome.kind === 'held') return { kind: 'held', seq: after };
     made = outcome.segment;
   }
 
@@ -378,7 +372,7 @@ async function produce(args: {
   intelSettings: BroadcastIntelSettings;
   spanishAccent: SpanishAccent;
   reporterSettings: ReporterSettings | null;
-}): Promise<{ kind: 'done'; segment: Segment | null } | { kind: 'refused'; response: Response } | { kind: 'held' }> {
+}): Promise<{ kind: 'done'; segment: Segment | null } | { kind: 'refused'; response: Response }> {
   const { input, found, settings, namePronunciation, speakers, voices, channel, intelSettings, reporterSettings } = args;
   const { user, driverId } = input;
   const done = (segment: Segment | null = null) => {
@@ -429,8 +423,6 @@ async function produce(args: {
   );
   if (desk) logSuppressedReports(desk, events, diagnostics, found.sessionKey);
   if (!decision) return done();
-  // held: these events are asked about again once the clip is over
-  if (input.held && decision.selected.priority > 0) return { kind: 'held' };
 
   // The reporter: its own report, or joining a moment on its beat (a stop, the weather, a caution) when its gate allows
   const report = decision.selected.event.type === 'report' ? decision.selected.event : null;

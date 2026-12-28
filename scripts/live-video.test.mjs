@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createPublicKey, createSign, createVerify, generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_LIVE_VIDEO_SETTINGS, parseLiveVideoSettings } from '../src/lib/liveVideo/broadcastSource.ts';
-import { noteObsLive, obsLive } from '../src/lib/liveVideo/rotationLink.ts';
 import {
   commentaryNotBefore,
   commentaryWait,
@@ -60,18 +59,6 @@ describe('settings', () => {
     assert.deepEqual(Object.keys(s).sort(), ['duckLevel', 'enabled', 'liveRacingEnabled', 'obsVolume', 'sync']);
     assert.equal(s.enabled, true);
     assert.equal(s.obsVolume, 40);
-  });
-});
-
-describe('the Broadcast Director hears that OBS is on the TVs', () => {
-  test('live while the TVs keep asking, gone when they stop or the stream does', () => {
-    assert.equal(obsLive('none', T0), false);
-    noteObsLive('s', true, T0);
-    assert.equal(obsLive('s', T0 + 5000), true);
-    assert.equal(obsLive('s', T0 + 11_000), false, 'nobody watching for 10 s');
-    noteObsLive('s', true, T0 + 12_000);
-    noteObsLive('s', false, T0 + 13_000);
-    assert.equal(obsLive('s', T0 + 13_000), false);
   });
 });
 

@@ -60,7 +60,7 @@ export const CATALOG: readonly CatalogAgent[] = [
   {
     id: 'broadcast-director', name: 'Broadcast Director', department: 'liveRacing', role: 'Decides what the broadcast covers',
     description: 'The Commentary Director (deterministic priorities P0-P4) and the Broadcast Director’s clip schedule.',
-    kind: 'deterministic', integration: 'direct', source: 'src/lib/broadcastDirector.ts, src/lib/videoDirector.ts', tools: [], knowledge: [],
+    kind: 'deterministic', integration: 'direct', source: 'src/lib/broadcastDirector.ts', tools: [], knowledge: [],
     status: 'production', defaultPriority: 0, capabilities: [],
   },
   {

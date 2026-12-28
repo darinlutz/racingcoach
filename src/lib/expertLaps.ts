@@ -16,11 +16,11 @@ import { ensureUserSchema } from './users';
 //
 // Where each CSV is kept follows the uploaded laps' design (docs/telemetry-storage.md): storage_provider says
 // postgres (inline in csv_gzip) or r2 (an object in the telemetry bucket, expert-laps/{sha256}.csv.gz, with its
-// bucket, key, size and SHA-256 on the row). New ones go to the bucket when TELEMETRY_STORAGE_MODE is r2 and the
-// store is configured, else inline (also when the bucket fails). Reads follow each row. Triggers queue an object
-// in "TelemetryObjectCleanup" whenever its row is deleted or moves off it (a replacement, a move back to Postgres),
-// and the cleanup worker deletes it once no Expert Lap references it. The Admin page's Telemetry Storage section
-// moves the existing ones across, or back (moveExpertLapsToObjectStorage, moveExpertLapsToPostgres).
+// bucket, key, size and SHA-256 on the row). New ones go to the bucket when the store is configured (unless
+// TELEMETRY_STORAGE_MODE is postgres), else inline (also when the bucket fails). Reads follow each row. Triggers queue
+// an object in "TelemetryObjectCleanup" whenever its row is deleted or moves off it (a replacement), and the cleanup
+// worker deletes it once no Expert Lap references it. Inline ones are moved across hourly
+// (moveExpertLapsToObjectStorage, from moveInlineTelemetryToObjectStorage in src/lib/telemetryMigration.ts).
 
 export type ExpertLapInfo = {
   id: number;
@@ -261,7 +261,7 @@ export async function deleteExpertLap(id: number): Promise<boolean> {
 
 export type ExpertLapStorage = { inline: number; inlineBytes: number; stored: number; storedBytes: number };
 
-// How many Expert Laps are kept where, for the Admin page
+// How many Expert Laps are kept where
 export async function readExpertLapStorage(): Promise<ExpertLapStorage> {
   await ensureExpertLapSchema();
   const [row] = await query<{ inline: string; inline_bytes: string | null; stored: string; stored_bytes: string | null }>(
@@ -276,7 +276,7 @@ export async function readExpertLapStorage(): Promise<ExpertLapStorage> {
 
 export type ExpertLapMove = LapObjectMove;
 
-// The Admin page's Move Expert Laps to object storage: copies each inline Expert Lap to the bucket, checks the stored
+// Moves inline Expert Laps to object storage (hourly, src/lib/telemetryMigration.ts): copies each inline Expert Lap to the bucket, checks the stored
 // object's size and checksum, then points its row at it and clears csv_gzip in one UPDATE, only if the row is still the
 // same inline lap (a replacement meanwhile leaves its pending entry to delete the copy). Null without the bucket.
 export async function moveExpertLapsToObjectStorage(): Promise<ExpertLapMove | null> {
@@ -307,35 +307,6 @@ export async function moveExpertLapsToObjectStorage(): Promise<ExpertLapMove | n
         return (rowCount ?? 0) > 0;
       });
       if (updated) result.moved++;
-    } catch (error) {
-      result.failed++;
-      result.errors.push({ id: row.id, error: moveError(error) });
-    }
-  }
-  return result;
-}
-
-// Move Expert Laps back to PostgreSQL: the rollback. Downloads each object (checking its checksum), stores it inline
-// and forgets the key, which queues the object for deletion. A lap whose object is gone is reported and left alone.
-export async function moveExpertLapsToPostgres(): Promise<ExpertLapMove> {
-  await ensureExpertLapSchema();
-  const rows = await query<StorageRow>(
-    `SELECT id, file_name, csv_gzip, storage_provider, storage_bucket, storage_key, checksum_sha256
-     FROM racingcoach."ExpertLaps" WHERE storage_provider <> 'postgres' ORDER BY id`
-  );
-  const result: ExpertLapMove = { moved: 0, failed: 0, errors: [] };
-  for (const row of rows) {
-    try {
-      const gzip = await getLapObject(row.storage_bucket!, row.storage_key!, row.checksum_sha256);
-      if (!gzip) throw new Error('its object is missing from the telemetry bucket');
-      const updated = await query(
-        `UPDATE racingcoach."ExpertLaps"
-         SET storage_provider = 'postgres', csv_gzip = $3, storage_bucket = NULL, storage_key = NULL, stored_bytes = NULL,
-             stored_at = NULL, checksum_sha256 = $4
-         WHERE id = $1 AND storage_key = $2 RETURNING id`,
-        [row.id, row.storage_key, gzip, sha256Hex(gzip)]
-      );
-      if (updated.length > 0) result.moved++;
     } catch (error) {
       result.failed++;
       result.errors.push({ id: row.id, error: moveError(error) });

@@ -446,12 +446,12 @@ export async function seedDefaultCars(client: PoolClient, cars: DefaultCar[] = D
 // - the Mazda MX-5 Cup (iRacing's current car, mx5 mx52016, which an earlier start made from the retired 2010 Cup's row)
 //   is named Global Mazda MX-5 Cup. Its row keeps its id, so its drawings, 3D models and other links stay as they are.
 //   When a separate Global Mazda MX-5 Cup row is there too (the seeded one) with no drawings or 3D models of its own,
-//   its figures fill in the ones the current row lacks, its other links (setups, simulator mappings, broadcast videos)
+//   its figures fill in the ones the current row lacks, its other links (setups, simulator mappings)
 //   move over, and it goes; one with drawings or models of its own leaves both rows alone, logged
 // - iRacing's retired 2010 MX-5s, the Mazda MX-5 Cup - 2010 and the Mazda MX-5 Roadster - 2010, are added back once
 //   (marked in SiteSettings, so a Coach or Admin deleting one later sticks), as Sports Cars with no figures
 const MAZDA_CUP = 'Global Mazda MX-5 Cup';
-const LINKED_TABLES = ['CarSetups', 'SimulatorCars', 'BroadcastVideos'];
+const LINKED_TABLES = ['CarSetups', 'SimulatorCars'];
 const FIGURES = ['racing_discipline', 'length_in', 'width_in', 'wheelbase_in', 'dry_weight_lbs', 'wet_weight_lbs', 'displacement_liters', 'rpm_limit', 'torque_lb_ft', 'power_bhp', 'notes'];
 export async function fixMazdaCars(client: PoolClient): Promise<void> {
   const { rows } = await client.query<{ id: number; car_name: string; assets: number }>(

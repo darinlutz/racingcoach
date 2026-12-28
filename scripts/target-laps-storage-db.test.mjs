@@ -219,12 +219,6 @@ describe('Target Laps in object storage', { skip }, () => {
     assert.deepEqual(await queued(), []);
     assert.deepEqual(await target.readTargetLapStorage(), { inline: 0, inlineBytes: 0, stored: 2, storedBytes: (await target.readTargetLapStorage()).storedBytes });
 
-    assert.deepEqual(await target.moveTargetLapsToPostgres(), { moved: 2, failed: 0, errors: [] });
-    const back = await columns(b);
-    assert.deepEqual([back.provider, back.key], ['postgres', null]);
-    assert.equal((await target.readTargetLap(b)).csv, csv('b'));
-    assert.equal((await queued()).length, 2, 'their objects are queued for deletion');
-
     storage.setTelemetryStoreForTests(null);
     assert.equal(await target.moveTargetLapsToObjectStorage(), null);
   });

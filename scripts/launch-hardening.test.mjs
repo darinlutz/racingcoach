@@ -507,7 +507,7 @@ describe('development and production servers (docs/development-database.md)', ()
     const instrumentation = readFileSync(new URL('../instrumentation.ts', src), 'utf8');
     const jobs = instrumentation.indexOf('backgroundJobsEnabled()');
     assert.ok(jobs > 0);
-    for (const start of ['startLapRetentionSchedule()', 'startConsentRecordPurge()', 'startVideoProcessing()', 'startPrivacyJobs()', 'startTelemetryStorageJobs()']) {
+    for (const start of ['startLapRetentionSchedule()', 'startConsentRecordPurge()', 'purgeBroadcastVideos()', 'startPrivacyJobs()', 'startTelemetryStorageJobs()']) {
       assert.ok(instrumentation.indexOf(start) > jobs, `${start} is behind the switch`);
     }
     assert.match(readFileSync(new URL('../../playwright.config.ts', src), 'utf8'), /BACKGROUND_JOBS: 'on'/);

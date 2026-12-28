@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useLanguage } from '@/components/LanguageProvider';
 import { adminSectionId, useAdminSections, type AdminSectionKey } from '@/components/AdminSection';
 
-// The links at the top of the Admin page: each opens its section (AdminSection.tsx) and scrolls to it; Expand all and
+// The links at the top of the Admin page: Marketing & Acquisition, Track Studio and Car Enhancement Studio go to their own
+// pages; the others each open its section (AdminSection.tsx) and scrolls to it; Expand all and
 // Collapse all open or close every section
 export default function AdminNav({ sections }: { sections: AdminSectionKey[] }) {
   const { t } = useLanguage();
@@ -29,6 +30,16 @@ export default function AdminNav({ sections }: { sections: AdminSectionKey[] }) 
         <li>
           <Link href="/admin/marketing" className={`${chip} inline-block border-primary/50 text-primary hover:bg-primary/10`}>
             Marketing &amp; Acquisition <span aria-hidden="true">→</span>
+          </Link>
+        </li>
+        <li>
+          <Link href="/admin/track-studio" className={`${chip} inline-block border-primary/50 text-primary hover:bg-primary/10`}>
+            Track Studio <span aria-hidden="true">→</span>
+          </Link>
+        </li>
+        <li>
+          <Link href="/admin/car-enhancement-studio" className={`${chip} inline-block border-primary/50 text-primary hover:bg-primary/10`}>
+            {t.carEnhancement.title} <span aria-hidden="true">→</span>
           </Link>
         </li>
         {sections.map((key) => (

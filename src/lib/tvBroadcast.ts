@@ -5,8 +5,6 @@ import { damageStatus, fittedTire, fuelStatus, isWetSession, type DamageStatus, 
 import { weatherOutlook, type LiveWeather, type OutlookItem } from './liveWeather';
 import { sessionFlag, type FlagKind, type FlagNote } from './raceFlags';
 import type { User } from './users';
-import type { DirectorSnapshot } from './videoDirector';
-import { directorSessionKey, observeDirector } from './videoDirectorRuntime';
 
 // TV Broadcast Mode's picture of the race (src/app/tv/): what the TV shows, worked out here from the Live Racing
 // drivers the paired account may watch (readLiveDrivers, src/lib/liveRacing.ts), so the TV only draws it. Sent by
@@ -126,9 +124,6 @@ export type TvFocus = {
   // the newest inputsAgeMs old; null from collectors before 1.52.0
   inputs: InputSample[] | null;
   inputsAgeMs: number;
-  // What the Broadcast Director is showing (src/lib/videoDirector.ts), the same for everyone watching this session; null
-  // when it isn't running
-  director: DirectorSnapshot | null;
   // The Weather Center: the weather now (null from collectors before 1.54.0), the outlook for the next half hour
   // (src/lib/liveWeather.ts, projected from the trend over outlookMinutes, as iRacing shares no forecast; null for
   // static weather or before there's a trend)
@@ -362,17 +357,6 @@ export async function readTvState(viewer: User, driverId: number | null): Promis
     const flag = sessionFlag(focused.sessionFlags, focused.sessionState);
     const found = focused.offline ? null : await readRaceEvents(viewer, focused.userId, 0);
     const sessionKey = [focused.field?.subSessionId ?? `u${focused.userId}`, focused.sessionType, focused.sessionName, focused.trackKey ?? focused.track].join('|');
-    // The race carries on whatever becomes of the clips
-    const director = await observeDirector(viewer, {
-      key: directorSessionKey(sessionKey, focused.userId, focused.field?.subSessionId),
-      label: [focused.track, focused.sessionName ?? focused.sessionType].filter(Boolean).join(' · '),
-      driverId: focused.userId,
-      trackKey: focused.trackKey ?? null,
-      offline: focused.offline,
-    }).catch((error) => {
-      console.error('Broadcast Director error:', error);
-      return null;
-    });
     focus = {
       driverId: focused.userId,
       driver: focused.driver,
@@ -413,7 +397,6 @@ export async function readTvState(viewer: User, driverId: number | null): Promis
       mapCars: mapCars(board?.rows[0]?.idx, focused, drivers, colors, carColors),
       inputs: recentInputs(focused.inputs),
       inputsAgeMs: focused.ageMs,
-      director,
       weather: focused.weather ?? null,
       outlook: focused.weather ? weatherOutlook(focused.weather, focused.weatherTrend) : [],
       outlookMinutes: focused.weatherTrend?.minutes ?? null,

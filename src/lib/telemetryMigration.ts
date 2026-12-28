@@ -1,22 +1,23 @@
 import { MAX_LAP_CSV_BYTES } from './lapSizeLimits';
 import { gunzipSync } from 'node:zlib';
 import { query, transaction, withClient } from './db';
-import { MAX_LAP_OBJECT_BYTES, mapLimited, putLapObject, telemetryStore } from './telemetryStorage';
+import { MAX_LAP_OBJECT_BYTES, mapLimited, putLapObject, telemetryStorageMode, telemetryStore } from './telemetryStorage';
 import { LAP_COMPRESSION, LAP_CONTENT_TYPE, lapObjectKey, sha256Hex, STORAGE_PROVIDERS, STORAGE_STATUS } from './telemetryStorageRules';
 import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
-import { errorMessage, finishStorageRun, startStorageRun, type StorageRunCounts, type StorageRunKind } from './telemetryStorageMetrics';
+import { errorMessage, finishStorageRun, startStorageRun, type StorageRunCounts } from './telemetryStorageMetrics';
+import { moveExpertLapsToObjectStorage } from './expertLaps';
+import { moveTargetLapsToObjectStorage } from './targetLap';
 import { ensureUserSchema } from './users';
 
-// Moving laps stored the old way (csv_gzip in "CollectorLaps") to the telemetry store, in the agreed phases
-// (docs/telemetry-storage.md), each started from the Admin page's Telemetry Storage section:
-//   C. backfillTelemetry copies each inline lap to an object and records its key, but the row stays a postgres row:
-//      reads don't move yet.
-//   D. verifyTelemetryObjects downloads every copied object again and checks its SHA-256 against the row's and
-//      csv_gzip's; switchReadsToObjectStorage then points verified rows at their objects (storage_provider r2), and
-//      rollbackReadsToPostgres points them back while csv_gzip is still there.
-//   E. purgeLegacyTelemetry clears csv_gzip from verified object rows, only with the typed word PURGE and a backup
-//      confirmed. Never automatic. Postgres frees the space for reuse after VACUUM; giving it back to the disk takes
-//      VACUUM FULL, run by hand (the docs say how).
+// Every lap CSV lives in the telemetry bucket (docs/telemetry-storage.md). A lap is stored inline in "CollectorLaps"
+// only when the bucket failed at upload (or TELEMETRY_STORAGE_MODE=postgres), and moveInlineTelemetryToObjectStorage,
+// run hourly by src/lib/telemetryStorageJobs.ts, moves it across:
+//   1. backfillTelemetry copies each inline lap to an object and records its key; the row is still read from Postgres.
+//   2. verifyTelemetryObjects downloads every copied object again and checks its SHA-256 against the row's and
+//      csv_gzip's; a bad copy is forgotten and made again by the next backfill.
+//   3. switchReadsToObjectStorage points verified rows at their objects (storage_provider r2).
+//   4. clearInlineCopies clears csv_gzip from rows read from verified objects.
+// Then the inline Expert Laps and Target Laps are moved the same way (src/lib/expertLaps.ts, src/lib/targetLap.ts).
 // Every step can stop and run again: rows are picked by their state, objects are named by their content, and a row
 // that changed while it was copied (a re-upload with track positions) is left for the next run.
 
@@ -26,8 +27,6 @@ const MAX_CSV_BYTES = MAX_LAP_CSV_BYTES;
 export const BACKFILL_DEFAULTS = { batchSize: 25, concurrency: 4 };
 const clamp = (value: number | undefined, min: number, max: number, fallback: number) =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value as number))) : fallback;
-
-export class PurgeNotConfirmedError extends Error {}
 
 type CopyResult = 'copied' | 'changed' | 'failed';
 
@@ -98,7 +97,7 @@ async function copyLap(id: number): Promise<{ result: CopyResult; bytes: number 
   }
 }
 
-// Phase C. One run copies batches until there's nothing left to copy, maxBatches is reached or shouldStop says so.
+// Step 1. One run copies batches until there's nothing left to copy, maxBatches is reached or shouldStop says so.
 // Answers null when the store isn't configured or another backfill holds the lock.
 export async function backfillTelemetry(
   options: { batchSize?: number; concurrency?: number; maxBatches?: number; startedBy?: number | null; shouldStop?: () => boolean } = {}
@@ -145,7 +144,7 @@ export async function backfillTelemetry(
   });
 }
 
-// Phase D, first half. Downloads each copied object that isn't verified yet straight from the store (not the cache) and
+// Step 2. Downloads each copied object that isn't verified yet straight from the store (not the cache) and
 // checks its SHA-256 against the row's checksum and, while it's there, csv_gzip's. A copy that's missing or different is
 // forgotten on a postgres row (the replace trigger queues the bad object; the backfill copies it again); an object row
 // is marked missing or reported, as it has nothing else to read from.
@@ -229,7 +228,7 @@ export async function verifyTelemetryObjects(
 
 const SWITCH_BATCH = 200;
 
-// Phase D, second half: verified copies become what's read. Only where the object's checksum is still csv_gzip's, so a
+// Step 3: verified copies become what's read. Only where the object's checksum is still csv_gzip's, so a
 // lap re-uploaded since its copy was verified stays inline.
 export async function switchReadsToObjectStorage(): Promise<number> {
   await ensureUserSchema();
@@ -250,37 +249,12 @@ export async function switchReadsToObjectStorage(): Promise<number> {
   }
 }
 
-// The rollback: object rows that still have csv_gzip are read from it again. Their keys stay, so no object is deleted
-// and switching back needs no new copy.
-export async function rollbackReadsToPostgres(): Promise<number> {
-  await ensureUserSchema();
-  let rolledBack = 0;
-  for (;;) {
-    const rows = await query(
-      `UPDATE racingcoach."CollectorLaps" SET storage_provider = 'postgres', storage_status = $1
-       WHERE id IN (
-         SELECT id FROM racingcoach."CollectorLaps" WHERE storage_provider <> 'postgres' AND csv_gzip IS NOT NULL
-         ORDER BY id LIMIT ${SWITCH_BATCH} FOR UPDATE SKIP LOCKED)
-       RETURNING id`,
-      [STORAGE_STATUS.inline]
-    );
-    rolledBack += rows.length;
-    if (rows.length < SWITCH_BATCH) return rolledBack;
-  }
-}
+const CLEAR_BATCH = 50;
 
-export const PURGE_CONFIRMATION = 'PURGE';
-const PURGE_BATCH = 50;
-
-// Phase E: clears csv_gzip from rows read from verified objects, in small batches. Needs the typed word and the Admin's
-// confirmation that a database backup was taken, both recorded with who started it. After it, rollback is impossible
-// for those rows: the objects are the only copy.
-export async function purgeLegacyTelemetry(options: { confirm: string; backupTaken: boolean; startedBy: number }) {
-  if (options.confirm !== PURGE_CONFIRMATION || options.backupTaken !== true) {
-    throw new PurgeNotConfirmedError('Type PURGE and confirm a database backup was taken');
-  }
+// Step 4: clears csv_gzip from rows read from verified objects, in small batches. The objects are then the only copy.
+export async function clearInlineCopies(startedBy: number | null = null) {
   await ensureUserSchema();
-  const runId = await startStorageRun('purgeLegacy', options.startedBy, { backupTaken: true, confirmedBy: options.startedBy });
+  const runId = await startStorageRun('purgeLegacy', startedBy, { automatic: true });
   const counts: StorageRunCounts = { processed: 0, succeeded: 0, failed: 0, bytes: 0 };
   try {
     for (;;) {
@@ -288,14 +262,15 @@ export async function purgeLegacyTelemetry(options: { confirm: string; backupTak
         `WITH doomed AS (
            SELECT id, octet_length(csv_gzip) AS bytes FROM racingcoach."CollectorLaps"
            WHERE storage_provider <> 'postgres' AND verified_at IS NOT NULL AND csv_gzip IS NOT NULL
-           ORDER BY id LIMIT ${PURGE_BATCH} FOR UPDATE SKIP LOCKED
+             AND checksum_sha256 = encode(sha256(csv_gzip), 'hex')
+           ORDER BY id LIMIT ${CLEAR_BATCH} FOR UPDATE SKIP LOCKED
          )
          UPDATE racingcoach."CollectorLaps" l SET csv_gzip = NULL FROM doomed WHERE l.id = doomed.id RETURNING doomed.bytes`
       );
       counts.processed += rows.length;
       counts.succeeded += rows.length;
       counts.bytes += rows.reduce((sum, row) => sum + Number(row.bytes), 0);
-      if (rows.length < PURGE_BATCH) break;
+      if (rows.length < CLEAR_BATCH) break;
     }
     await finishStorageRun(runId, counts);
     return { runId, ...counts };
@@ -305,74 +280,23 @@ export async function purgeLegacyTelemetry(options: { confirm: string; backupTak
   }
 }
 
-// A plain VACUUM: the purged space becomes reusable inside Postgres, without the exclusive lock VACUUM FULL takes. It
-// doesn't shrink the files; VACUUM FULL, by hand, does (docs/telemetry-storage.md).
-// The pool's statement timeout (src/lib/db.ts) would stop a VACUUM of a big table, so this connection has none
-export async function vacuumCollectorLaps(): Promise<void> {
-  await withClient(async (client) => {
-    await client.query('SET statement_timeout = 0');
-    try {
-      await client.query('VACUUM (ANALYZE) racingcoach."CollectorLaps"');
-    } finally {
-      await client.query('RESET statement_timeout');
-    }
-  });
-}
-
-// The Admin page's long-running actions, one at a time on this server, in the background so the request returns at
-// once; the page polls the status. Another server instance still can't run a second backfill (advisory lock).
-export type StorageTaskKind = Extract<StorageRunKind, 'backfill' | 'verify' | 'cleanup' | 'reconcile' | 'purgeLegacy'>;
-export type StorageTaskStatus = {
-  kind: StorageTaskKind | null;
-  running: boolean;
-  stopping: boolean;
-  startedAt: string | null;
-  finishedAt: string | null;
-  result: unknown;
-  error: string | null;
-};
-
-const globalForTask = globalThis as typeof globalThis & { telemetryStorageTask?: StorageTaskStatus & { stop: boolean } };
-const task = () =>
-  (globalForTask.telemetryStorageTask ??= {
-    kind: null,
-    running: false,
-    stopping: false,
-    stop: false,
-    startedAt: null,
-    finishedAt: null,
-    result: null,
-    error: null,
-  });
-
-export function storageTaskStatus(): StorageTaskStatus {
-  const { stop, ...status } = task();
-  return { ...status, stopping: stop && status.running };
-}
-
-// Starts fn in the background; false when another action is still running
-export function startStorageTask(kind: StorageTaskKind, fn: (shouldStop: () => boolean) => Promise<unknown>): boolean {
-  const current = task();
-  if (current.running) return false;
-  Object.assign(current, { kind, running: true, stop: false, startedAt: new Date().toISOString(), finishedAt: null, result: null, error: null });
-  void fn(() => current.stop)
-    .then((result) => {
-      current.result = result ?? null;
-    })
-    .catch((error) => {
-      current.error = errorMessage(error);
-      console.error(`Telemetry storage ${kind} failed:`, current.error);
-    })
-    .finally(() => {
-      current.running = false;
-      current.finishedAt = new Date().toISOString();
-    });
-  return true;
-}
-
-export function stopStorageTask(): boolean {
-  const current = task();
-  if (!current.running) return false;
-  current.stop = true;
-  return true;
+// Moves every inline lap CSV (laps, Expert Laps, Target Laps) to the telemetry bucket: steps 1-4 above, then the Expert
+// and Target Laps. Cheap when there's nothing inline. Null without a configured store, or with TELEMETRY_STORAGE_MODE=postgres.
+export async function moveInlineTelemetryToObjectStorage() {
+  if (!telemetryStore() || telemetryStorageMode() !== 'r2') return null;
+  const [inline] = await query<{ laps: boolean; verified: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM racingcoach."CollectorLaps" WHERE csv_gzip IS NOT NULL AND expires_at > now()) AS laps,
+            EXISTS (SELECT 1 FROM racingcoach."CollectorLaps" WHERE storage_key IS NOT NULL AND verified_at IS NULL
+                      AND storage_status <> 'missing' AND expires_at > now()) AS verified`
+  );
+  let laps = null;
+  if (inline?.laps || inline?.verified) {
+    const copied = await backfillTelemetry();
+    const verified = await verifyTelemetryObjects();
+    const switched = await switchReadsToObjectStorage();
+    const cleared = await clearInlineCopies();
+    laps = { copied: copied?.succeeded ?? 0, verified: verified?.succeeded ?? 0, switched, cleared: cleared.succeeded };
+  }
+  const [expertLaps, targetLaps] = [await moveExpertLapsToObjectStorage(), await moveTargetLapsToObjectStorage()];
+  return { laps, expertLaps, targetLaps };
 }

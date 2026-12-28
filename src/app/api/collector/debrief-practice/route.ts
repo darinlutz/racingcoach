@@ -9,7 +9,7 @@ import { getUserById } from '@/lib/users';
 import { lapFileNameParts } from '@/lib/targetLap';
 import { collectorBriefingTarget } from '@/lib/expertReferences/liveTarget';
 import { targetBriefing } from '@/lib/targetBriefing';
-import { practiceSentences } from '@/lib/practiceItems';
+import { practiceSentences, withoutLeadingArea } from '@/lib/practiceItems';
 
 export async function GET(request: Request) {
   const userId = await authenticateCollector(request);
@@ -37,7 +37,8 @@ export async function GET(request: Request) {
   }) : [];
   for (const item of practice.slice(0, 2)) {
     // For cards saved before radio summaries, use just the drill from the second sentence.
-    const action = item.radio?.trim() || practiceSentences(item.text, user.preferredLanguage).at(-1);
+    const action = withoutLeadingArea(item.area, item.radio?.trim() || '') ||
+      withoutLeadingArea(item.area, practiceSentences(item.text, user.preferredLanguage).at(-1) ?? '');
     if (action) lines.push(`${item.area}: ${action}`.slice(0, MAX_SPEECH_CHARS));
   }
   return Response.json(lines, { headers: { 'Cache-Control': 'private, no-store' } });

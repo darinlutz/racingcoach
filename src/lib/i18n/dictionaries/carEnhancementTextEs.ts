@@ -106,6 +106,7 @@ export const carEnhancementEs = {
   created: "Creado por",
   stale: "La publicación cambió. Vuelve a procesar antes de publicar.",
   retryOne: "Reintentar",
+  signedOut: "Tu sesión ha caducado. Vuelve a iniciar sesión y recarga esta página.",
   running: "En curso",
   completed: "Completado",
   skipped: "Omitido",

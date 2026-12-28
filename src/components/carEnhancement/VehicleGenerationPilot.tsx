@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { STAGE_LABELS, type ProgressStage } from '@/lib/vehicleGeneration/cars';
-import { button, field, heading, link, panel, primary } from './studioUi';
+import { button, field, heading, link, panel, primary, signedOut } from './studioUi';
+import { useLanguage } from '@/components/LanguageProvider';
 
 interface Car {
   carKey: string;
@@ -35,6 +36,7 @@ const stageColor: Record<ProgressStage, string> = {
 // Generate a 3D vehicle with Meshy for one of the listed cars, and see where each of them stands: generated, active,
 // enhanced or not yet (docs/vehicle-asset-studio.md)
 export default function VehicleGenerationPilot() {
+  const { t: { carEnhancement: t } } = useLanguage();
   const [state, setState] = useState<State>();
   const [carKey, setCarKey] = useState('');
   const [taskId, setTaskId] = useState('');
@@ -44,15 +46,17 @@ export default function VehicleGenerationPilot() {
   const [filter, setFilter] = useState('');
   const refresh = useCallback(async () => {
     const response = await fetch(api, { cache: 'no-store' });
+    if (signedOut(response.status)) throw new Error(t.signedOut);
     if (!response.ok) throw new Error('Unable to load vehicle generation status');
     setState(await response.json());
-  }, []);
+  }, [t.signedOut]);
   useEffect(() => {
-    const update = () => refresh().catch(() => setMessage('Unable to load vehicle generation status'));
+    const update = () => refresh().then(() => setMessage(m => m === t.signedOut ? '' : m),
+      (error: unknown) => setMessage(error instanceof Error ? error.message : 'Unable to load vehicle generation status'));
     void update();
     const timer = setInterval(update, 10000);
     return () => clearInterval(timer);
-  }, [refresh]);
+  }, [refresh, t.signedOut]);
 
   const car = state?.cars.find(c => c.carKey === carKey);
   const job = car?.job;
@@ -65,6 +69,7 @@ export default function VehicleGenerationPilot() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, taskId, carKey: car?.carKey, swap, replace,
           sharedCarIds: action === 'assign' ? assigned ?? car?.assigned ?? [] : undefined }),
       });
+      if (signedOut(response.status)) throw new Error(t.signedOut);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (action === 'assign') { setAssigned(null); setMessage('Cars assigned to ' + car?.label); }

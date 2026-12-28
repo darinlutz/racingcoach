@@ -106,6 +106,7 @@ export const carEnhancementFr = {
   created: "Créé par",
   stale: "Publication modifiée. Relancez le traitement avant de publier.",
   retryOne: "Réessayer",
+  signedOut: "Votre session a expiré. Reconnectez-vous, puis rechargez cette page.",
   running: "En cours",
   completed: "Terminé",
   skipped: "Ignoré",

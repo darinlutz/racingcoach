@@ -88,3 +88,13 @@ test('pit exit names only known target differences before weather', () => {
     ['Your target lap is from iRacing at Spa in the BMW M4 GT3.']);
   assert.deepEqual(speak({ simulator: 'iracing' }, new URLSearchParams()), []);
 });
+
+test('the pit briefing never says the area twice', async () => {
+  const { withoutLeadingArea } = await import('../src/lib/practiceItems.ts');
+  assert.equal(withoutLeadingArea('Turn 3-6', 'Turn 3-6: brake 10 ft later.'), 'Brake 10 ft later.');
+  assert.equal(withoutLeadingArea('Turn 3-6', 'turn 3-6, carry more speed.'), 'Carry more speed.');
+  assert.equal(withoutLeadingArea('T3', 'T3: T3 — release smoothly.'), 'Release smoothly.');
+  assert.equal(withoutLeadingArea('T3', 'T34 is not this area.'), 'T34 is not this area.');
+  assert.equal(withoutLeadingArea('Turn 3-6', 'Turn 3-6'), '');
+  assert.equal(withoutLeadingArea('Turn 3-6', 'Brake later.'), 'Brake later.');
+});

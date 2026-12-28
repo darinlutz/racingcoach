@@ -106,6 +106,7 @@ export const carEnhancementDe = {
   created: "Erstellt von",
   stale: "Veröffentlichung geändert. Vor Veröffentlichung neu verarbeiten.",
   retryOne: "Erneut versuchen",
+  signedOut: "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an und laden Sie diese Seite neu.",
   running: "Läuft",
   completed: "Abgeschlossen",
   skipped: "Übersprungen",

@@ -106,6 +106,7 @@ export const carEnhancementPt = {
   created: "Criado por",
   stale: "A publicação mudou. Reprocesse antes de publicar.",
   retryOne: "Tentar novamente",
+  signedOut: "Sua sessão expirou. Entre novamente e recarregue esta página.",
   running: "Em execução",
   completed: "Concluído",
   skipped: "Ignorado",

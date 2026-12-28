@@ -28,6 +28,17 @@ export function practiceSentences(text: string, language = 'en'): string[] {
     .map(s => s.segment.trim()).filter(Boolean);
 }
 
+// The pit briefing says "<area>: <action>", so take the area name off the front of an action that starts with it
+// anyway (the model doesn't always leave it out), else the driver hears "Turn 3-6: Turn 3-6, ...".
+export function withoutLeadingArea(area: string, action: string): string {
+  const name = area.trim().toLowerCase();
+  let rest = action.trim();
+  while (name && rest.toLowerCase().startsWith(name) && !/[\p{L}\p{N}]/u.test(rest.charAt(name.length))) {
+    rest = rest.slice(name.length).replace(/^[\s:;,.\-–—]+/u, '');
+  }
+  return rest ? rest.charAt(0).toLocaleUpperCase() + rest.slice(1) : '';
+}
+
 // Reject omissions, extra/duplicate areas and sentence-count violations so a rewrite can correct them.
 // Never zip paragraphs back to area names: that can silently attach advice to the wrong corner.
 export function practiceProblem(items: PracticeItem[] | undefined, areas: string[], language = 'en'): string {

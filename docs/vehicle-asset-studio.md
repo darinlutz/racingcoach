@@ -78,3 +78,10 @@ The existing Virtual Circuit runtime selects minimal, low, medium, high and ultr
 - **Retired generations** (`RETIRED_GENERATIONS`: audirs3lms, audirs3lmsgen2, renaultcliocup, audirs3gen2_template): the Audis' and the Clio's own generations, replaced by their templates, and the AudiRS3Gen2 template, as the Gen2 shares `AudiRS3_Template`. The studio's first load deletes their rows, freeing their credits, and the models they made with their files (`deleteCarModel`), so the Audis have no model and the Clio keeps the old TouringCar copy until their templates are generated and activated.
 - **Generate a new model with Meshy**: a car whose own active model didn't enhance well can be generated again from its photograph (`replace`); the current model stays active until the new version is activated.
 - **Credits**: `MESHY_PILOT_CREDIT_LIMIT` is RacingCoach's own cap; the credits themselves are bought in the Meshy account (meshy.ai → Settings → Subscription / Credits). `GET https://api.meshy.ai/openapi/v1/balance` shows the balance.
+
+## When the studio says the sign-in has ended
+
+Sign-ins last 7 days and aren't renewed while in use. Once one ends, every studio request is refused (401 or 404,
+like any Admin route), so nothing reaches Meshy and no credits are spent. The studio then says "Your sign-in has
+ended. Log in again, then reload this page." (`signedOut` in `studioUi.ts`) rather than a bare "Not found", which
+looked like Meshy failing.

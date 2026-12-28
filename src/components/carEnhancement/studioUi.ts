@@ -12,3 +12,6 @@ export const heading = 'font-display text-lg font-bold';
 export const code = 'max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 text-xs';
 export const link = 'font-semibold text-primary hover:underline';
 export const statusText = (t: Labels, state: string) => Object.hasOwn(t, state) ? t[state as keyof Labels] : state;
+// The studio's routes answer 401 or 404 once the Admin's sign-in has ended (sessions last 7 days), which would
+// otherwise show as a bare "Not found" and look like Meshy or the worker failing
+export const signedOut = (status: number) => status === 401 || status === 404;

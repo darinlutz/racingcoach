@@ -9,7 +9,7 @@ import { AGENTS, DEFAULT_SETTINGS, type Agent, type Settings, type StudioState }
 import AgentPanel from './AgentPanel';
 import PresetEditor from './PresetEditor';
 import RevisionReview from './RevisionReview';
-import { button, code, field, panel, primary, statusText, type Command, type Model } from './studioUi';
+import { button, code, field, panel, primary, signedOut, statusText, type Command, type Model } from './studioUi';
 
 const Comparison = dynamic(() => import('./Comparison'), { ssr: false });
 const api = '/api/admin/car-enhancement';
@@ -40,6 +40,7 @@ export default function CarEnhancementStudio({ initialId, simulators }: {
     request.current = controller;
     try {
       const response = await fetch(api + (id ? '?modelId=' + id : ''), { cache: 'no-store', signal: controller.signal });
+      if (signedOut(response.status)) throw new Error(t.signedOut);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || common.unknownError);
       if (controller.signal.aborted) return;
@@ -60,7 +61,7 @@ export default function CarEnhancementStudio({ initialId, simulators }: {
     } catch (cause) {
       if (!controller.signal.aborted) setSyncError(cause instanceof Error ? cause.message : common.unknownError);
     }
-  }, [id, common.unknownError]);
+  }, [id, common.unknownError, t.signedOut]);
 
   const active = data?.revisions.some(r => r.status === 'queued' || r.status === 'processing');
   useEffect(() => {
@@ -81,6 +82,7 @@ export default function CarEnhancementStudio({ initialId, simulators }: {
       const response = await fetch(api, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
       });
+      if (signedOut(response.status)) throw new Error(t.signedOut);
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || common.unknownError);
       if (result.revisionId) setRevisionId(result.revisionId);

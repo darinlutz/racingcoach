@@ -4,12 +4,12 @@ import path from 'node:path';
 import { query, withClient } from '../db';
 import { ensureStudio } from '../carEnhancement/schema';
 import { carModelStore } from '../carModels/carModelStorage';
-import { createCarModel, updateCarModelSharing } from '../carModels/carModelStore';
+import { CarModelError, createCarModel, deleteCarModel, updateCarModelSharing } from '../carModels/carModelStore';
 import { carPathForName } from '../carModels/carPathByName';
 import { checkGlb } from '../carModels/glb';
 import { BodyTooLargeError, readBodyLimited } from '../requestBody';
 import { downloadMeshy, MeshyError, pollMeshy, recoverMeshyReference, submitMeshy } from './meshy';
-import { CREDITS_PER_MODEL, GENERATION_CARS, IDLE_STATES, generationCar, generationLabel, isIdle, progressStage, type CarProgress, type GenerationCar } from './cars';
+import { CREDITS_PER_MODEL, GENERATION_CARS, IDLE_STATES, RETIRED_GENERATIONS, generationCar, generationLabel, isIdle, progressStage, type CarProgress, type GenerationCar } from './cars';
 
 const table = 'racingcoach."VehicleGenerationPilot"';
 const hash = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -30,9 +30,20 @@ async function reservedCredits() {
   return row.total;
 }
 
+// A retired generation is cleared once: its row (and so the credits it reserved) and the models it made, active or not,
+// with their files. Its car then has no generated model until its template is generated
+async function clearRetiredGenerations() {
+  const rows = await query<{ ids: (number | null)[] }>(`DELETE FROM ${table} WHERE car_key = ANY($1::text[])
+    RETURNING ARRAY[model_id, prepared_model_id] AS ids`, [RETIRED_GENERATIONS]);
+  for (const id of new Set(rows.flatMap(r => r.ids).filter((n): n is number => !!n))) {
+    await deleteCarModel(id).catch(e => { if (!(e instanceof CarModelError)) throw e; });
+  }
+}
+
 // Every car offered, with its generation, its own versions and whether an enhancement is published on its active one
 export async function pilotState() {
   await ensureStudio();
+  await clearRetiredGenerations();
   const jobs = await query<Job>(`SELECT ${JOB_COLUMNS} FROM ${table}`);
   const names = GENERATION_CARS.map(c => c.carName);
   const models = await query<{ car_name: string; car_id: number; own: { id: number; version: number; active: boolean; status: string } | null;

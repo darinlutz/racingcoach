@@ -88,4 +88,16 @@ test('a template is shared with the cars assigned to it, and a car with its own 
   }
   await generatePilot(admin.id, 'kiaoptima', true);
   assert.equal(submissions, 2);
+
+  // A retired generation is cleared with the model it made, and holds no credits
+  const audi = await idOf('Audi RS 3 LMS TCR');
+  const [made] = await query(`INSERT INTO racingcoach."CarModelAssets"(car_id, version, file_name, storage_key, sha256, bytes, status, active,
+      car_keys, source, raw_bounds, stats, normalization, wheel_anchors)
+    VALUES($1, 1, 'audi.glb', 'audi-key', $2, 1, 'approved', true, '{audirs3lms}', 'x', '{}', '{}', '{}', '{}') RETURNING id`, [audi, 'a'.repeat(64)]);
+  await query(`INSERT INTO racingcoach."VehicleGenerationPilot"(car_key, car_id, requested_by, reference_sha, state, credits, prepared_model_id)
+    VALUES('audirs3lms', $1, $2, '', 'Ready to inspect', 30, $3)`, [audi, admin.id, made.id]);
+  const cleared = await pilotState();
+  assert.equal((await query(`SELECT count(*)::int AS n FROM racingcoach."VehicleGenerationPilot" WHERE car_key='audirs3lms'`))[0].n, 0);
+  assert.equal((await query('SELECT count(*)::int AS n FROM racingcoach."CarModelAssets" WHERE id=$1', [made.id]))[0].n, 0);
+  assert.equal(cleared.cars.find(c => c.carKey === 'audirs3_template').stage, 'none');
 });

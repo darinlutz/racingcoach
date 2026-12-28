@@ -54,7 +54,7 @@ export default function VehicleGenerationPilot() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const car = state?.cars.find(c => c.carKey === carKey) ?? state?.cars[0];
+  const car = state?.cars.find(c => c.carKey === carKey);
   const job = car?.job;
 
   async function command(action: 'generate' | 'test' | 'recover' | 'prepare' | 'assign', swap = false, replace = false) {
@@ -94,6 +94,7 @@ export default function VehicleGenerationPilot() {
         <label className="block text-sm font-semibold">Car
           <select className={field} value={car?.carKey ?? ''} disabled={!state} data-testid="vehicle-generation-car"
             onChange={e => { setCarKey(e.target.value); setTaskId(''); setMessage(''); setAssigned(null); setFilter(''); }}>
+            <option value="" disabled>Select Car</option>
             <optgroup label="Templates (one model, several cars)">{state?.cars.filter(c => c.template).map(option)}</optgroup>
             <optgroup label="Cars">{state?.cars.filter(c => !c.template).map(option)}</optgroup>
           </select>

@@ -65,7 +65,7 @@ const site = env('AGENT_PLATFORM_SITE_URL', 'http://127.0.0.1:3000').replace(/\/
 const ollamaUrl = env('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const blenderBin = env('BLENDER_BIN', '/Applications/Blender.app/Contents/MacOS/Blender');
 const workerUrl = `${site}/api/local-ai/agent-worker`;
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const TICK_OK_MS = 5_000;
 const TICK_FAIL_START_MS = 15_000;
 const TICK_FAIL_MAX_MS = 120_000;
@@ -76,6 +76,12 @@ let blenderCapsCache: { at: number; value: Record<string, unknown> } | null = nu
 const blenderDir = join(here, 'blender');
 const blenderPath = ['/usr/local/bin', '/opt/homebrew/bin', process.env.PATH, '/usr/bin:/bin'].filter(Boolean).join(':');
 const blenderEnv = { ...process.env, PATH: blenderPath, NODE: process.execPath, PYTHONDONTWRITEBYTECODE: '1' };
+
+const jobLabels = new Map<string, string>();
+function logJob(jobId: string, outcome: string) {
+  console.log(`${new Date().toISOString()} job ${jobId.slice(0, 8)} ${jobLabels.get(jobId) ?? ''} → ${outcome}`);
+  jobLabels.delete(jobId);
+}
 
 async function signed(action: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   if (!secret || secret.length < 32) throw new Error('LOCAL_AI_SHARED_SECRET is missing or too short');
@@ -102,6 +108,9 @@ async function signed(action: string, extra: Record<string, unknown> = {}): Prom
     parsed = { error: text.slice(0, 200) };
   }
   if (!response.ok) throw new Error(`worker API ${response.status} ${workerUrl}: ${String(parsed.error ?? text.slice(0, 120))}`);
+  // One line per finished job, so a quiet log means an empty queue rather than a stuck worker
+  if (action === 'complete') logJob(String(extra.jobId), extra.awaitingApproval ? 'done, awaiting approval' : 'done');
+  if (action === 'fail') logJob(String(extra.jobId), `failed: ${String(extra.error ?? '').slice(0, 200)}`);
   return parsed;
 }
 
@@ -773,6 +782,8 @@ async function tick(): Promise<boolean> {
   const claimed = await signed('claim', { resources });
   const job = claimed.job as Job | null;
   if (!job) return false;
+  jobLabels.set(job.id, `[${job.objective.slice(0, 80)}]`);
+  console.log(`${new Date().toISOString()} job ${job.id.slice(0, 8)} [${job.objective.slice(0, 80)}] claimed`);
   try {
     await runJob(job, (claimed.checkpoint as { step: string; state: unknown } | null) ?? null);
   } catch (error) {

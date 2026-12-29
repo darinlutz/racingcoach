@@ -36,7 +36,7 @@ const BUSINESS_OPERATOR = 'Clarivex, LLC';
 
 export const privacyPolicy: LegalDocumentContent = {
   title: 'RacingCoach.app Privacy Policy',
-  effectiveDate: 'December 12, 2026',
+  effectiveDate: 'December 29, 2026',
   intro: [
     'RacingCoach.app ("RacingCoach," "we," "our," or "us") respects your privacy and is committed to protecting your personal information.',
     'This Privacy Policy explains how we collect, use, store, share, and protect information when you use our website, applications, telemetry collection software, coaching features, Discord integrations, and related services (collectively, the "Services").',
@@ -169,6 +169,7 @@ export const privacyPolicy: LegalDocumentContent = {
             'Resend: account emails, such as password resets and privacy request notices.',
             'OpenAI, Anthropic, and DeepSeek: AI coaching, analysis, and speech to text. Each AI feature uses one provider at a time, and receives only the measurements and text that feature needs.',
             'Google Cloud Text-to-Speech, ElevenLabs, and OpenAI: the voices that read coaching and commentary aloud (text only).',
+            'Runway and LiveKit: the AI Coach’s animated avatar, only while you use it. They receive the Coach’s spoken answers as audio and your connection details (such as your IP address), but not your microphone, your questions, your name, email address, account, or telemetry. We delete each session at Runway when it ends and keep no recording.',
             'Cloudflare: file storage for data exports and site media, and the encrypted private connection to the computer described below.',
             'Google: Sign in with Google, only if you choose it.',
             'Map providers, for Lap Compare’s maps and 3D Track Analysis: Esri (satellite imagery), Cesium (3D terrain, Cesium ion), and Google (photorealistic 3D map tiles, Google Map Tiles API). See below for what each receives.',

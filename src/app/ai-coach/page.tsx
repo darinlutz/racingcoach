@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import AiCoachChat from '@/components/AiCoachChat';
 import { coachHistory } from '@/lib/aiCoach';
+import { avatarOffer } from '@/lib/avatars/store';
 import { getDictionary } from '@/lib/i18n/server';
 import { withReturnTo } from '@/lib/returnTo';
 import { canUseExpertLaps } from '@/lib/roles';
@@ -18,7 +19,7 @@ export default async function AiCoachPage() {
       <div className="site-container space-y-6">
         <h1 className="text-3xl font-bold text-primary-strong">{t.nav.aiCoach}</h1>
         {canUseExpertLaps(user) ? (
-          <AiCoachChat key={user.id} history={await coachHistory(user.id)} />
+          <AiCoachChat key={user.id} history={await coachHistory(user.id)} avatarOffer={await avatarOffer(user, 'raceCoach')} />
         ) : (
           <div className="space-y-3 rounded-xl bg-card p-6">
             <p>{t.coachChat.bronze}</p>

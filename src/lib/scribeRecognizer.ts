@@ -42,6 +42,8 @@ export interface ScribeHandlers {
 }
 
 export interface ScribeRecognizer {
+  // Ends a preRollChunks capture: from here on everything said is kept until connect()
+  arm: () => void;
   // Opens the session at `url` (from /api/ai-coach/voice) and sends what's been captured so far
   connect: (url: string) => void;
   // Sends what's left, commits, and resolves once the final transcript arrives (or after `finalWaitMs`, default 3 s).
@@ -70,6 +72,11 @@ export async function startScribe(input: {
   stream: MediaStream;
   handlers: ScribeHandlers;
   automaticCommit?: boolean;
+  // Keeps only this many 100 ms chunks until arm(), so a capture can wait for the driver to speak without holding what
+  // was heard before
+  preRollChunks?: number;
+  // Each chunk as it's captured (16-bit), e.g. to hear whether the driver started speaking
+  onChunk?: (pcm: Int16Array) => void;
 }): Promise<ScribeRecognizer> {
   const { sampleRate, context, stream, handlers } = input;
   if (context.sampleRate < sampleRate || !context.audioWorklet) throw new Error('unsupported');
@@ -106,6 +113,7 @@ export async function startScribe(input: {
   let socket: WebSocket | null = null;
   // Audio from before the session started is kept and sent once it has, so the first word isn't lost
   const pending: { audio: string; samples: number; last: boolean }[] = [];
+  let keep = input.preRollChunks ?? MAX_PENDING_CHUNKS;
   let started = false;
   let closed = false;
   let failed = false;
@@ -159,10 +167,11 @@ export async function startScribe(input: {
     const { pcm, last } = event.data;
     const samples = pcm.byteLength / 2;
     if (closed || (samples === 0 && !last)) return;
+    input.onChunk?.(new Int16Array(pcm));
     const audio = toBase64(pcm);
     if (!started) {
       pending.push({ audio, samples, last });
-      if (pending.length > MAX_PENDING_CHUNKS) pending.shift();
+      while (pending.length > keep) pending.shift();
       return;
     }
     transmit(audio, samples, last);
@@ -200,6 +209,9 @@ export async function startScribe(input: {
   };
 
   return {
+    arm() {
+      keep = MAX_PENDING_CHUNKS;
+    },
     connect(url: string) {
       if (closed || socket) return;
       socket = new WebSocket(url);

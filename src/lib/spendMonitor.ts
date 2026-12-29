@@ -1,3 +1,4 @@
+import { avatarSpendTodayUsd } from './avatars/store';
 import { query } from './db';
 import { tileFetchesToday } from './mapTileBudget';
 import { meteredServicesOn, setMeteredServices } from './meteredServices';
@@ -22,7 +23,7 @@ import { ensureUserSchema } from './users';
 const CHECK_MS = 10 * 60_000;
 const STATE_KEY = 'spend_monitor_state';
 
-export type SpendToday = { day: string; aiUsd: number; tilesUsd: number; totalUsd: number; limits: SpendLimits };
+export type SpendToday = { day: string; aiUsd: number; tilesUsd: number; avatarsUsd: number; totalUsd: number; limits: SpendLimits };
 
 const utcDay = (now = new Date()) => now.toISOString().slice(0, 10);
 
@@ -42,7 +43,8 @@ export async function readSpendToday(): Promise<SpendToday> {
   const aiUsd = aiCostUsd(usage);
   const tilePrice = Number(process.env.MAP_TILE_PRICE_PER_1000) || DEFAULT_TILE_PRICE_PER_1000;
   const tilesUsd = tileCostUsd(tileFetchesToday(), tilePrice);
-  return { day: utcDay(), aiUsd, tilesUsd, totalUsd: aiUsd + tilesUsd, limits: spendLimitsFromEnv() };
+  const avatarsUsd = await avatarSpendTodayUsd();
+  return { day: utcDay(), aiUsd, tilesUsd, avatarsUsd, totalUsd: aiUsd + tilesUsd + avatarsUsd, limits: spendLimitsFromEnv() };
 }
 
 async function readState(): Promise<SpendState> {
@@ -73,7 +75,7 @@ export async function checkSpend(): Promise<{ spend: SpendToday; action: ReturnT
   const state = saved.day === spend.day ? saved : { day: spend.day, warned: false, stopped: false };
   const action = spendAction(spend.totalUsd, spend.limits, state, spend.day);
   const site = process.env.SITE_URL?.trim().replace(/\/+$/, '') ?? '';
-  const breakdown = `AI models ${usd(spend.aiUsd)}, satellite tiles ${usd(spend.tilesUsd)} (speech and transcription aren't counted here: see the providers' consoles).`;
+  const breakdown = `AI models ${usd(spend.aiUsd)}, satellite tiles ${usd(spend.tilesUsd)}, AI avatars ${usd(spend.avatarsUsd)} (speech and transcription aren't counted here: see the providers' consoles).`;
 
   if (action === 'warn') {
     await emailOwner(

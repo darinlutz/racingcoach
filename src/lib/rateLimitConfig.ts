@@ -36,6 +36,7 @@ export const RATE_LIMITED_FEATURES = [
   // src/lib/visualCoaching/narrationStore.ts)
   'visualLessonNarration',
   'visualCoachingCoach',
+  'aiAvatar',
 ] as const;
 
 export type RateLimitedFeature = (typeof RATE_LIMITED_FEATURES)[number];
@@ -215,6 +216,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     // A narration clip of a Visual Coaching lesson (one segment, up to 400 characters, spoken once and reused)
     visualLessonNarration: 1,
     visualCoachingCoach: 1,
+    // An AI Coach avatar session (docs/ai-avatars.md); its time is limited by its own settings
+    aiAvatar: 1,
   },
   // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
   // voiceSample, against the level's limit); the

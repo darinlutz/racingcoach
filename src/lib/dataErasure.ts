@@ -8,6 +8,7 @@
 // so the deletions made since the backup are found and made again (docs/privacy-requests.md, Backups).
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { clearAvatarSessions } from './avatars/store';
 import { query, transaction, withClient } from './db';
 import { clearLiveUpdate } from './liveRacing';
 import { deleteVideoObject, downloadObjectBytes, listObjectKeys, uploadObjectBytes, videoStorageConfigured } from './objectStorage';
@@ -101,6 +102,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."AiUsage" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR occurred_at <= $2)`,
     `DELETE FROM racingcoach."MapUsageEvents" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
     `DELETE FROM racingcoach."LiveRadioSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
+    `DELETE FROM racingcoach."AvatarSessions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR started_at <= $2)`,
     `DELETE FROM racingcoach."LiveRadioDecisions" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR at <= $2)`,
   ],
 };
@@ -196,6 +198,8 @@ export async function eraseCategories(
   requestId: string
 ): Promise<Record<string, number> | null> {
   await ensureUserSchema();
+  // The rows name the sessions at Runway, so those are ended and cleared there first
+  if (categories.includes('aiUsage')) await clearAvatarSessions(userId);
   const counts = await transaction(async (client) => {
     const createdAt = await accountCreatedAt(client, userId);
     if (!createdAt) return null;
@@ -230,6 +234,7 @@ export async function deleteAccount(user: User): Promise<PrivacyRequest> {
   // (src/lib/memory/userMemory.ts, never throws)
   const { purgeUserMemory } = await import('./memory/userMemory');
   await purgeUserMemory(user.id, { userId: user.id, system: 'accountDeletion' });
+  await clearAvatarSessions(user.id);
   const { request, objectKeys } = await transaction(async (client) => {
     const createdAt = await accountCreatedAt(client, user.id);
     if (!createdAt) throw new Error('Account not found');

@@ -18,6 +18,7 @@ import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
 import { visualCoachingEn } from './visualCoachingText.ts';
+import { avatarsEn } from './avatarsText.ts';
 
 export const en = {
   common: {
@@ -2395,6 +2396,7 @@ export const en = {
         broadcastCameras: '3D Camera Manager',
         driverRating: 'Driver Rating',
         visualCoaching: 'Visual Coaching',
+        aiAvatars: 'AI Avatars',
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
@@ -2774,7 +2776,7 @@ export const en = {
     meteredServicesHint: 'Emergency stop: when off, every AI model call, text to speech, speech to text and satellite map tile from the provider is refused at once for everyone (users see that AI is paused), without a redeploy. Leave on normally.',
     monitorTitle: "Monitoring",
     monitorSpendTitle: "Paid services today (UTC)",
-    monitorSpendBreakdown: "AI models {ai}, satellite tiles {tiles}.",
+    monitorSpendBreakdown: "AI models {ai}, satellite tiles {tiles}, AI avatars {avatars}.",
     monitorSpendLimits: "You're emailed at {warn}; at {ceiling} paid AI, speech and map services switch off automatically.",
     monitorSpendNotCounted: "Speech and transcription aren't counted here: the ElevenLabs, Google and OpenAI consoles have them.",
     monitorUnavailable: "Couldn't read today's spend.",
@@ -2851,6 +2853,7 @@ export const en = {
       visualLessonGenerator: 'Visual Coaching: Visual Lesson Generator',
       visualLessonNarration: 'Visual Coaching: lesson narration',
       visualCoachingCoach: 'Visual Coaching: Coach (questions and lesson control)',
+      aiAvatar: 'AI Coach avatar (session)',
       agentStudio: 'Agent Studio: orchestrated agents (Driver Coach synthesis)',
     } as Record<string, string>,
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
@@ -4395,6 +4398,8 @@ export const en = {
   track3d: track3dEn,
   // Visual Coaching, in its own file (visualCoachingText.ts)
   visualCoaching: visualCoachingEn,
+  // AI avatars, in their own file (avatarsText.ts)
+  avatars: avatarsEn,
 };
 
 export type Dictionary = typeof en;

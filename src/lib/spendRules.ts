@@ -2,7 +2,7 @@
 // tests run it directly. docs/launch-readiness-audit-2026-11-07.md, F-07 and F-33.
 //
 // Counted: every AI call's recorded tokens at its model's list price (AI_MODEL_PRICES), and satellite tiles fetched
-// from the provider. Not counted, as the site doesn't record them per call: text to speech (ElevenLabs, Google,
+// from the provider, and AI avatar sessions at their estimated cost (src/lib/avatars/store.ts). Not counted, as the site doesn't record them per call: text to speech (ElevenLabs, Google,
 // OpenAI) and speech to text. The providers' own consoles have those, and their budget caps are the backstop.
 import { AI_MODEL_PRICES, type AiModelPrice } from './aiModelPrices.ts';
 

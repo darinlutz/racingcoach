@@ -15,6 +15,7 @@ import { aiLabDe } from './aiLabTextDe.ts';
 import { aiMemoryDe } from './aiMemoryTextDe.ts';
 import { track3dDe } from './track3dTextDe.ts';
 import { visualCoachingDe } from './visualCoachingTextDe.ts';
+import { avatarsDe } from './avatarsTextDe.ts';
 
 // Every piece of text on the site, in German (informal "du", as sim racers talk). Same keys, {placeholders} and
 // { one, other } forms as en.ts.
@@ -2383,6 +2384,7 @@ export const de: Dictionary = {
         broadcastCameras: '3D-Kameramanager',
         driverRating: 'Fahrerbewertung',
         visualCoaching: 'Visuelles Coaching',
+        aiAvatars: 'KI-Avatare',
         expertReferences: 'Expertenreferenzen',
         broadcastIntelligence: 'Broadcast Intelligence',
         liveRadio: 'Live Radio',
@@ -2762,7 +2764,7 @@ export const de: Dictionary = {
     meteredServicesHint: 'Notaus: Wenn deaktiviert, wird jeder KI-Modellaufruf, jede Sprachausgabe, Spracherkennung und jede Satellitenkachel vom Anbieter sofort für alle abgelehnt (Nutzer sehen, dass die KI pausiert ist), ohne neues Deployment. Normalerweise aktiviert lassen.',
     monitorTitle: "Überwachung",
     monitorSpendTitle: "Kostenpflichtige Dienste heute (UTC)",
-    monitorSpendBreakdown: "KI-Modelle {ai}, Satellitenkacheln {tiles}.",
+    monitorSpendBreakdown: "KI-Modelle {ai}, Satellitenkacheln {tiles}, KI-Avatare {avatars}.",
     monitorSpendLimits: "Bei {warn} bekommst du eine E-Mail; bei {ceiling} werden kostenpflichtige KI-, Sprach- und Kartendienste automatisch abgeschaltet.",
     monitorSpendNotCounted: "Sprachausgabe und Spracherkennung werden hier nicht gezählt: Die Konsolen von ElevenLabs, Google und OpenAI zeigen sie.",
     monitorUnavailable: "Die heutigen Kosten konnten nicht gelesen werden.",
@@ -2839,6 +2841,7 @@ export const de: Dictionary = {
       visualLessonGenerator: 'Visuelles Coaching: Visueller Lektionsgenerator',
       visualLessonNarration: 'Visuelles Coaching: Lektionssprecher',
       visualCoachingCoach: 'Visuelles Coaching: Coach (Fragen und Lektionssteuerung)',
+      aiAvatar: 'KI-Coach-Avatar (Sitzung)',
       agentStudio: 'Agent Studio: orchestrierte Agenten (Driver-Coach-Synthese)',
     },
     // The Rate Limiting section (src/components/RateLimitManager.tsx, src/components/AiUsageReport.tsx)
@@ -4375,4 +4378,6 @@ export const de: Dictionary = {
   track3d: track3dDe,
   // Visual Coaching, in its own file (visualCoachingTextDe.ts)
   visualCoaching: visualCoachingDe,
+  // AI avatars, in their own file (avatarsTextDe.ts)
+  avatars: avatarsDe,
 };

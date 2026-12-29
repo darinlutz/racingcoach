@@ -77,6 +77,12 @@ export default defineConfig({
       // broadcast tests' own object storage (BROADCAST_VIDEO_S3_*)
       CAR_MODEL_DEV_STORAGE_DIR: path.join(os.tmpdir(), 'racingcoach-e2e-car-models'),
       CAR_ENHANCEMENT_SECRET: process.env.CAR_ENHANCEMENT_SECRET,
+      // e2e/ai-avatars.spec.ts: enough to be offered the avatar. Not real, and the spec answers every request for one
+      RUNWAY_API_KEY: 'e2e-not-a-key',
+      RUNWAY_COACH_CHARACTER_ID: '00000000-0000-4000-8000-000000000000',
+      LIVEKIT_URL: 'wss://avatars.invalid',
+      LIVEKIT_API_KEY: 'e2e',
+      LIVEKIT_API_SECRET: 'e2e-not-a-secret',
       // Never inherit a real Meshy key: the Temerario pilot would spend credits
       MESHY_API_KEY: '',
       MESHY_PILOT_CREDIT_LIMIT: '',

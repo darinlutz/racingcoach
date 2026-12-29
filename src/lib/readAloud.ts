@@ -55,3 +55,11 @@ export function readAloudParts(text: string, max = READ_ALOUD_CHUNK_CHARS): stri
   }
   return parts;
 }
+
+// A conversation's answer: its first sentence or two on their own, so they're spoken in about a second, then the rest,
+// made while they play
+export const CONVERSATION_FIRST_CHARS = 180;
+export function conversationParts(text: string): string[] {
+  const [first, ...rest] = readAloudParts(text, CONVERSATION_FIRST_CHARS);
+  return first === undefined ? [] : [first, ...readAloudParts(rest.join(' '))];
+}

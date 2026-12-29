@@ -27,7 +27,7 @@ env:
   # Every unit and database suite but virtual-circuit, whose per-circuit checks every test job shares
   # (VIRTUAL_CIRCUIT_SHARD). A new suite goes here, and its *_TEST_DATABASE_URL in the tests job's env.
   # driver-rating stays first: it needs a database without the app's schema
-  SUITES: driver-rating marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed live-video tire-temps track3d broadcast-cameras expert-references answer-markup lap-events visual-coaching track-outlines rotation my-dashboard telemetry-storage privacy-rights cookie-consent simulators lap-retention launch-hardening engineering wet-weather coaching read-aloud race-strategy live-radio live-radio-comms agent-studio collector-digest local-ai ai-lab memory setups alignment suspension brakes tires setup-dashboards car-views car-models car-enhancement car-setup-library elevenlabs-voices lighting lighting-agent ptz lighting-db streamdeck-plugin
+  SUITES: driver-rating marketing track-positions language tire-warmup tv broadcast reporter broadcast-intelligence engine-bed live-video tire-temps track3d broadcast-cameras expert-references answer-markup lap-events visual-coaching track-outlines rotation my-dashboard telemetry-storage privacy-rights cookie-consent simulators lap-retention launch-hardening engineering wet-weather coaching read-aloud race-strategy live-radio live-radio-comms avatars agent-studio collector-digest local-ai ai-lab memory setups alignment suspension brakes tires setup-dashboards car-views car-models car-enhancement car-setup-library elevenlabs-voices lighting lighting-agent ptz lighting-db streamdeck-plugin
 
 jobs:
   lint:
@@ -113,6 +113,7 @@ jobs:
       CAR_SETUPS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       BROADCAST_INTEL_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       REPORTER_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
+      AVATARS_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       VISUAL_COACHING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/rctest
       VIRTUAL_CIRCUIT_SHARD: ${{ matrix.shard }}/4
     steps:

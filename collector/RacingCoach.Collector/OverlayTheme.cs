@@ -188,6 +188,9 @@ internal sealed class OverlayPalette
     public required Pen RadarCarOutline { get; init; }
     public required Brush RadarMe { get; init; }
     public required Brush RadarMeHalo { get; init; }
+    // The driver's car while another is close behind or ahead
+    public required Brush RadarMeClose { get; init; }
+    public required Brush RadarMeCloseHalo { get; init; }
     public required Brush RadarGlass { get; init; }
     public required Color RadarWarn { get; init; }
     public required Color RadarDanger { get; init; }
@@ -307,6 +310,8 @@ internal sealed class OverlayPalette
         RadarCarOutline = OverlayTheme.Pen(S("#CC121315"), 1.2),
         RadarMe = S("#DE3341"),
         RadarMeHalo = S("#55DE3341"),
+        RadarMeClose = S("#FFEB00"),
+        RadarMeCloseHalo = S("#66FFEB00"),
         RadarGlass = S("#99121315"),
         RadarWarn = Color.FromRgb(0xF5, 0x9E, 0x0B),
         RadarDanger = Color.FromRgb(0xEF, 0x44, 0x44),
@@ -379,6 +384,8 @@ internal sealed class OverlayPalette
         RadarCarOutline = OverlayTheme.Pen(S("#CC0B1220"), 1.2),
         RadarMe = S("#FF4F7B"),
         RadarMeHalo = S("#55FF4F7B"),
+        RadarMeClose = S("#FFEB00"),
+        RadarMeCloseHalo = S("#66FFEB00"),
         RadarGlass = S("#99101828"),
         RadarWarn = Color.FromRgb(0xFF, 0xB0, 0x20),
         RadarDanger = Color.FromRgb(0xFF, 0x3B, 0x5C),

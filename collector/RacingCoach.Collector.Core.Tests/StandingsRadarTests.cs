@@ -145,3 +145,32 @@ public class RadarTrackingTests
         Assert.Empty(RadarPicture.Build(0, [1], [1.1f, 0.5f], null, 5000, 2, 40).Cars);
     }
 }
+
+
+public class RadarCloseTests
+{
+    // A 100 s, 5,000 m lap: 50 m/s. The other car's time gap comes from iRacing's CarIdxEstTime
+    private static bool Close(double gapSeconds, bool pit = false, float mine = 0.5f)
+    {
+        var other = (float)((mine + gapSeconds / 100 + 1) % 1);
+        float[] pcts = [mine, other];
+        float[] est = [mine * 100, other * 100];
+        bool[] pits = [false, pit];
+        var view = RadarPicture.Build(0, [1], pcts, pits, 5000, null, 40);
+        return RadarPicture.AnyClose(view, RelativeTable.Build(0, [1], pcts, est, [5, 5], pits, 100, 9, 9));
+    }
+
+    [Theory]
+    [InlineData(-0.3, true)]
+    [InlineData(-0.32, false)]
+    [InlineData(0.2, true)]
+    [InlineData(0.22, false)]
+    [InlineData(0.0, true)]
+    public void WithinThreeTenthsBehindOrTwoAhead(double gap, bool close) => Assert.Equal(close, Close(gap));
+
+    [Fact]
+    public void AcrossTheStartFinishLine() => Assert.True(Close(-0.2, mine: 0.001f));
+
+    [Fact]
+    public void NotACarOnPitRoad() => Assert.False(Close(-0.1, pit: true));
+}

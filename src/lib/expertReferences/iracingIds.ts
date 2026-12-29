@@ -34,10 +34,15 @@ const cleanKey = (value: unknown) => (typeof value === 'string' && value.trim() 
 const remembered = new Map<string, string>();
 
 export async function recordNativeIds(entries: { kind: 'car' | 'track'; id: unknown; key: unknown }[]): Promise<void> {
-  const fresh = entries
-    .map((e) => ({ kind: e.kind, id: iracingId(e.id), key: cleanKey(e.key) }))
-    .filter((e): e is { kind: 'car' | 'track'; id: number; key: string } => e.id !== null && e.key !== null)
-    .filter((e) => remembered.get(`${e.kind}:${e.id}`) !== e.key);
+  // One entry per kind and ID: a field has a row per driver, so cars of one model repeat its ID, and Postgres refuses
+  // an INSERT ... ON CONFLICT DO UPDATE that meets the same row twice
+  const byId = new Map<string, { kind: 'car' | 'track'; id: number; key: string }>();
+  for (const e of entries) {
+    const id = iracingId(e.id);
+    const key = cleanKey(e.key);
+    if (id !== null && key !== null) byId.set(`${e.kind}:${id}`, { kind: e.kind, id, key });
+  }
+  const fresh = [...byId].filter(([at, e]) => remembered.get(at) !== e.key).map(([, e]) => e);
   if (!fresh.length) return;
   await ensureSchema();
   await query(

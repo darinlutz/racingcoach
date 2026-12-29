@@ -1,7 +1,7 @@
 import { SIMULATOR_SCHEMA } from './simulatorSchema';
 import { SETUP_SCHEMA } from './setupSchema';
 import { isLiveServer } from './serverEnvironment';
-import { DRIVER_RATING_SCHEMA, launchDriverRating } from './driverRating/schema';
+import { DRIVER_RATING_SCHEMA, launchDriverRating, recalculateForPrecision } from './driverRating/schema';
 import { VISUAL_COACHING_PRACTICE_SCHEMA, VISUAL_LESSON_NARRATION_SCHEMA, VISUAL_LESSON_PROGRESS_SCHEMA, VISUAL_LESSON_SCHEMA } from './visualLessonSchema';
 import { LIGHTING_SCHEMA } from './lighting/lightingSchema';
 import { AGENT_STUDIO_SCHEMA } from './agentStudio/schema';
@@ -1092,6 +1092,8 @@ export function ensureUserSchema(): Promise<void> {
       if (isLiveServer()) {
         const jobId = await launchDriverRating(client);
         if (jobId) console.log(`Driver Rating launch: everyone, historical backfill job ${jobId}`);
+        const precisionJob = await recalculateForPrecision(client);
+        if (precisionJob) console.log(`Driver Rating: recalculating every rating to two decimal places, job ${precisionJob}`);
       }
       const removed = await removeSharedIRacePlanConnections(client);
       if (removed.connections) {

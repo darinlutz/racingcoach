@@ -102,7 +102,7 @@ export async function readDriverRatingView(user: { id: number; role: string | nu
   const last = history[0];
   const previous = last?.previous_displayed != null ? Number(last.previous_displayed) : null;
   // The change as shown: of the displayed values, so one that rounds away is no change
-  const change = previous === null ? 0 : Math.round((Number(last.new_displayed) - previous) * 10) / 10;
+  const change = previous === null ? 0 : Math.round((Number(last.new_displayed) - previous) * 100) / 100;
   const snap = state.snapshot;
 
   const categories: CategoryView[] = RATING_CATEGORIES.map((category) => {

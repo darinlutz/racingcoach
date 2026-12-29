@@ -8,7 +8,7 @@ test('a first perfect session is capped by the actual evidence requirements', ()
   const { before, after, result } = runScenario({ ...input, scores, incidentLaps: 0, sessions: 0, priorLaps: 0, combos: 0 }, config);
   assert.equal(before.rating, null);
   assert.equal(result.performance, 100);
-  assert.equal(after.displayed, 8.4);
+  assert.equal(after.displayed, 8.49);
   assert.ok(after.limits.some((limit) => limit.code === 'needsSessions'));
 });
 

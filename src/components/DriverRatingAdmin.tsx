@@ -220,7 +220,7 @@ export default function DriverRatingAdmin({ t, overview: o, versions, jobs }: Pr
                       void request('/inspect?driver=' + r.user_id);
                     }}
                   >
-                    #{r.user_id} · {r.displayed.toFixed(1)} · {date(r.at)}
+                    #{r.user_id} · {r.displayed.toFixed(2)} · {date(r.at)}
                   </button>
                 ))}
                 {!o.recent.length && a.none}
@@ -322,7 +322,7 @@ export default function DriverRatingAdmin({ t, overview: o, versions, jobs }: Pr
                 return (
                   <section key={k} className={panel}>
                     <h3>{k === 'active' ? a.activeResult : a.candidateResult}</h3>
-                    <strong className="text-3xl">{result.snapshot.displayed?.toFixed(1) ?? a.noState}</strong>
+                    <strong className="text-3xl">{result.snapshot.displayed?.toFixed(2) ?? a.noState}</strong>
                     {RATING_CATEGORIES.map((c) => (
                       <p key={c}>
                         {t.categories[c]} · {result.categories[c] ?? '—'}
@@ -353,7 +353,7 @@ export default function DriverRatingAdmin({ t, overview: o, versions, jobs }: Pr
                   {inspection.driver.userName} · #{inspection.driver.id}
                 </h2>
                 <Detail
-                  label={inspection.state?.displayed ? a.columns.rating + ' · ' + Number(inspection.state.displayed).toFixed(1) : a.noState}
+                  label={inspection.state?.displayed ? a.columns.rating + ' · ' + Number(inspection.state.displayed).toFixed(2) : a.noState}
                   value={inspection.state}
                 />
                 {inspection.state?.displayed && (

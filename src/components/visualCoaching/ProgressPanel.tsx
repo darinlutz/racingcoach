@@ -65,7 +65,7 @@ function PracticeCard({ p, onAction, busy }: { p: PracticeView; onAction: (id: n
           </div>
           <div>
             <dt className="text-muted-foreground">{text.rating}</dt>
-            <dd className="text-muted-foreground">{p.driverRating !== null ? fmt(text.ratingThen, { rating: p.driverRating.toFixed(1) }) : '—'}</dd>
+            <dd className="text-muted-foreground">{p.driverRating !== null ? fmt(text.ratingThen, { rating: p.driverRating.toFixed(2) }) : '—'}</dd>
           </div>
           <div className="col-span-2 sm:col-span-4">
             <p className={`font-semibold ${e.verdict === 'achieved' || e.verdict === 'improving' ? 'text-emerald-500' : e.verdict === 'regressed' ? 'text-red-500' : ''}`} data-testid="practice-verdict">
@@ -177,7 +177,7 @@ export function ProgressPanel({
       <div className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">
         <div>
           <div className="text-xs text-muted-foreground">{text.rating}</div>
-          <div className="text-2xl font-bold tabular-nums" data-testid="driver-rating">{rating !== null ? rating.toFixed(1) : '—'}</div>
+          <div className="text-2xl font-bold tabular-nums" data-testid="driver-rating">{rating !== null ? rating.toFixed(2) : '—'}</div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">{text.level}</div>

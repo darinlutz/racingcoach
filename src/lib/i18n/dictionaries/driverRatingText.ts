@@ -5,7 +5,7 @@
 
 export const driverRatingEn = {
   title: 'Driver Rating',
-  subtitle: 'Your driving skill from 1.0 to 10.0, calculated from your own laps',
+  subtitle: 'Your driving skill from 1.00 to 10.00, calculated from your own laps',
   noLaps: 'No Score - No Laps Driven',
   noLapsHint: 'Drive with the RacingCoach collector running. Your rating appears once your first session has been assessed.',
   pending: 'Assessment in progress',
@@ -281,6 +281,26 @@ export const driverRatingEn = {
     refresh: 'Refresh',
     loading: 'Loading…',
     error: 'Something went wrong. Try again.',
+  },
+  progress: {
+    title: 'Since Your Last Session',
+    practiceTitle: '2 things to work on',
+    practiceTitleOne: '1 thing to work on',
+    played: 'Said on your radio when you next left the pits',
+    waiting: 'Your engineer will say this when you next leave the pits',
+    ratingUp: 'Your Driver Rating is now {rating}, up {n}.',
+    ratingDown: 'Your Driver Rating is now {rating}, down {n}.',
+    ratingFlat: 'Your Driver Rating is {rating}.',
+    firstHere: 'This was your first assessed session in this car at this track.',
+    bestFaster: 'Your best lap was {n} seconds faster than last time here.',
+    bestSlower: 'Your best lap was {n} seconds slower than last time here.',
+    bestSame: 'Your best lap matched last time here.',
+    steadier: 'Your laps were more consistent than last time.',
+    lessSteady: 'Your laps were less consistent than last time.',
+    cleaner: 'You had fewer incidents than last time.',
+    lessClean: 'You had more incidents than last time.',
+    itemFirst: '{area} is where this session left the most time.',
+    itemDrill: 'Next session, spend five laps on {area} alone and repeat the same brakepoint and turn-in every lap.',
   },
 };
 

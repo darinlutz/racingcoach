@@ -279,6 +279,12 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await add('driver_rating/coach_assessments.json', 'driverRating', json(coaching), coaching.length);
+      const notes = await query(
+        `SELECT simulator, car, track, ended_at, language, status, note, practice, facts, played_at, created_at
+         FROM racingcoach."DriverProgressNotes" WHERE user_id = $1 ORDER BY ended_at`,
+        [userId]
+      );
+      await add('driver_rating/progress_notes.json', 'driverRating', json(notes), notes.length);
     }
 
     if (want('lightingConfig')) {

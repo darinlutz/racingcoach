@@ -51,12 +51,12 @@ export function recommendationText(rec: Extract<Recommendation, { kind: 'general
 export function fallbackAssessment(facts: AssessmentFacts, context: FormatContext): string {
   const { t, locale } = context;
   const f = t.fallback;
-  const sentences = [fmt(f.rating, { rating: facts.rating.toFixed(1), band: t.classifications[facts.classification] })];
+  const sentences = [fmt(f.rating, { rating: facts.rating.toFixed(2), band: t.classifications[facts.classification] })];
   if (facts.reason === 'methodology' || facts.reason === 'rebuild' || facts.reason === 'backfill') sentences.push(f.recalculated);
   else if (facts.reason === 'correction') sentences.push(f.corrected);
   else if (facts.previous !== null) {
     const mover = facts.movers.find((m) => (facts.change > 0 ? m.rating > 0 : m.rating < 0));
-    const n = Math.abs(facts.change).toFixed(1);
+    const n = Math.abs(facts.change).toFixed(2);
     if (facts.change > 0) sentences.push(mover ? fmt(f.up, { n, category: t.categories[mover.category] }) : fmt(f.upPlain, { n }));
     else if (facts.change < 0) sentences.push(mover ? fmt(f.down, { n, category: t.categories[mover.category] }) : fmt(f.downPlain, { n }));
     else sentences.push(f.flat);

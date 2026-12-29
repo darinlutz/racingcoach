@@ -62,7 +62,7 @@ export async function readOverview() {
     methodology: active.methodology,
     counts: {
       unrated: counts.unrated,
-      average: counts.average?.toFixed(1) ?? "—",
+      average: counts.average?.toFixed(2) ?? "—",
       reference: `${counts.reference} / ${counts.assessed}`,
       rated: counts.rated,
       assessed: counts.assessed,

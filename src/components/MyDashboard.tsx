@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { Car, ChevronRight, Clock, Flag, Gauge, MapPin, Route, Settings, type LucideIcon } from 'lucide-react';
 import LocalTime from '@/components/LocalTime';
 import DriverRatingCard from '@/components/DriverRatingCard';
+import ProgressNoteCard from '@/components/ProgressNoteCard';
+import type { ProgressNoteView } from '@/lib/progressNotes/progressNote';
+import { canUseInCarCoach } from '@/lib/roles';
 import VisualCoachingDashboardCard from '@/components/VisualCoachingDashboardCard';
 import type { VisualCoachingSummary } from '@/lib/visualCoaching/progressStore';
 import ProfilePicture from '@/components/ProfilePicture';
@@ -68,7 +71,7 @@ function StatCard({ icon: Icon, label, value, unit, note }: { icon: LucideIcon; 
 }
 
 // The page's sections, from what src/lib/dashboard.ts read for the signed-in user
-export default function MyDashboard({ user, data, viewPlans, pictureVersion, driverRating, visualCoaching = null }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null; driverRating: DriverRatingView | null; visualCoaching?: VisualCoachingSummary | null }) {
+export default function MyDashboard({ user, data, viewPlans, pictureVersion, driverRating, progressNote = null, visualCoaching = null }: { user: User; data: DashboardData; viewPlans: boolean; pictureVersion: string | null; driverRating: DriverRatingView | null; progressNote?: ProgressNoteView | null; visualCoaching?: VisualCoachingSummary | null }) {
   const language = user.preferredLanguage;
   const dictionary = getDictionary(language);
   const t = dictionary.myDashboard;
@@ -179,6 +182,13 @@ export default function MyDashboard({ user, data, viewPlans, pictureVersion, dri
           <section aria-labelledby="dashboard-rating">
             <SectionTitle id="dashboard-rating">{dictionary.driverRating.title}</SectionTitle>
             <DriverRatingCard view={driverRating} t={dictionary.driverRating} locale={locale} units={user.units} />
+          </section>
+        )}
+
+        {progressNote && (
+          <section aria-labelledby="dashboard-progress">
+            <SectionTitle id="dashboard-progress">{dictionary.driverRating.progress.title}</SectionTitle>
+            <ProgressNoteCard note={progressNote} t={dictionary.driverRating.progress} radio={canUseInCarCoach(user)} />
           </section>
         )}
 

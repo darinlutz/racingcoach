@@ -1,13 +1,14 @@
 import { query, transaction, withClient } from '@/lib/db';
 import { ensureUserSchema } from '@/lib/users';
 import { refreshCoaching } from './coach';
+import { writeProgressNotes } from '../progressNotes/progressNote';
 import { readRatingCatalog } from './evidence';
 import { audit, dequeue, enqueueNewLaps, processDriver, rebuildRating, readRatingSettings, settledQueue, stripExpiredEvidence, ratedFor } from './store';
 
 // Driver Rating's background work (docs/driver-rating.md), started by src/instrumentation.ts on the live server only:
 // - the scan, every 2 minutes: drivers with new laps join the queue; once nothing new has arrived for 20 minutes their
 //   settled sessions are assessed and the rating rebuilt, then the Coach's Assessment refreshed (never awaited by the
-//   numbers);
+//   numbers), and the progress note written for each session just assessed (progressNotes/);
 // - the Admin's jobs (backfill, rebuild, recalculate), a few drivers per tick, resumable from their cursor;
 // - hourly, clearing the per-lap evidence of sessions whose laps have expired, and old jobs and audit rows.
 // Nothing runs while Driver Rating is off.
@@ -49,6 +50,9 @@ export async function runScan(): Promise<{ queued: number; processed: number }> 
       processed += 1;
       await dequeue(userId, startedAt, result.locked || (result.skipped.unsettled ?? 0) > 0);
       if (result.rebuild?.changed) void refreshCoaching(userId);
+      // The progress note for each session just assessed, after the rating it reports was rebuilt; never awaited
+      const keys = result.assessed.filter((a) => a.status !== 'failed').map((a) => a.key);
+      if (keys.length > 0) void writeProgressNotes(userId, keys);
     } catch (error) {
       console.error(`Driver rating: processing user ${userId} failed:`, error);
       await dequeue(userId, startedAt, true).catch(() => {});

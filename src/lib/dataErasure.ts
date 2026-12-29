@@ -46,6 +46,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."DriverRatingHistory" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."DriverCoachingAssessments" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    `DELETE FROM racingcoach."DriverProgressNotes" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     `DELETE FROM racingcoach."DriverContextPerformance" WHERE user_id = $1`,
     `DELETE FROM racingcoach."DriverRatingStates" WHERE user_id = $1`,
     `DELETE FROM racingcoach."DriverRatingQueue" WHERE user_id = $1`,

@@ -93,8 +93,11 @@ export const curveRating = (underlying: number, config: DriverRatingConfig) => 1
 // The P a rating needs on the curve (its inverse), for the Rating Simulator and "what's needed for the next band"
 export const underlyingFor = (rating: number, config: DriverRatingConfig) => 100 * (clamp((rating - 1) / 9, 0, 1) ** (1 / config.curve.gamma));
 
-// The displayed rating: one decimal place, 1.0 to 10.0. Rounded half up on the tenths (8.45 shows 8.5)
-export const displayRating = (rating: number) => clamp(Math.round(rating * 10 + 1e-9) / 10, 1, 10);
+// The displayed rating: two decimal places, 1.00 to 10.00. Rounded half up on the hundredths (8.445 shows 8.45)
+export const RATING_DECIMALS = 2;
+export const displayRating = (rating: number) => clamp(Math.round(rating * 100 + 1e-9) / 100, 1, 10);
+// How far under a band's floor a rating held by an unmet requirement sits: half a displayed step, so it shows one step below
+export const BAND_HOLD = 0.005;
 
 export function classify(displayed: number, config: DriverRatingConfig): Classification {
   let found: Classification = 'rookie';
@@ -175,7 +178,7 @@ export function snapshot(state: RatingState, config: DriverRatingConfig): Rating
     const unmet = unmetRequirements(state, band, config.requirements[band], config);
     if (unmet.length > 0) {
       limits.push(...unmet);
-      rating = Math.min(rating, floor - 0.05 - 1e-6);
+      rating = Math.min(rating, floor - BAND_HOLD - 1e-6);
     }
   }
   rating = clamp(rating, 1, 10);

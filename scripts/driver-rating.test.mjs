@@ -122,7 +122,7 @@ test('9. a missing expert reference is never a penalty: pace is left out, the re
   // ...but can't be Expert without any pace evidence at all
   const noRefCareer = Array.from({ length: 40 }, (_, i) => assessed(session({ seed: 400 + i, profile: 'elite', reference: false, ...COMBOS[i % 4], key: `n${i}`, endedAt: day(i) })));
   const s = ratingOf(noRefCareer);
-  assert.equal(s.displayed, C.bands.expert - 0.1);
+  assert.equal(s.displayed, Math.round((C.bands.expert - 0.01) * 100) / 100);
   assert.ok(s.limits.some((l) => l.code === 'needsPaceEvidence' || (l.code === 'categoryUnmeasured' && l.params.category === 'pace')));
 });
 
@@ -199,18 +199,18 @@ test('14. a wet session is never compared with a dry expert lap (and the reverse
   assert.ok(wet.contexts.some((c) => c.kind === 'conditions' && c.key === 'wet'));
 });
 
-test('15 and 16. ratings stay within 1.0-10.0 and always show one decimal place', () => {
+test('15 and 16. ratings stay within 1.0-10.0 and always show two decimal places', () => {
   for (let p = 0; p <= 100; p += 0.5) {
     const r = curveRating(p, C);
     assert.ok(r >= 1 && r <= 10);
     const d = displayRating(r);
-    assert.equal(d, Math.round(d * 10) / 10);
-    assert.match(d.toFixed(1), /^\d{1,2}\.\d$/);
+    assert.equal(d, Math.round(d * 100) / 100);
+    assert.match(d.toFixed(2), /^\d{1,2}\.\d\d$/);
   }
   assert.equal(displayRating(0.2), 1);
   assert.equal(displayRating(12), 10);
-  assert.equal(displayRating(8.45), 8.5);
-  assert.equal(displayRating(8.449999), 8.4);
+  assert.equal(displayRating(8.445), 8.45);
+  assert.equal(displayRating(8.444999), 8.44);
   for (const name of Object.keys(PROFILES)) {
     const s = ratingOf(career(name, 12));
     assert.ok(s.displayed >= 1 && s.displayed <= 10);

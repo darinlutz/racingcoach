@@ -59,7 +59,7 @@ describe('Driver Rating on PostgreSQL', { skip: !url && 'DRIVER_RATING_TEST_DATA
         '@/lib/rateLimits': 'export async function siteAiCall() { globalThis.ratingAiAttempts++; throw Error("simulated AI outage") }'
       };
       export function resolve(name, context, next) {
-        if (context.parentURL?.endsWith('/driverRating/coach.ts') && mocks[name])
+        if ((context.parentURL?.endsWith('/driverRating/coach.ts') || context.parentURL?.endsWith('/progressNotes/progressNote.ts')) && mocks[name])
           return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(mocks[name]) };
         return next(name, context);
       }
@@ -167,6 +167,30 @@ describe('Driver Rating on PostgreSQL', { skip: !url && 'DRIVER_RATING_TEST_DATA
     const after = await view(user);
     assert.equal(after.coaching.status, 'fallback');
     assert.equal(after.displayed, before.displayed);
+  });
+
+  test('the progress agent writes one note per settled session, said once over the radio', async () => {
+    const notes = await import('../src/lib/progressNotes/progressNote.ts');
+    const user = await driver();
+    await laps(user.id, 11, 1, 10, 120);
+    await laps(user.id, 12, 1, 10, 60);
+    const result = await processLaps(user.id);
+    const keys = result.assessed.map((a) => a.key);
+    assert.equal(keys.length, 2);
+    await notes.writeProgressNotes(user.id, keys);
+    await notes.writeProgressNotes(user.id, keys);
+    const rows = await query('SELECT status, note, practice, facts FROM "DriverProgressNotes" WHERE user_id = $1 ORDER BY ended_at', [user.id]);
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((r) => r.status === 'fallback'));
+    assert.equal(rows[1].facts.earlierHere, 1);
+    const rating = (await view(user)).displayed;
+    assert.match(rows[1].note, new RegExp(rating.toFixed(2).replace('.', '\\.')));
+    const latest = await notes.readLatestProgressNote(user.id);
+    assert.equal(latest.playedAt, null);
+    const spoken = await notes.takeProgressNoteForRadio(user.id, 'en', () => true);
+    assert.ok(spoken.lines.length > 0);
+    assert.equal(await notes.takeProgressNoteForRadio(user.id, 'en', () => true), null);
+    assert.ok((await notes.readLatestProgressNote(user.id)).playedAt);
   });
 
   test('debrief erasure clears derived data but leaves laps', async () => {

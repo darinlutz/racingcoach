@@ -149,7 +149,7 @@ export function assessmentFacts(
   const now = snapshot(state, config);
   if (now.displayed === null) return null;
   const ranked = rankedCategories(state);
-  const change = previousDisplayed === null ? 0 : round(now.displayed - previousDisplayed, 1);
+  const change = previousDisplayed === null ? 0 : round(now.displayed - previousDisplayed, 2);
   const movers = lastChange
     ? (Object.entries(lastChange.categories) as [RatingCategory, { rating: number }][])
         .filter(([, v]) => Math.abs(v.rating) >= MOVER_MIN)

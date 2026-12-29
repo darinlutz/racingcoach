@@ -1,6 +1,6 @@
 # Driver Rating
 
-Driver Rating estimates demonstrated driving performance on a 1.0–10.0 scale. It uses collector laps, track focus areas and compatible Expert Laps. It has no population ranking, race results, iRating, Safety Rating, licence or AI input. With no evidence the rating, classification and confidence are null. My Dashboard distinguishes **No Score - No Laps Driven**, pending processing and insufficient evidence.
+Driver Rating estimates demonstrated driving performance on a 1.00–10.00 scale, shown to two decimal places. It uses collector laps, track focus areas and compatible Expert Laps. It has no population ranking, race results, iRating, Safety Rating, licence or AI input. With no evidence the rating, classification and confidence are null. My Dashboard distinguishes **No Score - No Laps Driven**, pending processing and insufficient evidence.
 
 This describes methodology **1.0** with the built-in defaults. For a particular assessment, check its saved configuration version. [Configuration](../src/lib/driverRating/config.ts) contains the complete anchor tables, limits and validation rules. [Session scoring](../src/lib/driverRating/session.ts), [statistics](../src/lib/driverRating/stats.ts) and [aggregation](../src/lib/driverRating/aggregate.ts) define rounding and edge cases.
 
@@ -64,7 +64,7 @@ Confidence is the highest row meeting **all three** minimums. Counts include eve
 | Established | 100 | 8 | 2 |
 | High | 500 | 20 | 3 |
 
-Round half up to tenths to test each reached band from Elite down through Highly Skilled. A failed requirement caps the internal value at `band floor − 0.05 − 0.000001` before checking lower bands. The resulting plateaus can cause jumps when requirements clear. Use the stored displayed value for classification and change, since the four-decimal internal snapshot can round away that small offset. Lower band floors are Rookie 1.0, Novice 2.0, Intermediate 4.0 and Advanced 6.0.
+Round half up to hundredths to test each reached band from Elite down through Highly Skilled. A failed requirement caps the internal value at `band floor − 0.005 − 0.000001` before checking lower bands. The resulting plateaus can cause jumps when requirements clear. Use the stored displayed value for classification and change, since the four-decimal internal snapshot can round away that small offset. Lower band floors are Rookie 1.0, Novice 2.0, Intermediate 4.0 and Advanced 6.0.
 
 | Band | Floor | Pace | Consistency | Clean | Technique | Each measured positive-weight category | Laps / sessions / combinations | Confidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
@@ -72,15 +72,15 @@ Round half up to tenths to test each reached band from Elite down through Highly
 | Expert | 8.5 | 85 | 78 | 80 | 70 | 55 | 100 / 5 / 2 | Established |
 | Elite | 9.5 | 93 | 88 | 90 | 80 | 65 | 300 / 10 / 3 | Established |
 
-Technique is the arithmetic mean of available braking, throttle and steering estimates. At least one suffices. Expert effectively needs eight sessions through Established. Without any pace evidence the maximum is 8.4. A displayed 10.0 needs an uncapped rating of at least 9.95 and all gates.
+Technique is the arithmetic mean of available braking, throttle and steering estimates. At least one suffices. Expert effectively needs eight sessions through Established. Without any pace evidence the maximum is 8.49. A displayed 10.00 needs an uncapped rating of at least 9.995 and all gates.
 
-For an existing category, attribute `weight × change in mean / new available weight` of the change in P. Attribute the residual to coverage. Convert shares to rating points using the change in uncapped rating divided by the change in P, or the curve derivative for zero change. Record the change in the cap adjustment separately. Displayed change uses consecutive rounded ratings, so equal tenths show no movement. Inspect revision reasons before interpreting a correction, backfill or configuration change as driver progress.
+For an existing category, attribute `weight × change in mean / new available weight` of the change in P. Attribute the residual to coverage. Convert shares to rating points using the change in uncapped rating divided by the change in P, or the curve derivative for zero change. Record the change in the cap adjustment separately. Displayed change uses consecutive rounded ratings, so equal hundredths show no movement. Inspect revision reasons before interpreting a correction, backfill or configuration change as driver progress.
 
 ## Calibration and limits
 
 Use `DRIVER_RATING_HTTP_TEST=1` with the disposable database after `npm run build` to include the standalone server and authorization tests. Run `node --experimental-strip-types --test scripts/driver-rating.test.mjs` from the repository root. For the engine and hypothetical scenarios together, run `npm run test:driver-rating`. The [PostgreSQL suite](../scripts/driver-rating-db.test.mjs) is skipped unless `DRIVER_RATING_TEST_DATABASE_URL` points to a fresh disposable local database without a racingcoach schema. Never use the application database for this suite.
 
-The following results use the [fixture generator](../scripts/driverRatingFixtures.mjs) and the [test suite's](../scripts/driver-rating.test.mjs) `career(name, 40)` with default configuration, seeds 1000–1039, rotating COMBOS and one session per day. Read the first timeline snapshot and final replay snapshot. Each profile finished with 600 laps and High confidence.
+The following results (recorded when the rating showed one decimal place) use the [fixture generator](../scripts/driverRatingFixtures.mjs) and the [test suite's](../scripts/driver-rating.test.mjs) `career(name, 40)` with default configuration, seeds 1000–1039, rotating COMBOS and one session per day. Read the first timeline snapshot and final replay snapshot. Each profile finished with 600 laps and High confidence.
 
 | Synthetic profile | First displayed | Final P | Final displayed | Classification |
 | --- | ---: | ---: | ---: | --- |
@@ -116,6 +116,12 @@ The signed-in driver's `GET /api/driver-rating` returns a private uncached view.
 [Recommendations](../src/lib/driverRating/recommendations.ts) combine the last five assessed sessions. Sum category weight fraction × remaining category headroom fraction × confidence × `0.8^age` × rank factor (1 for the first weakness, 0.6 otherwise) per recommendation within a category. Keep the newest details. The latest eligible saved debrief can supply its first practice item. Check the named track and car because the latest debrief can concern different driving. [Coaching](../src/lib/driverRating/coach.ts) can use the configured `driverRating` AI feature to phrase the facts. Structured validation and a numeric check limit unsupported statements. Deterministic fallback remains available. Refreshing coaching does not rescore driving.
 
 Hourly cleanup clears detailed lap evidence once the last constituent lap expires, retaining compact metrics and ratings. Finished jobs age out after 90 days and audit records after three years. Driver-owned rating records cascade on account deletion. Audit and configuration attribution can become null. Personal data export includes the derived profile and assessments. Check privacy erasure separately from ordinary lap expiry.
+
+## Progress notes
+
+After the scan assesses a driver's settled sessions and rebuilds the rating, the progress agent ([progressNotes](../src/lib/progressNotes/)) writes one note per session that ended in the last 3 days (`"DriverProgressNotes"`, one per session key, the latest 50 kept). [Rules](../src/lib/progressNotes/rules.ts) compare the session's stored measurements with the driver's previous assessed session of the same simulator, car and track (best lap, lap-time variation, incident points per lap, category scores that moved 3 points or more), take the rating after it from its history row, and check the last saved debrief's practice areas there against this session's. The two practice areas are the largest time losses to the reference by focus area, else the worst areas the weakest measured categories name. The AI (the site's own `driverRating` call) words the facts in two to four sentences and writes a two-sentence item per area; an answer with a number the facts don't hold, or items that fail `practiceProblem`, gets one rewrite and is then replaced by the dictionaries' fixed words (`driverRating.progress`).
+
+My Dashboard shows the newest note under the Driver Rating (Since Your Last Session). The collector's first pit exit asks `GET /api/collector/debrief-practice`, which now says the newest unplayed note from the last 14 days once (marking it and any older ones played), followed by its practice drills when it was written for the same car and track, in place of the last debrief's; no collector change was needed. Notes are in the `driverRating` privacy category (export and erasure).
 
 ## Production rollout
 

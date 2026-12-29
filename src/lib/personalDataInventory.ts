@@ -140,14 +140,14 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'driverRating',
     title: 'Driver Rating',
     description:
-      'Your Driver Rating on My Dashboard: each driving session’s assessment (measurements worked out from your laps such as lap-time spread, brakepoint spread, incidents per lap and the gap to an expert reference, never the lap files themselves), the category scores and rating rebuilt from them, its history, your performance by car, track and conditions, and the Coach’s Assessment and recommendations.',
-    tables: ['DriverSessionAssessments', 'DriverRatingStates', 'DriverRatingHistory', 'DriverContextPerformance', 'DriverCoachingAssessments', 'DriverRatingQueue'],
+      'Your Driver Rating on My Dashboard: each driving session’s assessment (measurements worked out from your laps such as lap-time spread, brakepoint spread, incidents per lap and the gap to an expert reference, never the lap files themselves), the category scores and rating rebuilt from them, its history, your performance by car, track and conditions, the Coach’s Assessment and recommendations, and the progress note written after each session with its two practice items.',
+    tables: ['DriverSessionAssessments', 'DriverRatingStates', 'DriverRatingHistory', 'DriverContextPerformance', 'DriverCoachingAssessments', 'DriverRatingQueue', 'DriverProgressNotes'],
     purpose: 'Showing your driving skill and progress, and what to work on next.',
     legalBasis: ['contract'],
     source: 'Calculated by RacingCoach from your uploaded laps; the Coach’s Assessment is worded by the AI coach from the calculated results.',
     storage: HOSTING,
     retention:
-      'The assessments, rating and history until erased or the account is deleted (the per-lap detail kept with each assessment is cleared when its laps expire). Coach’s Assessments: the latest 20.',
+      'The assessments, rating and history until erased or the account is deleted (the per-lap detail kept with each assessment is cleared when its laps expire). Coach’s Assessments: the latest 20. Progress notes: the latest 50.',
     recipients: [HOSTING, `${AI_PROVIDERS} (the calculated results only, to word the Coach’s Assessment)`],
     personalData: true,
     access: true,

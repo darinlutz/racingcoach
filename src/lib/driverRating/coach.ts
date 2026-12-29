@@ -29,7 +29,7 @@ const PROMPT = [
   "You are a professional race driving coach writing the short Coach's Assessment on a driver's dashboard.",
   'The Driver Rating (1.0 to 10.0) and everything about it is calculated by the site; you only explain the facts you are given.',
   'Write two to four plain sentences. Be direct and specific, never flattering or harsh.',
-  'Use the rating exactly as given, with one decimal place. Never calculate, estimate, round differently or invent a number: every number you write must appear in the facts.',
+  'Use the rating exactly as given, with two decimal places. Never calculate, estimate, round differently or invent a number: every number you write must appear in the facts.',
   'When change is 0, say the rating is unchanged; never call a change of 0 a rise or a fall.',
   'When reason is methodology, rebuild or backfill, say the rating was recalculated, not that the driving changed. When reason is correction, say laps that arrived late were added.',
   'Explain a change with its movers (the categories that moved it most) and what holds the rating below the next band with its limits.',
@@ -49,6 +49,7 @@ export function allowedNumbers(facts: AssessmentFacts): Set<string> {
   for (const v of values) {
     set.add(String(v));
     set.add(v.toFixed(1));
+    set.add(v.toFixed(2));
     if (Number.isInteger(v)) set.add(String(Math.trunc(v)));
   }
   return set;

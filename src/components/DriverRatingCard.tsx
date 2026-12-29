@@ -48,7 +48,7 @@ function Scale({ view, t, locale }: { view: Extract<DriverRatingView, { status: 
   return (
     <div>
       <p className="dash-label mb-2 text-muted-foreground">{t.scale}</p>
-      <div className="relative" role="img" aria-label={fmt(t.scaleMarker, { rating: view.displayed.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}>
+      <div className="relative" role="img" aria-label={fmt(t.scaleMarker, { rating: view.displayed.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}>
         <div className="flex h-3 overflow-hidden rounded-full">
           {bands.map((b, i) => {
             const end = i + 1 < bands.length ? bands[i + 1].min : 10;
@@ -65,7 +65,7 @@ function Scale({ view, t, locale }: { view: Extract<DriverRatingView, { status: 
         {bands.map((b) => (
           <li key={b.band} className={`${BAND_CLASS[b.band]} flex items-center gap-1.5 ${b.band === view.classification ? 'font-semibold text-foreground' : ''}`}>
             <span className="size-2.5 rounded-sm bg-(--band)" aria-hidden />
-            {fmt(t.scaleBand, { band: t.classifications[b.band], min: b.min.toLocaleString(locale, { minimumFractionDigits: 1 }) })}
+            {fmt(t.scaleBand, { band: t.classifications[b.band], min: b.min.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
           </li>
         ))}
       </ul>
@@ -84,8 +84,8 @@ function Sparkline({ points, t, locale }: { points: { at: string; displayed: num
   const y = (v: number) => h - ((v - lo) / Math.max(0.1, hi - lo)) * h;
   const label = fmt(t.historyLabel, {
     n: points.length,
-    first: values[0].toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-    last: values[values.length - 1].toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    first: values[0].toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    last: values[values.length - 1].toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
   });
   return (
     <div>
@@ -112,10 +112,10 @@ export default function DriverRatingCard({ view, t, locale, units }: { view: Dri
     return <EmptyState title={t.notAssessable} hint={t.notAssessableHint} reasons={reasons} />;
   }
 
-  const rating = view.displayed.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const rating = view.displayed.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const bandClass = BAND_CLASS[view.classification];
   const recalculated = view.changeReason === 'methodology' || view.changeReason === 'rebuild' || view.changeReason === 'backfill';
-  const n = Math.abs(view.change).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const n = Math.abs(view.change).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const changeText = recalculated
     ? t.change.recalculated
     : view.changeReason === 'correction'
@@ -162,7 +162,7 @@ export default function DriverRatingCard({ view, t, locale, units }: { view: Dri
           <Scale view={view} t={t} locale={locale} />
           {view.next && (
             <p className="text-sm text-muted-foreground">
-              {fmt(t.nextBand, { band: t.classifications[view.next.band], rating: view.next.rating.toLocaleString(locale, { minimumFractionDigits: 1 }) })}
+              {fmt(t.nextBand, { band: t.classifications[view.next.band], rating: view.next.rating.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })}
               {limit && <span className="block">{limit}</span>}
             </p>
           )}
@@ -186,7 +186,7 @@ export default function DriverRatingCard({ view, t, locale, units }: { view: Dri
                       {view.history.toReversed().map((point, i) => (
                         <tr className="border-t border-border" key={i}>
                           <th scope="row" className="p-2 text-left"><LocalTime iso={point.at} format="date" /></th>
-                          <td className="p-2">{point.displayed.toLocaleString(locale, { minimumFractionDigits: 1 })}</td>
+                          <td className="p-2">{point.displayed.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                           <td className="p-2">{point.confidence ? t.confidenceLevels[point.confidence] : '—'}</td>
                           {view.categories.map(({ category }) => (
                             <td key={category} className="p-2">{point.categories[category]?.toLocaleString(locale, { maximumFractionDigits: 1 }) ?? '—'}</td>

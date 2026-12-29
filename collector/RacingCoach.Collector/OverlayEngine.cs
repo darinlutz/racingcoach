@@ -179,15 +179,16 @@ internal sealed partial class OverlayEngine
     public string Language { get => _language; set => _language = Loc.Normalize(value); }
     private volatile string _language = Loc.English;
 
-    /// <summary>The Cold Target Lap is on: the areas' brakepoint and throttle targets are 20 ft sooner
-    /// (ColdTargetLap); set from the UI thread, takes effect on the next telemetry sample.</summary>
-    public bool Cold { get => _cold; set => _cold = value; }
-    private volatile bool _cold;
+    /// <summary>How much sooner the areas' brakepoint and throttle targets are, in feet (negative is later): Target
+    /// Telemetry's Cold, Warm and Push (TargetLapShift). Set from the UI thread, takes effect on the next telemetry
+    /// sample.</summary>
+    public int SoonerFeet { get => _soonerFeet; set => _soonerFeet = value; }
+    private volatile int _soonerFeet;
     // The areas the script reads its targets from, with the Target Lap's own brakepoint and throttle pickup (feet;
-    // null without one), and whether the Cold ones are in them now (telemetry thread only)
+    // null without one), and how much sooner the ones in them now are (telemetry thread only)
     private (ObjectInstance Area, double? Brakepoint, double? Throttle)[] _pedalTargets = [];
-    private bool _coldApplied;
-    // The track last handed to the script, so loading the same one again (Warm) keeps the session's values
+    private int _soonerApplied;
+    // The track last handed to the script, so loading the same one again (Target) keeps the session's values
     private (string Name, string? Json, bool Metric)? _appliedTrack;
 
     /// <summary>Documents\RacingCoach\TelemetryEngine.js when it exists (so the engine can be changed without a
@@ -575,7 +576,7 @@ internal sealed partial class OverlayEngine
         if (pending is { } track && pending != _appliedTrack)
         {
             _pedalTargets = [];
-            _coldApplied = false;
+            _soonerApplied = 0;
             _trackName = track.Name;
             // Set before the values start over, so the script never mixes mph and kph
             _metric = track.Metric;
@@ -639,16 +640,16 @@ internal sealed partial class OverlayEngine
         // iRacing's length from session info, or the site's (also iRacing's, from uploaded laps) when it has none;
         // SimHub gives meters
         _trackLengthMeters = IRacingLengthMeters(session?.TrackLength) is > 0 and var meters ? meters : _trackDataLengthFeet / 3.280839895;
-        ApplyCold();
+        ApplyShift();
     }
 
-    // Puts the Cold Target Lap's brakepoint and throttle targets in the script's areas, or the Target Lap's own back
-    private void ApplyCold()
+    // Puts the Target Lap's brakepoint and throttle targets in the script's areas, moved by SoonerFeet
+    private void ApplyShift()
     {
-        var cold = _cold;
-        if (cold == _coldApplied)
+        var sooner = _soonerFeet;
+        if (sooner == _soonerApplied)
             return;
-        _coldApplied = cold;
+        _soonerApplied = sooner;
         var lengthFeet = _trackLengthMeters * 3.280839895;
         foreach (var (area, brakepoint, throttle) in _pedalTargets)
         {
@@ -659,7 +660,7 @@ internal sealed partial class OverlayEngine
         }
 
         // Whole feet, like the targets and the script's own measurements
-        JsNumber Moved(double feet) => new(cold ? Math.Round(ColdTargetLap.MoveFeet(feet, lengthFeet)) : feet);
+        JsNumber Moved(double feet) => new(sooner == 0 ? feet : Math.Round(TargetLapShift.MoveFeet(feet, sooner, lengthFeet)));
     }
 
     private static double? Number(ObjectInstance area, string name) =>

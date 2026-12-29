@@ -104,7 +104,7 @@ export const expertReferencesIt: ExpertReferencesText = {
     liveTarget: {
       title: 'Obiettivo live',
       description: 'Usa il riferimento esperto dell’auto e del circuito che stai guidando come obiettivo live del tuo collector (obiettivi dell’overlay, bip prima della frenata e la finestra Target Telemetry) al posto del tuo Target Lap. Il tuo Target Lap viene usato quando nessun riferimento corrisponde o si allinea al circuito.',
-      saved: 'Salvato. Premi Warm nella finestra Target Telemetry del collector, o cambia circuito, per usarlo.',
+      saved: 'Salvato. Premi Obiettivo nella finestra Target Telemetry del collector, o cambia circuito, per usarlo.',
       failed: 'Impossibile salvare l’impostazione dell’obiettivo live.',
     },
     all: 'Tutti',

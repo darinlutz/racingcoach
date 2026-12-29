@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RacingCoach.Collector"
         Title="RacingCoach Target Telemetry"
-        Width="808" Height="470" MinWidth="646" MinHeight="400"
+        Width="808" Height="470" MinWidth="740" MinHeight="400"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Opacity="0.85" Topmost="True" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="Manual" Left="960" Top="520"
@@ -29,15 +29,21 @@
     <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
             BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header, the Target Lap's brake at the car, Cold and Warm and a close button, on the scheme's header band -->
+            <!-- Header, the Target Lap's brake at the car, Cold, Warm, Target and Push and a close button, on the scheme's header band -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="10,9,10,9" Margin="0,0,0,6">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
-                <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="target.warm" Click="Warm_Click"
-                        local:Loc.ToolTip="target.warmTip" Padding="10,0" Margin="0,0,8,0" />
-                <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="target.cold" Click="Cold_Click"
-                        local:Loc.ToolTip="target.coldTip" Padding="10,0" Margin="0,0,6,0" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,0,8,0">
+                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.cold" Click="Cold_Click"
+                            local:Loc.ToolTip="target.coldTip" Padding="8,0" />
+                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.warm" Click="Warm_Click"
+                            local:Loc.ToolTip="target.warmTip" Padding="8,0" Margin="5,0,0,0" />
+                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.target" Click="Target_Click"
+                            local:Loc.ToolTip="target.targetTip" Padding="8,0" Margin="5,0,0,0" />
+                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.push" Click="Push_Click"
+                            local:Loc.ToolTip="target.pushTip" Padding="8,0" Margin="5,0,0,0" />
+                </StackPanel>
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -52,17 +58,18 @@
                     <TextBlock HorizontalAlignment="Right" Foreground="{DynamicResource Ov.Muted}" FontSize="11" local:Loc.Key="target.brake" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
+                    <!-- Engineer Status goes under the title when there is no room beside it -->
+                    <WrapPanel>
                         <Border Width="4" Height="16" CornerRadius="2" Margin="0,0,5,0" Background="{DynamicResource Ov.Accent}"
                                 Visibility="{DynamicResource Ov.AccentVisibility}" />
-                        <TextBlock FontWeight="{DynamicResource Ov.TitleWeight}" FontSize="14">
+                        <TextBlock FontWeight="{DynamicResource Ov.TitleWeight}" FontSize="14" Margin="0,0,10,0">
                             <Run Text="{DynamicResource Ov.Brand}" /><Run local:Loc.Key="target.telemetryTitle" Foreground="{DynamicResource Ov.TitleName}"
                                 FontWeight="{DynamicResource Ov.TitleNameWeight}" />
                         </TextBlock>
                         <!-- Engineer Status: Connected or Disconnected (DriverRadio.Connected) -->
-                        <TextBlock x:Name="EngineerStatusText" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
+                        <TextBlock x:Name="EngineerStatusText" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Ov.Muted}" />
-                    </StackPanel>
+                    </WrapPanel>
                     <TextBlock x:Name="StatusText" Foreground="{DynamicResource Ov.Muted}" FontSize="12" TextWrapping="Wrap" Text="Loading your Target Lap…" />
                 </StackPanel>
             </DockPanel>
@@ -75,8 +82,8 @@
                  didn't load) -->
             <local:OverlayStats x:Name="Stats" DockPanel.Dock="Top" Margin="0,0,0,8" />
 
-            <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise Cold in blue
-                 while the Cold Target Lap is on; two lines' space is always kept for
+            <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise which
+                 of Cold (blue), Warm (orange), Target (green) and Push (purple) is on; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
             <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />

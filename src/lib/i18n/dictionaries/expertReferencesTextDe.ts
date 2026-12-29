@@ -104,7 +104,7 @@ export const expertReferencesDe: ExpertReferencesText = {
     liveTarget: {
       title: 'Live-Ziel',
       description: 'Die Expertenreferenz des Autos und der Strecke, die du fährst, als Live-Ziel deines Collectors verwenden (Overlay-Ziele, Pieptöne vor dem Bremsen und das Fenster Target Telemetry) statt deiner Target Lap. Deine Target Lap wird verwendet, wenn keine Referenz passt oder zur Strecke passt.',
-      saved: 'Gespeichert. Drücke Reload im Fenster Target Telemetry des Collectors oder wechsle die Strecke, um es zu verwenden.',
+      saved: 'Gespeichert. Drücke Warm im Fenster Target Telemetry des Collectors oder wechsle die Strecke, um es zu verwenden.',
       failed: 'Die Einstellung für das Live-Ziel konnte nicht gespeichert werden.',
     },
     all: 'Alle',

@@ -104,7 +104,7 @@ export const expertReferencesPt: ExpertReferencesText = {
     liveTarget: {
       title: 'Alvo ao vivo',
       description: 'Usar a referência de especialista do carro e da pista que você está pilotando como alvo ao vivo do seu collector (alvos do overlay, bipes antes da frenagem e a janela Target Telemetry) no lugar da sua Target Lap. Sua Target Lap é usada sempre que nenhuma referência corresponde ou se alinha com a pista.',
-      saved: 'Salvo. Pressione Reload na janela Target Telemetry do collector, ou mude de pista, para usar.',
+      saved: 'Salvo. Pressione Warm na janela Target Telemetry do collector, ou mude de pista, para usar.',
       failed: 'Não foi possível salvar a configuração do alvo ao vivo.',
     },
     all: 'Todas',

@@ -29,13 +29,15 @@
     <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
             BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header, the Target Lap's brake at the car, Reload and a close button, on the scheme's header band -->
+            <!-- Header, the Target Lap's brake at the car, Cold and Warm and a close button, on the scheme's header band -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="10,9,10,9" Margin="0,0,0,6">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
-                <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="reload" Click="Reload_Click"
-                        local:Loc.ToolTip="reloadTip" Padding="10,0" Margin="0,0,8,0" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="target.warm" Click="Warm_Click"
+                        local:Loc.ToolTip="target.warmTip" Padding="10,0" Margin="0,0,8,0" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" local:Loc.Key="target.cold" Click="Cold_Click"
+                        local:Loc.ToolTip="target.coldTip" Padding="10,0" Margin="0,0,6,0" />
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -73,7 +75,8 @@
                  didn't load) -->
             <local:OverlayStats x:Name="Stats" DockPanel.Dock="Top" Margin="0,0,0,8" />
 
-            <!-- The In-Car Coach's latest message, for a while after it's shown; two lines' space is always kept for
+            <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise Cold in blue
+                 while the Cold Target Lap is on; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
             <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />

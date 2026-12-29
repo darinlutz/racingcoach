@@ -106,7 +106,7 @@ export const expertReferencesEn = {
     liveTarget: {
       title: 'Live target',
       description: 'Use the expert reference of the car and track you are driving as your collector’s live target (overlay targets, beeps before braking and the Target Telemetry window) in place of your Target Lap. Your Target Lap is used whenever no reference matches or lines up with the track.',
-      saved: 'Saved. Press Reload in the collector’s Target Telemetry window, or change track, to use it.',
+      saved: 'Saved. Press Warm in the collector’s Target Telemetry window, or change track, to use it.',
       failed: 'Couldn’t save the live target setting.',
     },
     all: 'All',

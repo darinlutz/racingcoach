@@ -227,6 +227,7 @@ internal sealed class OverlayPalette
         yield return ("Ov.Brake", Brake);
         yield return ("Ov.Throttle", Good);
         yield return ("Ov.Speed", Speed);
+        yield return ("Ov.Cold", SteerTarget); // the scheme's blue
         yield return ("Ov.SteeringValue", SteeringValue);
         yield return ("Ov.SteerTarget", SteerTarget);
         yield return ("Ov.SteerDriver", SteerDriver);

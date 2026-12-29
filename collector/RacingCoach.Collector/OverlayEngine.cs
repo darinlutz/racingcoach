@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using RacingCoach.Collector.Simulators;
 using Jint;
 using Jint.Native;
+using Jint.Native.Object;
 using SVappsLAB.iRacingTelemetrySDK;
 
 namespace RacingCoach.Collector;
@@ -177,6 +178,17 @@ internal sealed partial class OverlayEngine
     /// takes effect with the next text.</summary>
     public string Language { get => _language; set => _language = Loc.Normalize(value); }
     private volatile string _language = Loc.English;
+
+    /// <summary>The Cold Target Lap is on: the areas' brakepoint and throttle targets are 20 ft sooner
+    /// (ColdTargetLap); set from the UI thread, takes effect on the next telemetry sample.</summary>
+    public bool Cold { get => _cold; set => _cold = value; }
+    private volatile bool _cold;
+    // The areas the script reads its targets from, with the Target Lap's own brakepoint and throttle pickup (feet;
+    // null without one), and whether the Cold ones are in them now (telemetry thread only)
+    private (ObjectInstance Area, double? Brakepoint, double? Throttle)[] _pedalTargets = [];
+    private bool _coldApplied;
+    // The track last handed to the script, so loading the same one again (Warm) keeps the session's values
+    private (string Name, string? Json, bool Metric)? _appliedTrack;
 
     /// <summary>Documents\RacingCoach\TelemetryEngine.js when it exists (so the engine can be changed without a
     /// new collector), otherwise the copy built in from scripts/TelemetryEngine.js.</summary>
@@ -560,8 +572,10 @@ internal sealed partial class OverlayEngine
             _pendingTrack = null;
         }
 
-        if (pending is { } track)
+        if (pending is { } track && pending != _appliedTrack)
         {
+            _pedalTargets = [];
+            _coldApplied = false;
             _trackName = track.Name;
             // Set before the values start over, so the script never mixes mph and kph
             _metric = track.Metric;
@@ -591,10 +605,12 @@ internal sealed partial class OverlayEngine
                     ranges = new (double, double)?[names.Length];
                     steeringTargets = new double?[names.Length];
                     steeringPointTargets = new double?[names.Length];
+                    _pedalTargets = new (ObjectInstance, double?, double?)[names.Length];
                     for (var i = 0; i < names.Length; i++)
                     {
                         var area = array[i].AsObject();
                         names[i] = area.Get("name").ToString();
+                        _pedalTargets[i] = (area, Number(area, "BrakepointTarget"), Number(area, "ThrottlePickupTarget"));
                         // 0 (or missing, from a site before it) when the Target Lap has none
                         var steering = area.Get("MaxSteeringTarget");
                         steeringTargets[i] = steering.IsNumber() && steering.AsNumber() > 0 ? steering.AsNumber() : null;
@@ -617,12 +633,37 @@ internal sealed partial class OverlayEngine
                 _areas = new OverlayAreaValues?[names.Length];
                 _shownMetric = track.Metric;
             }
+            _appliedTrack = pending;
         }
 
         // iRacing's length from session info, or the site's (also iRacing's, from uploaded laps) when it has none;
         // SimHub gives meters
         _trackLengthMeters = IRacingLengthMeters(session?.TrackLength) is > 0 and var meters ? meters : _trackDataLengthFeet / 3.280839895;
+        ApplyCold();
     }
+
+    // Puts the Cold Target Lap's brakepoint and throttle targets in the script's areas, or the Target Lap's own back
+    private void ApplyCold()
+    {
+        var cold = _cold;
+        if (cold == _coldApplied)
+            return;
+        _coldApplied = cold;
+        var lengthFeet = _trackLengthMeters * 3.280839895;
+        foreach (var (area, brakepoint, throttle) in _pedalTargets)
+        {
+            if (brakepoint is { } brakeFeet)
+                area.Set("BrakepointTarget", Moved(brakeFeet));
+            if (throttle is { } throttleFeet)
+                area.Set("ThrottlePickupTarget", Moved(throttleFeet));
+        }
+
+        // Whole feet, like the targets and the script's own measurements
+        JsNumber Moved(double feet) => new(cold ? Math.Round(ColdTargetLap.MoveFeet(feet, lengthFeet)) : feet);
+    }
+
+    private static double? Number(ObjectInstance area, string name) =>
+        area.Get(name) is var value && value.IsNumber() ? value.AsNumber() : null;
 
     // iRacing gives the length as e.g. "4.0900 km"
     private static double IRacingLengthMeters(string? length)

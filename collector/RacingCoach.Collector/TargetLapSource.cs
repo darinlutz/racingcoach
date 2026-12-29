@@ -16,6 +16,7 @@ internal sealed class TargetLapSource(CollectorEngine engine)
     private (string? Track, string? Key, string Simulator, string? Car, RacingCoachApi? Api)? _loadedFor;
     private RacingCoachApi? _site;
     private bool _loading;
+    private bool _reload;
     private string? _loadError;
     private DateTime _retryAt;
     private double _trackDataFeet;
@@ -43,20 +44,18 @@ internal sealed class TargetLapSource(CollectorEngine engine)
         Track = engine.ActiveSimulator == IRacingAdapter.Id ? TrackName(engine.Session) : engine.Session?.Track;
         _site = engine.Api;
         var context = (Track, Track is null ? null : TrackKeys.For(Track), engine.ActiveSimulator, engine.Session?.Car, _site);
-        if (!_loading && (_loadedFor != context || (_loadError is not null && DateTime.UtcNow >= _retryAt)))
+        if (!_loading && (_loadedFor != context || _reload || (_loadError is not null && DateTime.UtcNow >= _retryAt)))
         {
             if (_loadedFor != context && Lap is not null) SetLap(null);
             _loadedFor = context;
+            _reload = false;
             _ = LoadAsync(Track, _site);
         }
     }
 
-    /// <summary>Loads the Target Lap again on the next frame, e.g. after changing it in Debrief Coach.</summary>
-    public void Reload()
-    {
-        if (!_loading)
-            _loadedFor = null;
-    }
+    /// <summary>Loads the Target Lap again on the next frame, e.g. after changing it in Debrief Coach. The one loaded
+    /// stays up until the new one arrives, as this may be pressed while driving.</summary>
+    public void Reload() => _reload = true;
 
     /// <summary>The user's Preferred Language, which the windows are in.</summary>
     public string Language => engine.Language;

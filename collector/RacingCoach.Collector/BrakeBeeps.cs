@@ -1,4 +1,5 @@
 using System.Globalization;
+using RacingCoach.Collector.Simulators;
 using SVappsLAB.iRacingTelemetrySDK;
 
 namespace RacingCoach.Collector;
@@ -10,7 +11,7 @@ namespace RacingCoach.Collector;
 /// brakepoint, at the volume of the slider under it (10-100%, in decibels: see Gain). The overlay used to show this as row colors (GetBrakepointAlertColor in
 /// TelemetryEngine.js, now always Transparent); this runs whether the overlay is open or not. The brakepoints load
 /// when the track or the upload key changes, and again every couple of minutes so a new Target Lap (or the
-/// setting, changed on another PC) takes effect during a session. OnSample is called
+/// setting, changed on another PC) takes effect during a session. With the Cold Target Lap on, they come 20 ft sooner. OnSample is called
 /// on the telemetry thread for every sample, so it only compares numbers; the beeps play on their own thread.
 /// </summary>
 internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
@@ -46,6 +47,10 @@ internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
     private bool _loading;
     private bool _reloadWhenLoaded;
     private string? _lastStatus;
+
+    /// <summary>The Cold Target Lap is on: every brakepoint is 20 ft sooner (ColdTargetLap).</summary>
+    public bool Cold { get => _cold; set => _cold = value; }
+    private volatile bool _cold;
 
     // Only touched on the telemetry thread
     private volatile bool _resetLive;
@@ -238,8 +243,10 @@ internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
             // Only driving forward; a tow or reset jumps the car, and that's not approaching anything
             if (moved > 0 && moved <= 0.05f)
             {
-                foreach (var brakepoint in loaded.Brakepoints)
+                var cold = _cold;
+                foreach (var target in loaded.Brakepoints)
                 {
+                    var brakepoint = cold ? ColdTargetLap.MovePct(target, loaded.LengthFeet) : target;
                     var before = Ahead(previous, brakepoint) * loaded.LengthFeet;
                     var after = Ahead(pct, brakepoint) * loaded.LengthFeet;
                     if (after > before)

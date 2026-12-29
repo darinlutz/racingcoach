@@ -5,42 +5,58 @@ using System.Windows.Interop;
 namespace RacingCoach.Collector;
 
 // The Live Racing tab's Connect to Live Engineer button and Push To Talk / Open Mic switch (DriverRadio.Connected,
-// DriverRadio.OpenMic), and the global shortcut that presses the button from anywhere, iRacing in front included, so
-// it can be put on an Elgato Stream Deck key (its Hotkey action): Ctrl+Alt+Shift+E.
+// DriverRadio.OpenMic), and the global shortcuts, which work from anywhere, iRacing in front included, so they can be
+// put on Elgato Stream Deck keys (its Hotkey action): Ctrl+Alt+Shift+E presses that button, and Ctrl+Alt+Shift+C and
+// Ctrl+Alt+Shift+W are Target Telemetry's Cold and Warm.
 public partial class MainWindow
 {
     private const int EngineerHotKeyId = 0x5243; // "RC"
+    private const int ColdHotKeyId = 0x5244, WarmHotKeyId = 0x5245;
     private const int WmHotKey = 0x0312;
     private const uint ModAlt = 0x0001, ModControl = 0x0002, ModShift = 0x0004, ModNoRepeat = 0x4000;
-    private const uint VkE = 0x45;
+    private const uint VkC = 0x43, VkE = 0x45, VkW = 0x57;
     /// <summary>The shortcut as people read it, in the log and the button's tooltip.</summary>
     internal const string EngineerHotKeyText = "Ctrl+Alt+Shift+E";
     private HwndSource? _hotKeySource;
 
-    private void RegisterEngineerHotKey()
+    private void RegisterHotKeys()
     {
         var handle = new WindowInteropHelper(this).Handle;
         _hotKeySource = HwndSource.FromHwnd(handle);
         _hotKeySource?.AddHook(HotKeyHook);
-        if (RegisterHotKey(handle, EngineerHotKeyId, ModControl | ModAlt | ModShift | ModNoRepeat, VkE))
-            ActivityLog.Shared.Write($"Live Engineer: {EngineerHotKeyText} connects and disconnects it from anywhere.");
-        else
-            ActivityLog.Shared.Write($"Live Engineer: the shortcut {EngineerHotKeyText} couldn't be registered (another app has it).", true);
+        Register(EngineerHotKeyId, VkE, EngineerHotKeyText, "Live Engineer", "connects and disconnects it from anywhere");
+        Register(ColdHotKeyId, VkC, "Ctrl+Alt+Shift+C", "Cold Target Lap", "loads it from anywhere");
+        Register(WarmHotKeyId, VkW, "Ctrl+Alt+Shift+W", "Warm Target Lap", "loads it from anywhere");
+
+        void Register(int id, uint key, string shortcut, string what, string does)
+        {
+            if (RegisterHotKey(handle, id, ModControl | ModAlt | ModShift | ModNoRepeat, key))
+                ActivityLog.Shared.Write($"{what}: {shortcut} {does}.");
+            else
+                ActivityLog.Shared.Write($"{what}: the shortcut {shortcut} couldn't be registered (another app has it).", true);
+        }
     }
 
-    private void UnregisterEngineerHotKey()
+    private void UnregisterHotKeys()
     {
         _hotKeySource?.RemoveHook(HotKeyHook);
-        UnregisterHotKey(new WindowInteropHelper(this).Handle, EngineerHotKeyId);
+        var handle = new WindowInteropHelper(this).Handle;
+        foreach (var id in (int[])[EngineerHotKeyId, ColdHotKeyId, WarmHotKeyId])
+            UnregisterHotKey(handle, id);
     }
 
     private IntPtr HotKeyHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotKey && wParam.ToInt32() == EngineerHotKeyId)
+        if (msg != WmHotKey)
+            return IntPtr.Zero;
+        switch (wParam.ToInt32())
         {
-            ToggleEngineer();
-            handled = true;
+            case EngineerHotKeyId: ToggleEngineer(); break;
+            case ColdHotKeyId: _engine.LoadColdTarget(); break;
+            case WarmHotKeyId: _engine.LoadWarmTarget(); break;
+            default: return IntPtr.Zero;
         }
+        handled = true;
         return IntPtr.Zero;
     }
 

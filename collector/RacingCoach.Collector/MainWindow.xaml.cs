@@ -139,7 +139,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) =>
         {
             UseDarkTitleBar();
-            RegisterEngineerHotKey();
+            RegisterHotKeys();
         };
         RefreshEngineer();
         // The shortcut can change it while the window is behind the sim
@@ -1335,7 +1335,7 @@ public partial class MainWindow : Window
             return;
         _closing = true;
         _overlays.CloseAll();
-        UnregisterEngineerHotKey();
+        UnregisterHotKeys();
         _brakePracticeWindow?.Close();
         _radioWindow?.Close();
         ClosingOverlay.Visibility = Visibility.Visible;

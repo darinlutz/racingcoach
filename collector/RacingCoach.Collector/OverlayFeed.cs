@@ -50,6 +50,7 @@ internal sealed class OverlayFeed
         if (track is not null && !_loading && (track != _loadedTrack || api != _loadedWith || (_loadProblem is not null && DateTime.UtcNow >= _retryAt)))
             _ = LoadTrackAsync(track, api);
         Overlay.Language = _engine.Language;
+        Overlay.Cold = _engine.ColdTarget;
         return Overlay.Snapshot();
     }
 

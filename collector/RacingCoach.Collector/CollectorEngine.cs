@@ -506,12 +506,37 @@ internal sealed class CollectorEngine
         }
     }
 
+    /// <summary>The Cold Target Lap is on: the Target Telemetry overlay and the brake beeps have the Target Lap's
+    /// braking and throttle 20 ft sooner (ColdTargetLap). Off at every start.</summary>
+    public bool ColdTarget { get; private set; }
+
+    /// <summary>Raised by <see cref="LoadWarmTarget"/>, for the overlay to load the Target Lap again. On the caller's
+    /// (the UI's) thread.</summary>
+    public event Action? WarmTargetRequested;
+
+    /// <summary>Target Telemetry's Cold button and its shortcut. Works with the overlay closed too.</summary>
+    public void LoadColdTarget()
+    {
+        if (ColdTarget)
+            return;
+        ColdTarget = _brakeBeeps.Cold = true;
+        Log($"Cold Target Lap: its braking and throttle are {ColdTargetLap.SoonerFeet:0} ft sooner.");
+    }
+
+    /// <summary>Target Telemetry's Warm button and its shortcut: the Target Lap as it was driven, loaded again from
+    /// the site in case it was changed there.</summary>
+    public void LoadWarmTarget()
+    {
+        if (ColdTarget)
+            Log("Warm Target Lap: back to your Target Lap as it was driven.");
+        ColdTarget = _brakeBeeps.Cold = false;
+        _brakeBeeps.Reload();
+        WarmTargetRequested?.Invoke();
+    }
+
     /// <summary>The window's "Beeps before braking" checkbox (on) or volume slider (volume, 10-100): saved to the
     /// account in the background, and the beeps take it up as soon as it's saved. If it can't be saved, the account's
     /// setting is loaded back into the window.</summary>
-    /// <summary>Loads the brake beeps' brakepoints again now, e.g. after picking a new Target Lap on the site.</summary>
-    public void ReloadBrakeBeeps() => _brakeBeeps.Reload();
-
     public void SetBrakeBeeps(bool? on = null, int? volume = null)
     {
         if (Api is not { } api)

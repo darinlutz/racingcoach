@@ -363,4 +363,21 @@ describe('expert references in the database', { skip }, () => {
     await q(`DELETE FROM racingcoach."Users" WHERE id = $1`, [other.id]);
     assert.equal((await q(`SELECT count(*)::int AS n FROM racingcoach."ExpertReferenceSettings" WHERE user_id = $1`, [other.id]))[0].n, 0);
   });
+
+  test('a field with several cars of one model records its iRacing ID once', async () => {
+    const ids = await import(new URL('../src/lib/expertReferences/iracingIds.ts', import.meta.url).href);
+    // Two GT3s of the same model, as in any race, and a track that shares the car's number
+    await ids.recordNativeIds([
+      { kind: 'track', id: 9156, key: 'test circle' },
+      { kind: 'car', id: 9156, key: 'testgt3' },
+      { kind: 'car', id: 9157, key: 'othergt3' },
+      { kind: 'car', id: 9156, key: 'TestGT3 ' },
+    ]);
+    const rows = await q(`SELECT kind, iracing_id, native_key FROM racingcoach."IRacingIds" WHERE iracing_id IN (9156, 9157) ORDER BY kind, iracing_id`);
+    assert.deepEqual(rows, [
+      { kind: 'car', iracing_id: 9156, native_key: 'testgt3' },
+      { kind: 'car', iracing_id: 9157, native_key: 'othergt3' },
+      { kind: 'track', iracing_id: 9156, native_key: 'test circle' },
+    ]);
+  });
 });

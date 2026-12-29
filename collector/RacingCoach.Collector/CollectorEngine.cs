@@ -506,32 +506,31 @@ internal sealed class CollectorEngine
         }
     }
 
-    /// <summary>The Cold Target Lap is on: the Target Telemetry overlay and the brake beeps have the Target Lap's
-    /// braking and throttle 20 ft sooner (ColdTargetLap). Off at every start.</summary>
-    public bool ColdTarget { get; private set; }
+    /// <summary>Which of Target Telemetry's Cold, Warm, Target and Push is on: the overlay and the brake beeps have the
+    /// Target Lap's braking and throttle that much sooner or later (TargetLapShift). Target at every start.</summary>
+    public TargetLapAdjustment TargetAdjustment { get; private set; }
 
-    /// <summary>Raised by <see cref="LoadWarmTarget"/>, for the overlay to load the Target Lap again. On the caller's
-    /// (the UI's) thread.</summary>
-    public event Action? WarmTargetRequested;
+    /// <summary>Raised when Target is pressed, for the overlay to load the Target Lap again. On the caller's (the UI's)
+    /// thread.</summary>
+    public event Action? TargetReloadRequested;
 
-    /// <summary>Target Telemetry's Cold button and its shortcut. Works with the overlay closed too.</summary>
-    public void LoadColdTarget()
+    /// <summary>Target Telemetry's Cold, Warm, Target and Push buttons and their shortcuts. They work with the overlay
+    /// closed too. Target also loads the Target Lap again from the site, in case it was changed there.</summary>
+    public void AdjustTarget(TargetLapAdjustment adjustment)
     {
-        if (ColdTarget)
+        var sooner = TargetLapShift.SoonerFeet(adjustment);
+        if (adjustment != TargetAdjustment)
+        {
+            Log(sooner == 0
+                ? "Target Lap: back to your Target Lap as it was driven."
+                : $"{adjustment} Target Lap: its braking and throttle are {Math.Abs(sooner)} ft {(sooner > 0 ? "sooner" : "later")}.");
+        }
+        TargetAdjustment = adjustment;
+        _brakeBeeps.SoonerFeet = sooner;
+        if (adjustment != TargetLapAdjustment.Target)
             return;
-        ColdTarget = _brakeBeeps.Cold = true;
-        Log($"Cold Target Lap: its braking and throttle are {ColdTargetLap.SoonerFeet:0} ft sooner.");
-    }
-
-    /// <summary>Target Telemetry's Warm button and its shortcut: the Target Lap as it was driven, loaded again from
-    /// the site in case it was changed there.</summary>
-    public void LoadWarmTarget()
-    {
-        if (ColdTarget)
-            Log("Warm Target Lap: back to your Target Lap as it was driven.");
-        ColdTarget = _brakeBeeps.Cold = false;
         _brakeBeeps.Reload();
-        WarmTargetRequested?.Invoke();
+        TargetReloadRequested?.Invoke();
     }
 
     /// <summary>The window's "Beeps before braking" checkbox (on) or volume slider (volume, 10-100): saved to the

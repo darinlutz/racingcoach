@@ -22,9 +22,10 @@ namespace RacingCoach.Collector;
 /// as showThrottle in collector.json), the driver's throttle behind the car is drawn too, brighter and thicker than
 /// the Target Lap's, which is always shown. Positions come from live LapDistPct and the track's length (Track
 /// Data's, or iRacing's when Track Data has none). The Target Lap loads when the window opens, when the track or
-/// the upload key changes, and with Warm. Cold (or Ctrl+Alt+Shift+C) moves the Target Lap's brake, throttle and gear
-/// changes 20 ft sooner (ColdTargetLap), with Cold in blue where the In-Car Coach's words go while it says nothing;
-/// Warm (Ctrl+Alt+Shift+W) puts them back. Above the chart are copies of the overlay's Max Brake, Min Speed and
+/// the upload key changes, and with Target. Cold, Warm, Target and Push (or Ctrl+Alt+Shift+C, W, T and P)
+/// move the Target Lap's brake, throttle and gear changes 20 ft sooner, 10 ft sooner, not at all and 10 ft later
+/// (TargetLapShift), and the one that's on shows in its color where the In-Car Coach's words go while it says nothing.
+/// Above the chart are copies of the overlay's Max Brake, Min Speed and
 /// handling boxes (OverlayStats), and under it its Upcoming Focus Area row (OverlayAreaRow), from the same
 /// TelemetryEngine.js as the overlay (OverlayFeed); without them if the script didn't load. With Incident Flash
 /// checked (under Show Throttle, saved as incidentFlash in collector.json, off by default) the whole window turns
@@ -107,7 +108,7 @@ public partial class TargetTelemetryWindow : Window
 
     // What's drawn, so a frame without a new position or anything else new draws nothing
     private float? _position;
-    private (float Position, double LengthFeet, double Width, double Height, bool Cold)? _drawn;
+    private (float Position, double LengthFeet, double Width, double Height, TargetLapAdjustment Adjustment)? _drawn;
 
     internal TargetTelemetryWindow(CollectorEngine engine, OverlayFeed? feed)
     {
@@ -132,7 +133,7 @@ public partial class TargetTelemetryWindow : Window
             SetLap(_target.Lap);
             DrawAxes(); // the units may have changed
         };
-        _engine.WarmTargetRequested += OnWarmTarget;
+        _engine.TargetReloadRequested += OnTargetReload;
         OverlayTheme.Follow(this, ApplyTheme);
         // Every frame (about 60 times a second, as fast as telemetry), so the trace scrolls smoothly
         CompositionTarget.Rendering += OnRendering;
@@ -183,7 +184,7 @@ public partial class TargetTelemetryWindow : Window
             _drawn = null;
             return;
         }
-        if (_drawn != (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.ColdTarget))
+        if (_drawn != (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.TargetAdjustment))
             Draw(position, lengthFeet);
     }
 
@@ -197,11 +198,17 @@ public partial class TargetTelemetryWindow : Window
 
         var coach = _engine.Coach.LatestMessage;
         var showCoach = coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
-        // The coach's words come first; Cold is back once they're gone, while the Cold Target Lap is on
-        var cold = _engine.ColdTarget;
-        CoachText.Text = showCoach ? coach!.Text : cold ? Loc.T(statusLanguage, "target.cold") : "";
-        CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : "Ov.Cold");
-        CoachText.Visibility = showCoach || cold ? Visibility.Visible : Visibility.Hidden;
+        // The coach's words come first; the note of which adjustment is on is back once they're gone
+        var (note, color) = _engine.TargetAdjustment switch
+        {
+            TargetLapAdjustment.Cold => ("target.cold", "Ov.NoteCold"),
+            TargetLapAdjustment.Warm => ("target.warm", "Ov.NoteWarm"),
+            TargetLapAdjustment.Push => ("target.push", "Ov.NotePush"),
+            _ => ("target.target", "Ov.NoteTarget"),
+        };
+        CoachText.Text = showCoach ? coach!.Text : Loc.T(statusLanguage, note);
+        CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : color);
+        CoachText.Visibility = Visibility.Visible;
 
         if (feed is null)
             return;
@@ -289,7 +296,7 @@ public partial class TargetTelemetryWindow : Window
 
     private void Draw(float position, double lengthFeet)
     {
-        _drawn = (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.ColdTarget);
+        _drawn = (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.TargetAdjustment);
         var width = Plot.ActualWidth;
         if (width <= 0 || _pcts.Length == 0)
             return;
@@ -417,9 +424,9 @@ public partial class TargetTelemetryWindow : Window
         return ahead * lengthFeet;
     }
 
-    // The same for a point of the Target Lap: 20 ft sooner with the Cold Target Lap on
+    // The same for a point of the Target Lap, moved by Cold, Warm or Push
     private double TargetFeetFromCar(double pct, float position, double lengthFeet) =>
-        FeetFromCar(_engine.ColdTarget ? ColdTargetLap.MovePct(pct, lengthFeet) : pct, position, lengthFeet);
+        FeetFromCar(TargetLapShift.MovePct(pct, TargetLapShift.SoonerFeet(_engine.TargetAdjustment), lengthFeet), position, lengthFeet);
 
     // The driver's brake (0-1) as a bar on the car's line; hidden at 0 or without live telemetry
     private void DrawBrakeBar(float? brake)
@@ -501,13 +508,17 @@ public partial class TargetTelemetryWindow : Window
             DragMove();
     }
 
-    private void Cold_Click(object sender, RoutedEventArgs e) => _engine.LoadColdTarget();
+    private void Cold_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Cold);
 
-    private void Warm_Click(object sender, RoutedEventArgs e) => _engine.LoadWarmTarget();
+    private void Warm_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Warm);
 
-    // Warm, by its button or shortcut: loads the Target Lap again on the next frame, e.g. after changing it in Debrief
+    private void Target_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Target);
+
+    private void Push_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Push);
+
+    // Target, by its button or shortcut: loads the Target Lap again on the next frame, e.g. after changing it in Debrief
     // Coach, and with it the focus areas' targets, which come from it (the engine reloads the brake beeps)
-    private void OnWarmTarget()
+    private void OnTargetReload()
     {
         _target.Reload();
         _feed?.Reload();
@@ -569,7 +580,7 @@ public partial class TargetTelemetryWindow : Window
     {
         CompositionTarget.Rendering -= OnRendering;
         _overlayTimer.Stop();
-        _engine.WarmTargetRequested -= OnWarmTarget;
+        _engine.TargetReloadRequested -= OnTargetReload;
         base.OnClosed(e);
     }
 }

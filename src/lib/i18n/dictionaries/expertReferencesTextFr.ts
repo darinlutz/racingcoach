@@ -104,7 +104,7 @@ export const expertReferencesFr: ExpertReferencesText = {
     liveTarget: {
       title: 'Cible en direct',
       description: 'Utiliser la référence experte de la voiture et du circuit que vous pilotez comme cible en direct de votre collector (cibles de l’overlay, bips avant le freinage et la fenêtre Target Telemetry) à la place de votre Target Lap. Votre Target Lap est utilisé quand aucune référence ne correspond ou ne s’aligne sur le circuit.',
-      saved: 'Enregistré. Appuyez sur Warm dans la fenêtre Target Telemetry du collector, ou changez de circuit, pour l’utiliser.',
+      saved: 'Enregistré. Appuyez sur Cible dans la fenêtre Target Telemetry du collector, ou changez de circuit, pour l’utiliser.',
       failed: 'Impossible d’enregistrer le réglage de la cible en direct.',
     },
     all: 'Toutes',

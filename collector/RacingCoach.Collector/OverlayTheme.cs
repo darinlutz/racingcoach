@@ -123,7 +123,7 @@ internal sealed class OverlayPalette
     public required Brush TitleName { get; init; }
     public required FontWeight TitleWeight { get; init; }
     public required FontWeight TitleNameWeight { get; init; }
-    // Header buttons (close, Reload) and chips
+    // Header buttons (close, Cold, Reload) and chips
     public required Brush ButtonBackground { get; init; }
     public required Brush ButtonBorder { get; init; }
     public required Brush ButtonText { get; init; }
@@ -227,7 +227,11 @@ internal sealed class OverlayPalette
         yield return ("Ov.Brake", Brake);
         yield return ("Ov.Throttle", Good);
         yield return ("Ov.Speed", Speed);
-        yield return ("Ov.Cold", SteerTarget); // the scheme's blue
+        // Target Telemetry's notes: Cold in the scheme's blue, Warm orange, Target its green, Push purple
+        yield return ("Ov.NoteCold", SteerTarget);
+        yield return ("Ov.NoteWarm", S("#FF9A3C"));
+        yield return ("Ov.NoteTarget", Good);
+        yield return ("Ov.NotePush", S("#B57BFF"));
         yield return ("Ov.SteeringValue", SteeringValue);
         yield return ("Ov.SteerTarget", SteerTarget);
         yield return ("Ov.SteerDriver", SteerDriver);

@@ -44,7 +44,7 @@ export default function MonitoringCard({
               <div className="h-full bg-primary" style={{ width: `${share}%` }} />
             </div>
             <p className="text-sm text-muted-foreground">
-              {fmt(t.monitorSpendBreakdown, { ai: usd(spend.aiUsd), tiles: usd(spend.tilesUsd) })}{' '}
+              {fmt(t.monitorSpendBreakdown, { ai: usd(spend.aiUsd), tiles: usd(spend.tilesUsd), avatars: usd(spend.avatarsUsd) })}{' '}
               {fmt(t.monitorSpendLimits, { warn: usd(spend.limits.warnUsd), ceiling: usd(spend.limits.ceilingUsd) })}
             </p>
             <p className="text-xs text-muted-foreground">{t.monitorSpendNotCounted}</p>

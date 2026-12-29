@@ -57,7 +57,7 @@ import { readRequestCounts } from '@/lib/privacyRequests';
 
 // The page's sections, in order (AdminNav's links and AdminSection's keys): each closed until opened
 const ADMIN_SECTIONS: AdminSectionKey[] = [
-  'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'visualCoaching', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
+  'subscribers', 'privacy', 'lighting', 'trackMaps', 'broadcastCameras', 'driverRating', 'visualCoaching', 'aiAvatars', 'expertReferences', 'siteSettings', 'monitoring', 'aiModels',
   'aiCosts', 'rateLimits', 'engineSounds', 'elevenLabsVoices', 'broadcastIntelligence', 'liveRadio', 'agentStudio', 'liveVideo', 'userRoles',
   'lapRetention', 'engineeringKnowledge', 'carDrawings', 'carModels', 'collectorLogs', 'activity',
 ];
@@ -223,6 +223,19 @@ export default async function AdminPage({
             </div>
             <Link href="/admin/visual-coaching" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
               {t.visualCoaching.admin.open}
+            </Link>
+          </div>
+        </AdminSection>
+
+        {/* AI Avatars (src/app/admin/ai-avatars/, docs/ai-avatars.md): Runway status, usage, costs and limits */}
+        <AdminSection section="aiAvatars">
+          <div className="bg-secondary rounded-xl border border-border p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-foreground">{t.avatars.admin.title}</h2>
+              <p className="text-sm text-muted-foreground">{t.avatars.admin.adminLinkHint}</p>
+            </div>
+            <Link href="/admin/ai-avatars" className="px-5 py-2 rounded-lg text-sm font-semibold text-white bg-primary hover:bg-primary-strong transition-colors">
+              {t.avatars.admin.open}
             </Link>
           </div>
         </AdminSection>

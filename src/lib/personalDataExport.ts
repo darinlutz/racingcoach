@@ -449,6 +449,13 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       if (radio.length) await addCsv('logs/live_radio_sessions.csv', 'aiUsage', radio);
+      const avatars = await query(
+        `SELECT character_key, started_at, live_at, ended_at, end_reason, tier, status, max_seconds, init_ms, response_ms,
+                replies, interruptions, estimated_credits, estimated_cost_usd, error_code
+         FROM racingcoach."AvatarSessions" WHERE user_id = $1 ORDER BY started_at`,
+        [userId]
+      );
+      if (avatars.length) await addCsv('logs/ai_avatar_sessions.csv', 'aiUsage', avatars);
       const decisions = await query(
         `SELECT at, radio_session_id, lap, category, insight_key, message, priority, score, severity, confidence, novelty,
                 actionability, workload, profile, decision, reason
@@ -681,6 +688,7 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
        ((SELECT count(*) FROM racingcoach."AiUsage" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."MapUsageEvents" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."LiveRadioSessions" WHERE user_id = $1)
+        + (SELECT count(*) FROM racingcoach."AvatarSessions" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."LiveRadioDecisions" WHERE user_id = $1))::int AS "aiUsage"`,
     [userId]
   );

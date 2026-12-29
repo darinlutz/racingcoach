@@ -4,6 +4,7 @@ import { query } from '@/lib/db';
 import type { Language } from '@/lib/i18n/languages';
 import { assertMeteredServicesOn } from '@/lib/meteredServices';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
+import { conversationParts } from '@/lib/readAloud';
 import { readJsonLimited } from '@/lib/requestBody';
 import { canUseExpertLaps, canUseInCarCoach } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     const { id, part } = body;
     if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(part) || part < 0) return new NextResponse(null, { status: 400 });
     const text = await answerText(user.id, id, engineer);
-    const parts = text?.match(/[\s\S]{1,1200}(?:\s|$)|[\s\S]{1,1200}/gu);
+    const parts = text && body.conversation === true ? conversationParts(text) : text?.match(/[\s\S]{1,1200}(?:\s|$)|[\s\S]{1,1200}/gu);
     if (!parts?.[part]) return new NextResponse(null, { status: 404 });
     limit = await aiRateLimit(request, 'speech', user);
     if (limit.response) return limit.response;

@@ -41,6 +41,9 @@ export async function register() {
     // Deletes AI inference events older than 90 days (src/lib/localAi/store.ts)
     const { startLocalAiJobs } = await import('./lib/localAi/store');
     startLocalAiJobs();
+    // Ends AI avatar sessions whose browser went away, so none runs on at Runway (src/lib/avatars/store.ts)
+    const { startAvatarSweep } = await import('./lib/avatars/store');
+    startAvatarSweep();
     // The Memory Service's job worker and schedule: extraction, embeddings, Mem0 sync, cleanup (src/lib/memory/jobs.ts)
     const { startMemoryJobs } = await import('./lib/memory/jobs');
     startMemoryJobs();

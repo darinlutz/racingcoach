@@ -15,6 +15,7 @@ import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
 import { track3dEs } from './track3dTextEs.ts';
 import { visualCoachingEs } from './visualCoachingTextEs.ts';
+import { avatarsEs } from './avatarsTextEs.ts';
 
 // Every piece of text on the site, in Latin American Spanish. Same keys, {placeholders} and { one, other }
 // forms as en.ts.
@@ -2354,6 +2355,7 @@ export const es: Dictionary = {
         broadcastCameras: 'Gestor de Cámaras 3D',
         driverRating: 'Valoración del piloto',
         visualCoaching: 'Coaching Visual',
+        aiAvatars: 'Avatares de IA',
         expertReferences: 'Referencias de Expertos',
         broadcastIntelligence: 'Inteligencia de Transmisión',
         liveRadio: 'Live Radio',
@@ -2733,7 +2735,7 @@ export const es: Dictionary = {
     meteredServicesHint: 'Parada de emergencia: si está desactivado, toda llamada a modelos de IA, texto a voz, voz a texto y mosaico de mapa satelital del proveedor se rechaza al instante para todos (los usuarios ven que la IA está en pausa), sin volver a desplegar. Déjalo activado normalmente.',
     monitorTitle: "Monitoreo",
     monitorSpendTitle: "Servicios de pago hoy (UTC)",
-    monitorSpendBreakdown: "Modelos de IA {ai}, mosaicos satelitales {tiles}.",
+    monitorSpendBreakdown: "Modelos de IA {ai}, mosaicos satelitales {tiles}, avatares de IA {avatars}.",
     monitorSpendLimits: "Recibes un correo en {warn}; en {ceiling} los servicios de pago de IA, voz y mapas se apagan automáticamente.",
     monitorSpendNotCounted: "La voz y la transcripción no se cuentan aquí: las consolas de ElevenLabs, Google y OpenAI las muestran.",
     monitorUnavailable: "No se pudo leer el gasto de hoy.",
@@ -2810,6 +2812,7 @@ export const es: Dictionary = {
       visualLessonGenerator: 'Coaching visual: generador de lecciones visuales',
       visualLessonNarration: 'Coaching visual: narración de lecciones',
       visualCoachingCoach: 'Coaching visual: coach (preguntas y control de lecciones)',
+      aiAvatar: 'Avatar del coach de IA (sesión)',
       agentStudio: 'Agent Studio: agentes orquestados (síntesis del Driver Coach)',
     } as Record<string, string>,
     rateLimits: {
@@ -4323,4 +4326,6 @@ export const es: Dictionary = {
   track3d: track3dEs,
   // Visual Coaching, in its own file (visualCoachingTextEs.ts)
   visualCoaching: visualCoachingEs,
+  // AI avatars, in their own file (avatarsTextEs.ts)
+  avatars: avatarsEs,
 };

@@ -13,7 +13,8 @@ namespace RacingCoach.Collector;
 /// position; iRacing gives no car's place across the track, so the ones the spotter says are alongside (CarLeftRight)
 /// are drawn in distinct side lanes, retained briefly as they pass. Forward-moving cars wander up to a car width either way
 /// (RadarMotion.Drift), each on its own, so they don't sit in a straight line. The side lights up amber (red when two cars are there). Each car is drawn in the
-/// color the Live Racing map gives it, with its number. The view spans 60 feet ahead and 120 feet behind. Twenty times a
+/// color the Live Racing map gives it, with its number. The driver's car turns from red to
+/// bright yellow while a car is 0.3 s or less behind or 0.2 s or less ahead (RadarPicture.AnyClose). The view spans 60 feet ahead and 120 feet behind. Twenty times a
 /// second. iRacing only.
 /// </summary>
 public partial class RadarWindow : Window
@@ -68,11 +69,15 @@ public partial class RadarWindow : Window
         _lastTime = now;
         var view = RadarPicture.Build(me, field.Drivers.Select(f => f.CarIdx), d.CarIdxLapDistPct, d.CarIdxOnPitRoad, trackMeters.Value,
             d.CarLeftRight is { } leftRight ? (int)leftRight : null, RadarViewport.BehindMeters, _previous, now);
+        // Before the view is cut to what's drawn: at top speed 0.2 s ahead is beyond its 60 feet
+        var close = RelativeTable.ReferenceLap(d.LapBestLapTime, d.LapLastLapTime, field.EstimatedLap) is { } lap
+            && RadarPicture.AnyClose(view, RelativeTable.Build(me, view.Cars.Select(c => c.CarIdx), d.CarIdxLapDistPct, d.CarIdxEstTime,
+                d.CarIdxLap, d.CarIdxOnPitRoad, lap, int.MaxValue, int.MaxValue));
         view = view with { Cars = view.Cars.Where(c => RadarViewport.Contains(c.MetersAhead)).ToList() };
         _previous = view;
         var numbers = field.Drivers.ToDictionary(f => f.CarIdx, f => f.Number);
         Radar.Update(view, now, metric, c => field.Colors.GetValueOrDefault(c, DriverColors.Palette[0]), c => numbers.GetValueOrDefault(c),
-            d.CarLeftRight is { } state ? (int)state : 0);
+            d.CarLeftRight is { } state ? (int)state : 0, close);
         Show(view, null);
     }
 
@@ -83,7 +88,7 @@ public partial class RadarWindow : Window
         if (view is null)
         {
             _previous = null;
-            Radar.Update(null, 0, _engine.Metric, _ => "#888888", _ => null, 0);
+            Radar.Update(null, 0, _engine.Metric, _ => "#888888", _ => null, 0, false);
         }
     }
 
@@ -117,10 +122,11 @@ internal sealed class RadarCanvas : FrameworkElement
     private Func<int, string> _color = _ => "#888888";
     private Func<int, string?> _number = _ => null;
     private int _spotter;
+    private bool _close;
 
-    public void Update(RadarView? view, double now, bool metric, Func<int, string> color, Func<int, string?> number, int spotter)
+    public void Update(RadarView? view, double now, bool metric, Func<int, string> color, Func<int, string?> number, int spotter, bool close)
     {
-        (_view, _metric, _color, _number, _spotter) = (view, metric, color, number, spotter);
+        (_view, _metric, _color, _number, _spotter, _close) = (view, metric, color, number, spotter, close);
         if (view is null)
             _motion.Reset();
         else
@@ -179,7 +185,8 @@ internal sealed class RadarCanvas : FrameworkElement
                 DrawCar(dc, new Point(x, y), carWidth, carLength, DriverBadgeViews.Hex(_color(car.CarIdx)), fade, close, _number(car.CarIdx), dpi);
             }
         }
-        DrawCar(dc, new Point(cx, cy), carWidth, carLength, Me, 1, false, null, dpi, glow: true);
+        DrawCar(dc, new Point(cx, cy), carWidth, carLength, _close ? OverlayTheme.P.RadarMeClose : Me, 1, false, null, dpi,
+            _close ? OverlayTheme.P.RadarMeCloseHalo : OverlayTheme.P.RadarMeHalo);
     }
 
     private static void Glow(DrawingContext dc, Rect area, bool danger, bool toRight)
@@ -193,13 +200,13 @@ internal sealed class RadarCanvas : FrameworkElement
     }
 
     private static void DrawCar(DrawingContext dc, Point center, double width, double length, Brush fill, double opacity, bool close, string? number,
-        double dpi, bool glow = false)
+        double dpi, Brush? glow = null)
     {
         var rect = new Rect(center.X - width / 2, center.Y - length / 2, width, length);
         dc.PushOpacity(opacity);
-        if (glow || close)
+        if (glow is not null || close)
         {
-            var halo = glow ? OverlayTheme.P.RadarMeHalo : DriverBadgeViews.Hex("#44FFFFFF");
+            var halo = glow ?? DriverBadgeViews.Hex("#44FFFFFF");
             dc.DrawRoundedRectangle(halo, null, Rect.Inflate(rect, 4, 4), width / 2 + 3, width / 2 + 3);
         }
         dc.DrawRoundedRectangle(fill, CarOutline, rect, width / 2.4, width / 2.4);

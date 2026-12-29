@@ -33,6 +33,20 @@ public static class RadarPicture
     /// <summary>A car this close along the road overlaps the driver's (about a car's length).</summary>
     public const double OverlapMeters = 5.5;
 
+    /// <summary>A car this many seconds or less behind the driver, or ahead, turns the driver's car yellow.</summary>
+    public const double CloseBehindSeconds = 0.3, CloseAheadSeconds = 0.2;
+
+    /// <summary>Whether any of the radar's cars is that close on the road, by the Relative overlay's gaps
+    /// (RelativeTable: ahead is positive).</summary>
+    public static bool AnyClose(RadarView view, IEnumerable<RelativeRow> gaps)
+    {
+        // iRacing's times are floats: a gap of exactly the limit counts
+        const double rounding = 0.0005;
+        var shown = view.Cars.Select(c => c.CarIdx).ToHashSet();
+        return gaps.Any(g => !g.IsPlayer && shown.Contains(g.CarIdx)
+            && g.GapSeconds >= -CloseBehindSeconds - rounding && g.GapSeconds <= CloseAheadSeconds + rounding);
+    }
+
     // iRacing's irsdk_CarLeftRight
     private const int CarLeftState = 2, CarRightState = 3, CarLeftRightState = 4, TwoLeftState = 5, TwoRightState = 6;
 

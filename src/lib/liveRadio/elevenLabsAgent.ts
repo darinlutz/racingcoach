@@ -39,6 +39,17 @@ async function call(path: string, key: string): Promise<Response> {
   return fetch(`${API}${path}`, { headers: { 'xi-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
 }
 
+// The conversation a token is for, from the room it names (as ElevenLabs' own client reads it), when the answer doesn't
+// say: without it a session's usage could never be checked with ElevenLabs
+export function conversationInToken(token: string): string | null {
+  try {
+    const claims = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8');
+    return claims.match(/conv_[A-Za-z0-9]{8,64}/)?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // One conversation's token. participant_name is the session's own ID, never the driver's name or email address
 export async function conversationToken(sessionId: string): Promise<{ token: string; conversationId: string | null; agentId: string; ms: number }> {
   await assertMeteredServicesOn();
@@ -55,26 +66,29 @@ export async function conversationToken(sessionId: string): Promise<{ token: str
   if (typeof body.token !== 'string' || !body.token) throw new LiveRadioUnavailableError('provider', 'ElevenLabs conversation token: no token in the answer');
   return {
     token: body.token,
-    conversationId: typeof body.conversation_id === 'string' ? body.conversation_id : null,
+    conversationId: typeof body.conversation_id === 'string' ? body.conversation_id : conversationInToken(body.token),
     agentId,
     ms: Date.now() - started,
   };
 }
 
-export type ConversationUsage = { seconds: number | null; cost: number | null; status: string | null };
+// state: done (its duration and cost are final), running (still open), processing (over, not written up yet), or
+// notFound (never connected)
+export type ConversationUsage = { state: 'done' | 'running' | 'processing' | 'notFound'; seconds: number | null; cost: number | null };
 
-// A conversation's duration and cost as ElevenLabs recorded them; null while ElevenLabs hasn't finished with it
+// A conversation's state, duration and cost as ElevenLabs recorded them; null when it can't be read
 export async function conversationUsage(conversationId: string): Promise<ConversationUsage | null> {
   const key = elevenLabsApiKey();
   if (!key || !/^conv_[A-Za-z0-9]{8,64}$/.test(conversationId)) return null;
   const response = await call(`/conversations/${encodeURIComponent(conversationId)}`, key);
+  if (response.status === 404) return { state: 'notFound', seconds: null, cost: null };
   if (!response.ok) return null;
   const body = (await response.json()) as { status?: unknown; metadata?: { call_duration_secs?: unknown; cost?: unknown } };
-  const status = typeof body.status === 'string' ? body.status : null;
-  if (status !== 'done' && status !== 'failed') return null;
+  const status = body.status;
+  const state = status === 'done' || status === 'failed' ? 'done' : status === 'initiated' || status === 'in-progress' ? 'running' : 'processing';
   const seconds = body.metadata?.call_duration_secs;
   const cost = body.metadata?.cost;
-  return { status, seconds: typeof seconds === 'number' ? seconds : null, cost: typeof cost === 'number' ? cost : null };
+  return { state, seconds: typeof seconds === 'number' ? seconds : null, cost: typeof cost === 'number' ? cost : null };
 }
 
 // What the Admin page checks about the agent: the settings Live Radio depends on, nothing else (docs/live-radio.md,

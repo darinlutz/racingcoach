@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJsonLimited(request, 1024 * 1024).catch(() => ({}));
     const report = body.report;
-    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim() : 'the track';
+    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim().slice(0, 200) : 'the track';
 
     if (!report || typeof report !== 'string' || !report.trim()) {
       return NextResponse.json({ error: t.missingStint }, { status: 400 });

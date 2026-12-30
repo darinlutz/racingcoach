@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { query } from '../db';
 import { ensureUserSchema } from '../users';
 import { conversationUsage } from './elevenLabsAgent';
-import { billedSeconds, monthStart, STALE_SESSION_SECONDS } from './rules';
+import { billedSeconds, monthStart, settledUsage, STALE_SESSION_SECONDS } from './rules';
 import { parseLiveRadioSettings, type LiveRadioSettings, type LiveRadioTier } from './settings';
 
 // RacingCoach Live Radio's storage (docs/live-radio.md): its settings ("SiteSettings" key live_radio) and each
@@ -194,13 +194,46 @@ async function reconcile(userId: number, sessionId: string): Promise<boolean> {
   const conversationId = rows[0]?.conversation_id;
   if (!conversationId) return true;
   const usage = await conversationUsage(conversationId);
-  if (!usage) return false;
+  if (usage?.state !== 'done') return false;
   await query(
     `UPDATE racingcoach."LiveRadioSessions" SET provider_seconds = $3, provider_cost = $4, provider_checked_at = now()
      WHERE id = $2 AND user_id = $1`,
     [userId, sessionId, usage.seconds, usage.cost]
   );
   return true;
+}
+
+// Ended sessions ElevenLabs hasn't confirmed yet are looked up before the account may connect again, as what a browser
+// reports isn't proof: one that never sends a heartbeat, or says it ended while its conversation runs on, would
+// otherwise count next to nothing (settledUsage in rules.ts). The newest SETTLE_SESSIONS each time.
+const SETTLE_SESSIONS = 10;
+
+export async function settleSessions(userId: number, now = new Date()): Promise<void> {
+  await ensureUserSchema();
+  await closeStaleSessions(userId);
+  const rows = await query<{ id: string; conversation_id: string; started_at: Date; ended_at: Date; max_seconds: number }>(
+    `SELECT id, conversation_id, started_at, ended_at, max_seconds FROM racingcoach."LiveRadioSessions"
+     WHERE user_id = $1 AND started_at >= $2 AND ended_at IS NOT NULL AND conversation_id IS NOT NULL AND provider_checked_at IS NULL
+     ORDER BY started_at DESC LIMIT ${SETTLE_SESSIONS}`,
+    [userId, monthStart(now)]
+  );
+  await Promise.all(
+    rows.map(async (r) => {
+      try {
+        const usage = await conversationUsage(r.conversation_id);
+        const settled = usage && settledUsage(usage, { startedAt: r.started_at, endedAt: r.ended_at, maxSeconds: r.max_seconds }, now);
+        if (!settled) return;
+        await query(
+          `UPDATE racingcoach."LiveRadioSessions" SET provider_seconds = $3, provider_cost = COALESCE($4, provider_cost),
+             provider_checked_at = CASE WHEN $5::boolean THEN now() END
+           WHERE id = $2 AND user_id = $1 AND provider_checked_at IS NULL`,
+          [userId, r.id, settled.seconds, usage.cost, settled.final]
+        );
+      } catch (error) {
+        console.warn('Live Radio: could not settle a session with ElevenLabs:', error instanceof Error ? error.message : error);
+      }
+    })
+  );
 }
 
 // ---- Tool executions (server memory, for the Admin page's Engineering Tool Manager) ----

@@ -321,3 +321,15 @@ test('conversation token: memories, instructions and pronunciations come from th
   assert.match(memory, /n\.owner_user_id = \$2[\s\S]*ai_memory_opt_in_at IS NOT NULL/);
   assert.match(memory, /connecting without them/);
 });
+
+test('an ended session counts what ElevenLabs says, not what the browser reported', () => {
+  const at = (minutes) => new Date(Date.UTC(2026, 11, 18, 10, minutes));
+  const session = { startedAt: at(0), endedAt: at(0), maxSeconds: 900 };
+  const usage = (state, seconds = null) => ({ state, seconds });
+  assert.deepEqual(rules.settledUsage(usage('done', 612), session, at(20)), { seconds: 612, final: true });
+  assert.deepEqual(rules.settledUsage(usage('running'), session, at(1)), { seconds: 60, final: false }, 'just ended: its time so far');
+  assert.deepEqual(rules.settledUsage(usage('running'), session, at(5)), { seconds: 900, final: false }, 'should have hung up: all it was allowed');
+  assert.equal(rules.settledUsage(usage('processing'), session, at(5)), null);
+  assert.equal(rules.settledUsage(usage('notFound'), session, at(5)), null, 'its token may still be used');
+  assert.deepEqual(rules.settledUsage(usage('notFound'), session, at(61)), { seconds: null, final: true });
+});

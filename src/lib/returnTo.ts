@@ -3,6 +3,8 @@
 
 export function safeReturnTo(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return '/';
+  // Browsers drop tabs and line breaks from a URL, so "/<tab>/evil.com" would be read as "//evil.com"
+  if (/[\u0000-\u001f\u007f]/.test(value)) return '/';
   return value;
 }
 

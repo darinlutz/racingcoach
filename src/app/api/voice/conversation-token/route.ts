@@ -6,7 +6,7 @@ import { checkAgent, conversationToken, liveRadioConfigured, LiveRadioUnavailabl
 import { HEARTBEAT_SECONDS, radioEntitlement, radioTier } from '@/lib/liveRadio/rules';
 import { RADIO_MODES, type RadioMode } from '@/lib/liveRadio/settings';
 import { readRadioSnapshot } from '@/lib/liveRadio/snapshot';
-import { abandonSession, attachConversation, getLiveRadioSettings, startSession, usedSecondsThisMonth } from '@/lib/liveRadio/store';
+import { abandonSession, attachConversation, getLiveRadioSettings, settleSessions, startSession, usedSecondsThisMonth } from '@/lib/liveRadio/store';
 import { markRadioActive } from '@/lib/liveRadio/presence';
 import { CONSULT_TOOL, RADIO_TOOL_NAMES, VISUAL_COACHING_TOOL } from '@/lib/liveRadio/tools';
 import { visualCoachingEntitlement } from '@/lib/visualCoaching/entitlements';
@@ -56,6 +56,7 @@ export async function POST(request: Request) {
   let sessionId: string | null = null;
   try {
     const body = await readJsonLimited(request, JSON_BODY_LIMIT).catch(() => ({}));
+    await settleSessions(user.id);
     const [settings, aiOn, used] = await Promise.all([getLiveRadioSettings(), getEnableAiFeatures(), usedSecondsThisMonth(user.id)]);
     const mode: RadioMode = RADIO_MODES.includes(body?.mode) ? body.mode : settings.defaultMode;
     const entitlement = radioEntitlement(user, settings, aiOn, used);

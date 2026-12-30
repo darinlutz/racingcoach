@@ -18,6 +18,8 @@ export const ABUSE_LIMITS = {
   supportPerDay: { max: 30, windowMs: DAY },
   // Accounts created per IP address an hour
   signupPerIp: { max: 5, windowMs: HOUR },
+  // Signups tried per IP address an hour, whatever came of them: "already has an account" says an address is a member's
+  signupTriesPerIp: { max: 20, windowMs: HOUR },
   // Failed logins per IP address, and per email address, in 15 minutes
   loginFailuresPerIp: { max: 10, windowMs: 15 * MINUTE },
   loginFailuresPerEmail: { max: 10, windowMs: 15 * MINUTE },
@@ -85,6 +87,14 @@ export function recordAttempt(key: string): void {
   if (attempts.size > 10_000) {
     for (const [k, list] of attempts) if (list.every((at) => now - at >= longestWindow)) attempts.delete(k);
   }
+}
+
+// Takes back the latest attempt counted against key: one counted before its outcome was known, that turned out fine.
+// Counting first is what stops many requests sent at once from all passing the limit before any of them is counted.
+export function releaseAttempt(key: string): void {
+  const times = attempts.get(key);
+  times?.pop();
+  if (times?.length === 0) attempts.delete(key);
 }
 
 export function clearAttempts(key: string): void {

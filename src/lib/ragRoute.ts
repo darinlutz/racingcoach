@@ -176,10 +176,9 @@ export function createRagRoute(
       if (isAiOutOfCredits(error)) {
         return NextResponse.json({ error: (await apiText()).aiOutOfCredits }, { status: 503 });
       }
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Script failed' },
-        { status: 500 }
-      );
+      // Logged, never sent: it can be the script's traceback or the provider's own message
+      console.error(`${scriptFile} error:`, error);
+      return NextResponse.json({ error: (await apiText()).failedRequest }, { status: 500 });
     }
   }
 

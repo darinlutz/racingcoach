@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ABUSE_LIMITS, checkFormGuard, ipKey, limitReached, recordAttempt } from '@/lib/abuseGuards';
+import { ABUSE_LIMITS, checkFormGuard, ipKey, limitReached, recordAttempt, releaseAttempt } from '@/lib/abuseGuards';
 import { cleanCountry } from '@/lib/countryCodes';
 import { DEFAULT_LANGUAGE, fmt, isLanguage } from '@/lib/i18n/languages';
 import { setLanguageCookie } from '@/lib/i18n/server';
@@ -18,7 +18,7 @@ const MAX_NAME_LENGTH = 100;
 
 // Creates an account from a name, email address, password, Preferred Language, Country and optional promo code, recording that it accepted the
 // Terms of Service and Privacy Policy versions in acceptedPolicies. iRacePlan is connected later, from the
-// My Race Trends page (/api/race-trends/connection). At most 5 accounts an hour per IP address, and the form's trap field
+// My Race Trends page (/api/race-trends/connection). At most 5 accounts and 20 tries an hour per IP address, and the form's trap field
 // and fill time (formTrap, formMs) keep out bots (src/lib/abuseGuards.ts).
 export async function POST(request: Request) {
   const t = await apiText();
@@ -53,10 +53,14 @@ export async function POST(request: Request) {
     if (guard === 'trap') return NextResponse.json({ error: t.failedCreateAccount }, { status: 400 });
     if (guard === 'tooFast') return NextResponse.json({ error: t.formTooFast }, { status: 400 });
     const ip = `signup-ip:${ipKey(request)}`;
-    if (limitReached(ip, ABUSE_LIMITS.signupPerIp)) {
+    const tries = `signup-tries-ip:${ipKey(request)}`;
+    if (limitReached(ip, ABUSE_LIMITS.signupPerIp) || limitReached(tries, ABUSE_LIMITS.signupTriesPerIp)) {
       return NextResponse.json({ error: t.tooManyAttempts }, { status: 429 });
     }
 
+    // Both counted first, so signups sent all at once can't pass the limits; one that made no account counts as a try only
+    recordAttempt(ip);
+    recordAttempt(tries);
     const user = await createUser({
       userName,
       emailAddress,
@@ -65,8 +69,10 @@ export async function POST(request: Request) {
       country,
       promoCode,
       acceptedPolicies: { ...POLICY_VERSIONS },
+    }).catch((error) => {
+      releaseAttempt(ip);
+      throw error;
     });
-    recordAttempt(ip);
     await createSession(user.id, true);
     await setLanguageCookie(preferredLanguage);
     // The address isn't confirmed yet: AI features, the upload key and checkout wait for the link (src/lib/emailVerification.ts).

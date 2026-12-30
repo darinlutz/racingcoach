@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJsonLimited(request, 1024 * 1024).catch(() => ({}));
     const comparison = body.comparison;
-    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim() : 'the track';
+    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim().slice(0, 200) : 'the track';
 
     if (!comparison || typeof comparison !== 'string' || !comparison.trim()) {
       return NextResponse.json({ error: t.missingComparison }, { status: 400 });

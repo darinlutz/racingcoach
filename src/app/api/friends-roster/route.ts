@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: t.logInFriends }, { status: 401 });
     }
     const body = await readJsonLimited(request, 256 * 1024).catch(() => ({}));
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
     if (!name) {
       return NextResponse.json({ error: t.nameRequired }, { status: 400 });
     }

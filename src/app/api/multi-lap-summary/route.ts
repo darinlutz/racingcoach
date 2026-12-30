@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJsonLimited(request, 1024 * 1024).catch(() => ({}));
     const stats = body.stats;
-    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim() : 'the track';
+    const track = typeof body.track === 'string' && body.track.trim() ? body.track.trim().slice(0, 200) : 'the track';
 
     if (!stats || typeof stats !== 'string' || !stats.trim()) {
       return NextResponse.json({ error: 'Missing multi-lap statistics to analyze' }, { status: 400 });

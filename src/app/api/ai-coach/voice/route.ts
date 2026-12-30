@@ -77,7 +77,8 @@ export async function POST(request: Request) {
     return new NextResponse(new Uint8Array(audio), { headers: {
       'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, no-store', 'X-More-Audio': String(part + 1 < parts.length),
     } });
-  } catch {
+  } catch (error) {
+    console.error('AI Coach voice error:', error);
     await limit?.refund();
     return new NextResponse(null, { status: 502 });
   }

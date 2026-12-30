@@ -6,6 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const nextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   turbopack: {
     root: __dirname,

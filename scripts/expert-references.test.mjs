@@ -571,6 +571,25 @@ describe('Race Engineer integration', () => {
     assert.match(EXPERT_REFERENCE_ENGINEER_RULE, /Never adjust a lap time/);
   });
 
+  // OpenAI answers 400 to the whole request, so the coach goes silent, when a tool's property isn't in `required`
+  test('every property of the coaches\' tools is required, as strict tool schemas must be', async () => {
+    const { convertToOpenAITool } = await import('@langchain/core/utils/function_calling');
+    const { expertReferenceTool } = await load('engineerReference.ts');
+    const { createTools } = await import(new URL('../src/lib/debriefCoach.ts', import.meta.url).href);
+    const { engineeringKnowledgeTool } = await import(new URL('../src/lib/engineering/knowledgeTool.ts', import.meta.url).href);
+    const session = { track: 'Test', car: 'Car', laps: [], segments: [], areas: [] };
+    const tools = [
+      expertReferenceTool({ header: {}, expert: session, lengthFeet: 10000 }, session, 'standard'),
+      ...createTools(session),
+      engineeringKnowledgeTool('Car', { agent: 'debriefCoach', units: 'standard' }),
+    ];
+    assert.ok(tools.length > 5);
+    for (const t of tools) {
+      const { name, parameters } = convertToOpenAITool(t).function;
+      assert.deepEqual([...(parameters.required ?? [])].sort(), Object.keys(parameters.properties ?? {}).sort(), name);
+    }
+  });
+
   test('only Admins get a reference, read through the library visibility check', () => {
     const route = readFileSync(new URL('../src/lib/engineeringTeam.ts', import.meta.url), 'utf8');
     assert.match(route, /isAdmin\(user\.role\) && snapshot \? withTimeout\(liveExpertReference/);

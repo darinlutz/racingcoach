@@ -84,6 +84,27 @@ export function billedSeconds(session: {
 // A session whose browser stopped sending heartbeats is over: counted to its last heartbeat
 export const STALE_SESSION_SECONDS = HEARTBEAT_SECONDS * 3;
 
+// A client still open at ElevenLabs this long after its session ended here isn't just slow to hang up
+const HANG_UP_SECONDS = 60;
+// Its token has long expired by then, so a conversation ElevenLabs doesn't know never happened
+const NEVER_CONNECTED_SECONDS = 60 * 60;
+
+// What an ended session counts, from what ElevenLabs says of its conversation: its own duration once that's final; for
+// one still running, the time so far, or the whole session it was allowed once it should long have hung up. Null when
+// there's nothing to record yet
+export function settledUsage(
+  usage: { state: 'done' | 'running' | 'processing' | 'notFound'; seconds: number | null },
+  session: { startedAt: Date; endedAt: Date; maxSeconds: number },
+  now: Date
+): { seconds: number | null; final: boolean } | null {
+  const sinceEnd = (now.getTime() - session.endedAt.getTime()) / 1000;
+  if (usage.state === 'done') return { seconds: usage.seconds, final: true };
+  if (usage.state === 'notFound') return sinceEnd > NEVER_CONNECTED_SECONDS ? { seconds: null, final: true } : null;
+  if (usage.state === 'processing') return null;
+  const elapsed = Math.max(0, Math.round((now.getTime() - session.startedAt.getTime()) / 1000));
+  return { seconds: sinceEnd > HANG_UP_SECONDS ? Math.max(elapsed, session.maxSeconds) : elapsed, final: false };
+}
+
 // Median, 95th and 99th percentile (nearest rank), mean, min and max of the samples; nulls with none
 export type LatencyStats = { count: number; mean: number | null; median: number | null; p95: number | null; p99: number | null; min: number | null; max: number | null };
 

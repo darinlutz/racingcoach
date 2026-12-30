@@ -626,3 +626,33 @@ describe('a model its provider retired (src/lib/aiModelHealth.ts)', () => {
     assert.equal((body.match(/usableModel\(/g) ?? []).length, 2);
   });
 });
+
+describe('security audit fixes', () => {
+  const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+  test('returning after login never leaves the site', async () => {
+    const { safeReturnTo } = await import(new URL('returnTo.ts', src).href);
+    for (const bad of ['//evil.com', '/\\evil.com', '/\t/evil.com', '/\n/evil.com', '/\r\\evil.com', 'https://evil.com', 'evil', null]) {
+      assert.equal(safeReturnTo(bad), '/');
+    }
+    assert.equal(safeReturnTo('/tv/link?code=AB'), '/tv/link?code=AB');
+  });
+
+  test('logins and signups are counted before the slow work, so requests sent at once cannot pass the limit', () => {
+    const login = source('src/app/api/auth/login/route.ts');
+    assert.ok(login.indexOf('recordAttempt(email);') < login.indexOf('await authenticateUser('));
+    const signup = source('src/app/api/auth/signup/route.ts');
+    assert.ok(signup.indexOf('recordAttempt(tries);') < signup.indexOf('await createUser('));
+    assert.match(signup, /limitReached\(tries, ABUSE_LIMITS\.signupTriesPerIp\)/);
+  });
+
+  test('a browser cannot put a long track name in a paid prompt', () => {
+    for (const route of ['lap-summary', 'multi-lap-summary', 'stint-summary']) {
+      assert.match(source(`src/app/api/${route}/route.ts`), /body\.track\.trim\(\)\.slice\(0, 200\)/);
+    }
+  });
+
+  test('Racecar Analysis never sends the script or provider error to the browser', () => {
+    assert.doesNotMatch(source('src/lib/ragRoute.ts'), /error: error instanceof Error/);
+  });
+});

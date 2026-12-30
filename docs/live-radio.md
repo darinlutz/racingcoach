@@ -102,7 +102,7 @@ every 2 s  ──GET /api/voice/snapshot──▶ panel; contextual update when 
 
 **Latency** is measured in the browser from real audio levels: from the last frame the microphone heard the driver before the turn ended (or the moment a quick radio button sent its text) to the first frame the engineer's output is audible. The tab shows the last reply, the mean, median, P95 and P99. The server keeps samples per session for the admin report (`liveRadioReport`).
 
-**Usage** is billed by the server's clock (start to last heartbeat or end), or by ElevenLabs' `call_duration_secs` once reconciled (20 s and 120 s after the end), whichever is longer. A session with no heartbeat for 60 s is closed at its last heartbeat. Reconnecting gets a new token through the same entitlement and rate limit, so it can't bypass limits.
+**Usage** is billed by the server's clock (start to last heartbeat or end), or by ElevenLabs' `call_duration_secs` once reconciled (20 s and 120 s after the end), whichever is longer. A session with no heartbeat for 60 s is closed at its last heartbeat. Before each new connection, the account's ended sessions of the month that ElevenLabs hasn't confirmed are looked up there (`settleSessions`, `settledUsage`): a finished conversation counts ElevenLabs' duration, one still running counts its time so far, or its whole allowed length once it's over 60 s past its end here, so a client that skips heartbeats or ends early can't get free minutes. Reconnecting gets a new token through the same entitlement and rate limit, so it can't bypass limits.
 
 **Conversation length**: the agent's `max_duration_seconds` (600 today) ends a conversation. The tab renews it at once (new token, same on-air clock), and the time counts against the same allowance.
 

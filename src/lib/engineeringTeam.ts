@@ -1,10 +1,10 @@
-import { ratingCoachContext } from '@/lib/driverRating/coachContext';
+import { readDriverFile } from './driverFile';
 import { radioCoaching } from './sessionCoaching';
 import { measureCollectorSession } from './collectorSession';
 import { DEFAULT_LANGUAGE } from './i18n/languages';
 import { getDictionary } from './i18n/server';
 import { readEngineerSnapshot, recordDriverRadio } from './liveRacing';
-import { COACH_MEMORY_TIMEOUTS, coachMemory } from './memory/coachMemory';
+import { COACH_MEMORY_TIMEOUTS } from './memory/coachMemory';
 import { raceEngineerReply } from './raceEngineer';
 import { raceStrategistReply } from './raceStrategist';
 import { aiRateLimit, type AiRateLimit } from './rateLimits';
@@ -13,10 +13,7 @@ import { engineerExpertReference, liveConditions, withTimeout } from './expertRe
 import { measureSessionRotation, setupEngineerReply } from './setupEngineer';
 import { weatherContextFromLive } from './engineering/weatherContext';
 import { DEFAULT_UNITS } from './units';
-import { getInCarCoachInstructions, type User } from './users';
-import { summarizeTargetLap, type EngineerTargetLap } from './engineerTargetLap';
-import { lapFileNameParts, readTargetLap } from './targetLap';
-import { findTrackByKey, readTracks, toLapTrack } from './tracks';
+import type { User } from './users';
 
 // The engineering team behind the driver's radio: the Race Engineer (src/lib/raceEngineer.ts), who hands setup and
 // handling questions to the Setup Engineer (src/lib/setupEngineer.ts) and pit strategy and fuel to the Race Strategist
@@ -45,23 +42,23 @@ export async function engineerAnswer(request: Request, user: User, said: string,
     limit = await aiRateLimit(request, 'raceEngineer', user);
     if (limit.response) return { reply: null, engineer: 'rateLimited' };
     const car = snapshot?.update.car ?? null;
-    const [instructions, measured, memory, expertReference, targetLap, rating] = await Promise.all([
-      getInCarCoachInstructions(user.id),
+    const [file, measured, expertReference] = await Promise.all([
+      // The driver file every coach shares: instructions, memories, rating and Target Lap (so the engineer can talk
+      // about it before any lap of the session has uploaded), with a short limit as the driver is waiting on the radio
+      readDriverFile(user, {
+        question: said,
+        car,
+        place: snapshot ? { trackKey: snapshot.update.trackKey ?? null, track: snapshot.update.track } : null,
+        timeoutMs: COACH_MEMORY_TIMEOUTS.live,
+      }),
       measureCollectorSession(user.id, lapIds, user.role).catch((error) => {
         console.error('Race Engineer: failed to measure the session’s laps:', error);
         return null;
       }),
-      // The driver's memories and the shared ones, with a short limit as the driver is waiting on the radio
-      coachMemory(user.id, car ? `${said} (${car})` : said, COACH_MEMORY_TIMEOUTS.live),
       // An Expert Reference of this car and track (Admins only, as the library is), with a short limit too
       isAdmin(user.role) && snapshot ? withTimeout(liveExpertReference(user, snapshot), EXPERT_REFERENCE_TIMEOUT_MS) : null,
-      // The driver's Target Lap, so the engineer can talk about it before any lap of the session has uploaded
-      engineerTargetLap(user, snapshot).catch((error) => {
-        console.error('Race Engineer: failed to read the Target Lap:', error);
-        return null;
-      }),
-      ratingCoachContext(user, COACH_MEMORY_TIMEOUTS.live),
     ]);
+    const { instructions, memory, targetLap } = file;
     const { reply, steps, setupQuestion, strategyQuestion } = await limit.track(() =>
       raceEngineerReply({
         coaching: radioCoaching(request.headers),
@@ -74,7 +71,7 @@ export async function engineerAnswer(request: Request, user: User, said: string,
         notKnownInGarage: getDictionary(language).coachSpeech.inGarage,
         units: user.units ?? DEFAULT_UNITS,
         weather,
-        memory: [memory, rating].filter(Boolean).join("\n"),
+        memory,
         expertReference,
         targetLap,
       })
@@ -102,20 +99,6 @@ export async function engineerAnswer(request: Request, user: User, said: string,
     await limit?.refund();
     return { reply: null, engineer: 'failed' };
   }
-}
-
-// The driver's Target Lap against the live track (src/lib/engineerTargetLap.ts), measured in its focus areas
-async function engineerTargetLap(user: User, snapshot: ReturnType<typeof readEngineerSnapshot>): Promise<EngineerTargetLap> {
-  const lap = await readTargetLap(user.id);
-  if (!lap) return { status: 'none' };
-  const trackData = snapshot?.update.trackKey ? findTrackByKey(await readTracks(), snapshot.update.trackKey) : undefined;
-  return summarizeTargetLap(
-    lap,
-    lapFileNameParts(lap.fileName),
-    trackData ? toLapTrack(trackData) : null,
-    [snapshot?.update.track ?? '', trackData?.name ?? ''],
-    user.units ?? DEFAULT_UNITS
-  );
 }
 
 // The driver is waiting on the radio: an Expert Reference that takes longer than this (its lap fetched from storage

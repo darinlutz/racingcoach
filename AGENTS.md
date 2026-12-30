@@ -308,6 +308,16 @@ How the coaches and the Setup Engineer work is built in (`src/lib/coachingGuidan
 - **Variety**: `varietyRule` lists what the agent said recently and asks for new words, openings and angles (the Debrief Coach: the driver's last 3 debriefs of the track and car, `readRecentDebriefAdvice`; the summaries: the last 2 of their kind at the track, `readRecentLapSummaries`; the Race and Setup Engineers: the engineers' radio replies of the last few minutes; the callouts: their recent callouts). `tooSimilar`/`repeatsAny` (word overlap, or the same first four words) catch a repeat anyway: the engineers get one rewrite (`VARIETY_FEEDBACK`), a callout is dropped for the spare. Temperatures were raised a little for the same reason
 - **Tests**: `npm run test:coaching`
 
+## One Pool of Knowledge
+
+What the coaches share, so they can't know different things about the same driver. `npm run test:coaching` (`scripts/coach-knowledge.test.mjs`) checks that both users of it below stay on it.
+
+- **Driver file** (`src/lib/driverFile.ts`, `readDriverFile`): the driver's In-Car AI Coach Instructions, memories and Driver Rating, and Target Lap, read in one place for the Race Engineer (`engineerAnswer`) and Talk to Coach (`askRacingCoach` in `src/lib/aiCoach.ts`). A coach reads them through it, never around it; the Debrief Coach, Setup Engineer, Race Strategist, lap callouts and lap summaries aren't on it yet
+- **Memories** (`coachMemory`): when the search is late or fails, the driver's own newest memories stand in (`ownMemoriesForRadio`, 600 ms at most)
+- **The event** (`src/lib/eventFacts.ts`, pure): strength of field (iRacing's formula, the same as the collector's `DriverBadges.StrengthOfField`; change both together), classes, the driver's iRating among their class, and the event's rules (incident limit, fast repairs, start, pit speed limit..., the live update's `event`, from collector 1.143.0), in `engineerFacts`, so Driver Radio, Live Radio and Talk to Coach all have them; `get_field` (`src/lib/fieldTool.ts`) looks up any car
+- **Talk to Coach**: an agent with the Debrief Coach's tools on the newest session's last 10 laps (`latestSession`, measured within 4 s spoken or 12 s typed, else on the next question; kept 5 minutes), the Expert Reference (Admins), the knowledge base, `get_field` and the Race Engineer's facts while live, the last radio messages, recent sessions, races, debriefs and the latest progress note
+- **Tool schemas**: every property of a coach's tool must be required (`.nullable()`, never `.optional()` or `.nullish()`): OpenAI refuses the whole request otherwise, and the coach goes silent
+
 ## Wet-Weather Intelligence
 
 The Setup Engineer, Race Engineer, In-Car AI Coach's callouts and Debrief Coach know the track conditions and the fitted tires, and use wet-weather knowledge when the track is damp, wet or drying; a dry session is unchanged. Fields, design, deployment and limitations in `docs/wet-weather.md`.

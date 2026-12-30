@@ -111,7 +111,7 @@ describe('one pool of knowledge', () => {
       assert.doesNotMatch(s, /coachMemory\(|ratingCoachContext\(|getInCarCoachInstructions\(|readTargetLap\(/);
     }
     for (const s of [coach, engineer]) {
-      for (const shared of [/createTools\(/, /expertReferenceTool\(/, /engineeringKnowledgeTool\(/, /fieldTool\(/, /EVENT_RULE/, /memoryRule\(/, /driverInstructionsRule\(/, /targetLapFacts\(/, /engineerFacts\(/, /roundedBrakeFigures\(/, /checkedAnswer\(/]) {
+      for (const shared of [/createTools\(/, /expertReferenceTool\(/, /engineeringKnowledgeTool\(/, /fieldTool\(/, /EVENT_RULE/, /memoryRule\(/, /(driver|written)InstructionsRule\(/, /targetLapFacts\(/, /engineerFacts\(/, /roundedBrakeFigures\(/, /checkedAnswer\(/]) {
         assert.match(s, shared);
       }
     }
@@ -119,5 +119,84 @@ describe('one pool of knowledge', () => {
 
   test('Talk to Coach’s message starts with the memories, as memoryRule says', () => {
     assert.match(source('src/lib/aiCoach.ts'), /const content = \[\s*\.\.\.\(file\.memory\.trim\(\)/);
+  });
+
+  test('the Debrief Coach reads the driver file too, and its route reads nothing around it', () => {
+    const knowledge = source('src/lib/debriefKnowledge.ts');
+    const coach = source('src/lib/debriefCoach.ts');
+    const route = source('src/app/api/debrief-coach/route.ts');
+    assert.match(knowledge, /readDriverFile\(user, \{/);
+    assert.match(route, /readDebriefKnowledge\(user, /);
+    for (const s of [knowledge, coach, route]) {
+      assert.doesNotMatch(s, /coachMemory\(|ratingCoachContext\(|getInCarCoachInstructions\(|readTargetLap\(/);
+    }
+    for (const shared of [/memoryRule\(/, /writtenInstructionsRule\(/, /targetLapFacts\(/, /expertReferenceTool\(/, /engineeringKnowledgeTool\(/]) {
+      assert.match(coach, shared);
+    }
+  });
+
+  test('another driver’s laps get nothing personal of the signed-in user’s', () => {
+    const knowledge = source('src/lib/debriefKnowledge.ts');
+    assert.match(knowledge, /instructions: ownLaps \? /);
+    assert.match(knowledge, /memory: ownLaps \? /);
+    for (const read of ['readRecentDebriefAdvice', 'readPastDebriefs', 'readLatestProgressNote']) {
+      assert.match(knowledge, new RegExp(`ownLaps \\? orElse\\([^)]*${read}`));
+    }
+  });
+});
+
+describe('practice follow-up', () => {
+  const past = (over = {}) => ({
+    createdAt: new Date('2026-12-20T10:00:00Z'),
+    practice: [{ area: 'T1', text: 'Brake 10 ft later.' }, { area: 'T9', text: 'Look ahead.' }],
+    session: { laps: [{ lapTime: 91.5 }], areas: [{ name: 'T1', runs: [{ seconds: 5.2 }, { seconds: 5.0 }, { seconds: 9 }] }] },
+    ...over,
+  });
+  const now = { laps: [{ id: 'Lap 1', lapTime: 90.2 }], areas: [{ name: 't1', runs: [{ seconds: 4.9 }, { seconds: 5.1 }] }] };
+
+  test('gives each item its area’s times then and now, and says when there are none', async () => {
+    const { practiceFollowUp } = await load('practiceFollowUp.ts');
+    const lines = practiceFollowUp([past()], now);
+    assert.match(lines[0], /2026-12-20/);
+    assert.match(lines[1], /T1: "Brake 10 ft later\."/);
+    assert.match(lines[1], /best 5\.000 s then, 4\.900 s now; typical 5\.200 s then, 5\.000 s now/);
+    assert.match(lines[2], /T9.*not measured both times/);
+    assert.deepEqual(practiceFollowUp([], now), []);
+    assert.equal(practiceFollowUp([past({ session: null })], now).length, 3);
+  });
+
+  test('a debrief of the same laps is passed over for the one before it', async () => {
+    const { practiceFollowUp } = await load('practiceFollowUp.ts');
+    const same = past({ createdAt: new Date('2026-12-28T10:00:00Z'), session: { laps: [{ lapTime: 90.2 }], areas: [] } });
+    assert.match(practiceFollowUp([same, past()], now)[0], /2026-12-20/);
+    assert.deepEqual(practiceFollowUp([same], now), []);
+  });
+});
+
+describe('a change measured against the slowest runs', () => {
+  const verdicts = { brake: 'later', throttle: 'earlier' };
+  test('is never said against the fastest lap, in any language', async () => {
+    const { withoutFastestLapMixup: fix } = await load('fastestLapReference.ts');
+    assert.equal(
+      fix('Brake 35 ft later than your fastest lap in T5, and put the throttle on 30 ft earlier than your fastest run.', verdicts, 'en'),
+      'Brake 35 ft later than your slowest laps in T5, and put the throttle on 30 ft earlier than your slowest laps.'
+    );
+    assert.equal(fix('Brems 10 m später als deine schnellste Runde.', verdicts, 'de'), 'Brems 10 m später als in deinen langsamsten Runden.');
+    assert.equal(fix('Frena 10 m más tarde que en tu vuelta más rápida.', verdicts, 'es'), 'Frena 10 m más tarde que en tus vueltas más lentas.');
+    assert.equal(fix('Freie 10 m mais tarde do que na sua volta mais rápida.', verdicts, 'pt'), 'Freie 10 m mais tarde do que nas suas voltas mais lentas.');
+    assert.equal(fix('Freine 10 m plus tard que dans ton tour le plus rapide.', verdicts, 'fr'), 'Freine 10 m plus tard que dans les tours les plus lents.');
+    assert.equal(fix('Frena 10 m più tardi rispetto al tuo giro più veloce.', verdicts, 'it'), 'Frena 10 m più tardi rispetto ai tuoi giri più lenti.');
+  });
+
+  test('what is true, or has no verdict, is left alone', async () => {
+    const { withoutFastestLapMixup: fix } = await load('fastestLapReference.ts');
+    for (const text of [
+      'Your slowest lap braked 35 ft earlier than your fastest lap.',
+      'You put the throttle on 30 ft later than your fastest run.',
+      'Brake 35 ft later than your slowest laps, as your fastest lap did.',
+      'Brake 10 ft later than the Target Lap.',
+    ]) assert.equal(fix(text, verdicts, 'en'), text);
+    const text = 'Brake 10 ft later than your fastest lap.';
+    assert.equal(fix(text, { brake: null, throttle: null }, 'en'), text);
   });
 });

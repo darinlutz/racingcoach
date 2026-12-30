@@ -2,10 +2,9 @@ import { createAgent, tool } from 'langchain';
 import { z } from 'zod';
 import { chatModel } from './aiModels';
 import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
-import { repeatsAny, VARIETY_FEEDBACK, varietyRule } from './coachingGuidance';
+import { driverInstructionsRule, repeatsAny, VARIETY_FEEDBACK, varietyRule } from './coachingGuidance';
 import { assessWeather, type WeatherContext } from './engineering/weatherContext';
 import { aiLanguageRule, DEFAULT_LANGUAGE, type Language } from './i18n/languages';
-import { driverInstructionsRule } from './inCarCoach';
 import type { EngineerSnapshot } from './liveRacing';
 import { sessionFlag } from './raceFlags';
 import {

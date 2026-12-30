@@ -16,7 +16,7 @@ import { englishWords, hasEnglish } from './i18n/englishWords';
 import { aiLanguageFeedback, aiLanguageRule, DEFAULT_LANGUAGE, type Language } from './i18n/languages';
 import { getDictionary } from './i18n/server';
 import { LAP_TIME_RULE } from './lapData';
-import { ENGINEERING_KNOWLEDGE_RULE, LIVE_COACHING_METHOD, repeatsAny } from './coachingGuidance';
+import { driverInstructionsRule, ENGINEERING_KNOWLEDGE_RULE, LIVE_COACHING_METHOD, repeatsAny } from './coachingGuidance';
 import { formatSeconds } from './stintExport';
 import { chatModel, getAiModel, structured, withFallbackModel } from '@/lib/aiModels';
 
@@ -134,16 +134,6 @@ const calloutsSchema = z.object({
 
 export type Callout = z.infer<typeof calloutsSchema>['callouts'][number];
 const MAX_CALLOUTS = 1; // the coach talks once per lap; the model gives 2, the second a spare in case one is dropped
-
-// The driver's own instructions: they say what this coach does in their car
-export function driverInstructionsRule(instructions: string): string {
-  if (!instructions.trim()) return '';
-  return (
-    "\n\nThe driver has given these instructions for their own In-Car AI Coach. Follow them: they decide what you " +
-    'say, how often and what you leave out. If one needs data you do not have, ignore it; never invent data.\n' +
-    `<driver_instructions>\n${instructions.trim()}\n</driver_instructions>`
-  );
-}
 
 const PLAN_PROMPT =
   'You set up an In-Car AI Coach for a sim racing driver. The coach runs on the driver\'s PC during the session: it ' +

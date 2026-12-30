@@ -77,6 +77,26 @@ export function memoryRule(context: string): string {
   );
 }
 
+// The driver's own instructions: they say what this coach does in their car
+export function driverInstructionsRule(instructions: string): string {
+  if (!instructions.trim()) return '';
+  return (
+    "\n\nThe driver has given these instructions for their own In-Car AI Coach. Follow them: they decide what you " +
+    'say, how often and what you leave out. If one needs data you do not have, ignore it; never invent data.\n' +
+    `<driver_instructions>\n${instructions.trim()}\n</driver_instructions>`
+  );
+}
+
+// The same for the coaches on the website, which write or talk outside the car (Talk to Coach, the Debrief Coach)
+export function writtenInstructionsRule(instructions: string): string {
+  if (!instructions.trim()) return '';
+  return (
+    driverInstructionsRule(instructions) +
+    '\nThose were written for the coach in the car: here, leave out the ones about sounds, beeps, on-screen messages, ' +
+    'pronunciation or when to speak.'
+  );
+}
+
 // The things an agent said recently, for it not to say again the same way. `who` is how the agent is addressed
 // ("you" when the list is its own words). Empty without any.
 export function varietyRule(recent: string[], context: string): string {

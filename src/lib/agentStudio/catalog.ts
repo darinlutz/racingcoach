@@ -91,8 +91,8 @@ export const CATALOG: readonly CatalogAgent[] = [
   {
     id: 'debrief-coach', name: 'Debrief Coach', department: 'driverDevelopment', role: 'Session Debrief on the Racing page',
     description: 'The tool-using debrief agent with the optimal lap, practice items and the knowledge tool.',
-    kind: 'llm', integration: 'direct', aiFeature: 'debriefCoach', source: 'src/lib/debriefCoach.ts', tools: ['Debrief Coach tools', 'assemble_optimal_lap', 'get_engineering_knowledge'],
-    knowledge: ['Race Engineering Knowledge', 'AI Memory'], status: 'production', defaultPriority: 3, capabilities: ['tools', 'structuredOutput'],
+    kind: 'llm', integration: 'direct', aiFeature: 'debriefCoach', source: 'src/lib/debriefCoach.ts', tools: ['Debrief Coach tools', 'assemble_optimal_lap', 'get_expert_reference', 'get_engineering_knowledge'],
+    knowledge: ['Race Engineering Knowledge', 'Driver file', 'Expert Reference Library'], status: 'production', defaultPriority: 3, capabilities: ['tools', 'structuredOutput'],
   },
   {
     id: 'in-car-coach', name: 'In-Car AI Coach', department: 'driverDevelopment', role: 'Rules and lap callouts in the car',

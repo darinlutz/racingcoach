@@ -1,12 +1,11 @@
-import { ratingCoachContext } from '@/lib/driverRating/coachContext';
 import { NextResponse } from 'next/server';
 import { aiErrorResponse } from '@/lib/aiErrors';
 import { carRpmLimit } from '@/lib/carData';
 import { DebriefError, debriefSessionSchema, runDebriefCoach } from '@/lib/debriefCoach';
 import { hasTargetLapTargets } from '@/lib/lapData';
-import { readRecentDebriefAdvice, saveDebrief } from '@/lib/debriefHistory';
+import { saveDebrief } from '@/lib/debriefHistory';
+import { readDebriefKnowledge } from '@/lib/debriefKnowledge';
 import { recordBrowserEvent } from '@/lib/marketing/events';
-import { COACH_MEMORY_TIMEOUTS, coachMemory } from '@/lib/memory/coachMemory';
 import { getCurrentUser } from '@/lib/session';
 import { apiText, getLanguage } from '@/lib/i18n/server';
 import { aiRateLimit, type AiRateLimit } from '@/lib/rateLimits';
@@ -38,6 +37,9 @@ const lapWeatherSchema = z
     })
   )
   .max(100);
+
+// The recorded laps' clientLapIds, sent beside the session; dropped lap files have none
+const lapIdsSchema = z.array(z.uuid()).max(6);
 
 // The agent makes several model calls (one per tool round), so give it more than the default
 export const maxDuration = 60;
@@ -90,24 +92,12 @@ export async function POST(request: Request) {
             parsed.data.car
           )
         : null;
-    // What the driver's last debriefs of this track and car said, so this one doesn't say it the same way again
-    // and what the Memory Service has for this driver (their own memories, with AI Memory on, and the shared ones);
-    // '' when there's none or it's slow
-    const [recentAdvice, memory, rating] = await Promise.all([
-      readRecentDebriefAdvice(user.id, parsed.data.track, parsed.data.car).catch((error) => {
-        console.error('Failed to read recent debriefs:', error);
-        return [];
-      }),
-      coachMemory(
-        user.id,
-        `Session debrief at ${parsed.data.track} in the ${parsed.data.car}, focus areas ${parsed.data.areas.map((area) => area.name).join(', ')}. ` +
-          'The driver’s goals, what they are working on and how they like to be coached.',
-        COACH_MEMORY_TIMEOUTS.debrief
-      ),
-      ratingCoachContext(user, COACH_MEMORY_TIMEOUTS.debrief),
-    ]);
+    // What the coach knows beyond the laps: the driver file it shares with the other coaches, its earlier debriefs
+    // here, and the Expert Reference (Admins)
+    const lapIds = lapIdsSchema.safeParse(body.lapIds);
+    const knowledge = await readDebriefKnowledge(user, parsed.data, lapIds.success ? lapIds.data : [], units);
     const { debrief, steps, optimalLap } = await limit.track(() =>
-      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, recentAdvice, [memory, rating].filter(Boolean).join("\n"))
+      runDebriefCoach(parsed.data, language, units, rpmLimit, weather, knowledge)
     );
 
     await recordBrowserEvent({ userId: user.id, name: 'first_ai_debrief', key: `first_ai_debrief:${user.id}` })

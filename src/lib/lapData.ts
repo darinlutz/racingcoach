@@ -45,6 +45,8 @@ export type LapFile = {
   trackName: string;
   lapTime: string;
   fileId: string;
+  // The collector's ID for a lap it uploaded (none for dropped files)
+  clientLapId?: string;
   // iRacing's lap number, for laps the collector uploaded (lap files carry none)
   lapNumber?: number;
   // The weather and tires at the end of the lap and when it was completed, for laps the collector uploaded (dropped

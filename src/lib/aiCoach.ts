@@ -3,7 +3,7 @@ import { createAgent } from 'langchain';
 import { chatModel, withFallbackModel } from './aiModels';
 import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
 import { roundedBrakeFigures } from './brakeFigures';
-import { ENGINEERING_KNOWLEDGE_RULE, LAP_ANALYSIS_METHOD, memoryRule } from './coachingGuidance';
+import { ENGINEERING_KNOWLEDGE_RULE, LAP_ANALYSIS_METHOD, memoryRule, writtenInstructionsRule } from './coachingGuidance';
 import { measureCollectorSession, type CollectorSession } from './collectorSession';
 import { query } from './db';
 import { brakeChangeRule, createTools } from './debriefCoach';
@@ -17,7 +17,6 @@ import { expertReferenceTool, sessionExpertReference, withTimeout } from './expe
 import { fieldTool } from './fieldTool';
 import { describeAreaTurns } from './focusAreaTurns';
 import { aiLanguageRule } from './i18n/languages';
-import { driverInstructionsRule } from './inCarCoach';
 import { readEngineerSnapshot } from './liveRacing';
 import { COACH_MEMORY_TIMEOUTS } from './memory/coachMemory';
 import { readLatestProgressNote } from './progressNotes/progressNote';
@@ -195,10 +194,7 @@ Use ${units === 'metric' ? 'metres, km/h and °C' : 'feet, mph and °F'}. ` +
     (expert ? EXPERT_REFERENCE_ENGINEER_RULE : '') +
     (field ? EVENT_RULE : '') +
     (car ? ENGINEERING_KNOWLEDGE_RULE : '') +
-    driverInstructionsRule(file.instructions) +
-    (file.instructions.trim()
-      ? '\nThose were written for the coach in the car: here, leave out the ones about sounds, beeps, on-screen messages or when to speak.'
-      : '') +
+    writtenInstructionsRule(file.instructions) +
     memoryRule(file.memory) +
     aiLanguageRule(user.preferredLanguage);
 

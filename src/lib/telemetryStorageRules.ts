@@ -75,6 +75,16 @@ export function narrationObjectKey(userId: number, hash: string): string {
   if (!SHA256.test(hash)) throw new Error('Invalid hash for an object key');
   return `${NARRATION_PREFIX}u${userId}/${hash}.mp3`;
 }
+// AI Race Director's race timelines (src/lib/raceDirector/store.ts), outside telemetry/:
+// race-director/u{userId}/{race's UUID}/{chunk number}-{sha256}.rdt.gz
+export const RACE_TIMELINE_PREFIX = 'race-director/';
+export function raceTimelineObjectKey(userId: number, raceId: string, seq: number, sha256: string): string {
+  const key = `${RACE_TIMELINE_PREFIX}u${userId}/${raceId}/${seq}-${sha256}.rdt.gz`;
+  if (!isRaceTimelineObjectKey(key)) throw new Error('Invalid race timeline object key');
+  return key;
+}
+export const isRaceTimelineObjectKey = (key: string) => /^race-director\/u\d+\/[0-9a-f-]{36}\/\d+-[0-9a-f]{64}\.rdt\.gz$/.test(key);
+
 export const isNarrationObjectKey = (key: string) => /^visual-coaching\/narration\/u\d+\/[0-9a-f]{64}\.mp3$/.test(key);
 
 // The prefix holding every one of a user's laps, for a reconciliation or an account's safety-net sweep

@@ -29,13 +29,13 @@ const CAMERAS: Partial<Record<EventType, CameraKind>> = {
   raceStart: 'tvWide', restart: 'tvWide', formationLap: 'overhead', possibleMultiCarIncident: 'tvWide', pitStop: 'pit', fastestLap: 'onboard', personalBest: 'onboard',
 };
 
-export function clipFor(event: Pick<RaceEvent, 'type' | 't' | 'start' | 'end'>, windows: typeof CLIP_WINDOWS = CLIP_WINDOWS, incident: ClipWindow = INCIDENT_WINDOW): RaceEvent['clip'] {
+export function clipFor(event: Pick<RaceEvent, 'type' | 't' | 'start' | 'end'>, windows: typeof CLIP_WINDOWS = CLIP_WINDOWS, incident: ClipWindow = INCIDENT_WINDOW, battle: { min: number; max: number } = BATTLE_CLIP): RaceEvent['clip'] {
   const window = windows[event.type] ?? (categoryOf(event.type) === 'incident' ? incident : windows.default);
   let start = event.start - window.before;
   let end = event.end + window.after;
   if (event.type === 'battle') {
     // The end of a battle says how it was settled
-    const length = Math.min(BATTLE_CLIP.max, Math.max(BATTLE_CLIP.min, end - start));
+    const length = Math.min(battle.max, Math.max(battle.min, end - start));
     start = end - length;
   } else if (end - start > LONGEST_CLIP) {
     // Round the moment itself

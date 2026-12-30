@@ -1,0 +1,232 @@
+// AI Race Director's races against a real database: npm run test:race-director
+//
+//   createdb -h 127.0.0.1 rc_racedirector_test
+//   RACE_DIRECTOR_TEST_DATABASE_URL=postgres://127.0.0.1:5432/rc_racedirector_test npm run test:race-director
+// Skipped without it. It drops and recreates the racingcoach schema, so it refuses any database not on this computer.
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { register } from 'node:module';
+import { gzipSync } from 'node:zlib';
+import pg from 'pg';
+import { contextOf, simulate } from './lib/simulatedRace.mjs';
+
+const url = process.env.RACE_DIRECTOR_TEST_DATABASE_URL;
+const local = url && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
+const skip = !url ? 'RACE_DIRECTOR_TEST_DATABASE_URL is not set' : !local ? 'refusing a database that is not local' : false;
+
+let store, storage, erasure, cleanup, access, schemas, client;
+const q = async (sql, params) => (await client.query(sql, params)).rows;
+async function makeUser(role = 'Admin', level = 'Bronze') {
+  const [row] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role, membership_level) VALUES ('Test Driver', $1, 'x', $2, $3) RETURNING id`, [`${randomUUID()}@example.test`, role, level]);
+  return Number(row.id);
+}
+
+const cars = [{ idx: 0, grid: 0.012, lap: 90 }, { idx: 1, grid: 0.002, lap: 92 }, { idx: 2, grid: 0.004, lap: 96 }];
+const { drivers } = contextOf(cars);
+let key = 100;
+const metaOf = (extra = {}) => schemas.raceMetaSchema.parse({ raceKey: `sub-${++key}-s2`, subSessionId: key, sessionNum: 2, startedAt: '2026-12-01T18:00:00+00:00', track: 'Road Atlanta', trackKey: 'roadatlanta full', trackLengthM: 5000, playerCarIdx: 0, drivers, ...extra });
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const chunksOf = () => [simulate({ cars, laps: 4, until: 180 }), simulate({ cars, laps: 4, from: 180 })].map((b) => gzipSync(b));
+async function upload(userId, meta, chunks = chunksOf()) {
+  const { raceId } = await store.beginRace(userId, meta);
+  for (const [i, c] of chunks.entries()) await store.saveChunk(userId, raceId, i + 1, sha(c), c);
+  return { raceId, counts: await store.finalizeRace(userId, raceId, chunks.length, true) };
+}
+const refused = (reason) => (error) => error.reason === reason;
+
+describe('AI Race Director store', { skip }, () => {
+  before(async () => {
+    process.env.DATABASE_URL = url;
+    client = new pg.Client({ connectionString: url });
+    await client.connect();
+    await client.query('DROP SCHEMA IF EXISTS racingcoach CASCADE');
+    register(new URL('./ts-resolve-hooks.mjs', import.meta.url));
+    const load = (path) => import(new URL(`../src/lib/${path}`, import.meta.url).href);
+    await (await load('users.ts')).ensureUserSchema();
+    [store, storage, erasure, cleanup, access, schemas] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts'].map(load));
+    storage.setTelemetryStoreForTests(null);
+  });
+  after(async () => {
+    await client?.end();
+    await globalThis.pgPool?.end();
+  });
+
+  test('a race goes up in chunks, is analyzed, listed and read; sending it again changes nothing', async () => {
+    const user = await makeUser();
+    const meta = metaOf();
+    const chunks = chunksOf();
+    const { raceId, counts } = await upload(user, meta, chunks);
+    assert.ok(counts.events > 5 && counts.overtakes >= 1);
+    const again = await store.beginRace(user, meta);
+    assert.equal(again.raceId, raceId);
+    assert.deepEqual(again.have.map((h) => h.sha256), chunks.map(sha));
+    assert.deepEqual(await store.saveChunk(user, raceId, 1, sha(chunks[0]), chunks[0]), { stored: false });
+    const [listed] = await store.listRaces(user);
+    assert.equal(listed.status, 'ready');
+    assert.equal(listed.finish, 1);
+    assert.equal(listed.overtakes, counts.overtakes);
+    const race = await store.readRace(user, raceId);
+    assert.equal(race.events.length, counts.events);
+    assert.equal(race.summary.progress.cars.length, 3);
+    const field = await store.readField(user, raceId, 100);
+    assert.equal(field.length, 3);
+    assert.ok(field.every((c) => c.pct >= 0 && c.pct < 1));
+  });
+
+  test('bad chunks and incomplete races are refused', async () => {
+    const user = await makeUser();
+    const { raceId } = await store.beginRace(user, metaOf());
+    const [chunk] = chunksOf();
+    await assert.rejects(store.saveChunk(user, raceId, 1, sha(Buffer.from('x')), chunk), refused('invalid'));
+    for (const bad of [Buffer.from('not gzip'), gzipSync(Buffer.from('RDT1')), gzipSync(Buffer.alloc(5 * 1024 * 1024))])
+      await assert.rejects(store.saveChunk(user, raceId, 1, sha(bad), bad), refused('invalid'));
+    await assert.rejects(store.saveChunk(user, raceId, 5000, sha(chunk), chunk), refused('invalid'));
+    await store.saveChunk(user, raceId, 1, sha(chunk), chunk);
+    await assert.rejects(store.finalizeRace(user, raceId, 2, true), refused('chunksMissing'));
+    assert.throws(() => metaOf({ raceKey: '../../etc' }));
+    assert.throws(() => metaOf({ simulator: 'acc' }));
+    assert.throws(() => metaOf({ drivers: Array.from({ length: 200 }, () => drivers[0]) }));
+    assert.equal(metaOf({ track: 'Lime‮ Rock\u0000' }).track, 'Lime Rock');
+  });
+
+  test("nobody reaches another driver's race", async () => {
+    const [mine, other] = [await makeUser(), await makeUser()];
+    const { raceId } = await upload(mine, metaOf());
+    const [chunk] = chunksOf();
+    const race = await store.readRace(mine, raceId);
+    const event = race.events[0].id;
+    assert.deepEqual(await store.listRaces(other), []);
+    assert.equal(await store.readRace(other, raceId), null);
+    assert.equal(await store.readField(other, raceId, 100), null);
+    assert.equal(await store.editEvent(other, raceId, event, { notes: 'x' }), null);
+    assert.equal(await store.addEvent(other, raceId, { type: 'custom', t: 50, start: 45, end: 55, car: null }), null);
+    assert.equal(await store.removeEvent(other, raceId, event), false);
+    assert.equal(await store.planHighlights(other, raceId, {}), null);
+    assert.equal(await store.saveProduction(other, raceId, { id: null, name: 'x', options: {}, scenes: [], revision: null }), null);
+    assert.equal(await store.deleteRace(other, raceId), false);
+    await assert.rejects(store.saveChunk(other, raceId, 3, sha(chunk), chunk), refused('notFound'));
+    await assert.rejects(store.finalizeRace(other, raceId, 1, true), refused('notFound'));
+    await assert.rejects(store.analyzeRace(other, raceId), refused('notFound'));
+    // The same online race recorded by two drivers is two races
+    const meta = metaOf();
+    assert.notEqual((await store.beginRace(mine, meta)).raceId, (await store.beginRace(other, meta)).raceId);
+  });
+
+  test("the driver's changes survive another analysis", async () => {
+    const user = await makeUser();
+    const { raceId } = await upload(user, metaOf());
+    const before = await store.readRace(user, raceId);
+    const pass = before.events.find((e) => e.type === 'overtake');
+    const edited = await store.editEvent(user, raceId, pass.id, { bookmarked: true, highlight: 'include', notes: ' Great\u0007 move ', start: pass.t - 12, end: pass.t + 9, preferredCar: 1, verdict: 'right' });
+    assert.equal(edited.edits.notes, 'Great move');
+    assert.equal(edited.clip.end, Math.round((pass.t + 9) * 10) / 10);
+    assert.deepEqual(await store.editEvent(user, raceId, pass.id, { type: 'nonsense' }), { invalid: 'type' });
+    assert.deepEqual(await store.editEvent(user, raceId, pass.id, { preferredCar: 77 }), { invalid: 'preferredCar' });
+    assert.deepEqual(await store.editEvent(user, raceId, pass.id, { start: pass.t + 20 }), { invalid: 'end' });
+    const other = before.events.find((e) => e.type === 'raceStart');
+    assert.equal((await store.editEvent(user, raceId, other.id, { type: 'possibleContact' })).type, 'possibleContact');
+    const added = await store.addEvent(user, raceId, { type: 'custom', t: 60, start: 55, end: 65, car: 0, notes: 'My favourite' });
+    assert.ok(added.custom && added.involvesUser && added.pct != null);
+    // Pretend one the driver changed is no longer found
+    await q(`UPDATE racingcoach."RaceDirectorEvents" SET detected = jsonb_set(detected, '{t}', '1') WHERE id = $1`, [other.id]);
+    await store.analyzeRace(user, raceId);
+    const after = await store.readRace(user, raceId);
+    assert.deepEqual(after.events.find((e) => e.id === pass.id).edits, edited.edits);
+    assert.ok(after.events.some((e) => e.id === added.id));
+    const gone = after.events.find((e) => e.id === other.id);
+    assert.ok(gone.gone && gone.type === 'possibleContact');
+    assert.equal(after.events.filter((e) => e.type === 'raceStart').length, 1);
+    assert.equal(after.events.length, before.events.length + 2);
+    assert.equal(await store.removeEvent(user, raceId, pass.id), false); // detected ones stay
+    assert.equal(await store.removeEvent(user, raceId, added.id), true);
+  });
+
+  test('later details win without losing the grid, final results or who has left', async () => {
+    const user = await makeUser();
+    const meta = metaOf({ grid: [{ carIdx: 0, position: 3, classPosition: 3 }], results: [{ carIdx: 0, position: 2, classPosition: 2, incidents: 4 }], resultsOfficial: true });
+    const { raceId } = await upload(user, meta);
+    await store.beginRace(user, { ...meta, grid: [], drivers: drivers.slice(0, 2), results: [{ ...meta.results[0], position: 5 }], resultsOfficial: false });
+    await store.analyzeRace(user, raceId);
+    const race = await store.readRace(user, raceId);
+    assert.equal(race.meta.drivers.length, 3);
+    assert.equal(race.summary.finishPosition.overall, 2);
+    assert.equal(race.summary.gridPosition.inClass, 3);
+    assert.equal(race.race.incidents, 4);
+  });
+
+  test('storyboards: planned, saved, changed, and never lost to a stale save', async () => {
+    const user = await makeUser();
+    const { raceId } = await upload(user, metaOf());
+    const { optionsFor } = await import('../src/lib/raceDirector/highlights.ts');
+    const options = optionsFor('myRace');
+    const plan = await store.planHighlights(user, raceId, options);
+    assert.ok(plan.scenes.length > 0);
+    assert.deepEqual(await store.planHighlights(user, raceId, { ...options, targetSeconds: 1e9 }), { invalid: 'targetSeconds' });
+    const saved = await store.saveProduction(user, raceId, { id: null, name: 'My video', options, scenes: plan.scenes, revision: null });
+    const changed = await store.saveProduction(user, raceId, { id: saved.id, name: 'Renamed', options, scenes: plan.scenes.slice(1), revision: saved.revision });
+    assert.equal(changed.revision, 2);
+    assert.equal(await store.saveProduction(user, raceId, { id: saved.id, name: 'Late', options, scenes: [], revision: saved.revision }), 'stale');
+    assert.deepEqual(await store.saveProduction(user, raceId, { id: null, name: 'Bad', options, scenes: [{ ...plan.scenes[0], camera: 'rm -rf' }], revision: null }), { invalid: 'camera' });
+    assert.equal((await store.listProductions(user, raceId)).length, 1);
+    assert.equal(await store.deleteProduction(user, raceId, saved.id), true);
+  });
+
+  test('timelines in the bucket: read back, and queued for deletion with the race; Postgres when it fails', async () => {
+    const memory = storage.memoryTelemetryStore();
+    storage.setTelemetryStoreForTests(memory);
+    try {
+      const user = await makeUser();
+      const meta = metaOf();
+      const { raceId } = await upload(user, meta);
+      const rows = await q('SELECT storage_provider, storage_key, data FROM racingcoach."RaceDirectorChunks" WHERE race_id = $1', [raceId]);
+      assert.ok(rows.length === 2 && rows.every((r) => r.storage_provider === 'r2' && r.data === null && r.storage_key.startsWith(`race-director/u${user}/${raceId}/`)));
+      assert.equal((await q(`SELECT 1 FROM racingcoach."TelemetryObjectCleanup" WHERE user_id = $1`, [user])).length, 0);
+      // Still referenced: a stray entry doesn't delete it
+      await q(`INSERT INTO racingcoach."TelemetryObjectCleanup" (storage_provider, storage_bucket, storage_key, user_id, reason) VALUES ('r2', $1, $2, $3, 'pending')`, [memory.bucket, rows[0].storage_key, user]);
+      await q('UPDATE racingcoach."TelemetryObjectCleanup" SET not_before = now()');
+      await cleanup.runTelemetryCleanup();
+      assert.ok(await memory.headObject(rows[0].storage_key));
+      assert.equal(await store.deleteRace(user, raceId), true);
+      await cleanup.runTelemetryCleanup();
+      for (const r of rows) assert.equal(await memory.headObject(r.storage_key), null);
+      await assert.rejects(store.beginRace(user, meta), refused('deleted'));
+
+      storage.setTelemetryStoreForTests({ ...memory, provider: 'r2', bucket: memory.bucket, putObject: async () => { throw new Error('down'); } });
+      const { raceId: inline } = await upload(user, metaOf());
+      assert.ok((await q('SELECT storage_provider FROM racingcoach."RaceDirectorChunks" WHERE race_id = $1', [inline])).every((r) => r.storage_provider === 'postgres'));
+    } finally {
+      storage.setTelemetryStoreForTests(null);
+    }
+  });
+
+  test('erasure and account deletion take everything; retention only when an Admin sets a period', async () => {
+    const user = await makeUser();
+    const meta = metaOf();
+    const { raceId } = await upload(user, meta);
+    assert.equal(await store.purgeOldRaces(null), 0);
+    await q(`UPDATE racingcoach."RaceDirectorRaces" SET started_at = now() - interval '40 days' WHERE id = $1`, [raceId]);
+    assert.equal(await store.purgeOldRaces(60), 0);
+    assert.equal(await store.purgeOldRaces(30), 1);
+    await upload(user, metaOf());
+    await erasure.eraseUserData?.(user, ['raceResults']);
+    if (!erasure.eraseUserData) await q('DELETE FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1', [user]);
+    assert.equal((await store.listRaces(user)).length, 0);
+    await upload(user, metaOf());
+    await q('DELETE FROM racingcoach."Users" WHERE id = $1', [user]);
+    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted'])
+      assert.equal((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length, 0, table);
+  });
+
+  test('who has it: Admins by default, Gold when an Admin says so, nobody when off', async () => {
+    const [admin, gold, silver] = [{ role: 'Admin', membershipLevel: 'Bronze' }, { role: 'User', membershipLevel: 'Gold' }, { role: 'User', membershipLevel: 'Silver' }];
+    const who = async () => Promise.all([admin, gold, silver, null].map((u) => access.canUseRaceDirector(u)));
+    assert.deepEqual(await who(), [true, false, false, false]);
+    const actor = await makeUser();
+    await access.saveRaceDirectorSettings({ access: 'gold', retentionDays: null }, actor);
+    assert.deepEqual(await who(), [true, true, false, false]);
+    await access.saveRaceDirectorSettings({ access: 'off', retentionDays: 90 }, actor);
+    assert.deepEqual(await who(), [false, false, false, false]);
+    assert.equal((await access.readRaceDirectorSettings()).retentionDays, 90);
+  });
+});

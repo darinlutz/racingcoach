@@ -47,6 +47,11 @@ export const ABUSE_LIMITS = {
   // setup; a whole setups folder is a few hundred
   carSetupImportsPerHour: { max: 30, windowMs: HOUR },
   carSetupFilesPerHour: { max: 2000, windowMs: HOUR },
+  // AI Race Director (docs/ai-race-director.md): a race's timeline goes up a chunk every 3 minutes, and all at once after
+  // being offline; its details whenever the field or the results change; and the page's own changes
+  raceDirectorUploadsPerHour: { max: 1500, windowMs: HOUR },
+  raceDirectorChangesPerHour: { max: 600, windowMs: HOUR },
+  raceDirectorAnalysesPerHour: { max: 30, windowMs: HOUR },
   // Content-Security-Policy violation reports per IP address an hour (/api/csp-report): enough to see a problem
   cspReportsPerIp: { max: 30, windowMs: HOUR },
   // Live video (docs/live-video.md): the Live Racing page asks for its streams every 15 s, a TV reports its player's

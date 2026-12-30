@@ -265,7 +265,7 @@ test('the finish: winner, driver, a close one, and gains on the first and last l
 });
 
 test('every event is complete, and the same race gives the same events', () => {
-  const options = { cars: Array.from({ length: 20 }, (_, i) => ({ idx: i, grid: 0.002 + i * 0.003, lap: 90 + ((i * 7) % 11) * 0.3 })), laps: 8, hz: 5 };
+  const options = { cars: Array.from({ length: 20 }, (_, i) => ({ idx: i, grid: i === 0 ? 0.0295 : 0.002 + i * 0.003, lap: 90 + ((i * 7) % 11) * 0.3 })), laps: 8, hz: 5 };
   const result = run(options);
   assert.deepEqual(run(options), result);
   assert.ok(result.events.length > 20);
@@ -276,4 +276,106 @@ test('every event is complete, and the same race gives the same events', () => {
     assert.ok(Object.values(e.data).every((v) => typeof v !== 'number' || Number.isFinite(v)));
   }
   assert.equal(result.summary.progress.cars.length, 20);
+});
+
+// ------------------------------------------------------------------------------------------------ highlights
+
+const highlights = await import('../src/lib/raceDirector/highlights.ts');
+const { viewEvent, matchEvents } = await import('../src/lib/raceDirector/edits.ts');
+const { reviewDetector } = await import('../src/lib/raceDirector/review.ts');
+const { DEFAULT_RACE_DIRECTOR_SETTINGS, parseRaceDirectorSettings } = await import('../src/lib/raceDirector/settings.ts');
+
+function busyRace() {
+  const cars = Array.from({ length: 16 }, (_, i) => ({
+    idx: i, grid: i === 0 ? 0.0295 : 0.002 + i * 0.003, lap: 90 + ((i * 7) % 11) * 0.25,
+    does: [...(i === 5 ? [{ from: 400, to: 408, pace: 0.04 }] : []), ...(i === 0 ? [{ from: 520, to: 522, surface: 0 }] : [])],
+  }));
+  const context = contextOf(cars);
+  const { events, summary } = detectRace(read(simulate({ cars, laps: 10, hz: 5, incidents: [{ t: 521, add: 1 }] })), context);
+  const view = events.map((detected, i) => viewEvent({ id: `e${i}`, detected, custom: null, edits: {}, gone: false }));
+  return { cars, view, summary, race: { drivers: context.drivers, playerCarIdx: 0, summary } };
+}
+const busy = busyRace();
+
+test('every preset makes a storyboard that fits, goes forward and validates', () => {
+  const { view, race, summary } = busy;
+  for (const preset of highlights.PRESETS) {
+    const options = highlights.optionsFor(preset);
+    const board = highlights.buildStoryboard(view, race, options);
+    assert.ok(board.scenes.length > 0, preset);
+    assert.ok(board.seconds <= options.targetSeconds * 1.08 + 5, `${preset}: ${board.seconds} s of ${options.targetSeconds}`);
+    const live = board.scenes.filter((s) => !s.replay);
+    for (let i = 1; i < live.length; i++) assert.ok(live[i].start >= live[i - 1].end - 0.05, `${preset}: footage shown twice`);
+    board.scenes.forEach((s, i) => s.replay && assert.deepEqual(board.scenes[i - 1].events, s.events));
+    const check = { cars: new Set(race.drivers.map((d) => d.carIdx)), from: summary.from, to: summary.to, events: new Set(view.map((e) => e.id)) };
+    assert.equal(highlights.sceneProblem(board.scenes, check), null, preset);
+    assert.equal(highlights.optionsProblem(options, { cars: check.cars, classes: new Set([1]) }), null, preset);
+    assert.deepEqual(highlights.buildStoryboard(view, race, options), board);
+  }
+  const long = highlights.buildStoryboard(view, race, highlights.optionsFor('condensed'));
+  const short = highlights.buildStoryboard(view, race, highlights.optionsFor('social'));
+  assert.ok(long.seconds > short.seconds * 3);
+});
+
+test('the driver decides: included always, excluded and wrong ones never', () => {
+  const { view, race } = busy;
+  const options = highlights.optionsFor('social');
+  const first = highlights.buildStoryboard(view, race, options);
+  const out = first.scenes[0].events[0];
+  const dull = view.filter((e) => e.type === 'pitStop' || e.importance < 30).at(-1);
+  const edited = view.map((e) => (e.id === out ? { ...e, edits: { highlight: 'exclude' } } : e.id === dull.id ? { ...e, edits: { highlight: 'include' } } : e));
+  const second = highlights.buildStoryboard(edited, race, options);
+  assert.ok(!second.scenes.some((s) => s.events.includes(out)));
+  assert.ok(second.scenes.some((s) => s.events.includes(dull.id)));
+  assert.ok(!highlights.buildStoryboard(view.map((e) => ({ ...e, edits: { verdict: 'wrong' } })), race, options).scenes.length);
+});
+
+test('my race is mine; another driver can be chosen; clip lengths are the driver\'s', () => {
+  const { view, race } = busy;
+  const byId = new Map(view.map((e) => [e.id, e]));
+  const about = (car, options) => highlights.buildStoryboard(view, race, options).scenes.every((s) => s.events.some((id) => byId.get(id).type === 'raceStart' || byId.get(id).car === car || byId.get(id).others.includes(car)));
+  assert.ok(about(0, highlights.optionsFor('myRace')));
+  assert.ok(about(3, { ...highlights.optionsFor('myRace'), driver: 3 }));
+  const options = { ...highlights.optionsFor('overtakes'), scope: 'field', slowMotion: false, alternateAngles: false };
+  const longer = { ...options, lengths: { ...options.lengths, overtakeBefore: 14 } };
+  const pass = view.find((e) => e.type === 'overtake' && e.t > 200);
+  const lead = (o) => pass.t - highlights.buildStoryboard([pass], race, o).scenes[0].start;
+  assert.ok(Math.abs(lead(options) - 8) < 0.2, `${lead(options)}`);
+  assert.ok(Math.abs(lead(longer) - 14) < 0.2);
+});
+
+test('storyboards and options that aren\'t are refused', () => {
+  const { view, race, summary } = busy;
+  const check = { cars: new Set([0, 1]), from: summary.from, to: summary.to, events: new Set(view.map((e) => e.id)) };
+  const good = { id: 's1', events: [view[0].id], type: 'overtake', start: 100, end: 110, car: 0, camera: 'tv', speed: 1, replay: false };
+  assert.equal(highlights.sceneProblem([good], check), null);
+  for (const [change, field] of [[{ end: 100 }, 'time'], [{ end: 1e6 }, 'time'], [{ start: NaN }, 'time'], [{ car: 9 }, 'car'], [{ camera: 'x' }, 'camera'], [{ speed: 7 }, 'speed'], [{ events: ['no'] }, 'events'], [{ id: '../x' }, 'id']])
+    assert.equal(highlights.sceneProblem([{ ...good, ...change }], check), field);
+  assert.equal(highlights.sceneProblem([good, good], check), 'id');
+  const options = highlights.optionsFor('custom');
+  assert.equal(highlights.optionsProblem({ ...options, include: ['everything'] }, { cars: check.cars, classes: new Set() }), 'include');
+  assert.equal(highlights.optionsProblem({ ...options, lengths: {} }, { cars: check.cars, classes: new Set() }), 'lengths');
+  assert.equal(highlights.optionsProblem(null, { cars: check.cars, classes: new Set() }), 'options');
+});
+
+test('events found again keep their identity, each only once', () => {
+  const { view } = busy;
+  const detected = view.map(({ id, custom, gone, edits, source, ...e }) => e);
+  const old = detected.map((e, i) => ({ id: `e${i}`, detected: e, custom: null, edits: {}, gone: false }));
+  const matches = matchEvents(old, detected.map((e) => ({ ...e, t: e.t + 0.3 })));
+  assert.equal(matches.size, detected.length);
+  assert.equal(new Set([...matches.values()].map((e) => e.id)).size, detected.length);
+});
+
+test('the detector\'s review: precision from verdicts, and the driver\'s figures against iRacing\'s', () => {
+  const { view, summary } = busy;
+  const passes = view.filter((e) => e.type === 'overtake').slice(0, 4).map((e) => e.id);
+  const events = view.map((e) => (e.id === passes[0] ? { ...e, edits: { verdict: 'wrong' } } : passes.includes(e.id) ? { ...e, edits: { verdict: 'right' } } : e));
+  const review = reviewDetector(events, summary, { finishPosition: summary.finishPosition.inClass, incidentPoints: 1 });
+  assert.equal(review.precision, 0.75);
+  assert.deepEqual(review.checks.map((c) => c.detected === c.official), [true, true]);
+});
+
+test('settings: unreadable ones are the narrow defaults', () => {
+  for (const raw of [null, 'x', { access: 'everyone' }, { retentionDays: 1 }]) assert.deepEqual(parseRaceDirectorSettings(raw), DEFAULT_RACE_DIRECTOR_SETTINGS);
 });

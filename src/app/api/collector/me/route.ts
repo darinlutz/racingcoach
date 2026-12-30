@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateCollector } from '@/lib/collectorKeys';
 import { milestone } from '@/lib/marketing/events';
 import { hasAcceptedCurrentPolicies } from '@/lib/policyAcceptances';
+import { canUseRaceDirector } from '@/lib/raceDirector/access';
 import { getUserById } from '@/lib/users';
 
 // Lets the telemetry collector check an upload key when the user enters it, and show whose account
@@ -10,7 +11,8 @@ import { getUserById } from '@/lib/users';
 // and "Beeps before braking" (brakeBeeps) and its volume (brakeBeepsVolume, 10-100), which its window shows and changes
 // (PUT /api/collector/brake-beeps), and whether the account has accepted the current Terms of Service and Privacy
 // Policy (policiesAccepted; when not, the collector's window asks the user to review them on the website), and the
-// account's role ("Admin", "Coach" or "User"; only Coaches and Admins get the collector's Rotation Overlay button).
+// account's role ("Admin", "Coach" or "User"; only Coaches and Admins get the collector's Rotation Overlay button),
+// and raceDirector, whether the collector records race timelines for AI Race Director (docs/ai-race-director.md).
 // Authenticated with the key as a bearer token, like /api/collector/laps.
 export async function GET(request: Request) {
   try {
@@ -29,6 +31,7 @@ export async function GET(request: Request) {
       brakeBeepsVolume: user.brakeBeepsVolume,
       policiesAccepted,
       role: user.role,
+      raceDirector: await canUseRaceDirector(user).catch(() => false),
     });
   } catch (error) {
     console.error('Collector key check error:', error);

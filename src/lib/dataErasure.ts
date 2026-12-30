@@ -52,7 +52,15 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
     `DELETE FROM racingcoach."DriverRatingStates" WHERE user_id = $1`,
     `DELETE FROM racingcoach."DriverRatingQueue" WHERE user_id = $1`,
   ],
-  raceResults: [`DELETE FROM racingcoach."RaceResults" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR synced_at <= $2)`],
+  raceResults: [
+    `DELETE FROM racingcoach."RaceResults" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR synced_at <= $2)`,
+    // AI Race Director: a tombstone per race first, so the collector can't bring it back, then the races; their timelines,
+    // events and storyboards cascade, and the timelines' files are queued for deletion
+    `INSERT INTO racingcoach."RaceDirectorDeleted" (user_id, race_key)
+     SELECT user_id, race_key FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)
+     ON CONFLICT DO NOTHING`,
+    `DELETE FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+  ],
   targetLap: [], // targetLapStatements, as its columns are added on first use
   // Every setup cascades to its revisions, values, inspections and proposals; inspections not tied to a setup go too
   setups: [

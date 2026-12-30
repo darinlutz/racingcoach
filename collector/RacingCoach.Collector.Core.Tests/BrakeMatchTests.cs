@@ -11,7 +11,7 @@ public class BrakeMatchTests
     [InlineData(60.0, null)]
     [InlineData(0.0, 4.0)] // off the brake, though within 5 points
     [InlineData(30.0, 0.0)] // not one of the Target Lap's braking zones
-    [InlineData(51.9, 60.0)] // more than 8 under
+    [InlineData(44.9, 60.0)] // more than 15 under
     public void No_shade(double? driver, double? target) => Assert.Null(BrakeMatch.Shade(driver, target));
 
     [Theory]
@@ -21,7 +21,7 @@ public class BrakeMatchTests
     public void Green_within_five_points_either_way(double driver) => Assert.Equal(Green, BrakeMatch.Shade(driver, 60));
 
     [Fact]
-    public void Blue_gets_darker_as_the_gap_closes() => Darkens([52, 53, 54, 54.9], blue: true);
+    public void Blue_gets_darker_as_the_gap_closes() => Darkens([45, 48, 52, 54, 54.9], blue: true);
 
     [Fact]
     public void Orange_gets_darker_the_further_over() => Darkens([65.1, 70, 75, 80, 90], blue: false);

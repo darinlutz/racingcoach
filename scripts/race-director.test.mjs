@@ -379,3 +379,19 @@ test('the detector\'s review: precision from verdicts, and the driver\'s figures
 test('settings: unreadable ones are the narrow defaults', () => {
   for (const raw of [null, 'x', { access: 'everyone' }, { retentionDays: 1 }]) assert.deepEqual(parseRaceDirectorSettings(raw), DEFAULT_RACE_DIRECTOR_SETTINGS);
 });
+
+test('the words: every language has every key and placeholder', async () => {
+  const load = async (suffix, name) => (await import(`../src/lib/i18n/dictionaries/raceDirectorText${suffix}.ts`))[`raceDirector${name}`];
+  const flat = (o, path = '') => (typeof o === 'string' ? [[path, o]] : Object.entries(o).flatMap(([k, v]) => flat(v, `${path}.${k}`)));
+  const holes = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
+  const en = new Map(flat(await load('', 'En')));
+  for (const l of ['De', 'Es', 'Fr', 'It', 'Pt']) {
+    const other = new Map(flat(await load(l, l)));
+    assert.deepEqual([...other.keys()].sort(), [...en.keys()].sort(), l);
+    for (const [key, text] of other) assert.equal(holes(text), holes(en.get(key)), `${l} ${key}`);
+  }
+  // Everything the detector measures has a label, and so does every finer kind
+  const { EVENT_TYPES } = await import('../src/lib/raceDirector/types.ts');
+  for (const { subtypes } of Object.values(EVENT_TYPES)) for (const s of subtypes) assert.ok(en.has(`.details.subtypes.${s}`), s);
+  for (const e of busy.view) for (const key of Object.keys(e.data)) assert.ok(en.has(`.details.data.${key}`), key);
+});

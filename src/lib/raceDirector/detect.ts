@@ -77,7 +77,7 @@ export function detectRace(timeline: Timeline, context: RaceContext): Detection 
     attempts.push({ t, by, of, held });
   };
   const k0 = stepAt(model.raceFrom);
-  let order: CarLine[] = [];
+  const order: CarLine[] = [];
   const holdSteps = RULES.overtakeHold / STEP;
   const settle = (pass: Pass, k: number) => {
     const { by, of, k: at } = pass;

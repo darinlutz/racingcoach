@@ -15,6 +15,7 @@ import { aiLabEs } from './aiLabTextEs.ts';
 import { aiMemoryEs } from './aiMemoryTextEs.ts';
 import { track3dEs } from './track3dTextEs.ts';
 import { visualCoachingEs } from './visualCoachingTextEs.ts';
+import { raceDirectorEs } from './raceDirectorTextEs.ts';
 import { avatarsEs } from './avatarsTextEs.ts';
 
 // Every piece of text on the site, in Latin American Spanish. Same keys, {placeholders} and { one, other }
@@ -171,6 +172,7 @@ export const es: Dictionary = {
   },
   nav: {
     visualCoaching: 'Coaching Visual',
+    raceDirector: 'Director de Carrera IA',
     aiCoach: 'Entrenador IA',
     myDashboard: 'Mi Panel',
     learning: 'Aprendizaje',
@@ -2355,6 +2357,7 @@ export const es: Dictionary = {
         broadcastCameras: 'Gestor de Cámaras 3D',
         driverRating: 'Valoración del piloto',
         visualCoaching: 'Coaching Visual',
+        raceDirector: 'Director de Carrera IA',
         aiAvatars: 'Avatares de IA',
         expertReferences: 'Referencias de Expertos',
         broadcastIntelligence: 'Inteligencia de Transmisión',
@@ -4326,6 +4329,8 @@ export const es: Dictionary = {
   track3d: track3dEs,
   // Visual Coaching, in its own file (visualCoachingTextEs.ts)
   visualCoaching: visualCoachingEs,
+  // AI Race Director, in its own file (raceDirectorTextEs.ts)
+  raceDirector: raceDirectorEs,
   // AI avatars, in their own file (avatarsTextEs.ts)
   avatars: avatarsEs,
 };

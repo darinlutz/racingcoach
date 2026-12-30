@@ -287,15 +287,19 @@ const plain = { query: async (sql: string, params?: unknown[]) => ({ rows: await
 
 // ------------------------------------------------------------------------------------------------ reading
 
+export type ReplayMatch = { status: 'matched' | 'manual'; offsetSeconds: number; errorSeconds: number | null; at: string };
+
 export type RaceListItem = {
   id: string; startedAt: string; track: string; trackConfig: string | null; car: string | null; carPath: string | null; series: number | null; official: boolean | null;
   start: number | null; finish: number | null; finishOfficial: boolean; overtakes: number | null; overtaken: number | null; incidents: number | null; battles: number | null;
   seconds: number | null; status: RaceStatus; statusDetail: string | null; sawFinish: boolean; outdated: boolean; storyboards: number;
+  // Whether the collector has matched the race with a replay, by its IDs or by hand (docs/ai-race-director.md, Phase 2)
+  replay: ReplayMatch['status'] | null;
 };
 
 type RaceRow = {
   id: string; started_at: Date; meta: RaceMeta; status: RaceStatus; status_detail: string | null; saw_finish: boolean; summary: RaceSummary | null; detector_version: number | null;
-  analysis_ms: number | null; analyzed_at: Date | null; storyboards: number; bytes: string; chunks: number;
+  analysis_ms: number | null; analyzed_at: Date | null; replay_match: ReplayMatch | null; storyboards: number; bytes: string; chunks: number;
 };
 
 function listItem(row: Omit<RaceRow, 'bytes' | 'chunks' | 'analysis_ms' | 'analyzed_at'>): RaceListItem {
@@ -305,14 +309,14 @@ function listItem(row: Omit<RaceRow, 'bytes' | 'chunks' | 'analysis_ms' | 'analy
     start: summary?.gridPosition?.inClass ?? null, finish: summary?.finishPosition?.inClass ?? null, finishOfficial: summary?.finishOfficial ?? false,
     overtakes: summary?.overtakes ?? null, overtaken: summary?.overtaken ?? null, incidents: summary?.incidentPoints ?? null, battles: summary?.battles ?? null,
     seconds: summary?.green != null ? (summary.checkered ?? summary.to) - summary.green : null,
-    status: row.status, statusDetail: row.status_detail, sawFinish: row.saw_finish, outdated: row.detector_version != null && row.detector_version < DETECTOR_VERSION, storyboards: row.storyboards,
+    status: row.status, statusDetail: row.status_detail, sawFinish: row.saw_finish, outdated: row.detector_version != null && row.detector_version < DETECTOR_VERSION, storyboards: row.storyboards, replay: row.replay_match?.status ?? null,
   };
 }
 
 export async function listRaces(userId: number, limit = 200): Promise<RaceListItem[]> {
   await ensureUserSchema();
   const rows = await query<RaceRow>(
-    `SELECT id, started_at, meta - 'drivers' - 'grid' - 'results' AS meta, status, status_detail, saw_finish, summary - 'progress' AS summary, detector_version,
+    `SELECT id, started_at, meta - 'drivers' - 'grid' - 'results' AS meta, status, status_detail, saw_finish, summary - 'progress' AS summary, detector_version, replay_match,
             (SELECT count(*) FROM racingcoach."RaceDirectorProductions" p WHERE p.race_id = r.id)::int AS storyboards
      FROM racingcoach."RaceDirectorRaces" r WHERE user_id = $1 ORDER BY started_at DESC LIMIT $2`,
     [userId, limit]
@@ -328,7 +332,7 @@ export type RaceDetails = {
 export async function readRace(userId: number, raceId: string): Promise<RaceDetails | null> {
   await ensureUserSchema();
   const [row] = await query<RaceRow>(
-    `SELECT id, started_at, meta, status, status_detail, saw_finish, summary, detector_version, analysis_ms, analyzed_at,
+    `SELECT id, started_at, meta, status, status_detail, saw_finish, summary, detector_version, analysis_ms, analyzed_at, replay_match,
             (SELECT count(*) FROM racingcoach."RaceDirectorProductions" p WHERE p.race_id = r.id)::int AS storyboards,
             (SELECT COALESCE(sum(bytes), 0) FROM racingcoach."RaceDirectorChunks" c WHERE c.race_id = r.id) AS bytes,
             (SELECT count(*) FROM racingcoach."RaceDirectorChunks" c WHERE c.race_id = r.id)::int AS chunks

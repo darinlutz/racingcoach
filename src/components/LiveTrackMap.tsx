@@ -56,7 +56,7 @@ type Mercator = { x0: number; y0: number; k: number };
 
 // The outline in meters east and north, north up. A Lat/Lon one is Web Mercator scaled to meters at the track's
 // latitude (true to within a fraction of a percent across a circuit), with where it sits for the imagery.
-function planePoints(outline: TrackOutline): { points: [number, number][]; mercator: Mercator | null } {
+export function planePoints(outline: TrackOutline): { points: [number, number][]; mercator: Mercator | null } {
   if (outline.kind === 'meters') return { points: outline.points, mercator: null };
   const lat0 = outline.points.reduce((sum, p) => sum + p[0], 0) / outline.points.length;
   const projected = outline.points.map(project);
@@ -68,7 +68,7 @@ function planePoints(outline: TrackOutline): { points: [number, number][]; merca
 
 // The Circle view's lap: start/finish at the top, going round clockwise (north up, as planePoints' are)
 const CIRCLE_RADIUS = 1000;
-function circlePoints(): [number, number][] {
+export function circlePoints(): [number, number][] {
   return Array.from({ length: 500 }, (_, i) => {
     const a = (i / 500) * Math.PI * 2;
     return [Math.sin(a) * CIRCLE_RADIUS, Math.cos(a) * CIRCLE_RADIUS];
@@ -85,7 +85,7 @@ function placeholderPoints(): [number, number][] {
   });
 }
 
-function pointAt(points: [number, number][], pct: number): [number, number] {
+export function pointAt(points: [number, number][], pct: number): [number, number] {
   const f = ((((pct % 1) + 1) % 1) * points.length);
   const i = Math.floor(f) % points.length;
   const a = points[i];
@@ -104,7 +104,7 @@ function lapLength(points: [number, number][]): number {
 }
 
 // SVG path of the outline between two shares of the lap (round the start/finish line when end < start)
-function pathBetween(points: [number, number][], start: number, end: number): string {
+export function pathBetween(points: [number, number][], start: number, end: number): string {
   const n = points.length;
   const from = Math.floor(start * n);
   const to = Math.ceil((end < start ? end + 1 : end) * n);

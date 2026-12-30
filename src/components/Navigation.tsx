@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useState, type MouseEvent } from 'react';
 import {
-  ArrowRight, Bot, BookOpen, Car, ChartLine, ClipboardList, Download, Flag, FlaskConical, GraduationCap, LayoutDashboard, LifeBuoy, LogIn,
+  ArrowRight, Bot, BookOpen, Car, ChartLine, Clapperboard, ClipboardList, Download, Flag, FlaskConical, GraduationCap, LayoutDashboard, LifeBuoy, LogIn,
   LogOut, Menu, MonitorPlay, Radio, Settings, ShieldCheck, Tag, Timer, TrendingUp, UserPlus, Wrench, X, type LucideIcon,
 } from 'lucide-react';
 import Brand from '@/components/Brand';
@@ -17,7 +17,7 @@ type NavigationProps = {
   // isAdmin shows the Admin, My Race Trends and AI Lab links, canUseVisualCoaching the Visual Coaching link (the Model Learning accounts that aren't Admins open
   // /model-learning by its address); canUpgrade is false for Gold subscribers. canCoach (Coaches and Admins) shows
   // the Coach link; pictureVersion is null for the red helmet
-  user: { userName: string; canUpgrade: boolean; isAdmin: boolean; canCoach: boolean; canUseVisualCoaching?: boolean; pictureVersion: string | null } | null;
+  user: { userName: string; canUpgrade: boolean; isAdmin: boolean; canCoach: boolean; canUseVisualCoaching?: boolean; canUseRaceDirector?: boolean; pictureVersion: string | null } | null;
   // The Admin page's Show Pricing setting (src/lib/siteSettings.ts)
   showPricing: boolean;
   // The Admin page's Show Pro Driver Lesson setting
@@ -36,6 +36,7 @@ const links = [
   { href: '/setups', key: 'setups', icon: Wrench },
   { href: '/ai-coach', key: 'aiCoach', icon: Bot },
   { href: '/visual-coaching', key: 'visualCoaching', icon: MonitorPlay },
+  { href: '/race-director', key: 'raceDirector', icon: Clapperboard },
   { href: '/expert-laps', key: 'expertLaps', icon: Timer },
   { href: '/prodrivinglesson', key: 'proDriverLesson', icon: GraduationCap },
   { href: '/learning', key: 'learning', icon: BookOpen },
@@ -65,6 +66,8 @@ export default function Navigation({ user, showPricing, showProDriverLesson, ena
     if (link.key === 'aiCoach') return user !== null && enableAiFeatures;
     // Visual Coaching: Gold members and Admins (canUseVisualCoaching, docs/visual-coaching.md)
     if (link.key === 'visualCoaching') return user?.canUseVisualCoaching === true;
+    // AI Race Director: whoever its Admin page's setting lets in (docs/ai-race-director.md)
+    if (link.key === 'raceDirector') return user?.canUseRaceDirector === true;
     if (link.key === 'support' || link.key === 'expertLaps') return user !== null;
     if (link.key === 'proDriverLesson') return showProDriverLesson;
     return true;

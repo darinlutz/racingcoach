@@ -21,6 +21,7 @@ export const RACE_DIRECTOR_SCHEMA = [
     detector_version INTEGER,
     analysis_ms INTEGER,
     analyzed_at TIMESTAMPTZ,
+    replay_match JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, race_key)

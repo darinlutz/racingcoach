@@ -15,6 +15,7 @@ import { aiLabDe } from './aiLabTextDe.ts';
 import { aiMemoryDe } from './aiMemoryTextDe.ts';
 import { track3dDe } from './track3dTextDe.ts';
 import { visualCoachingDe } from './visualCoachingTextDe.ts';
+import { raceDirectorDe } from './raceDirectorTextDe.ts';
 import { avatarsDe } from './avatarsTextDe.ts';
 
 // Every piece of text on the site, in German (informal "du", as sim racers talk). Same keys, {placeholders} and
@@ -171,6 +172,7 @@ export const de: Dictionary = {
   },
   nav: {
     visualCoaching: 'Visuelles Coaching',
+    raceDirector: 'KI-Rennregie',
     aiCoach: 'KI-Coach',
     myDashboard: 'Mein Dashboard',
     learning: 'Lernen',
@@ -2384,6 +2386,7 @@ export const de: Dictionary = {
         broadcastCameras: '3D-Kameramanager',
         driverRating: 'Fahrerbewertung',
         visualCoaching: 'Visuelles Coaching',
+        raceDirector: 'KI-Rennregie',
         aiAvatars: 'KI-Avatare',
         expertReferences: 'Expertenreferenzen',
         broadcastIntelligence: 'Broadcast Intelligence',
@@ -4378,6 +4381,8 @@ export const de: Dictionary = {
   track3d: track3dDe,
   // Visual Coaching, in its own file (visualCoachingTextDe.ts)
   visualCoaching: visualCoachingDe,
+  // AI Race Director, in its own file (raceDirectorTextDe.ts)
+  raceDirector: raceDirectorDe,
   // AI avatars, in their own file (avatarsTextDe.ts)
   avatars: avatarsDe,
 };

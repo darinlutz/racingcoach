@@ -808,6 +808,7 @@ internal sealed class CollectorEngine
         }
         Live.SetTrack(siteName ?? s.Track, TrackKeys.For(s.Track), s.Car, s.SessionTypes, new Dictionary<int, string>(), null);
         Live.SetTrackId(null);
+        Live.SetEvent(null);
     }
 
     // A length in feet as iRacing's session info writes it ("7.00 km"), which the beeps and overlays read
@@ -930,6 +931,7 @@ internal sealed class CollectorEngine
             Live.SetTrack(_recorder.Session.Track, TrackKeys.For(_recorder.Session.Track), Session.Car, sessionTypes, sessionNames,
                 string.IsNullOrWhiteSpace(weekend?.TrackWeatherType) ? null : weekend.TrackWeatherType.Trim());
             Live.SetTrackId(PositiveId(weekend?.TrackID));
+            Live.SetEvent(weekend);
             Live.SetField(weekend?.SubSessionID ?? 0, driverIdx, FieldDrivers(session));
             Live.SetEstimatedLap(session.DriverInfo?.DriverCarEstLapTime);
             Live.SetOverlaySession(weekend?.WeekendOptions?.IncidentLimit?.ToString(),

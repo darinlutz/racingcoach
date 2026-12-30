@@ -20,6 +20,8 @@ import { tireWarmupFact } from './tireWarmup';
 import { TRACK_POSITION_RULE } from './trackPositions';
 import { checkedAnswer, languageCheck, namesIn } from './answerChecks';
 import { roundedBrakeFigures } from './brakeFigures';
+import { EVENT_RULE, eventFactLines } from './eventFacts';
+import { fieldTool } from './fieldTool';
 import { DEFAULT_UNITS, formatTemperature, type Units } from './units';
 import { targetLapFacts, type EngineerTargetLap } from './engineerTargetLap';
 
@@ -67,7 +69,8 @@ const enginePrompt = (units: Units, hasTools: boolean) =>
   'stop) belong to the race strategist: set needsReply and strategyQuestion true, leave reply empty and call no ' +
   'tools. A call like "box this lap" is still yours to acknowledge, unless they ask what they should do. ' +
   'Small talk to nobody, swearing at ' +
-  'another driver, or words that make no sense as a message to you do not: set needsReply false. ' +
+  'another driver, or words that make no sense as a message to you do not: set needsReply false. A question ' +
+  'about the race, the event, the car or the driving always gets an answer, even when it is only that you do not have it. ' +
   'When you answer, it is spoken in the driver\'s ear at speed: one or two short sentences, the most useful number ' +
   'first, no lists, no markdown, talk to the driver as "you", calm and brisk like a real race engineer. Answer only ' +
   'from the facts you are given and the tools, and answer the question they asked. If you do not have what they ' +
@@ -89,7 +92,7 @@ const enginePrompt = (units: Units, hasTools: boolean) =>
       'that covers that turn in the list of focus areas and call the tool for it (get_gear_detail for gears), and ' +
       'answer about that turn, calling it what the driver called it. A turn in no focus area was not measured, so ' +
       'nothing is known about it or where it is: say so. ' +
-      ' Do not call tools for questions the live facts answer (gaps, position, fuel, laps left). '
+      ' Do not call tools for questions the live facts answer (gaps, position, fuel, laps left, strength of field). '
     : TRACK_POSITION_RULE + ' ') +
   'For a question about driving technique or why the car does something that is not a setup question (e.g. "how ' +
   'do I trail brake", "why do I lose the rear on the kerbs", "the car will not turn in"), and for any advice on ' +
@@ -250,6 +253,8 @@ export function engineerFacts(snapshot: EngineerSnapshot | null, units: Units): 
   const myCar = snapshot.field?.cars.find((c) => c.idx === snapshot.field?.myCarIdx);
   if (myCar?.classPosition) facts.push(`Position in class: P${myCar.classPosition}.`);
   facts.push(...neighbourFacts(snapshot, isRace));
+  // Strength of field, classes, ratings and the event's rules
+  facts.push(...eventFactLines(snapshot, units));
   const times = [
     lapTime(u.lastLapTime) ? `last lap ${lapTime(u.lastLapTime)}` : null,
     lapTime(u.bestLapTime) ? `best lap ${lapTime(u.bestLapTime)}` : null,
@@ -334,7 +339,9 @@ export async function raceEngineerReply(input: {
   const car = input.snapshot?.update.car ?? measured?.session?.car ?? null;
   // The expert's lap needs the driver's measured laps to be compared with
   const expert = hasAreas && input.expertReference ? input.expertReference : null;
+  const field = input.snapshot?.field?.cars.some((c) => c.details) ? input.snapshot : null;
   const tools = [
+    ...(field ? [fieldTool(field)] : []),
     ...(hasAreas ? createTools(measured!.session!, units, measured!.carRpmLimit) : []),
     ...(expert ? [expertReferenceTool(expert, measured!.session!, units)] : []),
     ...(car
@@ -354,6 +361,7 @@ export async function raceEngineerReply(input: {
     systemPrompt:
       enginePrompt(units, hasAreas) +
       wetEngineerRule(input.weather) +
+      (field ? EVENT_RULE : '') +
       (input.snapshot && !input.snapshot.update.onTrack
         ? ' The driver is in the garage, not in the car. Still answer their question as well as you can from the ' +
           'facts, the laps uploaded this session and what any race engineer knows. Only when you really do not have ' +

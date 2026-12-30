@@ -83,6 +83,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     private string? _track;
     private string? _trackKey;
     private int? _trackId;
+    // The event's rules from session info (SetEvent)
+    private object? _event;
     private string? _car;
     private IReadOnlyDictionary<int, string> _sessionTypes = new Dictionary<int, string>();
     // Each session's name (e.g. "QUALIFY", "HEAT 1") and the weekend's weather type (e.g. "Static", "Dynamic")
@@ -161,8 +163,50 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
     /// (shown in the user's language), else the site's or the network's message.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>Session info: the track being driven (as the laps name it), iRacing's key for it, the car, each
-    /// session's type and name, and the weather type. A new track starts its map again.</summary>
+    /// <summary>Session info: the event's rules (WeekendInfo and its WeekendOptions), sent with each update so the
+    /// website's Race Engineer can answer questions about the event. Values iRacing doesn't give are null. RaceWeek
+    /// and the series and season IDs are left out: they're numbers a driver wouldn't recognize.</summary>
+    public void SetEvent(WeekendInfo? weekend)
+    {
+        static string? Text(object? value) => value?.ToString()?.Trim() is { Length: > 0 } text ? text[..Math.Min(text.Length, 100)] : null;
+        static bool? Flag(int? value) => value is { } number ? number != 0 : null;
+        static int? Count(int? value) => value is > 0 and <= 1000 ? value : null;
+
+        var options = weekend?.WeekendOptions;
+        object? rules = weekend is null
+            ? null
+            : new
+            {
+                official = Flag(weekend.Official),
+                league = Flag(weekend.LeagueID),
+                eventType = Text(weekend.EventType),
+                category = Text(weekend.Category),
+                teamRacing = Flag(weekend.TeamRacing),
+                heatRacing = Flag(weekend.HeatRacing),
+                carClasses = Count(weekend.NumCarClasses),
+                minDrivers = Count(weekend.MinDrivers),
+                maxDrivers = Count(weekend.MaxDrivers),
+                turns = Count(weekend.TrackNumTurns),
+                trackType = Text(weekend.TrackType),
+                pitSpeedLimit = Text(weekend.TrackPitSpeedLimit),
+                standingStart = Flag(options?.StandingStart),
+                startingGrid = Text(options?.StartingGrid),
+                qualifyScoring = Text(options?.QualifyScoring),
+                courseCautions = Text(options?.CourseCautions),
+                restarts = Text(options?.Restarts),
+                fixedSetup = Flag(options?.IsFixedSetup),
+                // Numbers, or "unlimited"
+                incidentLimit = Text(options?.IncidentLimit),
+                incidentWarning = Text(options?.IncidentWarningInitialLimit),
+                fastRepairs = Text(options?.FastRepairsLimit),
+                greenWhiteCheckered = Text(options?.GreenWhiteCheckeredLimit),
+                jokerLaps = Count(options?.NumJokerLaps),
+                timeOfDay = Text(options?.TimeOfDay),
+            };
+        lock (_lock)
+            _event = rules;
+    }
+
     /// <summary>iRacing's numeric ID of the layout (WeekendInfo.TrackID), sent with each update beside its key, which the
     /// website matches expert laps from VRS by (from 1.125.0); null for other simulators.</summary>
     public void SetTrackId(int? trackId)
@@ -171,6 +215,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             _trackId = trackId;
     }
 
+    /// <summary>Session info: the track being driven (as the laps name it), iRacing's key for it, the car, each
+    /// session's type and name, and the weather type. A new track starts its map again.</summary>
     public void SetTrack(string track, string? trackKey, string car, IReadOnlyDictionary<int, string> sessionTypes,
         IReadOnlyDictionary<int, string> sessionNames, string? weatherType)
     {
@@ -670,6 +716,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 track = _track,
                 trackKey,
                 trackId = _trackId,
+                // The event's rules (from 1.143.0)
+                @event = _event,
                 // The simulator read (CollectorEngine.Simulator: iracing, acc or ac), for the lighting agent's events
                 simulator = simulator?.Invoke(),
                 car = _car,

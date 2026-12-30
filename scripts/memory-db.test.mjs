@@ -575,7 +575,7 @@ describe('Memory Service with a database', { skip }, () => {
     await store.updateNamespace(shared.id, { globalApproved: true }, adminActor());
   });
 
-  test('coach memory: a coach gets only this driver’s memories, and nothing without consent or in time', async () => {
+  test('coach memory: a coach gets only this driver’s memories, and nothing without consent, searched in time or not', async () => {
     const coach = await import(new URL('../src/lib/memory/coachMemory.ts', import.meta.url).href);
     const mk = async (email) => Number((await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role) VALUES ('C', $1, 'x', 'User') RETURNING id`, [email]))[0].id);
     const a = await mk('coach-a@example.test');
@@ -591,7 +591,12 @@ describe('Memory Service with a database', { skip }, () => {
     assert.match(forA, /clean trail brake/);
     assert.doesNotMatch(forA, /blunt, short coaching/, 'never another driver’s');
     assert.equal(await coach.coachMemory(b, 'hairpin at Spa', 5000), '', 'no AI Memory consent, no memories');
-    assert.equal(await coach.coachMemory(a, 'hairpin at Spa', 0), '', 'past the time limit the coach answers without memory');
+    // Past the time limit: the driver's own newest memories stand in, under the same owner and consent checks
+    const late = await coach.coachMemory(a, 'hairpin at Spa', 0);
+    assert.match(late, /<memory_context>/);
+    assert.match(late, /clean trail brake/);
+    assert.doesNotMatch(late, /blunt, short coaching/, 'never another driver’s, late either');
+    assert.equal(await coach.coachMemory(b, 'hairpin at Spa', 0), '', 'no AI Memory consent, no memories, late either');
   });
 
   test('My Memories: a user lists, adds, changes and deletes only their own', async () => {

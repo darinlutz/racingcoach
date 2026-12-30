@@ -127,6 +127,39 @@ const tiresSchema = z.object({
   compoundName: z.string().trim().max(50).nullish(),
 });
 
+// The event's rules from iRacing's session info (WeekendInfo and WeekendOptions), from collectors from 1.143.0, for the
+// Race Engineer's answers about the event (src/lib/eventFacts.ts). Texts are iRacing's own words; a limit is a number
+// or "unlimited"
+const eventText = z.string().trim().max(100).nullish();
+const eventCount = z.number().int().min(0).max(1000).nullish();
+const eventSchema = z.object({
+  official: z.boolean().nullish(),
+  league: z.boolean().nullish(),
+  eventType: eventText,
+  category: eventText,
+  teamRacing: z.boolean().nullish(),
+  heatRacing: z.boolean().nullish(),
+  carClasses: eventCount,
+  minDrivers: eventCount,
+  maxDrivers: eventCount,
+  turns: eventCount,
+  trackType: eventText,
+  pitSpeedLimit: eventText,
+  standingStart: z.boolean().nullish(),
+  startingGrid: eventText,
+  qualifyScoring: eventText,
+  courseCautions: eventText,
+  restarts: eventText,
+  fixedSetup: z.boolean().nullish(),
+  incidentLimit: eventText,
+  incidentWarning: eventText,
+  fastRepairs: eventText,
+  greenWhiteCheckered: eventText,
+  jokerLaps: eventCount,
+  timeOfDay: eventText,
+});
+export type LiveEvent = z.infer<typeof eventSchema>;
+
 // The driver's inputs 20 times a second: [SessionTime, throttle 0-1, brake 0-1, steering (radians, + left), gear,
 // speed (m/s), delta to best (s)]
 const inputSampleSchema = z.tuple([
@@ -154,6 +187,8 @@ export const liveUpdateSchema = z.object({
   // iRacing's numeric track ID for the layout (WeekendInfo.TrackID), which expert laps from VRS name their track by
   // (expertReferences/iracingIds.ts; collectors from 1.125.0)
   trackId: z.number().int().min(1).max(1_000_000).nullish(),
+  // Extra, so an odd value never costs the driver their live update
+  event: eventSchema.nullish().catch(null),
   car: z.string().trim().min(1).max(200),
   sessionType: z.string().trim().min(1).max(100).nullish(),
   // The session's name (e.g. "RACE", "HEAT 1"), iRacing's SessionFlags bits (src/lib/raceFlags.ts), its

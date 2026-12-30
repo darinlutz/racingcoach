@@ -266,7 +266,15 @@ describe('Setups data', { skip }, () => {
     assert.equal(linked.bestSeconds, 106.2);
     await q(`UPDATE racingcoach."CollectorLaps" SET expires_at = now() - interval '1 minute' WHERE user_id = $1 AND lap_number = 3`, [user]);
     assert.equal((await setups.readLinkedLaps(user, revisionId)).laps, 1);
-    const { coachContext } = await import('../src/lib/aiCoach.ts');
+    const { coachContext, latestSession } = await import('../src/lib/aiCoach.ts');
+    // Talk to Coach's newest session: the last lap's car and track, oldest first, never an expired lap
+    const newest = await latestSession(user);
+    assert.equal(newest.car, 'BMW M4 GT3 EVO');
+    assert.equal(newest.trackKey, 'twinring fullrc');
+    const [lap2] = await q(`SELECT client_lap_id AS id FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND lap_number = 2`, [user]);
+    const [lap3] = await q(`SELECT client_lap_id AS id FROM racingcoach."CollectorLaps" WHERE user_id = $1 AND lap_number = 3`, [user]);
+    assert.ok(newest.lapIds.includes(lap2.id) && !newest.lapIds.includes(lap3.id));
+    assert.equal(await latestSession(await makeUser()), null);
     const { sessions } = await coachContext(user);
     assert.equal(sessions.length, 2);
     assert.equal(sessions.reduce((sum, row) => sum + Number(row.laps), 0), 3);

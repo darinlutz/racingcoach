@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RacingCoach.Collector"
         Title="RacingCoach Target Telemetry"
-        Width="808" Height="470" MinWidth="740" MinHeight="400"
+        Width="860" Height="470" MinWidth="792" MinHeight="400"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Opacity="0.85" Topmost="True" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="Manual" Left="960" Top="520"
@@ -29,7 +29,7 @@
     <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
             BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header, the Target Lap's brake at the car, Cold, Warm, Target and Push and a close button, on the scheme's header band -->
+            <!-- Header, the Target Lap's brake at the car, Cold, Warm, Target, Push and Push+ and a close button, on the scheme's header band -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="10,9,10,9" Margin="0,0,0,6">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
@@ -43,6 +43,8 @@
                             local:Loc.ToolTip="target.targetTip" Padding="8,0" Margin="5,0,0,0" />
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.push" Click="Push_Click"
                             local:Loc.ToolTip="target.pushTip" Padding="8,0" Margin="5,0,0,0" />
+                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.pushPlus" Click="PushPlus_Click"
+                            local:Loc.ToolTip="target.pushPlusTip" Padding="8,0" Margin="5,0,0,0" />
                 </StackPanel>
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
@@ -83,7 +85,7 @@
             <local:OverlayStats x:Name="Stats" DockPanel.Dock="Top" Margin="0,0,0,8" />
 
             <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise which
-                 of Cold (blue), Warm (orange), Target (green) and Push (purple) is on; two lines' space is always kept for
+                 of Cold (blue), Warm (orange), Target (green) Push (purple) and Push+ (Push Plus, bold purple) is on; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
             <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />
@@ -116,6 +118,8 @@
             </DockPanel>
         </DockPanel>
     </Border>
+    <!-- The driver's brake against the Target Lap's while braking (BrakeMatch), under Incident Flash, which hides it -->
+    <Border x:Name="BrakeMatchLayer" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0" IsHitTestVisible="False" />
     <!-- Incident Flash: light red over the whole window, shown only while it flashes (IncidentFlash in the code) -->
     <Border x:Name="IncidentFlashLayer" Background="#FFFF8A8A" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0"
             IsHitTestVisible="False" />

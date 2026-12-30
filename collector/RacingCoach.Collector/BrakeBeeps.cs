@@ -48,8 +48,8 @@ internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
     private bool _reloadWhenLoaded;
     private string? _lastStatus;
 
-    /// <summary>How much sooner every brakepoint is, in feet (negative is later): Target Telemetry's Cold, Warm and
-    /// Push (TargetLapShift).</summary>
+    /// <summary>How much sooner every brakepoint is, in feet (negative is later): Target Telemetry's Cold, Warm, Push
+    /// and Push+ (TargetLapShift).</summary>
     public int SoonerFeet { get => _soonerFeet; set => _soonerFeet = value; }
     private volatile int _soonerFeet;
 

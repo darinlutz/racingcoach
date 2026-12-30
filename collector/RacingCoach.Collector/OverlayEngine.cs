@@ -180,7 +180,7 @@ internal sealed partial class OverlayEngine
     private volatile string _language = Loc.English;
 
     /// <summary>How much sooner the areas' brakepoint and throttle targets are, in feet (negative is later): Target
-    /// Telemetry's Cold, Warm and Push (TargetLapShift). Set from the UI thread, takes effect on the next telemetry
+    /// Telemetry's Cold, Warm, Push and Push+ (TargetLapShift). Set from the UI thread, takes effect on the next telemetry
     /// sample.</summary>
     public int SoonerFeet { get => _soonerFeet; set => _soonerFeet = value; }
     private volatile int _soonerFeet;

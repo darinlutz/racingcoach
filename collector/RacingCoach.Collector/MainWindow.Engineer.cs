@@ -8,14 +8,15 @@ namespace RacingCoach.Collector;
 // The Live Racing tab's Connect to Live Engineer button and Push To Talk / Open Mic switch (DriverRadio.Connected,
 // DriverRadio.OpenMic), and the global shortcuts, which work from anywhere, iRacing in front included, so they can be
 // put on Elgato Stream Deck keys (its Hotkey action): Ctrl+Alt+Shift+E presses that button, and Ctrl+Alt+Shift+C,
-// W, T and P are Target Telemetry's Cold, Warm, Target and Push.
+// W, T, P and F are Target Telemetry's Cold, Warm, Target, Push and Push+.
 public partial class MainWindow
 {
     private const int EngineerHotKeyId = 0x5243; // "RC"
-    private const int ColdHotKeyId = 0x5244, WarmHotKeyId = 0x5245, TargetHotKeyId = 0x5246, PushHotKeyId = 0x5247;
+    private const int ColdHotKeyId = 0x5244, WarmHotKeyId = 0x5245, TargetHotKeyId = 0x5246, PushHotKeyId = 0x5247,
+        PushPlusHotKeyId = 0x5248;
     private const int WmHotKey = 0x0312;
     private const uint ModAlt = 0x0001, ModControl = 0x0002, ModShift = 0x0004, ModNoRepeat = 0x4000;
-    private const uint VkC = 0x43, VkE = 0x45, VkP = 0x50, VkT = 0x54, VkW = 0x57;
+    private const uint VkC = 0x43, VkE = 0x45, VkF = 0x46, VkP = 0x50, VkT = 0x54, VkW = 0x57;
     /// <summary>The shortcut as people read it, in the log and the button's tooltip.</summary>
     internal const string EngineerHotKeyText = "Ctrl+Alt+Shift+E";
     private HwndSource? _hotKeySource;
@@ -30,6 +31,7 @@ public partial class MainWindow
         Register(WarmHotKeyId, VkW, "Ctrl+Alt+Shift+W", "Warm Target Lap", "loads it from anywhere");
         Register(TargetHotKeyId, VkT, "Ctrl+Alt+Shift+T", "Target Lap as driven", "loads it from anywhere");
         Register(PushHotKeyId, VkP, "Ctrl+Alt+Shift+P", "Push Target Lap", "loads it from anywhere");
+        Register(PushPlusHotKeyId, VkF, "Ctrl+Alt+Shift+F", "Push+ Target Lap", "loads it from anywhere");
 
         void Register(int id, uint key, string shortcut, string what, string does)
         {
@@ -44,7 +46,7 @@ public partial class MainWindow
     {
         _hotKeySource?.RemoveHook(HotKeyHook);
         var handle = new WindowInteropHelper(this).Handle;
-        foreach (var id in (int[])[EngineerHotKeyId, ColdHotKeyId, WarmHotKeyId, TargetHotKeyId, PushHotKeyId])
+        foreach (var id in (int[])[EngineerHotKeyId, ColdHotKeyId, WarmHotKeyId, TargetHotKeyId, PushHotKeyId, PushPlusHotKeyId])
             UnregisterHotKey(handle, id);
     }
 
@@ -59,6 +61,7 @@ public partial class MainWindow
             case WarmHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Warm); break;
             case TargetHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Target); break;
             case PushHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Push); break;
+            case PushPlusHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.PushPlus); break;
             default: return IntPtr.Zero;
         }
         handled = true;

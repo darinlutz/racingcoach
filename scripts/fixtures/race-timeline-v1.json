@@ -1,0 +1,110 @@
+{
+ "about": "A race timeline chunk as the collector writes it (RaceTimelineTests.cs) and what the website must read from it (scripts/race-director.test.mjs). Change the format's version, not this.",
+ "base64": "UkRUMQPoB4WAgIAJBcHubQABAAIA+wOgwh4CBAQGAQEBBbkD/oh6AgIGxJELoP4KAgDhZQEAvAXhEogOAQH0AwIAGeBdAQEF+wO1h3oCAgIFAcWRC6H+CgRkKnsia2luZCI6ImRyaXZlciIsImNhcklkeCI6NSwibmFtZSI6Ilpvw6sifQHgpxICAD+BoB8DAQEBBwU/+II9BgYBARIDAAAAAAQ=",
+ "cars": {
+  "0": [
+   {
+    "t": 1000,
+    "pct": 0.25,
+    "lap": 1,
+    "done": 0,
+    "pos": 2,
+    "classPos": 2,
+    "surface": 3,
+    "pit": false
+   },
+   {
+    "t": 1500,
+    "pct": 0.256,
+    "lap": 1,
+    "done": 0,
+    "pos": 1,
+    "classPos": 1,
+    "surface": 3,
+    "pit": false
+   },
+   {
+    "t": 301600,
+    "pct": null,
+    "lap": null,
+    "done": null,
+    "pos": null,
+    "classPos": null,
+    "surface": -1,
+    "pit": false
+   }
+  ],
+  "5": [
+   {
+    "t": 1000,
+    "pct": 0.999999,
+    "lap": 0,
+    "done": 0,
+    "pos": 1,
+    "classPos": 1,
+    "surface": 3,
+    "pit": false,
+    "gapMs": 0,
+    "lastMs": 91234,
+    "bestMs": 90000
+   },
+   {
+    "t": 1500,
+    "pct": 0.0001,
+    "lap": 1,
+    "done": 0,
+    "pos": 2,
+    "classPos": 2,
+    "surface": 0,
+    "pit": false
+   },
+   {
+    "t": 301600,
+    "pct": 0.5,
+    "lap": 4,
+    "done": 3,
+    "pos": 1,
+    "classPos": 1,
+    "surface": 1,
+    "pit": true
+   }
+  ]
+ },
+ "player": [
+  {
+   "t": 1000,
+   "speed": 65.12,
+   "incidents": 0,
+   "teamIncidents": null,
+   "yawRate": -0.35,
+   "lat": 12,
+   "long": -9,
+   "inCar": true,
+   "inStall": false
+  }
+ ],
+ "session": [
+  {
+   "t": 1000,
+   "flags": 2415919108,
+   "state": 4,
+   "timeRemain": 1800,
+   "lapsRemain": null
+  },
+  {
+   "t": 301600,
+   "flags": null,
+   "state": null,
+   "timeRemain": null,
+   "lapsRemain": 3
+  }
+ ],
+ "markers": [
+  {
+   "t": 1600,
+   "kind": "driver",
+   "carIdx": 5,
+   "name": "Zoë"
+  }
+ ]
+}

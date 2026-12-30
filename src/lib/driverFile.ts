@@ -8,7 +8,8 @@ import { getInCarCoachInstructions, type User } from './users';
 
 // The driver file: what every coach should know about the driver before it answers, read in one place so the coaches
 // can't know different things about the same driver. Used by the Race Engineer (Driver Radio and Live Radio's
-// consult tool, src/lib/engineeringTeam.ts) and Talk to Coach (src/lib/aiCoach.ts); the other coaches are to follow.
+// consult tool, src/lib/engineeringTeam.ts), Talk to Coach (src/lib/aiCoach.ts) and the Debrief Coach
+// (src/lib/debriefKnowledge.ts); the other coaches are to follow.
 //   instructions  the driver's My In-Car AI Coach Instructions
 //   memory        their memories and the shared ones (with AI Memory consent), then their Driver Rating: a block that
 //                 starts the driver's message (memoryRule in coachingGuidance.ts)

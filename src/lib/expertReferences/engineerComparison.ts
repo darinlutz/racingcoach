@@ -365,6 +365,18 @@ export const EXPERT_REFERENCE_CALLOUT_RULE =
   'When the tool says the conditions are significantly different, prefer the driver\'s own laps. The brakepoint ' +
   'verdicts and the cold-tire rule still decide any brake-later advice.';
 
+// The Debrief Coach's rule while it has get_expert_reference. Its fixes are checked against the brakepoint verdicts
+// (brakeContradictions), which come from the driver's own fast and slow runs, so those still decide. The route never
+// tells it the expert's name
+export const EXPERT_REFERENCE_DEBRIEF_RULE =
+  ' You also have get_expert_reference: these laps against a reference lap of the same car and track by a faster driver, ' +
+  'measured the same way. Call it once, after get_session_overview. It shows what the driver\'s own laps cannot: time every ' +
+  'one of their runs gives away. Use it to choose between fixes, to sharpen one, or, in an area where their fast and slow ' +
+  'runs show nothing clear, to aim part of the way towards its figure, saying it comes from the reference lap. ' +
+  'timeGainSeconds stays the time to their own best run. Any brakepoint fix still follows the brakepoint verdict. ' +
+  'Call it "the reference lap", never say a difference in conditions caused anything, never adjust a time for ' +
+  'conditions, and when the tool says the conditions are significantly different, prefer the driver\'s own laps.';
+
 // Whether a callout names the expert: their whole name, or a word of it of 4 letters or more (a surname said alone)
 export function namesExpert(text: string, expertDriver: string): boolean {
   const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

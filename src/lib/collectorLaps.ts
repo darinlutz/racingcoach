@@ -489,6 +489,28 @@ export async function readCollectorLapsById(
   });
 }
 
+// Whose the recorded laps a debrief is of are, and what they were driven in (no CSVs), oldest first: only ones the
+// viewer can see. For the Debrief Coach (debriefKnowledge.ts)
+export async function debriefLapDetails(viewer: LapViewer, clientLapIds: string[]) {
+  if (clientLapIds.length === 0) return [];
+  await ensureUserSchema();
+  return query<{
+    userId: number;
+    track: string;
+    trackKey: string | null;
+    car: string;
+    carKey: string | null;
+    simulator: string;
+    conditions: LapConditions | null;
+  }>(
+    `SELECT l.user_id AS "userId", l.track, l.track_key AS "trackKey", l.car, l.car_key AS "carKey", l.simulator, l.conditions
+     FROM racingcoach."CollectorLaps" l JOIN racingcoach."Users" u ON u.id = l.user_id
+     WHERE ${visibleTo(1)} AND l.client_lap_id = ANY($2::uuid[])
+     ORDER BY l.completed_at`,
+    [lapViewerParam(viewer), clientLapIds]
+  );
+}
+
 // The user's laps with these collector IDs (clientLapId), with their CSVs, in the order asked for. Laps
 // that aren't the user's, don't exist or have expired are left out.
 export async function readCollectorLapsByClientId(

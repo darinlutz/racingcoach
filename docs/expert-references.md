@@ -173,6 +173,7 @@ An Admin can have the collector's live target come from the expert reference of 
 
 Two parts, both for Admin drivers only.
 
+- **Debrief Coach** (`readDebriefKnowledge` in `src/lib/debriefKnowledge.ts`, Admins only): the same tool for a debrief of recorded laps, picked for the newest lap's car, car folder, track key, simulator and recorded conditions, waiting at most 6 s; dropped files have no reference. `EXPERT_REFERENCE_DEBRIEF_RULE`: the driver's own brakepoint verdicts still decide, and the expert's name is never given to the model.
 - **Lap callouts** (`inCarCoachCallouts` in `src/lib/inCarCoach.ts`): the callouts agent gets `get_expert_reference`, the Race Engineer's tool, alongside the Debrief Coach tools once the session has measured laps. The reference is the one the engineers pick, for the session's newest lap's car, car folder, Track Data key and simulator (`sessionExpertReference` in `engineerReference.ts`, with the live conditions when the driver is live). The route waits at most 4 s for it (the first fetch of its lap in a session), then coaches that lap without it.
 - **Rule** (`EXPERT_REFERENCE_CALLOUT_RULE` in `engineerComparison.ts`): call it once, after the Debrief Coach tools; use it to choose or sharpen a callout when it agrees with the driver's own laps, or when they show nothing clear; one change and one number; call it "the reference lap", never name the expert; never say a condition caused anything or adjust a time for conditions; prefer the driver's own laps when the conditions are significantly different. The brakepoint verdicts, cold-tire rule, line-advice, track position, language and repeat checks apply as before, and a callout that names the expert anyway (whole name, or a part of 4 letters or more: `namesExpert`) is dropped for the spare.
 - **Focus area targets** (`measureCollectorSession` in `collectorSession.ts`, now given the driver's role): for an Admin with Live target on, the areas' brakepoint, brake pressure and throttle targets come from the same lap as the overlay's (`collectorLiveTarget`), so the coach's brakepoint verdicts and the overlay agree; otherwise the Target Lap, as before. This applies to the Race Engineer's measured laps too, as the radio route shares the function. The lap rows now carry `carKey` (iRacing's car folder) and `simulator` for it (`readCollectorLapsByClientId`).
@@ -180,7 +181,7 @@ Two parts, both for Admin drivers only.
 
 ### Still to do
 
-The Setup Engineer's use of the reference's slip and balance channels, once verified; the Setups page's workbench; Debrief Coach and Multi-Lap Analysis on the website.
+The Setup Engineer's use of the reference's slip and balance channels, once verified; the Setups page's workbench; Multi-Lap Analysis on the website.
 
 ## Operations
 

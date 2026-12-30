@@ -196,6 +196,8 @@ export default function DebriefCoach({ onCompare }: { onCompare?: (base: LapFile
         body: JSON.stringify({
           session,
           weather: laps.map((lap) => ({ conditions: lap.conditions ?? null, completedAt: lap.completedAt ?? null })),
+          // which recorded laps they are, so the coach knows whose they are and what they were driven in
+          lapIds: laps.flatMap((lap) => lap.clientLapId ?? []),
         }),
       });
       const data = await res.json();

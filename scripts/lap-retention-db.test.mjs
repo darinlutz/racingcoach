@@ -217,6 +217,11 @@ describe('lap retention in the database', { skip }, () => {
     assert.deepEqual(await laps.readCollectorLapsByClientId(bob, [(await saveLap(alice, 1)).details.clientLapId]), []);
     assert.notEqual(await laps.readCollectorLapCsv(asBob, coachLap.id), null);
     assert.notEqual(await laps.readCollectorLapCsv({ id: coach, role: 'Coach' }, id), null);
+    // Whose laps a debrief is of
+    const mine = (await saveLap(bob, 1)).details.clientLapId;
+    const hers = (await saveLap(alice, 2)).details.clientLapId;
+    assert.deepEqual((await laps.debriefLapDetails(asBob, [mine, hers])).map((l) => l.userId), [bob]);
+    assert.deepEqual((await laps.debriefLapDetails({ id: coach, role: 'Coach' }, [mine, hers])).map((l) => l.userId), [alice, bob]);
   });
 
   test('an expired lap is unavailable through every read, before the cleanup job deletes it', async () => {
@@ -334,8 +339,13 @@ describe('lap retention in the database', { skip }, () => {
     await save(user, 'Track', 'Other', items.slice(1));
     await save(other, 'Track', 'Car', items.slice(1));
     assert.deepEqual(await latest(), items);
+    // What the next debrief follows up: this driver's own of this track and car with practice, newest first
+    const past = await debriefs.readPastDebriefs(user, 'Track', 'Car');
+    assert.deepEqual(past.map((p) => p.practice), [items, items.slice(1)]);
+    assert.deepEqual(past[0].session, { laps: [{ lapTime: 90 }], areas: [] });
     await q('UPDATE racingcoach."DebriefSessions" SET expires_at = now() WHERE user_id = $1', [user]);
     assert.deepEqual(await latest(), []);
+    assert.deepEqual(await debriefs.readPastDebriefs(user, 'Track', 'Car'), []);
   });
 
   test('saved Debrief Coach runs expire like laps and follow level changes', async () => {

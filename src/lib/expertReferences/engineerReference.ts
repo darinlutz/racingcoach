@@ -187,15 +187,16 @@ function setupTypeOf(conditions: ReferenceConditions | null | undefined): 'fixed
 
 export function expertReferenceTool(reference: EngineerExpertReference, driver: DebriefSession, units: Units) {
   const areas = compareWithExpert(driver, reference.expert, reference.lengthFeet);
-  return tool(async ({ area }: { area?: string | null }) => expertComparisonText(reference.header, areas, units, area ?? undefined), {
+  return tool(async ({ area }: { area: string | null }) => expertComparisonText(reference.header, areas, units, area ?? undefined), {
     name: 'get_expert_reference',
     description:
       "The driver's laps this session against an expert's lap of the same car and track, focus area by focus area: " +
       'time, brakepoint relative to the expert, peak brake, trail braking, minimum and exit speed, throttle, steering ' +
-      'and gear, plus how the expert lap\'s conditions compare with the driver\'s now. Leave area empty for every ' +
+      'and gear, plus how the expert lap\'s conditions compare with the driver\'s now. Give null as the area for every ' +
       'focus area, biggest loss first.',
+    // nullable, never optional: OpenAI refuses the whole request when a strict tool has a property that isn't required
     schema: z.object({
-      area: z.string().max(100).nullish().describe('A focus area or a turn the driver named, e.g. "T3" or "Turn 4"; empty for all'),
+      area: z.string().max(100).nullable().describe('A focus area or a turn the driver named, e.g. "T3" or "Turn 4"; null for all'),
     }),
   });
 }

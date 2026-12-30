@@ -9,6 +9,7 @@ public class TargetLapShiftTests
     [InlineData(TargetLapAdjustment.Warm, 10)]
     [InlineData(TargetLapAdjustment.Target, 0)]
     [InlineData(TargetLapAdjustment.Push, -10)]
+    [InlineData(TargetLapAdjustment.PushPlus, -15)]
     public void Each_adjustment_moves_the_lap_its_own_distance(TargetLapAdjustment adjustment, int sooner) =>
         Assert.Equal(sooner, TargetLapShift.SoonerFeet(adjustment));
 

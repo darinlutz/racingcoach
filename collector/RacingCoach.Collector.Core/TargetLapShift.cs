@@ -1,18 +1,19 @@
 namespace RacingCoach.Collector.Simulators;
 
-/// <summary>Target Telemetry's four buttons: the Target Lap as it was driven (Target), or its braking and throttle
-/// moved sooner (Cold, Warm) or later (Push).</summary>
+/// <summary>Target Telemetry's five buttons: the Target Lap as it was driven (Target), or its braking and throttle
+/// moved sooner (Cold, Warm) or later (Push, Push+).</summary>
 public enum TargetLapAdjustment
 {
     Target,
     Cold,
     Warm,
     Push,
+    PushPlus,
 }
 
 /// <summary>
 /// The driver's Target Lap with its braking and throttle moved along the track, for how the car is now: Cold 20 ft
-/// sooner, Warm 10 ft sooner, Push 10 ft later. Only the collector's copy moves; the saved Target Lap stays as it was
+/// sooner, Warm 10 ft sooner, Push 10 ft later, Push+ 15 ft later. Only the collector's copy moves; the saved Target Lap stays as it was
 /// driven, and Target puts it back.
 /// </summary>
 public static class TargetLapShift
@@ -23,6 +24,7 @@ public static class TargetLapShift
         TargetLapAdjustment.Cold => 20,
         TargetLapAdjustment.Warm => 10,
         TargetLapAdjustment.Push => -10,
+        TargetLapAdjustment.PushPlus => -15,
         _ => 0,
     };
 

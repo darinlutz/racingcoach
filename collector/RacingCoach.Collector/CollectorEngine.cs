@@ -506,7 +506,7 @@ internal sealed class CollectorEngine
         }
     }
 
-    /// <summary>Which of Target Telemetry's Cold, Warm, Target and Push is on: the overlay and the brake beeps have the
+    /// <summary>Which of Target Telemetry's Cold, Warm, Target, Push and Push+ is on: the overlay and the brake beeps have the
     /// Target Lap's braking and throttle that much sooner or later (TargetLapShift). Target at every start.</summary>
     public TargetLapAdjustment TargetAdjustment { get; private set; }
 
@@ -514,7 +514,7 @@ internal sealed class CollectorEngine
     /// thread.</summary>
     public event Action? TargetReloadRequested;
 
-    /// <summary>Target Telemetry's Cold, Warm, Target and Push buttons and their shortcuts. They work with the overlay
+    /// <summary>Target Telemetry's Cold, Warm, Target, Push and Push+ buttons and their shortcuts. They work with the overlay
     /// closed too. Target also loads the Target Lap again from the site, in case it was changed there.</summary>
     public void AdjustTarget(TargetLapAdjustment adjustment)
     {
@@ -523,7 +523,7 @@ internal sealed class CollectorEngine
         {
             Log(sooner == 0
                 ? "Target Lap: back to your Target Lap as it was driven."
-                : $"{adjustment} Target Lap: its braking and throttle are {Math.Abs(sooner)} ft {(sooner > 0 ? "sooner" : "later")}.");
+                : $"{(adjustment == TargetLapAdjustment.PushPlus ? "Push+" : adjustment)} Target Lap: its braking and throttle are {Math.Abs(sooner)} ft {(sooner > 0 ? "sooner" : "later")}.");
         }
         TargetAdjustment = adjustment;
         _brakeBeeps.SoonerFeet = sooner;

@@ -22,14 +22,17 @@ namespace RacingCoach.Collector;
 /// as showThrottle in collector.json), the driver's throttle behind the car is drawn too, brighter and thicker than
 /// the Target Lap's, which is always shown. Positions come from live LapDistPct and the track's length (Track
 /// Data's, or iRacing's when Track Data has none). The Target Lap loads when the window opens, when the track or
-/// the upload key changes, and with Target. Cold, Warm, Target and Push (or Ctrl+Alt+Shift+C, W, T and P)
-/// move the Target Lap's brake, throttle and gear changes 20 ft sooner, 10 ft sooner, not at all and 10 ft later
+/// the upload key changes, and with Target. Cold, Warm, Target, Push and Push+ (or Ctrl+Alt+Shift+C, W, T, P and F)
+/// move the Target Lap's brake, throttle and gear changes 20 ft sooner, 10 ft sooner, not at all, 10 ft and 15 ft later
 /// (TargetLapShift), and the one that's on shows in its color where the In-Car Coach's words go while it says nothing.
 /// Above the chart are copies of the overlay's Max Brake, Min Speed and
 /// handling boxes (OverlayStats), and under it its Upcoming Focus Area row (OverlayAreaRow), from the same
 /// TelemetryEngine.js as the overlay (OverlayFeed); without them if the script didn't load. With Incident Flash
 /// checked (under Show Throttle, saved as incidentFlash in collector.json, off by default) the whole window turns
 /// light red and flashes twice, quickly, each time the driver's incident count goes up.
+/// While the driver brakes in one of the Target Lap's braking zones, the whole window is shaded by how their brake
+/// compares with the Target Lap's at the car, every frame (BrakeMatch: blue just under, green on it, orange over); an
+/// incident's flash takes its place while it lasts.
 /// </summary>
 public partial class TargetTelemetryWindow : Window
 {
@@ -69,6 +72,12 @@ public partial class TargetTelemetryWindow : Window
     // Incident Flash, and the incident count last seen (null until one is, and after the count went down: a new session)
     private bool _incidentFlash;
     private int? _lastIncidents;
+    // Both cover the window this much, and the flash comes first: no brake shade until it's over (TickCount64)
+    private const double ShadeOpacity = 0.55;
+    private long _flashUntil;
+    // The Target Lap's brake at the car (0-100) as last drawn, and the brake shade
+    private double? _targetBrakeAtCar;
+    private readonly SolidColorBrush _brakeMatchBrush = new();
     // The driver's brake behind the car, over the Target Lap's trace
     private readonly Polyline _driverTrace = new() { Stroke = DriverTraceBrush, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round };
     private readonly Canvas _gears = new();
@@ -114,6 +123,7 @@ public partial class TargetTelemetryWindow : Window
     {
         InitializeComponent();
         _engine = engine;
+        BrakeMatchLayer.Background = _brakeMatchBrush;
         _showThrottle = CollectorSettings.Load().ShowThrottle;
         ShowThrottleCheck.IsChecked = _showThrottle;
         _incidentFlash = CollectorSettings.Load().IncidentFlash;
@@ -182,10 +192,24 @@ public partial class TargetTelemetryWindow : Window
             _gears.Children.Clear();
             BrakeReadout.Text = "—";
             _drawn = null;
+            _targetBrakeAtCar = null;
+            ShadeBrakeMatch(null);
             return;
         }
         if (_drawn != (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.TargetAdjustment))
             Draw(position, lengthFeet);
+        ShadeBrakeMatch(live && _lap.SameTrack != false ? data.Brake : null);
+    }
+
+    // Shades the window by the driver's brake (0-1) against the Target Lap's at the car, at once; clear off the brake
+    private void ShadeBrakeMatch(float? brake)
+    {
+        var shade = Environment.TickCount64 < _flashUntil
+            ? null
+            : BrakeMatch.Shade(brake is { } value ? Math.Clamp(value, 0, 1) * 100.0 : null, _targetBrakeAtCar);
+        if (shade is { } color)
+            _brakeMatchBrush.Color = Color.FromRgb(color.R, color.G, color.B);
+        BrakeMatchLayer.Opacity = shade is null ? 0 : ShadeOpacity;
     }
 
     private void RefreshOverlay(OverlayFeed? feed)
@@ -204,10 +228,12 @@ public partial class TargetTelemetryWindow : Window
             TargetLapAdjustment.Cold => ("target.cold", "Ov.NoteCold"),
             TargetLapAdjustment.Warm => ("target.warm", "Ov.NoteWarm"),
             TargetLapAdjustment.Push => ("target.push", "Ov.NotePush"),
+            TargetLapAdjustment.PushPlus => ("target.pushPlusNote", "Ov.NotePush"),
             _ => ("target.target", "Ov.NoteTarget"),
         };
         CoachText.Text = showCoach ? coach!.Text : Loc.T(statusLanguage, note);
         CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : color);
+        CoachText.FontWeight = !showCoach && _engine.TargetAdjustment == TargetLapAdjustment.PushPlus ? FontWeights.Bold : FontWeights.SemiBold;
         CoachText.Visibility = Visibility.Visible;
 
         if (feed is null)
@@ -297,6 +323,7 @@ public partial class TargetTelemetryWindow : Window
     private void Draw(float position, double lengthFeet)
     {
         _drawn = (position, lengthFeet, Plot.ActualWidth, Plot.ActualHeight, _engine.TargetAdjustment);
+        _targetBrakeAtCar = null;
         var width = Plot.ActualWidth;
         if (width <= 0 || _pcts.Length == 0)
             return;
@@ -331,6 +358,7 @@ public partial class TargetTelemetryWindow : Window
             }
         }
         _trace.Points = trace;
+        _targetBrakeAtCar = atCar;
         DrawGears(position, lengthFeet);
         BrakeReadout.Text = atCar is { } brake ? $"{brake.ToString("0", Loc.Culture(_language))}%" : "—";
 
@@ -424,7 +452,7 @@ public partial class TargetTelemetryWindow : Window
         return ahead * lengthFeet;
     }
 
-    // The same for a point of the Target Lap, moved by Cold, Warm or Push
+    // The same for a point of the Target Lap, moved by Cold, Warm, Push or Push+
     private double TargetFeetFromCar(double pct, float position, double lengthFeet) =>
         FeetFromCar(TargetLapShift.MovePct(pct, TargetLapShift.SoonerFeet(_engine.TargetAdjustment), lengthFeet), position, lengthFeet);
 
@@ -516,6 +544,8 @@ public partial class TargetTelemetryWindow : Window
 
     private void Push_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Push);
 
+    private void PushPlus_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.PushPlus);
+
     // Target, by its button or shortcut: loads the Target Lap again on the next frame, e.g. after changing it in Debrief
     // Coach, and with it the focus areas' targets, which come from it (the engine reloads the brake beeps)
     private void OnTargetReload()
@@ -544,6 +574,7 @@ public partial class TargetTelemetryWindow : Window
         {
             IncidentFlashLayer.BeginAnimation(OpacityProperty, null);
             IncidentFlashLayer.Opacity = 0;
+            _flashUntil = 0;
         }
         var settings = CollectorSettings.Load();
         settings.IncidentFlash = _incidentFlash;
@@ -564,13 +595,13 @@ public partial class TargetTelemetryWindow : Window
     // Light red over the whole window, on and off twice, quickly (about 0.6 s)
     private void FlashIncident()
     {
-        const double On = 0.55;
         var step = TimeSpan.FromMilliseconds(150);
         var flash = new DoubleAnimationUsingKeyFrames { Duration = step * 4 };
-        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(On, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(ShadeOpacity, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step)));
-        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(On, KeyTime.FromTimeSpan(step * 2)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(ShadeOpacity, KeyTime.FromTimeSpan(step * 2)));
         flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step * 3)));
+        _flashUntil = Environment.TickCount64 + (long)flash.Duration.TimeSpan.TotalMilliseconds;
         IncidentFlashLayer.BeginAnimation(OpacityProperty, flash);
     }
 

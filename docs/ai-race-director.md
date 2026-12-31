@@ -16,10 +16,10 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 | 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. The mix and slow motion render on real Windows in CI; **nobody has heard the mix over a real race yet**: steps 11 and 12 of the checklist |
 | 7 Broadcast graphics | Built in collector 1.149.0. Whole videos with them, landscape and vertical, are made on real Windows in CI from a simulated race and a test film, and were looked at. **Not yet seen over a real race**: step 14 of the checklist |
 | 8 AI incident review | Built: the page, the assessment and, from collector 1.150.0, the viewpoints' graphics. The assessment was tried with the real model on simulated incidents in six languages and read. **Not yet seen over a real race**: step 15 of the checklist. Angles follow one another; there's no split screen |
-| 9 Video library and sharing | Not started |
-| 10 Administration | Partly: access, retention, usage figures and the detector review. The rest belongs to phases that don't exist |
+| 9 Video library and sharing | Built, with collector 1.151.0: uploading from the collector, the Videos page, links, and export presets. Tested against stand-ins for storage and the site; the presets' encoding runs on real Windows in CI. **No video has gone to the real bucket yet**, and none of the presets has been tried on its service: step 16 of the checklist |
+| 10 Administration | Partly: access, races' and videos' retention, video space and size, usage figures and the detector review |
 
-Videos are made in the collector's AI Race Director tab, not on the website, which plans them.
+Videos are made in the collector's AI Race Director tab, not on the website, which plans them and keeps those the driver uploads.
 
 ## Architecture
 
@@ -43,7 +43,8 @@ collector: match the replay → calibrate its clock → preview scenes, or film 
 | Replay control, diagnostics, matching, cameras, analysis | `.../RaceDirector/Replay/`, glue in `RaceDirectorReplay.cs`, tab in `MainWindow.RaceDirector.cs` |
 | Filming, editing, graphics | `.../RaceDirector/Video/`, `.../RaceDirector/Graphics/`; `WindowsVideoTools.cs`, `GraphicsPainter.cs` |
 | Format, model, rules, storyboards, what graphics show | `src/lib/raceDirector/` (pure except `store.ts`, `access.ts`, `collectorRoute.ts`, `pageRoute.ts`) |
-| Pages | `/race-director`, `/race-director/[id]`, `/race-director/[id]/incidents/[eventId]`, `/admin/race-director`; `src/components/raceDirector/` |
+| Video library | `videoRules.ts` (pure), `videoStorage.ts`, `videoStore.ts`; `VideoTarget.cs`, `VideoUploader.cs` in Core |
+| Pages | `/race-director`, `/race-director/videos`, `/watch/[token]`, `/race-director/[id]`, `/race-director/[id]/incidents/[eventId]`, `/admin/race-director`; `src/components/raceDirector/` |
 | Text | `raceDirectorText*.ts` in the dictionaries; `director.*` in the collector's `Loc.cs`, `LocFrenchItalian.cs` |
 
 **Reused**: the collector's SDK connection, upload key and settings; the telemetry bucket, its cleanup queue and Postgres fallback; Track Data's outlines, focus areas and lengths; Live Racing's map and car colors; the privacy inventory, export and erasure; `abuseGuards`. **New dependencies**: none; from 1.147.0 the collector targets Windows 10 1809 or later's own APIs, which makes it 6 MB bigger.
@@ -175,7 +176,7 @@ Windows' own `Windows.Media.Editing`: part of Windows, so nothing is bundled or 
 - **Make again with the choices above** edits the same films with another style, shape, quality or the latest commentary, for the 3 days they're kept
 - **Not there**: other transitions
 
-Films are in `%LOCALAPPDATA%\RacingCoach\RaceDirectorVideo`, a folder a job with its `production.json`, deleted 3 days after the video is made, 14 when it never was, or with Remove from list. Finished videos and iRacing's replays are never deleted. Nothing is uploaded or published.
+Films are in `%LOCALAPPDATA%\RacingCoach\RaceDirectorVideo`, a folder a job with its `production.json`, deleted 3 days after the video is made, 14 when it never was, or with Remove from list. Finished videos and iRacing's replays are never deleted. Nothing is uploaded unless the driver presses Upload to RacingCoach, and nothing is ever published.
 
 **Before publishing a video**, see [iRacing's terms](#iracings-terms).
 
@@ -235,6 +236,32 @@ collector: → GraphicsDirector (which card, where, when) → GraphicsPainter (P
 - **Never a ruling**: blame, fault and penalties are refused in six languages, and so are contact nothing suggests, numbers or names it wasn't given, and places on the track. One rewrite, then the part is left out. Avoidable is always "can't tell" without the driver's own inputs. The page and the video say it isn't a stewarding decision
 - One assessment an event, kept with it. Changing the event marks it out of date
 
+## Video library and sharing
+
+Phase 9. The old Broadcast Video Library was removed before this, so it's new, on the general private object store (`BROADCAST_VIDEO_S3_*`), under `race-videos/u{user}/{video}.mp4`.
+
+- **Only from the driver's button**: Upload to RacingCoach beside a finished video. The file on the PC stays where it is
+- **Straight to storage**: the site checks the video's details and the driver's space, then signs an address for each 16 MB part, good for that part's size only and a short time. `VideoUploader` sends them one at a time, waits while the driver is in the car, and carries on after a lost connection or a restart. The upload key never goes to storage. The site joins the parts, checks the size and that it's an MP4, and only then lists it. It can't check the picture itself, or the file's SHA-256, which it only uses to know the same file sent twice
+- **The Videos page**: watch, download, rename, delete, share. Watching and downloading go through the site, which checks whose it is and answers with a signed address, good for 15 minutes to 2 hours. Making it again with other choices is in the collector, where the films are
+- **Links**: one a video, for 7 days (the default), 30, or until stopped, with downloading only if the driver allows it. `/watch/<token>` needs no account, says nothing about whose it is, and asks search engines and referrers for nothing. New address makes the old one stop. Turning AI Race Director off for a driver stops their links. **An address already given out by storage works up to 2 hours after stopping**, which the page says
+- **Limits** (Admin > AI Race Director): 10 GB a driver and 2000 MB a video by default, 500 videos, kept until deleted unless a number of days is set. Unfinished uploads count against the space and go after 48 hours
+- Deleting a video, a privacy erasure and Delete Account queue its file by trigger, as with chunks. A race's deletion leaves its videos
+- **Nothing is posted anywhere.** There's no connection to YouTube, Instagram, TikTok or Discord
+
+### Export presets
+
+Made for, in the collector, sets the shape, the most lines and the size (`VideoTarget.cs`), and warns before making one that's too long. It doesn't shorten a video: pick a shorter storyboard. The services change their limits, so check these before relying on them. Read on 2026-12-31:
+
+| | Shape | At most | From |
+| --- | --- | --- | --- |
+| YouTube | 16:9 | | |
+| YouTube Shorts | 9:16, 1080 wide | 3 min | [Google](https://support.google.com/youtube/answer/15424877) |
+| Instagram Reels | 9:16, 1080 wide | 3 min | [Buffer](https://buffer.com/resources/instagram-reels-length). Sources disagree, and Instagram's own page wasn't seen |
+| TikTok | 9:16, 1080 wide | 10 min | [Hootsuite](https://blog.hootsuite.com/social-media-video-length/). Uploads may be longer. TikTok's own page wasn't seen |
+| Discord | 16:9, 720 lines | 20 MB, so 2 min is advised | [Discord](https://support.discord.com/hc/da/articles/25444343291031), without Nitro |
+
+Discord's video is encoded for its size, and again smaller up to twice when it comes out too big. One still too big is kept, and says so.
+
 ## Camera selection
 
 `CameraDirector`: a scene asks for a kind of camera (`tv`, `tvWide`, `overhead`, `chase`, `rearChase`, `onboard`, `pit`). Tracks name their camera groups differently, so each kind is a list of names tried in order, then any group but Scenic, which follows no car. A group that doesn't answer isn't asked again. No shot is under 3.5 s; long starts go from wide to following after 10 s; battles alternate 9 s of television and 4.5 s on board. `ShotPlayer` seeks 1 s early, switches, waits 1.2 s for the scene to load, then plays.
@@ -256,24 +283,30 @@ Collector routes take the upload key, page routes the session; every query is by
 | `GET /api/collector/race-director/speech/[id]`, `GET /api/race-director/speech/[id]` | A clip's MP3, for its owner |
 | `/api/race-director/races/[id]/productions/[productionId]/commentary`, `/voices` | Read, save, write (8 scenes a request) and delete the script; make its voices (8 a request) |
 | `/api/race-director/races/[id]/events/[eventId]/review` | GET (`?other=`) an incident's review; POST `{ other }` has the AI assess it; DELETE the assessment |
+| `GET`, `POST /api/collector/race-director/videos` | The driver's space; start an upload, or go on with one |
+| `POST .../videos/[id]/parts`, `/complete`, `DELETE .../videos/[id]` | Addresses for up to 8 parts; join and check them; give up an upload |
+| `/api/race-director/videos`, `/[id]`, `/[id]/file`, `/[id]/share` | List; rename and delete; watch or download (a redirect); make, change and stop its link |
+| `GET /api/watch/[token]/file` | A shared video, for anyone with the link |
 | `/api/admin/race-director` | Settings and usage, Admins only, 404 otherwise |
 
 The collector is told `410` for a race the driver deleted (it stops sending it) and `403` when the feature isn't theirs. The site never sends the collector work to do: everything on the simulator PC starts there.
 
 ## Storage and privacy
 
-- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorScripts"`, `"RaceDirectorSpeech"`, `"RaceDirectorReviews"` (an event's assessment), `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
+- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorScripts"`, `"RaceDirectorSpeech"`, `"RaceDirectorReviews"` (an event's assessment), `"RaceDirectorVideos"` (uploaded videos and their links), `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
 - Chunks in the private telemetry bucket (`race-director/u{user}/{race}/...`), or in the row without one or when it fails. Deleting a row queues its object by trigger
 - Commentary clips the same way, under `race-commentary/u{user}/{race}/`
+- Videos in the general object store, `race-videos/`; see [Video library and sharing](#video-library-and-sharing)
 - Limits in `RACE_LIMITS`: 2 MB a chunk, 200 MB a race, 2 GB and 1000 races a driver, and hourly request limits
 - Privacy category `raceResults`: exported, erased, and deleted with the account
 - On the PC: `Documents\RacingCoach\RaceDirector`, a folder a race. Chunks go once the site has checked them all; the race's `race.json` 30 days later. Nothing the site doesn't have is deleted
-- **Other drivers' names and iRacing IDs are stored**, as session info lists them. The Privacy Policy must say so before this opens to anyone but Admins
+- **Other drivers' names and iRacing IDs are stored**, as session info lists them. The Privacy Policy must say so, and that videos can be uploaded and shared by link, before this opens to anyone but Admins
 - Names from iRacing are untrusted text: length-capped, control characters removed, only ever rendered as text
 
 ## Configuration
 
-- Admin > AI Race Director (`"SiteSettings"` key `race_director`): Off, Admins only (default), or Gold and Admins; and retention, kept until deleted by default
+- Admin > AI Race Director (`"SiteSettings"` key `race_director`): Off, Admins only (default), or Gold and Admins; races' and videos' retention, kept until deleted by default; and each driver's video space and largest video
+- Videos need `BROADCAST_VIDEO_S3_*`, which the site already has for car models. The collector sends to it directly, not from a browser, so no CORS rule. Without it, everything but uploading works
 - The collector's AI Race Director tab: Record race timelines (on by default, saved as `recordRaceTimelines`), which does nothing for an account without the feature
 - No new environment variables
 
@@ -312,7 +345,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.150.0, about two hours. Send back the copied report and `collector.log`.
+An Admin account, collector 1.151.0, about two hours. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -330,6 +363,7 @@ An Admin account, collector 1.150.0, about two hours. Send back the copied repor
 
 14. **Graphics.** Make a video with Professional broadcast. Are the order, gaps, places and lap right beside the replay's own, do events show as they happen, are the cars where the map says, are names and flags right, does anything hide the racing? Then change Graphics to Telemetry analysis and press Make again with the choices above: do speed, gear and pedals move with the car? Once more with Format Vertical 9:16, looked at on a phone. Note how long each took
 15. **Incident review.** On the website open one of your own incidents, Review this incident, and scrub it beside the replay: are the gap, the speeds, the order of things and your pedals right? Is anything said that isn't so? Assess this incident, and read it the same way. Then Save as a storyboard, Refresh in the collector and Make video: does the incident come at the same second on the card in every viewpoint, are both cockpits the right cars, does the map agree with the picture?
+16. **Library.** Press Upload to RacingCoach beside a finished video. While it goes, close and reopen the collector, and get in a car: it must carry on, and wait. On the website, AI Race Director > Videos: play it, skip through it, rename it, download it. Share it, open the link on a phone that isn't signed in, then Stop sharing: the link must stop. Then pick Made for Discord and press Make again with the choices above: is it under 20 MB, does it still look good enough, and does Discord take it? Do the same with YouTube Shorts and open it on a phone. Delete one on the website: the file on the PC must stay
 
 ## Troubleshooting
 
@@ -346,14 +380,12 @@ An Admin account, collector 1.150.0, about two hours. Send back the copied repor
 | The video has no commentary, or too little | Lines without a voice or that don't fit are left out: the website marks them. Otherwise `collector.log` says why |
 | The video has no graphics | The site couldn't be reached or Windows couldn't draw them: `collector.log` says which. Make again with the choices above |
 | No speed, gear or pedals | The driver's laps of that race aren't on the site, or the scene follows another car |
+| An upload stopped | The list says why: no space, too large, or the site couldn't be reached. Press it again to go on where it was |
 | Nothing moves | You're in the car, or no replay is open |
 
 ## Next phases
 
-### 9 and 10
-
-- **9 Library**: the old Broadcast Video Library was removed, so this is new work on `objectStorage.ts`. Private, with quotas; links the driver makes and can revoke
-- **10 Administration**: limits on productions, resolution, storage and AI once those exist. No change to prices or Stripe
+- **10 Administration**: the longest video, resolution, AI commentary and voices on or off, production limits, branding, and logging and figures for videos made. No change to prices or Stripe
 
 ## iRacing's terms
 
@@ -377,12 +409,15 @@ Read on 2026-12-30. The owner says iRacing has since approved AI Race Director, 
 | An incident's angles one after another | Each at full size, with what's already filmed and tested. A split screen would need the picture composed differently |
 | No opinion on racing room | iRacing gives apps no car's place across the track |
 | Calibrate on car positions | A replay's clock isn't promised to be the race's |
+| Upload straight to storage, in parts | A video of 2 GB would otherwise pass through the web server, and start again when the network drops |
+| Links with a random address, not a public page | The driver chooses who gets it, for how long, and can stop it |
+| Files for each service, no posting | Asked for. Posting would need each service's approval and the driver's account there |
 | No retention limit by default | Nothing is deleted without someone choosing it |
 
 ## Tests
 
 - `npm run test:race-director`: format, detector, storyboards, edits; the database part with `RACE_DIRECTOR_TEST_DATABASE_URL`
-- `npm run test:collector-core`: recorder, store, uploader, filming, editing's plan and queue, graphics (`GRAPHICS_PREVIEW=<folder>` draws them as SVG to look at), and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
+- `npm run test:collector-core`: recorder, store, uploader, filming, editing's plan and queue, uploading videos, graphics (`GRAPHICS_PREVIEW=<folder>` draws them as SVG to look at), and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
 - `.github/workflows/collector-video.yml`: slow motion, the mix and whole videos with graphics on real Windows; its videos and pictures are kept a week
 - `scripts/fixtures/race-graphics.json` is what both sides' graphics tests read; `UPDATE_FIXTURES=1 npm run test:race-director` makes it again
 - `e2e/race-director.spec.ts`

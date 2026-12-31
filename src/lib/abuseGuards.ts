@@ -52,6 +52,8 @@ export const ABUSE_LIMITS = {
   raceDirectorUploadsPerHour: { max: 1500, windowMs: HOUR },
   raceDirectorChangesPerHour: { max: 600, windowMs: HOUR },
   raceDirectorAnalysesPerHour: { max: 30, windowMs: HOUR },
+  // A shared video's link (/watch), by IP address: each play or download signs an address
+  raceVideoOpensPerIp: { max: 240, windowMs: HOUR },
   // Content-Security-Policy violation reports per IP address an hour (/api/csp-report): enough to see a problem
   cspReportsPerIp: { max: 30, windowMs: HOUR },
   // Live video (docs/live-video.md): the Live Racing page asks for its streams every 15 s, a TV reports its player's

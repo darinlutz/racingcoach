@@ -82,9 +82,11 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
     [InlineData(GraphicsStyle.Telemetry, VideoShape.Vertical)]
     [InlineData(GraphicsStyle.Social, VideoShape.Vertical)]
     [InlineData(GraphicsStyle.Telemetry, VideoShape.Landscape)]
-    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape)
+    [InlineData(GraphicsStyle.Professional, VideoShape.Landscape, VideoTarget.Discord)]
+    [InlineData(GraphicsStyle.Social, VideoShape.Vertical, VideoTarget.Shorts)]
+    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape, VideoTarget target = VideoTarget.None)
     {
-        var name = $"{style}-{shape}".ToLowerInvariant();
+        var name = $"{style}-{shape}{(target == VideoTarget.None ? "" : $"-{target}")}".ToLowerInvariant();
         var store = new VideoStore(Path.Combine(Path.GetTempPath(), $"rc-jobs-{Guid.NewGuid():n}"));
         // The start, seven pieces of a battle, and one of them again in slow motion
         var scenes = new List<StoryScene> { new("s1", "raceStart", 15, 19, 0, "", 1, false) };
@@ -93,7 +95,7 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         scenes.Add(new StoryScene("s2", "battle", 110, 112, 0, "", 0.5, true));
         var job = new VideoJob
         {
-            Id = Guid.NewGuid().ToString(), Name = name, RaceId = "race", CreatedAt = DateTimeOffset.UtcNow, OutputFolder = Out, State = VideoState.Waiting, Options = new VideoOptions(Graphics: style, Shape: shape),
+            Id = Guid.NewGuid().ToString(), Name = name, RaceId = "race", CreatedAt = DateTimeOffset.UtcNow, OutputFolder = Out, State = VideoState.Waiting, Options = new VideoOptions(Graphics: style, Shape: shape).For(target),
             Flags = new Dictionary<int, string> { [0] = "us", [1] = "de" }, Scenes = [.. scenes.Select(s => new VideoScene(s, "film.mp4", 0, 4, Silent: s.Speed < 1))],
         };
         Directory.CreateDirectory(store.FolderOf(job.Id));
@@ -108,6 +110,12 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         output.WriteLine($"{name}: {string.Join(" | ", said)} {Environment.WorkingSet / 1e6:0} MB");
         job = store.Get(job.Id)!;
         Assert.Equal((VideoState.Done, true), (job.State, job.Drawn));
+        if (target.Rules() is { } rules)
+        {
+            var made = (await new WindowsVideoTools().InspectAsync(job.Output!, default))!;
+            output.WriteLine($"{name}: {made} {job.Bytes / 1e6:0.0} MB");
+            Assert.True(Math.Min(made.Width, made.Height) <= (rules.Lines ?? int.MaxValue) && !job.TooBig);
+        }
         foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 })
             await Shot(job.Output!, at, $"{name}-{at:00}");
         store.Remove(job.Id);

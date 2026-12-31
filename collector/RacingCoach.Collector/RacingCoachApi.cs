@@ -114,7 +114,7 @@ internal static class TrackKeys
 /// Talks to RacingCoach.app's collector API (src/app/api/collector in the website), authenticated with
 /// the user's upload key from the Account page.
 /// </summary>
-internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable, RaceDirector.IRaceTimelineApi
+internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable, RaceDirector.IRaceTimelineApi, RaceDirector.Video.IVideoLibraryApi
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     /// <summary>Bump when a lap's details or CSV change meaning, with a way for the site to read the old one
@@ -136,6 +136,9 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         Timeout = TimeSpan.FromMinutes(10),
         DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", uploadKey) },
     };
+
+    // For the private storage's signed addresses, which are another company's: never given the upload key
+    private readonly HttpClient _storageHttp = new() { Timeout = TimeSpan.FromMinutes(20) };
 
     public string SiteUrl { get; } = siteUrl.TrimEnd('/');
 
@@ -700,7 +703,45 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> SaveReplayMatchAsync(string raceId, RaceDirector.Replay.SavedReplayMatch match, CancellationToken ct) =>
         RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(match, options: JsonOptions), ct);
 
+    public Task<RaceDirector.Video.VideoAnswer<RaceDirector.Video.VideoUploadBegun>> BeginVideoAsync(RaceDirector.Video.VideoToUpload video, CancellationToken ct) =>
+        RaceAnswerAsync<RaceDirector.Video.VideoUploadBegun>(HttpMethod.Post, "api/collector/race-director/videos", () => JsonContent.Create(video, options: JsonOptions), ct);
+
+    private sealed record VideoParts(IReadOnlyList<RaceDirector.Video.VideoPart> Parts);
+    public async Task<RaceDirector.Video.VideoAnswer<IReadOnlyList<RaceDirector.Video.VideoPart>>> VideoPartsAsync(string id, IReadOnlyList<int> parts, CancellationToken ct)
+    {
+        var answer = await RaceAnswerAsync<VideoParts>(HttpMethod.Post, $"api/collector/race-director/videos/{Uri.EscapeDataString(id)}/parts", () => JsonContent.Create(new { parts }, options: JsonOptions), ct);
+        return new(answer.Outcome, answer.Value?.Parts, answer.Code, answer.Message);
+    }
+
+    public async Task<bool> SendPartAsync(string url, ReadOnlyMemory<byte> body, CancellationToken ct)
+    {
+        // Encrypted, unless the site itself is a developer's own
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps && !address.IsLoopback)
+            return false;
+        try
+        {
+            using var response = await _storageHttp.PutAsync(address, new ReadOnlyMemoryContent(body), ct);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    public Task<RaceDirector.Video.VideoAnswer<object>> FinishVideoAsync(string id, CancellationToken ct) =>
+        RaceAnswerAsync<object>(HttpMethod.Post, $"api/collector/race-director/videos/{Uri.EscapeDataString(id)}/complete", null, ct);
+    public Task CancelVideoAsync(string id, CancellationToken ct) =>
+        RaceAnswerAsync<object>(HttpMethod.Delete, $"api/collector/race-director/videos/{Uri.EscapeDataString(id)}", null, ct);
+
     private async Task<(RaceDirector.RaceApiOutcome Outcome, T? Value, string Message)> RaceRequestAsync<T>(HttpMethod method, string path, Func<HttpContent>? content, CancellationToken ct)
+        where T : class
+    {
+        var answer = await RaceAnswerAsync<T>(method, path, content, ct);
+        return (answer.Outcome, answer.Value, answer.Message);
+    }
+
+    private async Task<RaceDirector.Video.VideoAnswer<T>> RaceAnswerAsync<T>(HttpMethod method, string path, Func<HttpContent>? content, CancellationToken ct)
         where T : class
     {
         try
@@ -708,23 +749,23 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
             using var request = new HttpRequestMessage(method, path) { Content = content?.Invoke() };
             using var response = await _uploadHttp.SendAsync(request, ct);
             if (response.IsSuccessStatusCode)
-                return (RaceDirector.RaceApiOutcome.Ok, await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct), "");
-            var message = await ErrorMessageAsync(response, ct);
-            return ((int)response.StatusCode switch
+                return new(RaceDirector.RaceApiOutcome.Ok, await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct));
+            var (message, code) = await ErrorAsync(response, ct);
+            return new((int)response.StatusCode switch
             {
                 401 => RaceDirector.RaceApiOutcome.Unauthorized,
                 403 => RaceDirector.RaceApiOutcome.NotAllowed,
                 400 or 404 or 410 or 413 or 422 => RaceDirector.RaceApiOutcome.Refused,
                 _ => RaceDirector.RaceApiOutcome.RetryLater, // 409: chunks are missing; the next try sends them
-            }, null, message);
+            }, null, code, message);
         }
         catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
         {
-            return (RaceDirector.RaceApiOutcome.RetryLater, null, e.Message);
+            return new(RaceDirector.RaceApiOutcome.RetryLater, Message: e.Message);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (RaceDirector.RaceApiOutcome.RetryLater, null, "the request timed out");
+            return new(RaceDirector.RaceApiOutcome.RetryLater, Message: "the request timed out");
         }
     }
 
@@ -852,6 +893,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     {
         _http.Dispose();
         _uploadHttp.Dispose();
+        _storageHttp.Dispose();
     }
 
     private sealed record MeResponse(string? UserName, string? Units, string? Language, bool? BrakeBeeps, int? BrakeBeepsVolume,

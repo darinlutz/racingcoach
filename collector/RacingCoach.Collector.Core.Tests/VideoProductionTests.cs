@@ -31,6 +31,7 @@ public sealed partial class ReplayDirectorTests
             Tone(wav, s, file.EndsWith(".mp4", StringComparison.Ordinal) ? 0.5 : 0.05);
             return Task.FromResult(true);
         }
+        public Func<EditPlan, long>? Size; // the file's, in bytes
         public bool NoPictures, NoPaint;
         public List<int> Painted = [];
         public Task PaintAsync(IReadOnlyList<CardPicture> cards, CancellationToken ct)
@@ -57,7 +58,8 @@ public sealed partial class ReplayDirectorTests
             Rendered.Add(plan);
             if (plan.Mix is not null)
                 Mixed.Add((Level(plan.Mix, 0.5), Level(plan.Mix, 5)));
-            File.WriteAllText(output, (Wrong ? 1 : plan.Seconds).ToString(CultureInfo.InvariantCulture));
+            var made = (Wrong ? 1 : plan.Seconds).ToString(CultureInfo.InvariantCulture);
+            File.WriteAllText(output, Size is null ? made : made.PadRight((int)Size(plan)));
         }
     }
 

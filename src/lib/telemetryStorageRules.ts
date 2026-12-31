@@ -95,6 +95,11 @@ export function raceCommentaryObjectKey(userId: number, raceId: string, hash: st
 }
 export const isRaceCommentaryObjectKey = (key: string) => /^race-commentary\/u\d+\/[0-9a-f-]{36}\/[0-9a-f]{64}\.mp3$/.test(key);
 
+// AI Race Director's uploaded videos (src/lib/raceDirector/videoStore.ts): race-videos/u{userId}/{video's UUID}.mp4. These
+// alone are in the general object store, not the telemetry bucket, as browsers and collectors get signed addresses to them
+export const RACE_VIDEO_PREFIX = 'race-videos/';
+export const isRaceVideoObjectKey = (key: string) => /^race-videos\/u\d+\/[0-9a-f-]{36}\.mp4$/.test(key);
+
 export const isNarrationObjectKey = (key: string) => /^visual-coaching\/narration\/u\d+\/[0-9a-f]{64}\.mp3$/.test(key);
 
 // The prefix holding every one of a user's laps, for a reconciliation or an account's safety-net sweep

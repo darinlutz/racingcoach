@@ -153,4 +153,51 @@ export const RACE_DIRECTOR_SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS race_director_reviews_race ON racingcoach."RaceDirectorReviews" (race_id)`,
   `CREATE INDEX IF NOT EXISTS race_director_reviews_user ON racingcoach."RaceDirectorReviews" (user_id)`,
+  // Finished videos the driver uploaded (videoStore.ts), in the general object store under race-videos/. A video outlives
+  // its race, so what its card says of the race is copied. target: what the collector made it for
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorVideos" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    race_id UUID REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE SET NULL,
+    production_id UUID REFERENCES racingcoach."RaceDirectorProductions"(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'ready')),
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+    target TEXT NOT NULL DEFAULT 'none',
+    bytes BIGINT NOT NULL CHECK (bytes > 0),
+    sha256 TEXT NOT NULL,
+    seconds DOUBLE PRECISION NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    fps DOUBLE PRECISION NOT NULL,
+    track TEXT,
+    track_config TEXT,
+    car TEXT,
+    raced_at TIMESTAMPTZ,
+    storage_provider TEXT NOT NULL DEFAULT 'r2' CHECK (storage_provider = 'r2'),
+    storage_bucket TEXT NOT NULL,
+    storage_key TEXT NOT NULL UNIQUE,
+    upload_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    uploaded_at TIMESTAMPTZ,
+    UNIQUE (user_id, sha256, bytes),
+    CONSTRAINT race_director_videos_ready CHECK (status <> 'ready' OR uploaded_at IS NOT NULL)
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_videos_user ON racingcoach."RaceDirectorVideos" (user_id, uploaded_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS race_director_videos_race ON racingcoach."RaceDirectorVideos" (race_id)`,
+  `CREATE INDEX IF NOT EXISTS race_director_videos_production ON racingcoach."RaceDirectorVideos" (production_id)`,
+  `DROP TRIGGER IF EXISTS race_director_video_object_deleted ON racingcoach."RaceDirectorVideos"`,
+  `CREATE TRIGGER race_director_video_object_deleted AFTER DELETE ON racingcoach."RaceDirectorVideos"
+     FOR EACH ROW EXECUTE FUNCTION racingcoach.queue_race_director_chunk_object()`,
+  // A video's link, made and stopped by its driver. The token opens that one video and nothing else, and is kept as it is
+  // so its driver can copy it again
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorShares" (
+    video_id UUID PRIMARY KEY REFERENCES racingcoach."RaceDirectorVideos"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    allow_download BOOLEAN NOT NULL DEFAULT false,
+    expires_at TIMESTAMPTZ,
+    opened INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_shares_user ON racingcoach."RaceDirectorShares" (user_id)`,
 ];

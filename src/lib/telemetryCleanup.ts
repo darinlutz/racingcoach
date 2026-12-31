@@ -1,9 +1,10 @@
 import { query, withClient } from './db';
 import { deleteLapObject, listLapObjects, telemetryStore } from './telemetryStorage';
-import { cleanupRetryDelayMs, isExpertLapObjectKey, isNarrationObjectKey, isRaceCommentaryObjectKey, isRaceTimelineObjectKey, isTargetLapObjectKey, STORAGE_PROVIDERS, STORAGE_STATUS, TELEMETRY_PREFIX } from './telemetryStorageRules';
+import { cleanupRetryDelayMs, isExpertLapObjectKey, isNarrationObjectKey, isRaceCommentaryObjectKey, isRaceTimelineObjectKey, isRaceVideoObjectKey, isTargetLapObjectKey, STORAGE_PROVIDERS, STORAGE_STATUS, TELEMETRY_PREFIX } from './telemetryStorageRules';
 import { PENDING_GRACE_SQL } from './telemetryStorageSchema';
 import { errorMessage, finishStorageRun, pruneStorageBookkeeping, startStorageRun, type StorageRunCounts } from './telemetryStorageMetrics';
 import { ensureUserSchema } from './users';
+import { removeStoredVideo } from './raceDirector/videoStorage';
 import { isCarSetupObjectKey } from './carSetupLibraryRules';
 import { EXPERT_REFERENCE_REFERENCE_SQL, isExpertReferenceObjectKey } from './expertReferences/schema';
 
@@ -48,6 +49,8 @@ function referenceQuery(key: string): string {
     return 'SELECT 1 FROM racingcoach."VisualLessonNarration" WHERE storage_bucket = $1 AND storage_key = $2';
   if (isRaceCommentaryObjectKey(key))
     return 'SELECT 1 FROM racingcoach."RaceDirectorSpeech" WHERE storage_bucket = $1 AND storage_key = $2';
+  if (isRaceVideoObjectKey(key))
+    return 'SELECT 1 FROM racingcoach."RaceDirectorVideos" WHERE storage_bucket = $1 AND storage_key = $2';
   if (isRaceTimelineObjectKey(key))
     return 'SELECT 1 FROM racingcoach."RaceDirectorChunks" WHERE storage_bucket = $1 AND storage_key = $2';
   if (isTargetLapObjectKey(key))
@@ -81,7 +84,8 @@ export async function runTelemetryCleanup(options: { batchSize?: number; maxBatc
             if (await referenced(entry.storage_bucket, entry.storage_key)) {
               (counts.details as { kept: number }).kept++;
             } else {
-              await deleteLapObject(entry.storage_bucket, entry.storage_key);
+              // A video is in the general object store, everything else in the telemetry bucket
+              await (isRaceVideoObjectKey(entry.storage_key) ? removeStoredVideo : deleteLapObject)(entry.storage_bucket, entry.storage_key);
             }
             await query('DELETE FROM racingcoach."TelemetryObjectCleanup" WHERE id = $1', [entry.id]);
             counts.succeeded++;

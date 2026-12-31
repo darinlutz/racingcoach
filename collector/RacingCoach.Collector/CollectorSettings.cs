@@ -40,6 +40,8 @@ internal sealed class CollectorSettings
     /// <summary>A GraphicsStyle and a VideoShape, by name.</summary>
     public string VideoGraphics { get; set; } = "professional";
     public string VideoShape { get; set; } = "film";
+    /// <summary>A VideoTarget, by name; it sets the shape and quality in place of the ones above.</summary>
+    public string VideoTarget { get; set; } = "none";
     /// <summary>Driver Radio's push to talk button on a wheel or button box, or null for iRacing's radio button only.</summary>
     public WheelButton? RadioButton { get; set; }
     /// <summary>The Live Racing tab's satellite imagery opacity under the map, 0-100 (the website's default, 60).</summary>

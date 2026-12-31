@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import RaceDirectorTabs from '@/components/raceDirector/RaceDirectorTabs';
 import RaceList from '@/components/raceDirector/RaceList';
 import { getDictionary, getLanguage } from '@/lib/i18n/server';
 import { canUseRaceDirector } from '@/lib/raceDirector/access';
@@ -28,6 +29,7 @@ export default async function RaceDirectorPage() {
         <p className="mt-2 max-w-3xl text-muted-foreground">{t.intro}</p>
         <p className="mt-1 max-w-3xl text-xs text-muted-foreground">{t.introNote}</p>
       </header>
+      <RaceDirectorTabs current="races" />
       <RaceList />
     </div>
   );

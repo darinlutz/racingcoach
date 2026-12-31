@@ -95,12 +95,14 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
             log($"AI Race Director: couldn't delete old temporary films: {e.Message}", true);
         }
         Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log) { Culture = () => Language() is { } language ? Loc.Culture(language) : CultureInfo.CurrentCulture };
+        Uploads = new VideoUploader(Videos, _tools, () => _api(), () => _state?.Driving == true, log);
     }
 
     /// <summary>The driver's Preferred Language, once the site has said it.</summary>
     public Func<string?> Language { get; set; } = () => null;
     public VideoStore Videos { get; }
     public VideoEditing Editing { get; }
+    public VideoUploader Uploads { get; }
     /// <summary>The job being filmed now.</summary>
     public string? FilmingId { get; private set; }
     /// <summary>iRacing's own capture settings, read from its app.ini.</summary>
@@ -447,7 +449,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     {
         var settings = CollectorSettings.Load();
         return new VideoOptions(settings.VideoSound, settings.VideoFades, Named(settings.VideoQuality, VideoQuality.High), settings.VideoCommentary,
-            Named(settings.VideoGraphics, GraphicsStyle.Professional), Named(settings.VideoShape, VideoShape.Film));
+            Named(settings.VideoGraphics, GraphicsStyle.Professional), Named(settings.VideoShape, VideoShape.Film)).For(Named(settings.VideoTarget, VideoTarget.None));
 
         static T Named<T>(string? name, T fallback) where T : struct, Enum => Enum.TryParse<T>(name, ignoreCase: true, out var value) && Enum.IsDefined(value) ? value : fallback;
     }
@@ -550,6 +552,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         _cancel?.Cancel();
         await Task.WhenAny(_job, Task.Delay(TimeSpan.FromSeconds(8)));
         await _recorder.DisposeAsync();
+        await Uploads.DisposeAsync(); // goes on next time
         await Editing.DisposeAsync(); // one under way starts again next time
     }
 }

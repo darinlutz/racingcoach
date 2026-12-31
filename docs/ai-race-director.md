@@ -4,14 +4,14 @@ Turns an iRacing race into an edited highlight video: record what happened, find
 
 ## Status
 
-Three words are used strictly here. **Tested**: covered by automated tests that ran. **Documented**: iRacing's SDK says it, nobody has seen it work with this code. **Verified**: seen working against a real iRacing replay on Windows. **Nothing in this document is verified yet**: it was all built on a Mac without iRacing.
+Three words are used strictly here. **Tested**: covered by automated tests that ran. **Documented**: iRacing's SDK says it, nobody has seen it work with this code. **Verified**: seen working against a real iRacing replay on Windows. It was all built on a Mac without iRacing; what one real replay has verified is under [Replay](#verified-on-a-real-replay), and nothing else is.
 
 | Phase | State |
 | --- | --- |
 | 1 Race event timeline | Built and tested on simulated races. Awaiting real races |
-| 2 Replay integration | Built, tested against a stand-in for iRacing. Awaiting a real replay (diagnostics and checklist below) |
+| 2 Replay integration | Commands verified on one real replay, except long jumps to a session time. Analyzing it failed with 1.146.0; 1.146.1's jumps by frame await a retry. Matching awaits a real replay |
 | 3 Highlight selection | Built and tested on simulated races. The storyboard is the end product until Phase 5. AI story sequencing isn't built |
-| 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Awaiting a real replay |
+| 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Switching cameras and drivers verified; previews await a real replay |
 | 5 Capture and editing | Not started. Design below. **No video file can be made yet** |
 | 6 AI commentary | Not started |
 | 7 Broadcast graphics | Not started |
@@ -96,7 +96,7 @@ The server checks every storyboard the page sends (`sceneProblem`, `optionsProbl
 
 ### What the SDK gives
 
-From `SVappsLAB.iRacingTelemetrySDK` 2.5.0's API and documentation. All **documented**, none verified.
+From `SVappsLAB.iRacingTelemetrySDK` 2.5.0's API and documentation.
 
 | Can | Cannot |
 | --- | --- |
@@ -107,6 +107,18 @@ From `SVappsLAB.iRacingTelemetrySDK` 2.5.0's API and documentation. All **docume
 | Give the field's positions while playing | Give other cars' pedals or steering |
 
 iRacing's documentation says replay and camera commands only work out of the car. `EraseTape`, which would delete the session's replay, is never used. Replay files are never read, uploaded or changed.
+
+### Verified on a real replay
+
+The diagnostics of 2026-12-30: one replay file, 19 drivers, 36 minutes, collector 1.146.0.
+
+- Pause, 1x, 4x and 16x play at those rates. Slow motion n plays at 1 / (n + 1): 1 is 0.5x, 3 is 0.25x (`SlowMotionOffset` 1, now the default)
+- Jumping to a frame is exact; to a session time close by, within 0.1 s, settled in 0.25 s. Lap and incident searches move
+- All 22 camera groups and another car answered
+- **A jump of 5 minutes by session time didn't arrive.** Unknown whether session 0 was simply over by then. Analyze existing replay then failed on the same replay, cause not confirmed
+- Race positions and gaps weren't reported, and the flags were 0. Unknown whether that's replays or that moment: from 1.146.1 the diagnostics read them during the race session
+
+So `SeekAsync` tries the session time for 6 s, then looks for the moment by frame, halving the tape (`FindAsync`), and the analysis finds the race's first frame that way.
 
 ### Control
 
@@ -195,7 +207,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.146.0, about an hour. Send back the copied report and `collector.log`.
+An Admin account, collector 1.146.1, about an hour. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -246,7 +258,7 @@ Editing: Windows' Media Foundation ships with Windows, so there's nothing to red
 
 ## iRacing's terms
 
-Read on 2026-12-30; the owner should confirm with iRacing before this is sold.
+Read on 2026-12-30. The owner says iRacing has since approved AI Race Director; its written terms haven't been seen, so the logo stays planned until they say otherwise.
 
 - The [Broadcast Policy](https://ir-core-sites.iracing.com/members/pdfs/20210405-iRacing_Broadcast_Policy_dated_Apr_02_2021.pdf) (April 2021) defines "TV style" production, with overlays, commentators and several cameras, as **broadcasting**, not streaming. That's what this makes. It asks for iRacing in the title, and **an approved iRacing logo in a corner throughout, replays included, at least 185 x 45 px on a 1920 x 1080 picture**. So Phase 7 needs that mark, always on, from iRacing's approved artwork
 - It allows only the broadcaster's own channels, no traditional television without permission, and no coverage of races iRacing broadcasts officially

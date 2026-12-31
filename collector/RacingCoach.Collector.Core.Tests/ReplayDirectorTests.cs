@@ -16,7 +16,9 @@ public sealed class ReplayDirectorTests
     {
         public double Start = 0, End = 1800, Loading = 1.5, Time = 600, Shift = 0;
         public int Session = 2, Speed = 1, CamCar, Group = 9, SlowConvention = 1;
-        public bool Slow, Driving, Connected = true, IgnoreSeeks, FromFile = true;
+        public bool Slow, Driving, Connected = true, IgnoreSeeks, IgnoreTimeSeeks, FromFile = true;
+        /// <summary>Seconds of an earlier session on the tape before this one.</summary>
+        public double Before = 0;
         public HashSet<int> MissingGroups = [];
         public List<string> Sent = [];
         public double Seconds { get; private set; }
@@ -34,15 +36,15 @@ public sealed class ReplayDirectorTests
                 due.Do();
             }
             if (Seconds >= _frozenUntil)
-                Time = Math.Clamp(Time + seconds * (Slow ? 1.0 / (Speed + SlowConvention) : Speed), Start, End);
+                Time = Math.Clamp(Time + seconds * (Slow ? 1.0 / (Speed + SlowConvention) : Speed), Start - Before, End);
             Tick?.Invoke(this);
             return Task.CompletedTask;
         }
 
         public ReplayState? State => !Connected ? null : new ReplayState
         {
-            FromFile = FromFile, Playing = FromFile || Speed != 0, Driving = Driving, Frame = (int)((Time - Start) * 60), FramesLeft = (int)((End - Time) * 60),
-            Speed = Speed, SlowMotion = Slow, SessionNum = Session, SessionTime = Time, CameraCar = CamCar, CameraGroup = Group, Camera = 1,
+            FromFile = FromFile, Playing = FromFile || Speed != 0, Driving = Driving, Frame = (int)Math.Round((Time - Start + Before) * 60), FramesLeft = (int)((End - Time) * 60),
+            Speed = Speed, SlowMotion = Slow, SessionNum = Time < Start ? Session - 1 : Session, SessionTime = Time < Start ? Time - Start + Before + 110 : Time, CameraCar = CamCar, CameraGroup = Group, Camera = 1,
         };
 
         private void Later(string what, Action act)
@@ -55,12 +57,12 @@ public sealed class ReplayDirectorTests
         {
             if (IgnoreSeeks)
                 return;
-            Time = Math.Clamp(time, Start, End);
+            Time = Math.Clamp(time, Start - Before, End);
             _frozenUntil = Seconds + Loading;
         });
         public void SetSpeed(int speed, bool slowMotion) => Later($"speed {speed}{(slowMotion ? " slow" : "")}", () => (Speed, Slow) = (speed, slowMotion));
-        public void SeekFrame(int frame) => Jump(Start + frame / 60.0);
-        public void SeekSessionTime(int sessionNum, int ms) => Jump(ms / 1000.0);
+        public void SeekFrame(int frame) => Jump(Start - Before + frame / 60.0);
+        public void SeekSessionTime(int sessionNum, int ms) { if (!IgnoreTimeSeeks) Jump(ms / 1000.0); }
         public void Search(ReplaySearch search) => Jump(search switch
         {
             ReplaySearch.NextLap => (Math.Floor(Time / Lap) + 1) * Lap, ReplaySearch.PreviousLap => (Math.Ceiling(Time / Lap) - 1) * Lap,
@@ -151,7 +153,7 @@ public sealed class ReplayDirectorTests
         var sim = new FakeSim { SlowConvention = convention, MissingGroups = [14] };
         ReplayDiagnosis result;
         await using (var hold = Control(sim).Take())
-            result = await new ReplayDiagnostics(hold, () => new(10, 10, true, true, false, null, 0, 4)).RunAsync(Groups, Cars, 1, null, None);
+            result = await new ReplayDiagnostics(hold, () => new(10, 10, true, true, false, null, 0, 4)).RunAsync(Groups, Cars, [2], null, None);
         string Verdict(string name) => result.Checks.Single(c => c.Name == name).Verdict.ToString();
         Assert.True(result.CanSeek && result.CanPlay && result.CanSwitch, result.Report());
         Assert.Equal(convention, result.SlowMotionOffset);
@@ -171,9 +173,9 @@ public sealed class ReplayDirectorTests
     {
         var sim = new FakeSim { IgnoreSeeks = true };
         await using var hold = Control(sim).Take();
-        var result = await new ReplayDiagnostics(hold, () => null).RunAsync([], [], 0, null, None);
+        var result = await new ReplayDiagnostics(hold, () => null).RunAsync([], [], [], null, None);
         Assert.False(result.CanSwitch);
-        Assert.Equal(ReplayVerdict.WrongResult, result.Checks.Single(c => c.Name == "Seek 5 minutes away").Verdict);
+        Assert.Equal(ReplayVerdict.WrongResult, result.Checks.Single(c => c.Name == "Seek far by session time").Verdict);
         Assert.Equal(ReplayVerdict.NoResponse, result.Checks.Single(c => c.Name == "Seek to a frame").Verdict);
     }
 
@@ -187,6 +189,41 @@ public sealed class ReplayDirectorTests
         Id = id, SubSessionId = subSession, SessionNum = 2, Track = "Spa", TrackKey = track, Car = "GT3",
         Drivers = [.. Enumerable.Range(0, 10).Select(i => new SiteRaceDriver(i, $"Driver {i}", $"{i + 1}", firstCustomer + i))],
     };
+
+    // As on the first real replay tried: a short earlier session first, and long jumps to a session time ignored
+    [Fact]
+    public async Task ARaceIsFoundByFrameWhenJumpsToASessionTimeAreIgnored()
+    {
+        FakeSim Sim() => new() { Start = 12, Before = 260, End = 1500, Time = -200, Loading = 0.2, IgnoreTimeSeeks = true };
+        var sim = Sim();
+        await using (var hold = Control(sim).Take())
+        {
+            var seek = await hold.SeekAsync(2, 1000, None);
+            Assert.True(seek.Ok);
+            Assert.InRange(seek.ErrorSeconds!.Value, -0.1, 0.1);
+            Assert.InRange(seek.Seconds, 6, 14);
+            Assert.False((await hold.SeekAsync(2, 5000, None)).Ok);
+            Assert.False((await hold.SeekAsync(3, 100, None)).Ok);
+            var start = await hold.FindAsync(2, 0, None);
+            Assert.Equal(2, start!.SessionNum);
+            Assert.InRange(start.SessionTime!.Value, 11.9, 12.1);
+        }
+        await using (var hold = Control(Sim()).Take())
+        {
+            var result = await new ReplayAnalyzer(hold).RunAsync(2, 16, _ => { }, () => false, null, None);
+            Assert.True(result.Ok, result.Problem);
+            Assert.InRange(result.FromTime, 11.9, 13);
+            Assert.InRange(result.ToTime, 1499, 1500);
+        }
+        await using (var hold = Control(Sim()).Take())
+        {
+            var result = await new ReplayDiagnostics(hold, () => new(10, 10, true, true, false, null, 0, 4)).RunAsync(Groups, Cars, [2], null, None);
+            var check = result.Checks.ToDictionary(c => c.Name);
+            Assert.Contains("session 1 from 110 s at frame 0; session 2 from 12 s at frame 15600", check["Sessions on the tape"].Detail);
+            Assert.Equal(ReplayVerdict.WrongResult, check["Seek far by session time"].Verdict);
+            Assert.Equal(ReplayVerdict.Works, check["Seek far by frame"].Verdict);
+        }
+    }
 
     [Fact]
     public void OnlyIRacingsOwnIdsMakeAMatchCertain()

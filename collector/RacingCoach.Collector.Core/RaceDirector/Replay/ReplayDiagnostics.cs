@@ -39,7 +39,7 @@ public sealed record ReplayDiagnosis(IReadOnlyList<ReplayCheck> Checks, int? Slo
 /// </summary>
 public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> telemetry)
 {
-    public async Task<ReplayDiagnosis> RunAsync(IReadOnlyList<CameraGroup> groups, IReadOnlyList<ReplayCar> cars, int raceSessions, Action<ReplayCheck>? progress, CancellationToken ct)
+    public async Task<ReplayDiagnosis> RunAsync(IReadOnlyList<CameraGroup> groups, IReadOnlyList<ReplayCar> cars, IReadOnlyList<int> raceSessions, Action<ReplayCheck>? progress, CancellationToken ct)
     {
         var checks = new List<ReplayCheck>();
         int? slowOffset = null;
@@ -62,7 +62,7 @@ public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> te
         Reported("Session number", s.SessionNum);
         Reported("Session time", s.SessionTime);
         Reported("Playback speed", s.Speed);
-        Add("Race sessions in session info", raceSessions > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported, $"{raceSessions}");
+        Add("Race sessions in session info", raceSessions.Count > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported, raceSessions.Count > 0 ? $"number {string.Join(", ", raceSessions)}" : "none");
         Add("Drivers in session info", cars.Count > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported, $"{cars.Count}");
         Add("Camera groups in session info", groups.Count > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported,
             groups.Count > 0 ? string.Join(", ", groups.Select(g => $"{g.Number} {g.Name}")) : "none");
@@ -91,6 +91,7 @@ public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> te
         }
 
         var home = hold.State;
+        ReplayTelemetry? racing = null;
         await Speed("Pause", 0, false, 1, r => Math.Abs(r) < 0.02);
         await Speed("Play at 1x", 1, false, 3, r => r is > 0.85 and < 1.15, (r, f) => fps = f / r);
         await Speed("Play at 4x", 4, false, 2, r => r is > 3 and < 5);
@@ -104,10 +105,35 @@ public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> te
             var near = await hold.SeekAsync(num, time, ct);
             Add("Seek to a session time", near.Ok ? ReplayVerdict.Works : near.ErrorSeconds is null ? ReplayVerdict.NoResponse : ReplayVerdict.WrongResult,
                 $"settled in {N(near.Seconds)} s, {N(near.ErrorSeconds, "0.###")} s from the time asked for");
-            var away = Math.Max(0, time > 330 ? time - 300 : time + 300);
-            var far = await hold.SeekAsync(num, away, ct);
-            Add("Seek 5 minutes away", far.Ok ? ReplayVerdict.Works : ReplayVerdict.WrongResult,
-                far.Ok ? $"settled in {N(far.Seconds)} s, {N(far.ErrorSeconds, "0.###")} s from the time asked for" : "not reached; the replay may not go that far");
+            string At() => $"at session {N(hold.State.SessionNum)}, {N(hold.State.SessionTime)} s, frame {N(hold.State.Frame)}";
+
+            // Which sessions the tape has, found by frame, so a jump is only asked to go where there's something
+            var starts = new List<(int Num, double Time, int Frame)>();
+            if (await hold.SeekFrameAsync(0, ct) is { SessionNum: { } first, SessionTime: { } firstTime })
+            {
+                starts.Add((first, firstTime, 0));
+                for (var n = first + 1; n <= 9 && await hold.FindAsync(n, 0, ct) is { SessionNum: { } got, SessionTime: { } gotTime, Frame: { } gotFrame } && got >= n; n = got + 1)
+                    starts.Add((got, gotTime, gotFrame));
+            }
+            Add("Sessions on the tape", starts.Count > 0 ? ReplayVerdict.Works : ReplayVerdict.NoResponse,
+                starts.Count > 0 ? string.Join("; ", starts.Select(x => $"session {x.Num} from {N(x.Time)} s at frame {x.Frame}")) : "no frame could be reached");
+            var end = (hold.State.Frame ?? 0) + (hold.State.FramesLeft ?? 0);
+            var races = starts.Where(x => raceSessions.Contains(x.Num)).ToList();
+            var (aim, from, frameOf) = races.Count > 0 ? races[^1] : starts.Count > 0 ? starts[^1] : (num, time, 0);
+            var length = (starts.Where(x => x.Frame > frameOf).Select(x => x.Frame).DefaultIfEmpty(end).Min() - frameOf) / 60.0;
+            var away = from + Math.Min(300, length / 2);
+            await hold.SeekFrameAsync(0, ct);
+            var far = await hold.SeekTimeAsync(aim, away, ct, timeout: 15);
+            Add("Seek far by session time", far.Ok ? ReplayVerdict.Works : ReplayVerdict.WrongResult, $"asked for session {aim}, {N(away)} s; {At()} after {N(far.Seconds)} s");
+            await hold.SeekFrameAsync(0, ct);
+            var asked = hold.Clock.Seconds;
+            var by = await hold.FindAsync(aim, away, ct);
+            Add("Seek far by frame", by?.SessionNum == aim && by.SessionTime is { } t0 && Math.Abs(t0 - away) <= 1 ? ReplayVerdict.Works : ReplayVerdict.WrongResult, $"asked for session {aim}, {N(away)} s; {At()} after {N(hold.Clock.Seconds - asked)} s");
+            // What the telemetry gives is read here, playing, as a practice session or a standstill has less of it
+            await hold.SpeedAsync(1, false, ct);
+            await hold.DelayAsync(2, ct);
+            racing = telemetry();
+            await hold.PauseAsync(ct);
             await hold.SeekAsync(num, time, ct);
         }
         else
@@ -160,7 +186,7 @@ public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> te
             Add("Switch driver", ReplayVerdict.Skipped, "no cameras or drivers in session info");
         }
 
-        if (telemetry() is { } t)
+        if ((racing ?? telemetry()) is { } t)
         {
             Add("Cars' positions on the lap", t.CarsPlaced > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported, $"{t.CarsPlaced} cars");
             Add("Cars' race positions", t.CarsWithPosition > 0 ? ReplayVerdict.Works : ReplayVerdict.NotReported, $"{t.CarsWithPosition} cars");

@@ -131,9 +131,9 @@ public sealed class ReplayHold : IAsyncDisposable
 
     /// <summary>The car number of a car index, to put the camera back on the car it was on; set by whoever knows.</summary>
     public Func<int, string?>? CarNumber { get; set; }
-    /// <summary>What a slow motion setting really plays at: iRacing's own convention isn't documented, so the
-    /// diagnostics measure it (ReplayDiagnosis.SlowMotionOffset). Speed n plays at 1 / (n + offset).</summary>
-    public int SlowMotionOffset { get; set; }
+    /// <summary>What a slow motion setting really plays at: iRacing's own convention isn't documented; speed n
+    /// plays at 1 / (n + offset), measured as 1 on a real replay, and the diagnostics measure it again (ReplayDiagnosis).</summary>
+    public int SlowMotionOffset { get; set; } = 1;
 
     public ReplayState State => _controller.Check();
     public IReplayClock Clock => _controller.Clock;
@@ -177,29 +177,85 @@ public sealed class ReplayHold : IAsyncDisposable
     public Task<bool> PlayAsync(double rate, CancellationToken ct) =>
         rate >= 1 ? SpeedAsync((int)Math.Round(rate), false, ct) : SpeedAsync(Math.Max(1, (int)Math.Round(1 / rate) - SlowMotionOffset), true, ct);
 
-    /// <summary>To a moment of a session, paused there: sent, then waited for until the replay stands still near it, as
-    /// a long jump loads for a while. Tried twice, as iRacing can miss a message while loading.</summary>
-    public async Task<SeekResult> SeekAsync(int sessionNum, double sessionTime, CancellationToken ct, double tolerance = 1.0, double timeout = 15)
+    /// <summary>To a moment of a session, paused there, and only once the replay stands still near it, as a long jump loads
+    /// for a while. iRacing's jump to a session time first; when that doesn't arrive (a real replay ignored one of five
+    /// minutes), the moment is looked for frame by frame, which did work on it.</summary>
+    public async Task<SeekResult> SeekAsync(int sessionNum, double sessionTime, CancellationToken ct, double tolerance = 1.0, double timeout = 6)
+    {
+        var started = Clock.Seconds;
+        var direct = await SeekTimeAsync(sessionNum, sessionTime, ct, tolerance, timeout);
+        if (direct.Ok)
+            return direct;
+        var found = await FindAsync(sessionNum, sessionTime, ct);
+        var error = found?.SessionNum == sessionNum ? found.SessionTime - sessionTime : null;
+        return new SeekResult(error is { } e && Math.Abs(e) <= tolerance, Clock.Seconds - started, error);
+    }
+
+    /// <summary>iRacing's own jump to a session time, and nothing else.</summary>
+    public async Task<SeekResult> SeekTimeAsync(int sessionNum, double sessionTime, CancellationToken ct, double tolerance = 1.0, double timeout = 6)
     {
         var started = Clock.Seconds;
         await PauseAsync(ct);
+        Send(c => c.SeekSessionTime(sessionNum, (int)Math.Round(Math.Max(0, sessionTime) * 1000)));
         double? error = null;
+        int? frame = null;
+        var still = 0;
+        var arrived = await UntilAsync(s =>
+        {
+            error = s.SessionTime - sessionTime;
+            still = s.Frame == frame ? still + 1 : 0;
+            frame = s.Frame;
+            return s.SessionNum == sessionNum && error is { } e && Math.Abs(e) <= tolerance && still >= 4;
+        }, timeout, ct);
+        return new SeekResult(arrived, Clock.Seconds - started, arrived || State.SessionNum == sessionNum ? error : null);
+    }
+
+    /// <summary>To a frame, paused there. Null when the replay doesn't get to it.</summary>
+    public async Task<ReplayState?> SeekFrameAsync(int target, CancellationToken ct, double timeout = 8)
+    {
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            Send(c => c.SeekSessionTime(sessionNum, (int)Math.Round(Math.Max(0, sessionTime) * 1000)));
-            int? frame = null;
+            Send(c => c.SeekFrame(target));
             var still = 0;
-            var arrived = await UntilAsync(s =>
-            {
-                error = s.SessionTime - sessionTime;
-                still = s.Frame == frame ? still + 1 : 0;
-                frame = s.Frame;
-                return s.SessionNum == sessionNum && error is { } e && Math.Abs(e) <= tolerance && still >= 4;
-            }, timeout, ct);
-            if (arrived)
-                return new SeekResult(true, Clock.Seconds - started, error);
+            ReplayState? at = null;
+            if (await UntilAsync(s =>
+                {
+                    still = s.Frame is { } f && Math.Abs(f - target) <= 2 && s.SessionTime == at?.SessionTime ? still + 1 : 0;
+                    at = s;
+                    return still >= 2;
+                }, timeout, ct))
+                return at;
         }
-        return new SeekResult(false, Clock.Seconds - started, State.SessionNum == sessionNum ? error : null);
+        return null;
+    }
+
+    /// <summary>Goes to the first frame at or after a moment of a session, by halving the tape: sessions follow one
+    /// another on it and time only goes forward within one. Asked for time 0, that's the session's first frame, whatever
+    /// its clock says there. Null when iRacing gives no frames or doesn't follow; else where it ended up, which is another
+    /// session or time when the tape doesn't have the one asked for.</summary>
+    public async Task<ReplayState?> FindAsync(int sessionNum, double sessionTime, CancellationToken ct)
+    {
+        await PauseAsync(ct);
+        if (State is not { Frame: { } here, FramesLeft: { } left })
+            return null;
+        var (low, high) = (0, Math.Max(0, here + left - 1)); // the first such frame is in [low, high], if there is one
+        ReplayState? at = null;
+        for (var tries = 0; low < high && tries < 40; tries++)
+        {
+            // Within the session the frame can be worked out, at 60 a second; every third try halves whatever it says
+            var middle = low + (high - low) / 2;
+            var guess = tries % 3 != 2 && at is { Frame: { } f, SessionTime: { } t } && at.SessionNum == sessionNum && sessionTime > 0 ? (int)Math.Clamp(Math.Round(f + (sessionTime - t) * 60), low, high - 1) : middle;
+            at = await SeekFrameAsync(guess, ct);
+            if (at is not { SessionNum: { } num, SessionTime: { } time })
+                return null;
+            if (num == sessionNum && sessionTime > 0 && Math.Abs(time - sessionTime) < 1 / 60.0)
+                return at;
+            if (num > sessionNum || num == sessionNum && time >= sessionTime)
+                high = guess;
+            else
+                low = guess + 1;
+        }
+        return await SeekFrameAsync(low, ct);
     }
 
     public async Task<bool> CameraAsync(int carIdx, string carNumber, int group, CancellationToken ct, double timeout = 2.5)

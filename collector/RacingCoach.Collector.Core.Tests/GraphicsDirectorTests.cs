@@ -23,10 +23,25 @@ public sealed class GraphicsDirectorTests
     private static (RaceGraphics Data, List<GraphicsClip> Clips) Race([CallerFilePath] string here = "")
     {
         using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "scripts", "fixtures", "race-graphics.json")));
-        var data = RaceGraphics.Read(file.RootElement.GetProperty("graphics").GetRawText())!;
-        var scenes = JsonSerializer.Deserialize<List<StoryScene>>(file.RootElement.GetProperty("scenes").GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var (data, scenes) = Read(file.RootElement);
         // And the second scene again in slow motion
         scenes.Insert(2, scenes[1] with { Start = scenes[1].Start + 10, End = scenes[1].Start + 16, Speed = 0.5, Replay = true });
+        return (data, Clips(scenes));
+    }
+
+    /// <summary>An incident from each viewpoint, the last in slow motion.</summary>
+    private static (RaceGraphics Data, List<GraphicsClip> Clips) Incident([CallerFilePath] string here = "")
+    {
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "scripts", "fixtures", "race-graphics.json")));
+        var (data, scenes) = Read(file.RootElement.GetProperty("review"));
+        return (data, Clips(scenes));
+    }
+
+    private static (RaceGraphics Data, List<StoryScene> Scenes) Read(JsonElement from) =>
+        (RaceGraphics.Read(from.GetProperty("graphics").GetRawText())!, JsonSerializer.Deserialize<List<StoryScene>>(from.GetProperty("scenes").GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!);
+
+    private static List<GraphicsClip> Clips(List<StoryScene> scenes)
+    {
         var clips = new List<GraphicsClip>();
         var at = 0.0;
         foreach (var s in scenes)
@@ -35,13 +50,19 @@ public sealed class GraphicsDirectorTests
             clips.Add(new GraphicsClip(new VideoScene(s, "a.mp4", 1, 1 + length, Silent: s.Speed < 1), at, length));
             at += length;
         }
-        return (data, clips);
+        return clips;
     }
 
     [Fact]
     public void ThePlanFitsTheVideoAndNothingIsOnTopOfItself()
     {
-        var (data, clips) = Race();
+        Fits(Race(), "");
+        Fits(Incident(), "review-");
+    }
+
+    private static void Fits((RaceGraphics Data, List<GraphicsClip> Clips) race, string name)
+    {
+        var (data, clips) = race;
         var end = clips[^1].End;
         foreach (var video in Videos)
             foreach (var style in Styles)
@@ -66,7 +87,7 @@ public sealed class GraphicsDirectorTests
                         for (var k = i + 1; k < now.Count; k++)
                             Assert.False(now[i].X < now[k].X + now[k].W - 1 && now[k].X < now[i].X + now[i].W - 1 && now[i].Y < now[k].Y + now[k].H - 1 && now[k].Y < now[i].Y + now[i].H - 1, $"{video.Name} {style}: {now[i].Layer} and {now[k].Layer} at {t}");
                 }
-                Preview($"{video.Name}-{style}", plan, frame, clips);
+                Preview($"{name}{video.Name}-{style}", plan, frame, clips);
             }
     }
 
@@ -84,6 +105,38 @@ public sealed class GraphicsDirectorTests
         Assert.Contains("inputs", Layers(GraphicsStyle.Telemetry));
         Assert.Equal(3, GraphicsDirector.Plan(data, clips, frame, 60, GraphicsStyle.Professional, En)!.Closing.Count);
         Assert.Single(GraphicsDirector.Plan(data, clips, frame, 60, GraphicsStyle.Cinematic, En)!.Closing);
+    }
+
+    [Fact]
+    public void AnIncidentsReviewSaysTheSameInEveryStyle()
+    {
+        var (data, clips) = Incident();
+        foreach (var video in Videos)
+            foreach (var style in Styles)
+            {
+                var plan = GraphicsDirector.Plan(data, clips, VideoFrame.For(video.Film, video.Shape), 60, style, En)!;
+                var panels = plan.Over.Where(s => s.Layer == "review").ToList();
+                Assert.NotEmpty(panels);
+                // That it isn't a ruling is on every one, and other cars' speed is said to be an estimate
+                Assert.All(panels, s => Assert.Contains(s.Card.Marks.OfType<Label>(), l => l.Text == data.Review!.Note));
+                Assert.All(panels, s => Assert.Contains(s.Card.Marks.OfType<Label>(), l => l.Text.StartsWith('≈')));
+                Assert.DoesNotContain(plan.Over, s => s.Layer is "tower" or "story");
+                Assert.Single(plan.Closing);
+            }
+        var landscape = GraphicsDirector.Plan(data, clips, VideoFrame.For(Videos[0].Film, VideoShape.Film), 60, GraphicsStyle.Minimal, En)!;
+        Assert.All(new[] { "map", "mapBase", "inputs" }, l => Assert.Contains(landscape.Over, s => s.Layer == l));
+        // The moment itself, in each viewpoint
+        foreach (var clip in clips.Skip(1))
+        {
+            var t = clip.VideoAt(data.Review!.At);
+            Assert.Contains(landscape.Over.Single(s => s.Layer == "review" && s.At <= t && s.End > t).Card.Marks.OfType<Label>(), l => l.Text is "T+0.0 s" or "T−0.1 s" or "T−0.2 s" or "T+0.1 s");
+        }
+        // Nobody else's cockpit has the driver's pedals
+        var theirs = clips.Single(c => c.Filmed.Scene.Id == "other");
+        Assert.DoesNotContain(landscape.Over, s => s.Layer == "inputs" && s.At >= theirs.At && s.End <= theirs.End);
+        // Without a map or the other car it's still a review
+        var bare = data with { Review = data.Review! with { Map = null, Cars = [data.Review.Cars[0]] } };
+        Assert.DoesNotContain(GraphicsDirector.Plan(bare, clips, VideoFrame.For(Videos[0].Film, VideoShape.Film), 60, GraphicsStyle.Professional, En)!.Over, s => s.Layer is "map" or "mapBase");
     }
 
     [Fact]
@@ -133,7 +186,7 @@ public sealed class GraphicsDirectorTests
         if (Environment.GetEnvironmentVariable("GRAPHICS_PREVIEW") is not { Length: > 0 } folder)
             return;
         Directory.CreateDirectory(folder);
-        foreach (var t in new[] { 2.5, 8, 14, clips[1].At + 12, clips[1].At + 30, clips[2].At + 4, clips[3].At + 45 })
+        foreach (var t in new[] { 2.5, 8, 14, clips[1].At + 12, clips[1].At + 30, clips[2].At + 4, clips[3].At + 45, clips[^1].At + 5 })
         {
             var svg = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {frame.Width} {frame.Height}\" width=\"{frame.Width}\" height=\"{frame.Height}\">");
             Draw(svg, plan.Back, 0, 0, plan.Scale, 1);

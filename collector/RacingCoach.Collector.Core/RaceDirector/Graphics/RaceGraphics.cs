@@ -7,7 +7,7 @@ namespace RacingCoach.Collector.RaceDirector.Graphics;
 /// says what each value means. Change both together, with scripts/fixtures/race-graphics.json.</summary>
 public sealed record RaceGraphics(
     GraphicsWords Words, string SpeedUnit, GraphicsTitle Title, int? Driver, IReadOnlyList<GraphicsCar> Cars, IReadOnlyList<int> Grid,
-    IReadOnlyList<GraphicsResult> Results, bool ResultsFinal, IReadOnlyList<GraphicsFact> Summary, GraphicsMap? Map, IReadOnlyList<SceneGraphics> Scenes)
+    IReadOnlyList<GraphicsResult> Results, bool ResultsFinal, IReadOnlyList<GraphicsFact> Summary, GraphicsMap? Map, IReadOnlyList<SceneGraphics> Scenes, GraphicsReview? Review = null)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = false, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     /// <summary>Null when it isn't what it should be.</summary>
@@ -40,3 +40,11 @@ public sealed record GraphicsMoment(string Kind, string Title, double At, double
 /// <summary>Rows of speed, gear, rpm, throttle and brake (0-100) and steering (degrees, + right).</summary>
 public sealed record GraphicsInputs(double From, double Step, IReadOnlyList<int[]?> Rows);
 public sealed record SceneGraphics(string Id, string? OrderName, IReadOnlyList<GraphicsOrder> Order, GraphicsPlaces? Places, IReadOnlyList<GraphicsMoment> Moments, GraphicsInputs? Inputs);
+
+/// <summary>An incident's review (incidentReview.ts): a value each Step seconds of the race from From, At being the incident.
+/// Speeds are in the video's unit, Gaps already words; Estimated ones were worked out from positions.</summary>
+public sealed record GraphicsReview(string Title, string Note, double At, double From, double Step, IReadOnlyList<GraphicsAngle> Angles, IReadOnlyList<GraphicsReviewCar> Cars, IReadOnlyList<string?> Gaps, GraphicsStretch? Map);
+public sealed record GraphicsAngle(string Id, string Text);
+public sealed record GraphicsReviewCar(int Car, bool Estimated, IReadOnlyList<int?> Speeds);
+/// <summary>The part of the track it happened on: evenly from From to To of the lap, To past 1 round the line.</summary>
+public sealed record GraphicsStretch(IReadOnlyList<double[]> Points, double From, double To);

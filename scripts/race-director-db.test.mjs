@@ -15,7 +15,7 @@ const url = process.env.RACE_DIRECTOR_TEST_DATABASE_URL;
 const local = url && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
 const skip = !url ? 'RACE_DIRECTOR_TEST_DATABASE_URL is not set' : !local ? 'refusing a database that is not local' : false;
 
-let store, storage, erasure, cleanup, access, schemas, commentary, client;
+let store, storage, erasure, cleanup, access, schemas, commentary, reviews, client;
 const q = async (sql, params) => (await client.query(sql, params)).rows;
 async function makeUser(role = 'Admin', level = 'Bronze') {
   const [row] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role, membership_level) VALUES ('Test Driver', $1, 'x', $2, $3) RETURNING id`, [`${randomUUID()}@example.test`, role, level]);
@@ -54,6 +54,31 @@ async function withVoices(run) {
     else process.env.GOOGLE_TTS_API_KEY = key;
   }
 }
+// An AI that answers these, one after another, and keeps what it was asked
+async function withAi(answers, run) {
+  const [real, key] = [globalThis.fetch, process.env.OPENAI_API_KEY];
+  const asked = [];
+  process.env.OPENAI_API_KEY = 'test';
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /^https:\/\/api\.openai\.com\/v1\//);
+    const body = JSON.parse(typeof init.body === 'string' ? init.body : Buffer.from(init.body).toString());
+    asked.push(body);
+    const text = JSON.stringify(answers[Math.min(asked.length, answers.length) - 1]);
+    return Response.json(
+      String(url).endsWith('/responses')
+        ? { id: 'r', object: 'response', created_at: 1, model: body.model, status: 'completed', output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] }], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } }
+        : { id: 'c', object: 'chat.completion', created: 1, model: body.model, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: text } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }
+    );
+  };
+  try {
+    return await run(asked);
+  } finally {
+    globalThis.fetch = real;
+    if (key === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = key;
+  }
+}
+const opinion = { developed: 'You were running on your own when it went wrong.', overlap: '', braking: '', factors: ['The gap ahead may have drawn your attention.'], avoidable: 'perhaps', avoidableWhy: 'You may have had time to lift.', alternatives: ['Lift a little earlier.'], advice: ['Look further ahead.'], doubts: ['How far apart the cars were across the track.'] };
 // A saved storyboard with two lines the driver wrote themselves
 async function spokenStoryboard(userId, raceId) {
   const { optionsFor } = await import('../src/lib/raceDirector/highlights.ts');
@@ -81,7 +106,7 @@ describe('AI Race Director store', { skip }, () => {
     register(new URL('./ts-resolve-hooks.mjs', import.meta.url));
     const load = (path) => import(new URL(`../src/lib/${path}`, import.meta.url).href);
     await (await load('users.ts')).ensureUserSchema();
-    [store, storage, erasure, cleanup, access, schemas, commentary] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts', 'raceDirector/commentaryStore.ts'].map(load));
+    [store, storage, erasure, cleanup, access, schemas, commentary, reviews] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts', 'raceDirector/commentaryStore.ts', 'raceDirector/reviewStore.ts'].map(load));
     storage.setTelemetryStoreForTests(null);
   });
   after(async () => {
@@ -144,13 +169,13 @@ describe('AI Race Director store', { skip }, () => {
          VALUES ($1, $2, 'Road Atlanta', 'x', 'x', 1, $3, $4, 'Race', 1, 90, 1800, 0, 0, false, false, now(), now(), now() + interval '1 day', 1000, $5)`,
         [user, randomUUID(), subsession, meta.sessionNum, csv]
       );
-    const inputs = async () => (await store.readRaceGraphics(mine, raceId, scenes, drawing)).scenes[0].inputs;
+    const inputs = async () => (await store.readRaceGraphics(mine, raceId, scenes, null, drawing)).scenes[0].inputs;
     await addLap(other, meta.subSessionId);
     await addLap(mine, meta.subSessionId + 1);
     assert.equal(await inputs(), null);
     await addLap(mine, meta.subSessionId);
     assert.deepEqual((await inputs()).rows[5], [180, 4, 7000, 25, 50, 0]);
-    const all = await store.readRaceGraphics(mine, raceId, [...scenes, { ...scenes[0], id: 'b', car: 1 }], drawing);
+    const all = await store.readRaceGraphics(mine, raceId, [...scenes, { ...scenes[0], id: 'b', car: 1 }], null, drawing);
     assert.equal(all.scenes[1].inputs, null);
     assert.equal(all.scenes[0].order[0].cars.length, 3);
   });
@@ -168,7 +193,7 @@ describe('AI Race Director store', { skip }, () => {
     assert.equal(await store.addEvent(other, raceId, { type: 'custom', t: 50, start: 45, end: 55, car: null }), null);
     assert.equal(await store.removeEvent(other, raceId, event), false);
     assert.equal(await store.planHighlights(other, raceId, {}), null);
-    assert.equal(await store.readRaceGraphics(other, raceId, [{ id: 'a', type: 'battle', start: 60, end: 70, car: 0 }], drawing), null);
+    assert.equal(await store.readRaceGraphics(other, raceId, [{ id: 'a', type: 'battle', start: 60, end: 70, car: 0 }], null, drawing), null);
     assert.equal(await store.saveProduction(other, raceId, { id: null, name: 'x', options: {}, scenes: [], revision: null }), null);
     assert.equal(await store.deleteRace(other, raceId), false);
     await assert.rejects(store.saveChunk(other, raceId, 3, sha(chunk), chunk), refused('notFound'));
@@ -332,6 +357,54 @@ describe('AI Race Director store', { skip }, () => {
     }
   });
 
+  test("an incident's review: measured, assessed when asked, kept with its event, and private to its driver", async () => {
+    const [user, other] = [await makeUser(), await makeUser()];
+    const [me, them] = [{ id: user, role: 'Admin', membershipLevel: 'Bronze' }, { id: other, role: 'Admin', membershipLevel: 'Bronze' }];
+    const { raceId } = await upload(user, metaOf());
+    const { events } = await store.readRace(user, raceId);
+    const event = await store.addEvent(user, raceId, { type: 'custom', t: 60, start: 55, end: 65, car: 0 });
+    const view = await reviews.readReview(me, raceId, event.id, 'metric', null);
+    assert.deepEqual([view.review.subject, view.review.own, view.saved, view.unavailable], [0, true, null, null]);
+    assert.ok(view.review.missing.includes('ownInputs'));
+    assert.equal(await reviews.readReview(them, raceId, event.id, 'metric', null), null);
+    assert.equal(await reviews.readReview(me, raceId, events.find((e) => e.type === 'raceStart').id, 'metric', null), null, 'not an incident');
+
+    // What rules on fault is asked for again, and never kept
+    await withAi([{ ...opinion, factors: ['It was the other driver’s fault.'] }, opinion], async (asked) => {
+      const saved = await reviews.assessIncident(me, raceId, event.id, 'metric', 'en', null);
+      assert.equal(asked.length, 2);
+      assert.match(JSON.stringify(asked[1]), /at fault/);
+      assert.ok(JSON.stringify(asked[0]).length < 25_000, 'a few facts, no telemetry');
+      assert.deepEqual(saved.assessment.factors, opinion.factors);
+      assert.deepEqual([saved.assessment.avoidable, saved.outdated], ['cannotTell', false], 'no pedals to judge by');
+      assert.equal(await reviews.assessIncident(them, raceId, event.id, 'metric', 'en', null), null);
+      assert.equal(asked.length, 2);
+    });
+    await withAi([{ ...opinion, developed: 'You are to blame.' }], async () => assert.deepEqual(await reviews.assessIncident(me, raceId, event.id, 'metric', 'en', null), { failed: true }));
+    assert.equal((await reviews.readReview(me, raceId, event.id, 'metric', null)).saved.assessment.developed, opinion.developed, 'the earlier one is still there');
+    await store.editEvent(user, raceId, event.id, { type: 'offTrack' });
+    assert.equal((await reviews.readReview(me, raceId, event.id, 'metric', null)).saved.outdated, true);
+    assert.equal(await reviews.deleteAssessment(other, raceId, event.id), false);
+    // A detected event with an assessment stays when another analysis doesn't find it
+    const found = events.find((e) => e.type === 'raceStart').id;
+    await q(`INSERT INTO racingcoach."RaceDirectorReviews" (event_id, race_id, user_id, language, basis, assessment) VALUES ($1, $2, $3, 'en', 'x', '{}')`, [found, raceId, user]);
+    await q(`UPDATE racingcoach."RaceDirectorEvents" SET detected = jsonb_set(detected, '{t}', '1') WHERE id = $1`, [found]);
+    await store.analyzeRace(user, raceId);
+    assert.equal((await store.readRace(user, raceId)).events.find((e) => e.id === found)?.gone, true);
+
+    // Its viewpoints as a storyboard, and what the collector draws over them
+    const { reviewOptions, reviewScenes, VIEWPOINTS } = await import('../src/lib/raceDirector/incidentReview.ts');
+    const scenes = reviewScenes(event, view.review, VIEWPOINTS);
+    const production = await store.saveProduction(user, raceId, { id: null, name: 'Look', options: reviewOptions(scenes), scenes, revision: null });
+    assert.ok(production.id, JSON.stringify(production));
+    assert.deepEqual(await store.planHighlights(user, raceId, reviewOptions(scenes)), { invalid: 'preset' });
+    const words = { ...drawing, words: { ...drawing.words, review: 'REVIEW', reviewNote: 'Not a ruling' }, angle: (s, driver) => `${s.camera} ${driver}` };
+    const drawn = await store.readRaceGraphics(user, raceId, scenes, production.id, words);
+    assert.deepEqual([drawn.review.title, drawn.review.note, drawn.review.at, drawn.review.angles.length], ['REVIEW', 'Not a ruling', 60, scenes.length]);
+    assert.equal((await store.readRaceGraphics(user, raceId, scenes, null, words)).review, null);
+    assert.equal(await reviews.deleteAssessment(user, raceId, event.id), true);
+  });
+
   test('timelines in the bucket: read back, and queued for deletion with the race; Postgres when it fails', async () => {
     const memory = storage.memoryTelemetryStore();
     storage.setTelemetryStoreForTests(memory);
@@ -377,9 +450,11 @@ describe('AI Race Director store', { skip }, () => {
       const { me, production } = await spokenStoryboard(user, last);
       await commentary.makeClips(user, last, (await commentary.missingClips(me, last, production.id, 'en')).missing);
     });
-    for (const table of ['Scripts', 'Speech']) assert.ok((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length > 0);
+    const { events: found } = await store.readRace(user, last);
+    await q(`INSERT INTO racingcoach."RaceDirectorReviews" (event_id, race_id, user_id, language, basis, assessment) VALUES ($1, $2, $3, 'en', 'x', '{}')`, [found[0].id, last, user]);
+    for (const table of ['Scripts', 'Speech', 'Reviews']) assert.ok((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length > 0);
     await q('DELETE FROM racingcoach."Users" WHERE id = $1', [user]);
-    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted', 'Scripts', 'Speech'])
+    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted', 'Scripts', 'Speech', 'Reviews'])
       assert.equal((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length, 0, table);
   });
 

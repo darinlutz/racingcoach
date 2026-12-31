@@ -3,6 +3,7 @@ import type { LapSamples } from '../lapData.ts';
 import type { Units } from '../units.ts';
 import { baseName } from '../broadcastValidation.ts';
 import type { ViewEvent } from './edits.ts';
+import type { ReviewGraphics } from './incidentReview.ts';
 import { lapTime } from './commentary.ts';
 import type { CarLine, RaceModel } from './raceModel.ts';
 import type { RaceMeta } from './schemas.ts';
@@ -12,12 +13,12 @@ import { categoryOf, type EventType, type RaceContext, type RaceSummary } from '
 // What a highlight video's graphics show (docs/ai-race-director.md, Graphics): the running order, the gaps, the map and
 // the moments of each filmed scene, worked out from the race's timeline, and the driver's own pedals from their recorded
 // laps. The collector draws them (GraphicsDirector.cs, whose RaceGraphics must match). What wasn't recorded is left out,
-// and nobody else's speed or pedals are ever given. Pure.
+// and nobody else's pedals are ever given, nor their speed but in an incident's review, as an estimate. Pure.
 
 export type GraphicsWords = {
   lap: string; lapOf: string; lapsDown: string; pit: string; checkered: string; replay: string; slowMotion: string; grid: string; classification: string; provisional: string;
   summary: string; started: string; finished: string; placesGained: string; overtakes: string; fastestLap: string; incidents: string; laps: string; cars: string; gap: string; gear: string; throttle: string; brake: string; steering: string;
-  madeWith: string; seconds: string;
+  madeWith: string; seconds: string; review: string; reviewNote: string;
 };
 // A scene as it was filmed, which the storyboard may since have moved on from
 export type FilmedScene = { id: string; type: string; start: number; end: number; car: number | null };
@@ -45,6 +46,7 @@ export type RaceGraphics = {
   summary: { label: string; value: string }[];
   map: { points: [number, number][]; corners: { name: string; start: number; end: number }[] } | null;
   scenes: SceneGraphics[];
+  review: ReviewGraphics | null; // for an incident's review
 };
 
 const MAP_POINTS = 250;
@@ -292,5 +294,6 @@ export function raceGraphics({ meta, summary, events, areas, timeline, model, ou
     summary: rows.filter((r): r is [string, string | number] => r[1] !== null && r[1] !== 0).map(([label, value]) => ({ label, value: String(value) })),
     map: points && { points, corners: areas.map((a) => ({ name: a.name, start: a.start, end: a.end })) },
     scenes: scenes.map(sceneOf),
+    review: null,
   };
 }

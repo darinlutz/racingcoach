@@ -34,6 +34,7 @@ export const AI_CALL_LIMITS = {
   circuitLoopReview: { maxOutputTokens: 1000, timeoutMs: 60_000, maxRetries: 1 },
   // One lesson's title, captions, notes and practice (at most one rewrite); generated in the background, nobody waits
   raceDirectorCommentary: { maxOutputTokens: 9000, timeoutMs: 75_000, maxRetries: 1 },
+  raceDirectorReview: { maxOutputTokens: 4000, timeoutMs: 60_000, maxRetries: 1 },
   visualLessonGenerator: { maxOutputTokens: 6000, timeoutMs: 90_000, maxRetries: 1 },
   visualCoachingCoach: { maxOutputTokens: 1500, timeoutMs: 30_000, maxRetries: 1 },
   // Agent Studio's orchestrated agents: a few recommendations per pass; the workflow's own retries and budget apply

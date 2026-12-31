@@ -2858,6 +2858,7 @@ export const en = {
       visualCoachingCoach: 'Visual Coaching: Coach (questions and lesson control)',
       raceDirectorCommentary: 'AI Race Director: highlight commentary',
       raceDirectorVoice: 'AI Race Director: commentary voices',
+      raceDirectorReview: 'AI Race Director: incident assessment',
       aiAvatar: 'AI Coach avatar (session)',
       agentStudio: 'Agent Studio: orchestrated agents (Driver Coach synthesis)',
     } as Record<string, string>,

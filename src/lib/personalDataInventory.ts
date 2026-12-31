@@ -208,8 +208,8 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'raceResults',
     title: 'Race results',
     description:
-      'Races synced from iRacePlan with your API key, or seen by the collector: series, track, car, positions, laps, incidents, iRating and safety rating. And AI Race Director’s races: a race’s timeline (every car’s place on the lap, positions and pit stops, twice to ten times a second, and your car’s speed, incident count and accelerations), the drivers iRacing listed in it, the events worked out from it, and your changes, notes and storyboards, with their commentary and its spoken clips.',
-    tables: ['RaceResults', 'IRacePlanConnections', 'RaceDirectorRaces', 'RaceDirectorDeleted', 'RaceDirectorChunks', 'RaceDirectorEvents', 'RaceDirectorProductions', 'RaceDirectorScripts', 'RaceDirectorSpeech'],
+      'Races synced from iRacePlan with your API key, or seen by the collector: series, track, car, positions, laps, incidents, iRating and safety rating. And AI Race Director’s races: a race’s timeline (every car’s place on the lap, positions and pit stops, twice to ten times a second, and your car’s speed, incident count and accelerations), the drivers iRacing listed in it, the events worked out from it, and your changes, notes and storyboards, with their commentary and its spoken clips, and the AI’s assessments of incidents you asked for.',
+    tables: ['RaceResults', 'IRacePlanConnections', 'RaceDirectorRaces', 'RaceDirectorDeleted', 'RaceDirectorChunks', 'RaceDirectorEvents', 'RaceDirectorProductions', 'RaceDirectorScripts', 'RaceDirectorSpeech', 'RaceDirectorReviews'],
     purpose: 'Race Trends, the Discord bot’s /coach results, and AI Race Director’s race timelines, highlights and commentary.',
     legalBasis: ['contract'],
     source: 'iRacePlan (with the API key on your account) and the RacingCoach collector.',

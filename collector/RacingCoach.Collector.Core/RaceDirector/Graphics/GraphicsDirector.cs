@@ -73,6 +73,11 @@ public static class GraphicsDirector
             {
                 var clip = clips[i];
                 Bug(clip);
+                if (data?.Review is { } review)
+                {
+                    Review(clip, review, i == 0 ? Math.Max(clip.At, titled) : clip.At);
+                    continue;
+                }
                 if (data?.Scenes.FirstOrDefault(s => s.Id == clip.Filmed.Scene.Id) is not { } scene)
                     continue;
                 var from = i == 0 ? Math.Max(clip.At, titled) : clip.At;
@@ -81,7 +86,7 @@ public static class GraphicsDirector
                 {
                     Story(clip, scene, from, introduced);
                     if (look.Inputs)
-                        Inputs(clip, scene, from);
+                        Inputs(clip, scene, from, at.Tall ? 0 : at.Left + StoryWidth + 20, at.Tall ? Under : at.StoryY - 8);
                     if (look.Map)
                         Map(clip, scene, from, tower);
                 }
@@ -157,7 +162,7 @@ public static class GraphicsDirector
             }
             y += 24;
             marks.InsertRange(0, [new Box(0, 0, width, y, Panel), new Box(0, 0, Rail + 2, y, Red)]);
-            var end = Math.Min(clip.At + 0.3 + TitleSeconds, clip.End - 0.5);
+            var end = Math.Min(clip.At + 0.3 + (data.Review is null ? TitleSeconds : 3), clip.End - 0.5);
             var film = (Top: Math.Max(0, frame.Y / scale), Bottom: Math.Min(at.H, (frame.Y + frame.H) / scale));
             Slide("title", clip.At + 0.3, end, left, Math.Clamp((film.Top + film.Bottom - y) / 2, at.Top, Math.Max(at.Top, (at.Tall ? Under - 16 : at.Bottom) - y)), new Card(width, y, marks));
             return end;
@@ -418,13 +423,13 @@ public static class GraphicsDirector
 
         private const double InputWidth = 560, InputHeight = 112;
 
-        private void Inputs(GraphicsClip clip, SceneGraphics scene, double from)
+        /// <param name="left">Where they start; in a vertical video they end at the right.</param>
+        private void Inputs(GraphicsClip clip, SceneGraphics scene, double from, double left, double y)
         {
             if (scene.Inputs is not { } inputs || data is null)
                 return;
             var width = at.Tall ? at.Right - at.Left - 446 : InputWidth;
-            var x = at.Tall ? at.Right - width : at.Left + StoryWidth + 20;
-            var y = at.Tall ? Under : at.StoryY - 8;
+            var x = at.Tall ? at.Right - width : left;
             if (width < 380 || x + width > at.Right)
                 return;
             for (var t = from; t < clip.End - 0.01; t += InputStep)
@@ -465,6 +470,108 @@ public static class GraphicsDirector
             return new Card(width, InputHeight, marks);
         }
 
+        // ---- an incident's review: what the page shows of it, over each viewpoint, whatever the style
+
+        private const double ReviewWidth = 430;
+
+        private void Review(GraphicsClip clip, GraphicsReview review, double from)
+        {
+            if (from >= clip.End - 0.5)
+                return;
+            var angle = review.Angles.FirstOrDefault(a => a.Id == clip.Filmed.Scene.Id)?.Text;
+            var bottom = 0.0;
+            for (var t = from; t < clip.End - 0.01; t += MapStep)
+            {
+                var card = ReviewCard(review, angle, clip.RaceAt(t));
+                bottom = Under + card.H;
+                Show("review", t, Math.Min(t + MapStep, clip.End), at.Left, Under, card);
+            }
+            var scene = data!.Scenes.FirstOrDefault(s => s.Id == clip.Filmed.Scene.Id);
+            var inputs = at.Tall ? Under : at.Bottom - InputHeight;
+            var pedals = scene?.Inputs is not null && (at.Tall || inputs > bottom + 12);
+            if (pedals)
+                Inputs(clip, scene!, from, at.Left, inputs);
+            if (review.Map is { Points.Count: > 10 } map && scene?.Places is { } places)
+                Stretch(clip, map, places, review, from, at.Tall ? Under + (pedals ? InputHeight + 16 : 0) : null);
+        }
+
+        private Card ReviewCard(GraphicsReview review, string? angle, double race)
+        {
+            const double width = ReviewWidth;
+            var k = (int)Math.Round((race - review.From) / review.Step);
+            // Tenths, as the positions are no closer than that
+            var away = Math.Round(race - review.At, 1);
+            var marks = new List<Mark> { new Label(22, 27, 28, review.Title, White, width - 40, Bold: true) };
+            var y = 60.0;
+            if (angle is not null)
+            {
+                marks.Add(new Label(22, y + 14, 25, angle, White, width - 40));
+                y += 36;
+            }
+            marks.Add(new Label(22, y + 26, 44, $"T{(away < 0 ? "−" : "+")}{Math.Abs(away).ToString("0.0", culture)} s", Math.Abs(away) < 0.35 ? Amber : White, width - 40, Bold: true));
+            y += 58;
+            foreach (var car in review.Cars)
+            {
+                if (Car(car.Car) is not { } who)
+                    continue;
+                marks.Add(new Box(22, y + 6, Rail, RowHeight - 12, who.Color));
+                marks.Add(new Label(40, y + RowHeight / 2, 28, who.Short, White, width - 40 - 170, Bold: true));
+                marks.Add(new Label(width - 18, y + RowHeight / 2, 28, car.Speeds.ElementAtOrDefault(k) is { } speed ? $"{(car.Estimated ? "≈ " : "")}{speed.ToString(CultureInfo.InvariantCulture)} {data!.SpeedUnit}" : "–", White, 150, Side.Right, true));
+                y += RowHeight;
+            }
+            if (review.Cars.Count > 1)
+            {
+                marks.Add(new Label(22, y + RowHeight / 2, 24, data!.Words.Gap, Muted, 200));
+                marks.Add(new Label(width - 18, y + RowHeight / 2, 28, review.Gaps.ElementAtOrDefault(k) ?? "–", White, 150, Side.Right, true));
+                y += RowHeight;
+            }
+            y += 6;
+            marks.Add(new Box(0, y, width, 34, Darker));
+            marks.Add(new Label(22, y + 17, 20, review.Note, Muted, width - 36));
+            y += 34;
+            marks.InsertRange(0, [new Box(0, 0, width, y, Panel), new Box(0, 0, width, 52, Darker), new Box(0, 0, Rail, 52, Red)]);
+            return new Card(width, y, marks);
+        }
+
+        /// <summary>The cars on the part of the track it happened on. On the middle of the road, as nothing says where across it they were.</summary>
+        private void Stretch(GraphicsClip clip, GraphicsStretch map, GraphicsPlaces places, GraphicsReview review, double from, double? top)
+        {
+            var (w, h) = (map.Points.Max(p => p[0]), map.Points.Max(p => p[1]));
+            var room = top is { } t0 ? at.Bottom - t0 : Math.Min(420, at.Bottom - at.Top - 100); // under REPLAY
+            var side = Math.Min(at.Tall ? 340 : 380, (room - 60) / Math.Max(h, 0.2));
+            var (cardW, cardH) = (Math.Max(side * w + 60, 160), side * h + 60);
+            var x = at.Right - cardW;
+            var y = top ?? at.Bottom - cardH;
+            if (side < 130 || x < at.Left + Math.Max(ReviewWidth, at.Tall ? 0 : InputWidth) + 12)
+                return;
+            var left = (cardW - side * w) / 2;
+            (double X, double Y) On(double part)
+            {
+                var i = Math.Clamp(part, 0, 1) * (map.Points.Count - 1);
+                var (a, b) = (map.Points[(int)i], map.Points[Math.Min((int)i + 1, map.Points.Count - 1)]);
+                return (left + (a[0] + (b[0] - a[0]) * (i % 1)) * side, 30 + (a[1] + (b[1] - a[1]) * (i % 1)) * side);
+            }
+            var line = map.Points.Select((_, i) => On((double)i / (map.Points.Count - 1))).ToList();
+            Show("mapBase", from, clip.End, x, y, new Card(cardW, cardH, [new Box(0, 0, cardW, cardH, Panel), new Line(line, 26, "#50555e"), new Line(line, 2, "#8b9099")]));
+            var main = review.Cars.Select(c => c.Car).ToHashSet();
+            for (var t = from; t < clip.End - 0.01; t += MapStep)
+            {
+                var k = Math.Max(0, (int)Math.Round((clip.RaceAt(t) - places.From) / places.Step));
+                var marks = new List<Mark>();
+                foreach (var car in places.Cars.OrderBy(c => c.Car == clip.Filmed.Scene.Car ? 2 : main.Contains(c.Car) ? 1 : 0))
+                {
+                    if (car.Pcts.Count == 0 || car.Pcts[Math.Min(k, car.Pcts.Count - 1)] is not (>= 0 and var pct) || Car(car.Car) is not { } who)
+                        continue;
+                    var part = (pct < map.From ? pct + 1 - map.From : pct - map.From) / (map.To - map.From);
+                    if (part is < 0 or > 1)
+                        continue;
+                    var (px, py) = On(part);
+                    marks.Add(new Dot(Math.Round(px, 1), Math.Round(py, 1), main.Contains(car.Car) ? 13 : 8, who.Color, car.Car == clip.Filmed.Scene.Car ? White : null));
+                }
+                Show("map", t, Math.Min(t + MapStep, clip.End), x, y, new Card(cardW, cardH, marks));
+            }
+        }
+
         // ---- after the last scene
 
         private Card Back() => Behind(at.W, at.H);
@@ -475,9 +582,10 @@ public static class GraphicsDirector
             if (data is null)
                 return stills;
             var words = data.Words;
-            if (look.Results && data.Results.Count >= 2 && ResultsCard(data.Results, words) is { } results)
+            var ending = look.Results && data.Review is null; // a review is about one moment, not how the race ended
+            if (ending && data.Results.Count >= 2 && ResultsCard(data.Results, words) is { } results)
                 stills.Add(new Still(results, 6));
-            if (look.Results && data.Summary.Count >= 2)
+            if (ending && data.Summary.Count >= 2)
                 stills.Add(new Still(SummaryCard(words), 5));
             var size = Math.Min(92, at.W / 10);
             var marks = Back().Marks.ToList();

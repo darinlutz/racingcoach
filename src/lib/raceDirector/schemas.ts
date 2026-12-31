@@ -94,6 +94,8 @@ export function contextFrom(meta: RaceMeta, areas: RaceContext['areas']): RaceCo
 
 // The scenes the collector filmed, which it wants graphics for
 export const graphicsRequestSchema = z.object({
+  // The storyboard they're from, which collectors from 1.150.0 say
+  storyboard: z.string().max(100).nullish().transform((s) => s ?? null),
   scenes: z
     .array(z.object({ id: z.string().min(1).max(100), type: z.string().max(60), start: z.number().min(0).max(1_300_000), end: z.number().min(0).max(1_300_000), car: carIdx.nullish().transform((c) => c ?? null) }))
     .min(1)

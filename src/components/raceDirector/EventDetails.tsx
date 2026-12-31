@@ -1,11 +1,13 @@
 'use client';
 
-import { Bookmark, Trash2 } from 'lucide-react';
+import { Bookmark, ScanSearch, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import Button from '@/components/Button';
 import { useConfirm } from '@/components/ConfirmProvider';
 import { useLanguage } from '@/components/LanguageProvider';
 import type { ViewEvent } from '@/lib/raceDirector/edits';
+import { reviewable } from '@/lib/raceDirector/incidentReview';
 import { EVENT_TYPE_NAMES, type Positions, type RaceDriverInfo } from '@/lib/raceDirector/types';
 import { card, clock, EventIcon, field, send, useErrorText, useRaceWords } from './raceWords';
 
@@ -57,6 +59,9 @@ export default function EventDetails({ raceId, event, drivers, me, zero, onChang
         ))}
       </dl>
       {event.evidence.length > 0 && <p className="mt-3 text-xs text-muted-foreground">{words.evidence}: {event.evidence.map((e) => text.evidence[e]).join(', ')}</p>}
+      {reviewable(event) && (
+        <Link href={`/race-director/${raceId}/incidents/${event.id}`} className="mt-4 inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"><ScanSearch className="size-4" />{text.incident.open}</Link>
+      )}
       <EventEditor key={event.id} raceId={raceId} event={event} drivers={drivers} onChange={onChange} onRemove={onRemove} />
     </section>
   );

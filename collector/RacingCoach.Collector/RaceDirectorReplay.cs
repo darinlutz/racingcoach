@@ -400,7 +400,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     {
         if (job.Options.Graphics == GraphicsStyle.None || job.RaceId.Length == 0 || _api() is not { } api)
             return;
-        var (outcome, json, message) = await api.GetRaceGraphicsAsync(job.RaceId, job.Scenes.Select(s => s.Scene), ct);
+        var (outcome, json, message) = await api.GetRaceGraphicsAsync(job.RaceId, job.StoryboardId, job.Scenes.Select(s => s.Scene), ct);
         if (outcome != RaceApiOutcome.Ok || json is null || RaceGraphics.Read(json) is null)
         {
             _log($"AI Race Director: the video's graphics couldn't be loaded: {message}", true);

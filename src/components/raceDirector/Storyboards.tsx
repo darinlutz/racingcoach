@@ -8,7 +8,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import LocalTime from '@/components/LocalTime';
 import type { ViewEvent } from '@/lib/raceDirector/edits';
 import {
-  DEFAULT_LENGTHS, INCLUDES, optionsFor, PLAY_SPEEDS, PRESETS, sceneSeconds, TARGET_SECONDS, totalSeconds, type ClipLengths, type HighlightOptions, type Preset, type Scene, type Storyboard,
+  DEFAULT_LENGTHS, INCLUDES, optionsFor, PLAY_SPEEDS, PRESETS, sceneSeconds, TARGET_SECONDS, totalSeconds, type ClipLengths, type HighlightOptions, type Scene, type Storyboard,
 } from '@/lib/raceDirector/highlights';
 import type { Production } from '@/lib/raceDirector/store';
 import { CAMERA_KINDS, type CameraKind, type RaceDriverInfo } from '@/lib/raceDirector/types';
@@ -50,7 +50,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
 
   const failed = (code: string | null, wrong: string | null) => setMessage({ text: wrong === 'limit' ? words.limit : errorText(code)!, bad: true });
   const set = (change: Partial<HighlightOptions>) => setOptions({ ...options, ...change });
-  const pick = (preset: Preset) => setOptions({ ...optionsFor(preset), driver: options.driver, classId: options.classId });
+  const pick = (preset: (typeof PRESETS)[number]) => setOptions({ ...optionsFor(preset), driver: options.driver, classId: options.classId });
   const edit = (next: Scene[]) => {
     setScenes(next);
     setDirty(true);
@@ -122,7 +122,8 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
         <p className="mt-2 rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">{words.makeIt}</p>
         <div className="mt-4 space-y-3 text-sm">
           <label className="block">{words.preset}
-            <select className={`${field} mt-1`} value={options.preset} onChange={(e) => pick(e.target.value as Preset)}>
+            <select className={`${field} mt-1`} value={options.preset} onChange={(e) => pick(e.target.value as (typeof PRESETS)[number])}>
+              {options.preset === 'incidentReview' && <option value="incidentReview" disabled>{text.presets.incidentReview.name}</option>}
               {PRESETS.map((p) => <option key={p} value={p}>{text.presets[p].name}</option>)}
             </select>
             <span className="text-xs text-muted-foreground">{text.presets[options.preset].about}</span>
@@ -165,7 +166,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
               ))}
             </div>
           </details>
-          <Button disabled={busy !== null} onClick={() => void plan()}>{busy === 'plan' ? words.planning : words.plan}</Button>
+          <Button disabled={busy !== null || options.preset === 'incidentReview'} onClick={() => void plan()}>{busy === 'plan' ? words.planning : words.plan}</Button>
         </div>
         <h3 className="mt-6 border-t border-border pt-4 font-semibold">{words.saved}</h3>
         {saved?.length === 0 && <p className="mt-1 text-sm text-muted-foreground">{words.noSaved}</p>}

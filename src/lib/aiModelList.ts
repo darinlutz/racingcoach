@@ -35,6 +35,8 @@ export const AI_FEATURES = {
   visualCoachingCoach: 'gpt-6-luna',
   // AI Race Director's commentary for highlight videos (src/lib/raceDirector/commentaryWriter.ts)
   raceDirectorCommentary: 'gpt-6-luna',
+  // Its assessment of an incident (src/lib/raceDirector/incidentWriter.ts)
+  raceDirectorReview: 'gpt-6-luna',
   // Agent Studio's orchestrated LLM agents (src/lib/agentStudio/handlers.ts), e.g. the Driver Coach's synthesis
   agentStudio: 'gpt-6-luna',
 } as const satisfies Record<string, AiModel>;

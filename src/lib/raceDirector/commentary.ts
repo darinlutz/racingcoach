@@ -237,7 +237,7 @@ export type RaceFacts = ReturnType<typeof raceFacts>;
 
 // ------------------------------------------------------------------------------------------------ checking what was written
 
-function numbersIn(value: unknown, whole: Set<number>, decimals: Set<string>): void {
+export function numbersIn(value: unknown, whole: Set<number>, decimals: Set<string>): void {
   if (typeof value === 'number') {
     if (Number.isInteger(value)) whole.add(Math.abs(value));
     decimals.add(String(Math.abs(value)));
@@ -250,7 +250,7 @@ function numbersIn(value: unknown, whole: Set<number>, decimals: Set<string>): v
 }
 
 // Cars touching: iRacing never says so, so only where the detector thought it possible
-const CONTACT = /\b(?:contact|collisions?|collid\w*|crash\w* into|Kontakt|Kollision\w*|kollidier\w*|Berührung\w*|contacto|colisi[oó]n\w*|chocan?|chocó|contato|colis(?:ão|ões)|bate(?:u|ram)?|accroch\w*|percut\w*|contatto|collisione|tampona\w*)\b/iu;
+export const CONTACT = /\b(?:contact|collisions?|collid\w*|crash\w* into|Kontakt|Kollision\w*|kollidier\w*|Berührung\w*|contacto|colisi[oó]n\w*|chocan?|chocó|contato|colis(?:ão|ões)|bate(?:u|ram)?|accroch\w*|percut\w*|contatto|collisione|tampona\w*)\b/iu;
 
 export function lineProblem(line: { text: string; spoken: string | null }, scene: Scene, facts: RaceFacts, given: unknown): string | null {
   const text = line.text.trim();

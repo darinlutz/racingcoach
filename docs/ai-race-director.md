@@ -1,0 +1,270 @@
+# AI Race Director
+
+Turns an iRacing race into an edited highlight video: record what happened, find the moments that matter, drive the replay's cameras, film it, cut it. This is the plan, the reference and the progress record. Update it with every change.
+
+## Status
+
+Three words are used strictly here. **Tested**: covered by automated tests that ran. **Documented**: iRacing's SDK says it, nobody has seen it work with this code. **Verified**: seen working against a real iRacing replay on Windows. **Nothing in this document is verified yet**: it was all built on a Mac without iRacing.
+
+| Phase | State |
+| --- | --- |
+| 1 Race event timeline | Built and tested on simulated races. Awaiting real races |
+| 2 Replay integration | Built, tested against a stand-in for iRacing. Awaiting a real replay (diagnostics and checklist below) |
+| 3 Highlight selection | Built and tested on simulated races. The storyboard is the end product until Phase 5. AI story sequencing isn't built |
+| 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Awaiting a real replay |
+| 5 Capture and editing | Not started. Design below. **No video file can be made yet** |
+| 6 AI commentary | Not started |
+| 7 Broadcast graphics | Not started |
+| 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
+| 9 Video library and sharing | Not started |
+| 10 Administration | Partly: access, retention, usage figures and the detector review. The rest belongs to phases that don't exist |
+
+There is no Generate Highlights button anywhere, on purpose: the pages and the collector say that making the video file isn't available yet.
+
+## Architecture
+
+```
+iRacing (live) → collector: sampler → recorder → chunks on disk → uploader ──┐
+iRacing (replay, no timeline) → ReplayAnalyzer → the same recorder ──────────┤
+                                                                             ▼
+website: chunks (R2 or Postgres) → detectRace (rules, no AI) → events → the driver's edits → buildStoryboard
+                                                                             │
+collector: match the replay → calibrate its clock → preview scenes on their cameras ◄┘
+```
+
+- **Detection is only on the website**, in TypeScript. The collector records positions, never decides what an event is, so better rules reach old races by analyzing them again
+- **No AI** is called in anything built so far, and no telemetry goes to a model
+- **iRacing only.** ACC and AC give no field or replay control
+- Live recording, replay analysis and replay control are separate; a replay's samples never reach the lap recorder's uploads, race results or Live Racing
+
+| Part | Where |
+| --- | --- |
+| Recording | `collector/RacingCoach.Collector.Core/RaceDirector/` (no SDK or WPF; tested on any OS), glue in `RacingCoach.Collector/RaceDirector.cs` |
+| Replay control, diagnostics, matching, cameras, analysis | `.../RaceDirector/Replay/`, glue in `RaceDirectorReplay.cs`, tab in `MainWindow.RaceDirector.cs` |
+| Format, model, rules, storyboards | `src/lib/raceDirector/` (pure except `store.ts`, `access.ts`, `collectorRoute.ts`, `pageRoute.ts`) |
+| Pages | `/race-director`, `/race-director/[id]`, `/admin/race-director`; `src/components/raceDirector/` |
+| Text | `raceDirectorText*.ts` in the dictionaries; `director.*` in the collector's `Loc.cs`, `LocFrenchItalian.cs` |
+
+**Reused**: the collector's SDK connection, upload key and settings; the telemetry bucket, its cleanup queue and Postgres fallback; Track Data's outlines, focus areas and lengths; Live Racing's map and car colors; the privacy inventory, export and erasure; `abuseGuards`. **New dependencies**: none, in the site or the collector.
+
+## Race timeline format (RDT1)
+
+`timelineFormat.ts` reads what `RaceTimelineFormat.cs` writes; `scripts/fixtures/race-timeline-v1.json` is the shared fixture. Change the three together, with a new magic if old files would be misread.
+
+A chunk is the letters `RDT1`, then records: a kind byte, the milliseconds since the record before (from 0 for the first, so a chunk stands alone), and a body. Numbers are variable-length unsigned integers, 7 bits a byte.
+
+| Kind | Body |
+| --- | --- |
+| 1 field | Car count; per car its CarIdx, a mask of what changed since its last record in this chunk, and each changed value as a zigzag difference: lap position (millionths), lap, laps completed, position, class position, surface and pit road, gap to the leader, last and best lap |
+| 2 player | Speed, incidents, team incidents, yaw rate, lateral and longitudinal acceleration, in-car and stall bits. 0 is missing, else the value plus 1 |
+| 3 session | iRacing's flags, session state, time and laps remaining, the same way |
+| 4 marker | JSON with a `kind`: `gap`, `weather`, `driver`, `resume` |
+
+What iRacing didn't give stays missing, never 0. A file cut off mid-record is read up to there.
+
+**Sampling**: frames are taken at 10 Hz and kept car by car: every 500 ms normally, 200 ms for cars within 1 s of each other, every frame for a car in trouble and those near it, from 6 s before to 6 s after (frames wait 6 s before being written). Before the field moves, every 2 s. A chunk closes after 3 minutes or 512 KB, is gzipped, and is on disk before it's uploaded.
+
+**Never in the way of telemetry**: the telemetry handler copies one frame into a bounded queue (256) and returns. When it's full the frame is dropped and a `gap` marker says so. Everything else is on a background task, and any failure ends the recording, not the collector.
+
+## Event detection
+
+`detectRace` (`detect.ts`, thresholds in `RULES`) over a grid of half-second steps (`raceModel.ts`): each car's laps driven, so the order on the road follows from position, not from iRacing's scoring, which updates later. `DETECTOR_VERSION` is saved with each analysis: raise it when results would change.
+
+- **Overtake**: two cars change order on the road and it lasts 3 s, not while one is in the pits, being towed, or has finished. Confidence 0.78, more when iRacing's official order then agrees, less when it doesn't. Changes under caution, or while a car wasn't seen, are position changes, not overtakes. Passing another class, or a car already in trouble, are their own subtypes and count for less
+- **Attempt** (possible): ahead for less than 3 s, or within 0.12 s and then back past 0.4 s
+- **Battle**: class neighbours within 1.0 s for at least 12 s, allowed 6 s of up to 2.0 s; pairs sharing a car join up, six cars at most. "Possibly side by side" is a gap under 0.08 s for 1.5 s: there's no lateral position in telemetry, so it can't be known
+- **Incident**: off track for 0.4 s; slower than 45% of the class's usual speed there for 1.5 s; rolling backwards, or the driver's own yaw rate over 1.8 rad/s; a tow; the driver's own incident points. Trouble within 5 s and 3% of a lap is one incident. **Contact, spins and near misses are always "possible"**: iRacing reports no contact, and nobody else's incident points
+- **Pit stops**, possible strategy gains, start, first and final lap, lead changes, fastest laps, flags, cautions, restarts, finish and close finish
+
+Every event has its time, cars, places before and after, `evidence`, `confidence`, `importance`, a clip window and a suggested camera. Importance is fixed rules in `importance.ts`.
+
+**The driver's edits** (`edits.ts`) are kept apart from what was detected: time, clip, note, bookmark, right or wrong, in or out of the highlights, preferred car, events of their own. Analyzing again matches new events to old ones and never changes an edit; an edited event that's no longer found stays, marked as gone. Verdicts feed the page's detector check and `review.ts`.
+
+## Highlight scoring
+
+`buildStoryboard` (`highlights.ts`), fixed rules:
+
+1. Keep the events the preset and the choices allow (kinds, my race or the field, driver, class, confidence). Included or excluded by the driver always wins
+2. Score: importance, +15 bookmarked, +15 for someone else's race the video is about; coaching raises being passed and incidents
+3. Join clips of the same cars that overlap or are within 2 s
+4. Forced ones first, then the start and finish, then the best that fit the target length. Each repeat of the same cars costs 7. Footage never goes backwards or shows twice, except on purpose:
+5. With alternate angles or slow motion, the best overtakes and incidents are shown again (3 s before to 2.5 s after)
+
+The server checks every storyboard the page sends (`sceneProblem`, `optionsProblem`).
+
+## Replay
+
+### What the SDK gives
+
+From `SVappsLAB.iRacingTelemetrySDK` 2.5.0's API and documentation. All **documented**, none verified.
+
+| Can | Cannot |
+| --- | --- |
+| Tell a replay is showing, its frame, session, time and speed | Open a replay file: the driver opens it |
+| Seek to a frame or a session time; search laps and incidents | Say whether a command worked: commands are fire and forget |
+| Play at 0 to 16x, forward or back, and slow motion | Say what a slow-motion number means exactly; the diagnostics measure it |
+| Switch camera group and the car followed | Say which cameras suit a corner; free camera moves |
+| Give the field's positions while playing | Give other cars' pedals or steering |
+
+iRacing's documentation says replay and camera commands only work out of the car. `EraseTape`, which would delete the session's replay, is never used. Replay files are never read, uploaded or changed.
+
+### Control
+
+`ReplayController.Take()` gives one holder at a time a `ReplayHold`. Before **every** command it checks that iRacing is connected, a replay is showing and the driver isn't in the car, else it throws and sends nothing. After each command it watches telemetry for the result. Letting go puts back the time, camera and speed, unless the driver has got in the car. Nothing is sent until the driver presses a button.
+
+### Matching and synchronization
+
+1. `ReplayMatcher`: certain only with the same subsession, session number and track and at least half the drivers in common; otherwise it's listed as possible
+2. The site picks 4 well-spread moments and gives every car's lap position round each (`/calibration`)
+3. `ReplayCalibration` seeks to each, reads where the cars are, and finds the clock offset (up to 15 s either way) that puts them on the timeline
+4. Accepted within 25 m and with the moments agreeing to 0.4 s. Moments that disagree mean an edited replay, which is refused rather than guessed at
+
+### A replay with no timeline
+
+Analyze Existing Replay plays the race through at up to 16x, slowing down when samples come more than 0.3 s of race apart, into the same recorder. A replay can never replace a live timeline. The race's date is when it was analyzed, as a replay doesn't say when it was driven. Whether a replay reports the driver's incident count, the flags and the session state is unknown: the diagnostics say.
+
+## Camera selection
+
+`CameraDirector`: a scene asks for a kind of camera (`tv`, `tvWide`, `overhead`, `chase`, `rearChase`, `onboard`, `pit`). Tracks name their camera groups differently, so each kind is a list of names tried in order, then any group but Scenic, which follows no car. A group that doesn't answer isn't asked again. No shot is under 3.5 s; long starts go from wide to following after 10 s; battles alternate 9 s of television and 4.5 s on board. `ShotPlayer` seeks 1 s early, switches, waits 1.2 s for the scene to load, then plays.
+
+## API
+
+Collector routes take the upload key, page routes the session; every query is by that user's ID, and another user's race is 404.
+
+| Route | |
+| --- | --- |
+| `POST /api/collector/race-director/races` | Start or update a race; answers the chunks already stored |
+| `GET /api/collector/race-director/races?subsession=` | Races a replay could be |
+| `PUT .../races/[id]/chunks/[seq]` | A gzipped chunk, checked by SHA-256, safe to send again |
+| `POST .../races/[id]/finalize` | The race is complete: analyze it |
+| `GET .../races/[id]/calibration`, `POST .../replay` | Moments to check a replay against, and the result |
+| `GET .../races/[id]/storyboards` | Moments and storyboards to preview |
+| `/api/race-director/races`, `/[id]`, `/field`, `/analyze`, `/events`, `/events/[eventId]`, `/storyboard`, `/productions`, `/productions/[productionId]` | The pages |
+| `/api/admin/race-director` | Settings and usage, Admins only, 404 otherwise |
+
+The collector is told `410` for a race the driver deleted (it stops sending it) and `403` when the feature isn't theirs. The site never sends the collector work to do: everything on the simulator PC starts there.
+
+## Storage and privacy
+
+- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
+- Chunks in the private telemetry bucket (`race-director/u{user}/{race}/...`), or in the row without one or when it fails. Deleting a row queues its object by trigger
+- Limits in `RACE_LIMITS`: 2 MB a chunk, 200 MB a race, 2 GB and 1000 races a driver, and hourly request limits
+- Privacy category `raceResults`: exported, erased, and deleted with the account
+- On the PC: `Documents\RacingCoach\RaceDirector`, a folder a race. Chunks go once the site has checked them all; the race's `race.json` 30 days later. Nothing the site doesn't have is deleted
+- **Other drivers' names and iRacing IDs are stored**, as session info lists them. The Privacy Policy must say so before this opens to anyone but Admins
+- Names from iRacing are untrusted text: length-capped, control characters removed, only ever rendered as text
+
+## Configuration
+
+- Admin > AI Race Director (`"SiteSettings"` key `race_director`): Off, Admins only (default), or Gold and Admins; and retention, kept until deleted by default
+- The collector's AI Race Director tab: Record race timelines (on by default, saved as `recordRaceTimelines`), which does nothing for an account without the feature
+- No new environment variables
+
+## Measured
+
+On a Mac (Apple silicon) with **simulated** races. A sim PC under load will differ, which the checklist measures.
+
+| Race | Timeline | Read | Detect | Events |
+| --- | --- | --- | --- | --- |
+| 20 cars, 20 min | 0.5 MB | 18 ms | 33 ms | 154 |
+| 40 cars, 45 min | 2.0 MB | 33 ms | 102 ms | 731 |
+| 60 cars, 60 min | 3.8 MB | 59 ms | 176 ms | 1843 |
+| 60 cars, 180 min | 11.1 MB | 148 ms | 327 ms | 1938 |
+
+At most 54 MB of memory. The analysis is synchronous and one at a time, so it holds up the server for that long.
+
+| Recorder | Timeline | Upload | CPU | Telemetry handler |
+| --- | --- | --- | --- | --- |
+| 20 cars, 20 min | 0.60 MB | 4.2 kbit/s | 0.008% of a core | 2.1 µs a frame |
+| 40 cars, 45 min | 2.84 MB | 8.8 kbit/s | 0.012% | 3.0 µs |
+| 60 cars, 60 min | 5.91 MB | 13.8 kbit/s | 0.021% | 2.5 µs |
+| 60 cars, 6 h | 35.54 MB | | 0.009% | 1.7 µs |
+
+No frame dropped. `npm run race-director:benchmark` reruns the first table.
+
+**Coarser samples**: a 20-car simulated race sampled at 10, 3.75 (a replay at 16x) and 2 Hz gives the same 104 overtakes and the same count of every event type. The simulation is smoother than real cars, so this says only that the rules don't depend on the rate.
+
+## Known limitations
+
+- Thresholds were set on simulated races. Real ones will show which are wrong; the page's verdicts are there to measure it
+- Contact, spins by others, and side by side are inferred, never known
+- A car iRacing stops reporting (over 3 s) has unknown laps in between
+- Joining a race late records from then on, and the timeline says so
+- Team races follow the driver changes iRacing reports; team incidents only for the driver's team
+- The collector's window has been compiled, never seen running
+
+## Windows and iRacing checklist
+
+An Admin account, collector 1.146.0, about an hour. Send back the copied report and `collector.log`.
+
+1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
+2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
+3. **Interruption.** In another race, unplug the network for a few minutes, and close and reopen the collector once. The race still arrives, with the gap marked
+4. **Diagnostics.** Get out of the car, open the race's saved replay in iRacing, press Run diagnostics (about two minutes), then Copy report. This settles most of what's only documented
+5. **Safety.** During a preview, get in a car (in a session, not a replay file): it must stop, and nothing more move
+6. **Match.** Match replay: the offset, and cars within 25 m. Try a different race's replay: it must refuse
+7. **Preview.** Preview an overtake, an incident and a battle. Is the moment on screen, the right car followed, the camera sensible, the scene loaded when it starts? Stop puts the replay back
+8. **Analyze.** With a replay the collector never recorded, Analyze existing replay. Note the speed it settles on and how long it takes, then compare its timeline with the race
+9. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
+
+## Troubleshooting
+
+| Seen | Why, and what to do |
+| --- | --- |
+| No race on the page | The feature is off for the account, recording is off in the tab, the session wasn't a race, or it hasn't uploaded: the tab counts what's waiting |
+| Failed | The page says why. Analyze again after a fix |
+| Recording gap | The collector was closed, iRacing disconnected, or the PC couldn't keep up |
+| Match says the cars aren't there | Another race's replay, or another split |
+| Match says the clock differs | An edited replay. Use the original |
+| A preview used another camera | The track has no group of that name, or iRacing didn't answer |
+| Nothing moves | You're in the car, or no replay is open |
+
+## Next phases
+
+Each waits for the one before it. Phase 5 waits for steps 4 to 7 of the checklist: filming depends on seeking, cameras and speeds doing what's documented, and building an editor on guesses would be building it twice.
+
+### 5 Capture and editing
+
+One scene at a time: seek, settle, film, check the file, next. A failed scene is filmed again without redoing the rest; progress is saved so a production survives a restart; cancelling puts the replay back. Local only, started and confirmed on the PC.
+
+| Capture | For | Against |
+| --- | --- | --- |
+| iRacing's own, `VideoCapture.Start/Stop` in the SDK | Only ever films iRacing; no window, notification or microphone can get in; no third-party program | Has to be turned on in iRacing's settings; format, quality, file name and the start delay are iRacing's and unmeasured |
+| Windows Graphics Capture of iRacing's window, with process loopback audio | Quality and timing are ours; one window's picture and one process's sound | Much more code; Windows draws a border round the window unless the user consents to none; exclusive full screen is unproven |
+
+Start with iRacing's own and measure it, then decide. Never the whole desktop, never the microphone.
+
+Editing: Windows' Media Foundation ships with Windows, so there's nothing to redistribute. FFmpeg is LGPL 2.1 or later, but a build with libx264 is GPL and one with nonfree parts can't be redistributed at all; if it's needed, an LGPL build with the hardware encoders, as a separate program, with its licence and source offer. H.264's patent terms need checking either way.
+
+### 6 to 10
+
+- **6 Commentary**: lines written from the storyboard and events only, by the Race Announcers' checks (`broadcastValidation.ts`), voices, pronunciations and languages; length measured from the made audio; edited before it's voiced; one segment made again at a time. New features in AI Model Control and `RATE_LIMITED_FEATURES`
+- **7 Graphics**: drawn over the clips from the timeline. The driver's own inputs only, from their recorded lap
+- **8 Incident review**: the same scene from several cameras. The AI's assessment says what isn't known and is never a ruling
+- **9 Library**: the old Broadcast Video Library was removed, so this is new work on `objectStorage.ts`. Private, with quotas; links the driver makes and can revoke
+- **10 Administration**: limits on productions, resolution, storage and AI once those exist. No change to prices or Stripe
+
+## iRacing's terms
+
+Read on 2026-12-30; the owner should confirm with iRacing before this is sold.
+
+- The [Broadcast Policy](https://ir-core-sites.iracing.com/members/pdfs/20210405-iRacing_Broadcast_Policy_dated_Apr_02_2021.pdf) (April 2021) defines "TV style" production, with overlays, commentators and several cameras, as **broadcasting**, not streaming. That's what this makes. It asks for iRacing in the title, and **an approved iRacing logo in a corner throughout, replays included, at least 185 x 45 px on a 1920 x 1080 picture**. So Phase 7 needs that mark, always on, from iRacing's approved artwork
+- It allows only the broadcaster's own channels, no traditional television without permission, and no coverage of races iRacing broadcasts officially
+- The policy is written for broadcasts of streams. It doesn't mention software sold to make highlight videos, or paid membership features. The current Terms of Use and EULA weren't read in full. Both are questions for iRacing
+
+## Decisions
+
+| Decision | Why |
+| --- | --- |
+| Detect on the website | One implementation, better rules for old races, tested without Windows |
+| Rules, not AI, for events and storyboards | Repeatable, free, and says what it's based on |
+| A binary format | A 60-car hour is 6 MB with changes only |
+| "Possible" event types | iRacing doesn't report contact or anyone else's incident points |
+| Calibrate on car positions | A replay's clock isn't promised to be the race's |
+| No retention limit by default | Nothing is deleted without someone choosing it |
+
+## Tests
+
+- `npm run test:race-director`: format, detector, storyboards, edits; the database part with `RACE_DIRECTOR_TEST_DATABASE_URL`
+- `npm run test:collector-core`: recorder, store, uploader, and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
+- `e2e/race-director.spec.ts`

@@ -264,6 +264,14 @@ test('the finish: winner, driver, a close one, and gains on the first and last l
   assert.ok(close.data.margin < 0.2 && close.tags.includes('lead'), show(photo));
 });
 
+test("a replay's coarser samples find the same race", () => {
+  // A replay at 16x gives a sample about every 0.27 s of race
+  const cars = Array.from({ length: 20 }, (_, i) => ({ idx: i, grid: 0.002 + i * 0.003, lap: 90 + ((i * 7) % 11) * 0.3, does: i === 5 ? [{ from: 400, to: 408, pace: 0.04 }] : [] }));
+  const passes = (hz) => of(run({ cars, laps: 8, hz }), 'overtake').map((e) => `${e.car}>${e.others}`).sort();
+  assert.ok(passes(10).length > 20);
+  assert.deepEqual(passes(3.75), passes(10));
+});
+
 test('every event is complete, and the same race gives the same events', () => {
   const options = { cars: Array.from({ length: 20 }, (_, i) => ({ idx: i, grid: i === 0 ? 0.0295 : 0.002 + i * 0.003, lap: 90 + ((i * 7) % 11) * 0.3 })), laps: 8, hz: 5 };
   const result = run(options);

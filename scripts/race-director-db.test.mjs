@@ -70,6 +70,8 @@ async function spokenStoryboard(userId, raceId) {
 }
 const refused = (reason) => (error) => error.reason === reason;
 
+const drawing = { words: { lap: 'LAP {lap}', lapOf: '{lap}/{total}', lapsDown: '+{n} LAP', seconds: '{n} s', cars: '{n} cars', laps: '{n} laps' }, names: (type) => type, locale: 'en', units: 'metric' };
+
 describe('AI Race Director store', { skip }, () => {
   before(async () => {
     process.env.DATABASE_URL = url;
@@ -125,6 +127,34 @@ describe('AI Race Director store', { skip }, () => {
     assert.equal(metaOf({ track: 'Lime‮ Rock\u0000' }).track, 'Lime Rock');
   });
 
+  test("graphics have the driver's own laps of that session, and nobody else's", async () => {
+    const [mine, other] = [await makeUser(), await makeUser()];
+    const meta = metaOf();
+    const { raceId } = await upload(mine, meta);
+    const scenes = [{ id: 'a', type: 'battle', start: 60, end: 70, car: 0 }];
+    // The simulated car's own lap, from the timeline it is checked against
+    const { pctAt } = await import('../src/lib/raceDirector/graphics.ts');
+    const { read } = await import('./lib/simulatedRace.mjs');
+    const track = read(simulate({ cars, laps: 4, until: 180 })).cars.get(0);
+    const rows = Array.from({ length: 1800 }, (_, i) => 50 + i / 60).map((t) => [pctAt(track, t * 1000), 0.5, 0.25, 50, 0, 7000, 4, t].join(','));
+    const csv = gzipSync(['LapDistPct,Brake,Throttle,Speed,SteeringWheelAngle,RPM,Gear,SessionTime', ...rows].join('\n'));
+    const addLap = (user, subsession) =>
+      q(
+        `INSERT INTO racingcoach."CollectorLaps" (user_id, client_lap_id, track, car, driver, iracing_session_id, iracing_subsession_id, session_num, session_type, lap_number, lap_time_seconds, sample_count, missing_samples, incidents, pit_road, off_track, recorded_at, completed_at, expires_at, csv_bytes, csv_gzip)
+         VALUES ($1, $2, 'Road Atlanta', 'x', 'x', 1, $3, $4, 'Race', 1, 90, 1800, 0, 0, false, false, now(), now(), now() + interval '1 day', 1000, $5)`,
+        [user, randomUUID(), subsession, meta.sessionNum, csv]
+      );
+    const inputs = async () => (await store.readRaceGraphics(mine, raceId, scenes, drawing)).scenes[0].inputs;
+    await addLap(other, meta.subSessionId);
+    await addLap(mine, meta.subSessionId + 1);
+    assert.equal(await inputs(), null);
+    await addLap(mine, meta.subSessionId);
+    assert.deepEqual((await inputs()).rows[5], [180, 4, 7000, 25, 50, 0]);
+    const all = await store.readRaceGraphics(mine, raceId, [...scenes, { ...scenes[0], id: 'b', car: 1 }], drawing);
+    assert.equal(all.scenes[1].inputs, null);
+    assert.equal(all.scenes[0].order[0].cars.length, 3);
+  });
+
   test("nobody reaches another driver's race", async () => {
     const [mine, other] = [await makeUser(), await makeUser()];
     const { raceId } = await upload(mine, metaOf());
@@ -138,6 +168,7 @@ describe('AI Race Director store', { skip }, () => {
     assert.equal(await store.addEvent(other, raceId, { type: 'custom', t: 50, start: 45, end: 55, car: null }), null);
     assert.equal(await store.removeEvent(other, raceId, event), false);
     assert.equal(await store.planHighlights(other, raceId, {}), null);
+    assert.equal(await store.readRaceGraphics(other, raceId, [{ id: 'a', type: 'battle', start: 60, end: 70, car: 0 }], drawing), null);
     assert.equal(await store.saveProduction(other, raceId, { id: null, name: 'x', options: {}, scenes: [], revision: null }), null);
     assert.equal(await store.deleteRace(other, raceId), false);
     await assert.rejects(store.saveChunk(other, raceId, 3, sha(chunk), chunk), refused('notFound'));

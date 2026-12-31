@@ -254,6 +254,10 @@ export const raceDirectorEn = {
     sceneGone: 'Lines whose scene isn’t in the storyboard any more',
     badText: 'Each line needs words, {n} characters at most.',
   },
+  // Drawn on videos by the collector
+  graphics: {
+    lap: 'LAP {lap}', lapOf: 'LAP {lap}/{total}', lapsDown: '+{n} LAP', pit: 'PIT', checkered: 'FINISH', replay: 'REPLAY', slowMotion: 'SLOW MOTION', grid: 'STARTING GRID', classification: 'CLASSIFICATION', provisional: 'PROVISIONAL', summary: 'RACE SUMMARY', started: 'Started', finished: 'Finished', placesGained: 'Places gained', overtakes: 'Overtakes', fastestLap: 'Fastest lap', incidents: 'Incidents', laps: '{n} laps', cars: '{n} cars', gap: 'GAP', gear: 'GEAR', throttle: 'THROTTLE', brake: 'BRAKE', steering: 'STEERING', madeWith: 'Made with RacingCoach.app', seconds: '{n} s',
+  },
   admin: {
     title: 'AI Race Director', open: 'Open AI Race Director', adminLinkHint: 'Who has it, how long recorded races are kept, and what it stores.', backToAdmin: 'Admin',
     intro: 'Race timelines from the collector, analyzed by fixed rules on this server. AI only writes a video’s commentary, with the model picked for it in AI Model Control.',

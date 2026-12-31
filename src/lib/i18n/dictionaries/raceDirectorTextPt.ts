@@ -236,6 +236,10 @@ export const raceDirectorPt: RaceDirectorText = {
     sceneGone: 'Falas cuja cena não está mais no roteiro',
     badText: 'Cada fala precisa de texto, no máximo {n} caracteres.',
   },
+  // Drawn on videos by the collector
+  graphics: {
+    lap: 'VOLTA {lap}', lapOf: 'VOLTA {lap}/{total}', lapsDown: '+{n} V', pit: 'BOX', checkered: 'CHEGADA', replay: 'REPLAY', slowMotion: 'CÂMERA LENTA', grid: 'GRID DE LARGADA', classification: 'CLASSIFICAÇÃO', provisional: 'PROVISÓRIA', summary: 'RESUMO DA CORRIDA', started: 'Largada', finished: 'Chegada', placesGained: 'Posições ganhas', overtakes: 'Ultrapassagens', fastestLap: 'Melhor volta', incidents: 'Incidentes', laps: '{n} voltas', cars: '{n} carros', gap: 'DIFERENÇA', gear: 'MARCHA', throttle: 'ACELERADOR', brake: 'FREIO', steering: 'VOLANTE', madeWith: 'Feito com RacingCoach.app', seconds: '{n} s',
+  },
   admin: {
     title: 'Diretor de Corrida IA', open: 'Abrir Diretor de Corrida IA', adminLinkHint: 'Quem tem acesso, por quanto tempo as corridas ficam guardadas e o que está armazenado.', backToAdmin: 'Admin',
     intro: 'Linhas do tempo das corridas enviadas pelo Collector, analisadas por regras fixas neste servidor. A IA só escreve a narração de um vídeo, com o modelo escolhido para isso no controle de modelos de IA.',

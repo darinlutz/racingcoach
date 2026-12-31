@@ -1,7 +1,7 @@
 // AI Race Director: the timeline format, what the race event detector finds and what it doesn't (npm run test:race-director).
 // Every race here is simulated (scripts/lib/simulatedRace.mjs). docs/ai-race-director.md
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { detectRace } from '../src/lib/raceDirector/detect.ts';
 import { emptyTimeline, readChunk } from '../src/lib/raceDirector/timelineFormat.ts';
@@ -555,4 +555,119 @@ test('commentary: the voice\'s spelling must be the same line', () => {
   assert.equal(say.spokenFor('Up to P4 on lap 12.', 'Up to P four on lap twelve.'), 'Up to P four on lap twelve.');
   assert.equal(say.spokenFor('Up to P4.', 'Up to P4.'), null);
   assert.equal(say.spokenFor('Up to P4.', `Something else entirely, ${'and more '.repeat(10)}`), null);
+});
+
+// ------------------------------------------------------------------------------------------------ graphics
+
+const graphics = await import('../src/lib/raceDirector/graphics.ts');
+const { buildRaceModel } = await import('../src/lib/raceDirector/raceModel.ts');
+const { raceDirectorEn } = await import('../src/lib/i18n/dictionaries/raceDirectorText.ts');
+const GRAPHICS_FIXTURE = new URL('./fixtures/race-graphics.json', import.meta.url);
+
+// The busy race with everything the graphics can show: a grid, results, a map and the driver's own laps
+function drawnRace() {
+  const { cars, race, summary, view } = busy;
+  const timeline = read(simulate({ cars, laps: 10, hz: 5, incidents: [{ t: 521, add: 1 }] }));
+  const model = buildRaceModel(timeline, contextOf(cars));
+  const order = summary.progress.cars.map((c) => ({ carIdx: c.car, place: c.overall.at(-1) })).sort((a, b) => a.place - b.place);
+  const models = ['Porsche 911 GT3 R (992)', 'Ferrari 296 GT3', 'BMW M4 GT3 EVO'];
+  const meta = {
+    ...talk.meta, playerCarIdx: 0, startedAt: '2026-12-29T19:30:00.000Z', car: models[0], carClass: null, scheduledLaps: 10,
+    drivers: talk.meta.drivers.map((d, i) => ({ ...d, car: models[i % 3], isPlayer: i === 0 })),
+    grid: [...cars].sort((a, b) => a.grid - b.grid).map((c, i) => ({ carIdx: c.idx, position: i + 1, classPosition: i + 1 })),
+    results: order.map(({ carIdx, place }, i) => ({ carIdx, position: place, classPosition: place, lapsComplete: i > 13 ? 9 : 10, lapsLed: 0, incidents: 0, bestLapSeconds: 90 + i * 0.137, gapSeconds: i * 1.873, reasonOut: null })), resultsOfficial: true,
+  };
+  // A lap file's columns at 60 Hz, the place on the track the timeline's own
+  const track = timeline.cars.get(0);
+  const lap = (from, to, moved = 0) => {
+    const times = Array.from({ length: Math.round((to - from) * 60) }, (_, i) => from + i / 60);
+    const pcts = times.map((t) => ((graphics.pctAt(track, t * 1000) ?? 0) + moved) % 1);
+    return { sessionTimes: times, pcts, speeds: pcts.map((p) => 50 + 22 * Math.sin(6 * Math.PI * p)), throttles: pcts.map((p) => Math.max(0, Math.min(1, 0.7 + Math.sin(6 * Math.PI * p)))), brakes: pcts.map((p) => Math.max(0, -Math.sin(6 * Math.PI * p) * 0.9)), steerings: pcts.map((p) => Math.sin(8 * Math.PI * p) * 0.9), gears: pcts.map((p) => 3 + Math.round(1.5 + 1.5 * Math.sin(6 * Math.PI * p))), rpms: pcts.map((p) => 6500 + 1500 * Math.sin(30 * p)) };
+  };
+  const options = highlights.optionsFor('myRace');
+  const { scenes } = highlights.buildStoryboard(view, race, options);
+  const outline = { kind: 'latlon', points: JSON.parse(readFileSync(new URL('./fixtures/road-atlanta-outline.json', import.meta.url), 'utf8')).points };
+  const areas = contextOf(cars).areas;
+  const text = { words: raceDirectorEn.graphics, names: (type) => raceDirectorEn.types[type].name, locale: 'en', units: 'standard' };
+  const of = (picked, laps, extra = {}) => graphics.raceGraphics({ meta: { ...meta, ...extra }, summary, events: view, areas, timeline, model, outline, scenes: picked, laps }, text);
+  return { scenes, lap, of, model, timeline, meta };
+}
+const drawn = drawnRace();
+
+test('graphics: the running order, the gaps and the lap are the ones on the road', () => {
+  const { scenes, of, model } = drawn;
+  const g = of(scenes, []);
+  assert.equal(g.scenes.length, scenes.length);
+  assert.equal(g.grid.length, 16);
+  assert.equal(g.results[0].gap, '');
+  assert.equal(g.results.at(-1).gap, '+1 LAP');
+  assert.equal(g.map.points.length, 250);
+  assert.ok(g.map.points.flat().every((n) => n >= 0 && n <= 1));
+  assert.equal(g.cars[0].color, '#DE3341');
+  assert.equal(g.cars[3].short, 'DIXON');
+  for (const [i, scene] of g.scenes.entries())
+    for (const row of scene.order) {
+      assert.ok(row.t >= scenes[i].start && row.t < scenes[i].end);
+      assert.equal(new Set(row.cars).size, row.cars.length);
+      if (row.t < model.green) {
+        assert.deepEqual(row.cars, g.grid);
+        assert.ok(row.gaps.every((x) => x === ''));
+        continue;
+      }
+      const k = model.stepAt(row.t);
+      for (let n = 1; n < row.cars.length; n++) assert.ok(model.byIdx.get(row.cars[n - 1]).progress[k] >= model.byIdx.get(row.cars[n]).progress[k]);
+      const seconds = row.gaps.filter((x) => /^\+\d+\.\d$/.test(x)).map(Number);
+      assert.deepEqual(seconds, [...seconds].sort((a, b) => a - b));
+    }
+  assert.match(g.scenes[0].order.at(-1).head, /^LAP 1\/10$/);
+  assert.ok(g.scenes.some((s) => s.moments.some((m) => m.kind === 'overtake' && m.car !== null && m.other !== null)));
+});
+
+test('graphics: a gap is the time since the car ahead was there', () => {
+  const cars = [{ idx: 0, grid: 0.002, lap: 90 }, { idx: 1, grid: 0.006, lap: 90 }];
+  const model = buildRaceModel(read(simulate({ cars, laps: 4, hz: 5 })), contextOf(cars));
+  const [ahead, behind] = [model.byIdx.get(0), model.byIdx.get(1)];
+  for (const t of [100, 150, 200]) {
+    const gap = graphics.gapAt(model, ahead, behind, t);
+    assert.ok(gap.seconds > 0.05 && gap.seconds < 3, JSON.stringify(gap));
+    const k = model.stepAt(t);
+    assert.ok(Math.abs(ahead.progress[model.stepAt(t - gap.seconds)] - behind.progress[k]) < 0.008);
+  }
+  assert.equal(graphics.gapAt(model, ahead, behind, 10), null);
+  assert.equal(graphics.gapAt(model, behind, ahead, 150), null);
+});
+
+test("graphics: pedals are only the driver's own, and only from a lap that was there at that moment", () => {
+  const { of, lap } = drawn;
+  const scene = { id: 'a', type: 'battle', start: 300, end: 312, car: 0 };
+  const [shown] = of([scene], [lap(280, 370)]).scenes;
+  assert.equal(shown.inputs.rows.length, 121);
+  assert.ok(shown.inputs.rows.every((r) => r?.length === 6));
+  assert.equal(of([{ ...scene, car: 1 }], [lap(280, 370)]).scenes[0].inputs, null);
+  assert.equal(of([scene], [lap(280, 370, 0.02)]).scenes[0].inputs, null, 'a lap from another moment');
+  assert.equal(of([scene], [lap(100, 190)]).scenes[0].inputs, null);
+  assert.equal(of([scene], []).scenes[0].inputs, null);
+  const half = of([scene], [lap(306, 390)]).scenes[0].inputs.rows;
+  assert.equal(half[0], null);
+  assert.ok(half.at(-1));
+  assert.equal(of([scene], [lap(280, 370)], { playerCarIdx: -1 }).scenes[0].inputs, null);
+});
+
+test('graphics: names, words and what is missing', () => {
+  assert.equal(graphics.shortName('John Smith Jr2'), 'SMITH');
+  assert.equal(graphics.shortName('Zoë'), 'ZOË');
+  const { of, scenes } = drawn;
+  const bare = of(scenes.slice(0, 1), [], { grid: [], results: [], scheduledLaps: null });
+  assert.deepEqual([bare.grid, bare.results], [[], []]);
+  assert.match(bare.scenes[0].order.at(-1).head, /^LAP 1$/);
+  assert.equal(graphics.flatOutline({ kind: 'latlon', points: [[1, 2]] }), null);
+});
+
+// What the collector's tests draw from (GraphicsDirectorTests.cs). UPDATE_FIXTURES=1 writes it again
+test('graphics: the shape the collector reads', () => {
+  const { scenes, of, lap } = drawn;
+  const picked = [scenes[0], ...['overtake', 'battle', 'offTrack'].map((type) => scenes.find((s) => s.type === type)).filter(Boolean), scenes.at(-1)].filter((s, i, all) => all.indexOf(s) === i);
+  const made = { scenes: picked.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: type })), graphics: of(picked, [lap(200, 900)]) };
+  if (process.env.UPDATE_FIXTURES) writeFileSync(GRAPHICS_FIXTURE, JSON.stringify(made));
+  assert.deepEqual(JSON.parse(JSON.stringify(made)), JSON.parse(readFileSync(GRAPHICS_FIXTURE, 'utf8')));
 });

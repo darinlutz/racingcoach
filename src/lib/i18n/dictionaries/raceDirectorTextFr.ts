@@ -236,6 +236,10 @@ export const raceDirectorFr: RaceDirectorText = {
     sceneGone: 'Lignes dont la scène n’est plus dans le scénario',
     badText: 'Chaque ligne doit avoir un texte, {n} caractères au plus.',
   },
+  // Drawn on videos by the collector
+  graphics: {
+    lap: 'TOUR {lap}', lapOf: 'TOUR {lap}/{total}', lapsDown: '+{n} T', pit: 'STAND', checkered: 'ARRIVÉE', replay: 'REVOIR', slowMotion: 'RALENTI', grid: 'GRILLE DE DÉPART', classification: 'CLASSEMENT', provisional: 'PROVISOIRE', summary: 'RÉSUMÉ DE LA COURSE', started: 'Départ', finished: 'Arrivée', placesGained: 'Places gagnées', overtakes: 'Dépassements', fastestLap: 'Meilleur tour', incidents: 'Incidents', laps: '{n} tours', cars: '{n} voitures', gap: 'ÉCART', gear: 'RAPPORT', throttle: 'ACCÉLÉRATEUR', brake: 'FREIN', steering: 'VOLANT', madeWith: 'Réalisé avec RacingCoach.app', seconds: '{n} s',
+  },
   admin: {
     title: 'Réalisateur de course IA', open: 'Ouvrir Réalisateur de course IA', adminLinkHint: 'Qui y a accès, combien de temps les courses sont gardées et ce qui est stocké.', backToAdmin: 'Admin',
     intro: 'Chronologies de courses du Collector, analysées par des règles fixes sur ce serveur. L’IA n’écrit que le commentaire d’une vidéo, avec le modèle choisi pour cela dans le contrôle des modèles d’IA.',

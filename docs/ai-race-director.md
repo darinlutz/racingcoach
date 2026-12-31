@@ -15,7 +15,7 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 | 5 Capture and editing | Verified on 2026-12-31 with collector 1.147.0: a test clip and a storyboard's video, with good sound and no jumps. Its slow-motion films, and the first film after iRacing starts, came out too short; 1.148.0 films slow motion at normal speed and slows it down, and throws a first short film away. Not yet seen: that, Film missing scenes, waiting for the driver to leave the car |
 | 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. The mix and slow motion render on real Windows in CI; **nobody has heard the mix over a real race yet**: steps 11 and 12 of the checklist |
 | 7 Broadcast graphics | Built in collector 1.149.0. Whole videos with them, landscape and vertical, are made on real Windows in CI from a simulated race and a test film, and were looked at. **Not yet seen over a real race**: step 14 of the checklist |
-| 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
+| 8 AI incident review | Built: the page, the assessment and, from collector 1.150.0, the viewpoints' graphics. The assessment was tried with the real model on simulated incidents in six languages and read. **Not yet seen over a real race**: step 15 of the checklist. Angles follow one another; there's no split screen |
 | 9 Video library and sharing | Not started |
 | 10 Administration | Partly: access, retention, usage figures and the detector review. The rest belongs to phases that don't exist |
 
@@ -33,7 +33,7 @@ collector: match the replay → calibrate its clock → preview scenes, or film 
 ```
 
 - **Detection is only on the website**, in TypeScript. The collector records positions, never decides what an event is, so better rules reach old races by analyzing them again
-- **AI writes the commentary and nothing else.** It gets the storyboard's events and the race's results, never telemetry
+- **AI writes the commentary and an incident's assessment, nothing else.** It gets the storyboard's events and the race's results, or a few dozen figures measured round one incident, never telemetry
 - **iRacing only.** ACC and AC give no field or replay control
 - Live recording, replay analysis and replay control are separate; a replay's samples never reach the lap recorder's uploads, race results or Live Racing
 
@@ -43,7 +43,7 @@ collector: match the replay → calibrate its clock → preview scenes, or film 
 | Replay control, diagnostics, matching, cameras, analysis | `.../RaceDirector/Replay/`, glue in `RaceDirectorReplay.cs`, tab in `MainWindow.RaceDirector.cs` |
 | Filming, editing, graphics | `.../RaceDirector/Video/`, `.../RaceDirector/Graphics/`; `WindowsVideoTools.cs`, `GraphicsPainter.cs` |
 | Format, model, rules, storyboards, what graphics show | `src/lib/raceDirector/` (pure except `store.ts`, `access.ts`, `collectorRoute.ts`, `pageRoute.ts`) |
-| Pages | `/race-director`, `/race-director/[id]`, `/admin/race-director`; `src/components/raceDirector/` |
+| Pages | `/race-director`, `/race-director/[id]`, `/race-director/[id]/incidents/[eventId]`, `/admin/race-director`; `src/components/raceDirector/` |
 | Text | `raceDirectorText*.ts` in the dictionaries; `director.*` in the collector's `Loc.cs`, `LocFrenchItalian.cs` |
 
 **Reused**: the collector's SDK connection, upload key and settings; the telemetry bucket, its cleanup queue and Postgres fallback; Track Data's outlines, focus areas and lengths; Live Racing's map and car colors; the privacy inventory, export and erasure; `abuseGuards`. **New dependencies**: none; from 1.147.0 the collector targets Windows 10 1809 or later's own APIs, which makes it 6 MB bigger.
@@ -222,6 +222,19 @@ collector: → GraphicsDirector (which card, where, when) → GraphicsPainter (P
 - **They never stop a video.** Without the race's data, or if drawing or laying them fails, it's made without, as filmed, and the list says the graphics couldn't be made
 - The map moves 5 times a second and the inputs 10, less in long videos, so Windows never has more than a few thousand pictures: 2,400 in a 2-minute video took 37 s to make in CI, 300 took 33 s
 
+## Incident review
+
+`/race-director/[id]/incidents/[eventId]`, from Review this incident on an incident or a moment the driver marked. `incidentReview.ts` (pure, rules, no AI), `incidentAssessment.ts` (pure: the AI's facts and checks), `incidentWriter.ts` (the AI), `reviewStore.ts`, `IncidentReview.tsx`.
+
+- **Measured**, 10 s either side, worked out again at each visit: each car's place and speed (the driver's own measured, others' estimated from their positions), the gap along the road, the order things happened in, the driver's own pedals and steering from their uploaded laps, and their braking and speed there against up to ten laps around it. All of it moves on one slider
+- **The other car** is the one the event names, else the nearest within 40 m, said to be only near. The driver can pick another
+- **Said to be unknown, every time**: how far apart cars were across the track, so room; whether they touched; what anyone saw or meant; anyone else's pedals. Within 5 m along the road they *may* have been side by side
+- **Viewpoints**: trackside, this car's cockpit, the other car's, behind, above, slow motion. Each is a scene of the same seconds, so they line up on the incident, one after another. Saved as a storyboard (preset `incidentReview`), it's matched, filmed, edited and exported like any other
+- **Graphics**: a card with the angle, seconds from the incident, both speeds, the gap and the driver's pedals; a map of that stretch with the cars; and "Not a stewarding decision". No running order or classification
+- **Assessment** (when asked for; AI feature `raceDirectorReview`, rate limited; Silver, Gold and Admins): how it developed, overlap, braking, what may have contributed, whether it may have been avoidable, alternatives, what to practice, and what would change its mind
+- **Never a ruling**: blame, fault and penalties are refused in six languages, and so are contact nothing suggests, numbers or names it wasn't given, and places on the track. One rewrite, then the part is left out. Avoidable is always "can't tell" without the driver's own inputs. The page and the video say it isn't a stewarding decision
+- One assessment an event, kept with it. Changing the event marks it out of date
+
 ## Camera selection
 
 `CameraDirector`: a scene asks for a kind of camera (`tv`, `tvWide`, `overhead`, `chase`, `rearChase`, `onboard`, `pit`). Tracks name their camera groups differently, so each kind is a list of names tried in order, then any group but Scenic, which follows no car. A group that doesn't answer isn't asked again. No shot is under 3.5 s; long starts go from wide to following after 10 s; battles alternate 9 s of television and 4.5 s on board. `ShotPlayer` seeks 1 s early, switches, waits 1.2 s for the scene to load, then plays.
@@ -238,17 +251,18 @@ Collector routes take the upload key, page routes the session; every query is by
 | `POST .../races/[id]/finalize` | The race is complete: analyze it |
 | `GET .../races/[id]/calibration`, `POST .../replay` | Moments to check a replay against, and the result |
 | `GET .../races/[id]/storyboards` | Moments and storyboards to preview |
-| `POST .../races/[id]/graphics` | `{ scenes }` as filmed: what graphics over them show |
+| `POST .../races/[id]/graphics` | `{ storyboard?, scenes }` as filmed: what graphics over them show; the storyboard's ID says when it's an incident's review |
 | `/api/race-director/races`, `/[id]`, `/field`, `/analyze`, `/events`, `/events/[eventId]`, `/storyboard`, `/productions`, `/productions/[productionId]` | The pages |
 | `GET /api/collector/race-director/speech/[id]`, `GET /api/race-director/speech/[id]` | A clip's MP3, for its owner |
 | `/api/race-director/races/[id]/productions/[productionId]/commentary`, `/voices` | Read, save, write (8 scenes a request) and delete the script; make its voices (8 a request) |
+| `/api/race-director/races/[id]/events/[eventId]/review` | GET (`?other=`) an incident's review; POST `{ other }` has the AI assess it; DELETE the assessment |
 | `/api/admin/race-director` | Settings and usage, Admins only, 404 otherwise |
 
 The collector is told `410` for a race the driver deleted (it stops sending it) and `403` when the feature isn't theirs. The site never sends the collector work to do: everything on the simulator PC starts there.
 
 ## Storage and privacy
 
-- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorScripts"`, `"RaceDirectorSpeech"`, `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
+- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorScripts"`, `"RaceDirectorSpeech"`, `"RaceDirectorReviews"` (an event's assessment), `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
 - Chunks in the private telemetry bucket (`race-director/u{user}/{race}/...`), or in the row without one or when it fails. Deleting a row queues its object by trigger
 - Commentary clips the same way, under `race-commentary/u{user}/{race}/`
 - Limits in `RACE_LIMITS`: 2 MB a chunk, 200 MB a race, 2 GB and 1000 races a driver, and hourly request limits
@@ -298,7 +312,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.149.0, about two hours. Send back the copied report and `collector.log`.
+An Admin account, collector 1.150.0, about two hours. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -315,6 +329,7 @@ An Admin account, collector 1.149.0, about two hours. Send back the copied repor
 13. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
 
 14. **Graphics.** Make a video with Professional broadcast. Are the order, gaps, places and lap right beside the replay's own, do events show as they happen, are the cars where the map says, are names and flags right, does anything hide the racing? Then change Graphics to Telemetry analysis and press Make again with the choices above: do speed, gear and pedals move with the car? Once more with Format Vertical 9:16, looked at on a phone. Note how long each took
+15. **Incident review.** On the website open one of your own incidents, Review this incident, and scrub it beside the replay: are the gap, the speeds, the order of things and your pedals right? Is anything said that isn't so? Assess this incident, and read it the same way. Then Save as a storyboard, Refresh in the collector and Make video: does the incident come at the same second on the card in every viewpoint, are both cockpits the right cars, does the map agree with the picture?
 
 ## Troubleshooting
 
@@ -335,9 +350,8 @@ An Admin account, collector 1.149.0, about two hours. Send back the copied repor
 
 ## Next phases
 
-### 8 to 10
+### 9 and 10
 
-- **8 Incident review**: the same scene from several cameras. The AI's assessment says what isn't known and is never a ruling
 - **9 Library**: the old Broadcast Video Library was removed, so this is new work on `objectStorage.ts`. Private, with quotas; links the driver makes and can revoke
 - **10 Administration**: limits on productions, resolution, storage and AI once those exist. No change to prices or Stripe
 
@@ -360,6 +374,8 @@ Read on 2026-12-30. The owner says iRacing has since approved AI Race Director, 
 | iRacing's own capture first | Can't film anything else on the PC, and needs nothing installed |
 | Windows' own editing | Nothing to bundle or license |
 | Mix the sound ourselves | Windows' editing sets one volume for a whole clip; this turns the engines down smoothly, and is tested without Windows |
+| An incident's angles one after another | Each at full size, with what's already filmed and tested. A split screen would need the picture composed differently |
+| No opinion on racing room | iRacing gives apps no car's place across the track |
 | Calibrate on car positions | A replay's clock isn't promised to be the race's |
 | No retention limit by default | Nothing is deleted without someone choosing it |
 

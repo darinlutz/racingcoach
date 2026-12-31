@@ -12,11 +12,16 @@ public sealed partial class ReplayDirectorTests
     private sealed class FakeTools : IVideoTools
     {
         public List<EditPlan> Rendered = [];
-        public bool NoFades, NoMix, Wrong, Mute;
+        public bool NoFades, NoMix, Wrong, Mute, NoSlow;
         public List<(double Quiet, double Loud)> Mixed = [];
         public Func<CancellationToken, Task>? During;
         public Task<ClipInfo?> InspectAsync(string file, CancellationToken ct) => Task.FromResult(
             File.Exists(file) && double.TryParse(File.ReadAllText(file), CultureInfo.InvariantCulture, out var s) ? new ClipInfo(s, 1920, 1080, 60) : null);
+        public Task<bool> SlowAsync(string file, string slowed, double speed, CancellationToken ct)
+        {
+            File.WriteAllText(slowed, NoSlow ? "?" : (double.Parse(File.ReadAllText(file), CultureInfo.InvariantCulture) / speed).ToString(CultureInfo.InvariantCulture));
+            return Task.FromResult(true);
+        }
         // Films are a steady 0.5, voices a much quieter 0.05
         public Task<bool> DecodeAsync(string file, string wav, CancellationToken ct)
         {
@@ -77,13 +82,15 @@ public sealed partial class ReplayDirectorTests
         var job = await studio.FilmAsync(studio.Job(Pass, Again, Later), offset: 4);
         Assert.Equal((VideoState.Waiting, null), (job.State, job.Problem));
         Assert.Equal(["the driver's own.mp4"], studio.Left); // the films are moved out, the driver's file isn't
-        var films = studio.Sim.Films.Values.ToList();
+        var films = studio.Sim.Films.Values.Skip(1).ToList(); // the first is the one thrown away
+        Assert.Equal(3, films.Count);
+        Assert.Equal([false, true, false], job.Scenes.Select(s => s.Silent));
         for (var i = 0; i < 3; i++)
         {
             var (scene, made) = (job.Scenes[i].Scene, job.Scenes[i]);
             double At(double second) => films[i].MinBy(f => Math.Abs(f.Second - second)).Time;
-            Assert.InRange(At(made.In) - (scene.Start + 4), -0.15, 0.15);
-            Assert.InRange(At(made.Out) - (scene.End + 4), -0.15, 0.15);
+            Assert.InRange(At(made.In * scene.Speed) - (scene.Start + 4), -0.15, 0.15);
+            Assert.InRange(At(made.Out * scene.Speed) - (scene.End + 4), -0.15, 0.15);
             Assert.InRange(made.Out - made.In, (scene.End - scene.Start) / scene.Speed - 0.15, (scene.End - scene.Start) / scene.Speed + 0.15);
         }
         Assert.Equal(1, studio.Sim.CamState & ReplayState.UiHidden | 1);
@@ -93,10 +100,53 @@ public sealed partial class ReplayDirectorTests
     }
 
     [Fact]
+    public async Task AFilmThatCannotBeSlowedDownIsUsedAtNormalSpeed()
+    {
+        using var studio = new Studio();
+        studio.Tools.NoSlow = true;
+        var job = await studio.FilmAsync(studio.Job(Again));
+        Assert.Equal((VideoState.Waiting, false), (job.State, job.Scenes[0].Silent));
+        Assert.InRange(job.Scenes[0].Out - job.Scenes[0].In, 3.85, 4.15);
+        Assert.Single(Directory.GetFiles(studio.Store.FolderOf(job.Id), "*.mp4"));
+    }
+
+    [Fact]
+    public void ARealFilmIsSlowedDownByItsIndexAlone()
+    {
+        // A second of H.264 with AAC sound, made by macOS
+        var film = Path.Combine(Path.GetDirectoryName(Here())!, "Fixtures", "film.mp4");
+        var slowed = Path.Combine(Path.GetTempPath(), $"rc-{Guid.NewGuid():n}.mp4");
+        try
+        {
+            foreach (var speed in new[] { 0.5, 0.25 })
+            {
+                Assert.True(SlowFilm.Write(film, slowed, speed));
+                var (before, after) = (File.ReadAllBytes(film), File.ReadAllBytes(slowed));
+                Assert.Equal(before.Length, after.Length);
+                Assert.InRange(before.Zip(after).Count(p => p.First != p.Second), 1, 60);
+                Assert.Equal(Seconds(before) / speed, Seconds(after), 2);
+                Assert.Equal((2, 1), (Count(before, "trak"), Count(after, "trak"))); // no sound
+            }
+            File.WriteAllText(slowed + ".txt", "not a film at all, only words");
+            Assert.False(SlowFilm.Write(slowed + ".txt", slowed, 0.5));
+            Assert.False(SlowFilm.Write(film, slowed, 1));
+        }
+        finally
+        {
+            File.Delete(slowed);
+            File.Delete(slowed + ".txt");
+        }
+        static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+        static int At(byte[] b, string kind) => b.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(kind));
+        static int Count(byte[] b, string kind) => System.Text.Encoding.Latin1.GetString(b).Split(kind).Length - 1;
+        static double Seconds(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 20)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 16));
+    }
+
+    [Fact]
     public async Task AFailedSceneIsFilmedAgainAloneAndSurvivesARestart()
     {
         using var studio = new Studio();
-        studio.Sim.Tick = s => s.LoseSeconds = s.Films.Count is 1 or 2 ? 5 : 0; // the second scene's films come out short, twice
+        studio.Sim.Tick = s => s.LoseSeconds = s.Films.Count is 2 or 3 or 4 ? 5 : 0; // the second scene's films come out short, every time
         var job = await studio.FilmAsync(studio.Job(Pass, Later, Again));
         Assert.Equal((VideoState.Unfilmed, "captureShort", 2), (job.State, job.Problem, job.Filmed));
         Assert.Equal(["the driver's own.mp4"], studio.Left);
@@ -104,7 +154,7 @@ public sealed partial class ReplayDirectorTests
         Assert.Equal(job.Scenes[0], again.Scenes[0] with { Cameras = job.Scenes[0].Cameras });
         var tries = studio.Sim.Films.Count;
         job = await studio.FilmAsync(again);
-        Assert.Equal((VideoState.Waiting, tries + 1), (job.State, studio.Sim.Films.Count));
+        Assert.Equal((VideoState.Waiting, tries + 2), (job.State, studio.Sim.Films.Count));
     }
 
     [Fact]
@@ -128,7 +178,7 @@ public sealed partial class ReplayDirectorTests
             else
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => studio.FilmAsync(job, ct: cancel.Token));
             Assert.False(studio.Sim.State!.Capturing);
-            Assert.Single(studio.Sim.Sent, "cut");
+            Assert.Equal(2, studio.Sim.Sent.Count(s => s == "cut")); // the one thrown away, and the scene's
             Assert.Equal(["the driver's own.mp4"], studio.Left);
             Assert.Equal(VideoState.Unfilmed, studio.Store.Get(job.Id)!.State);
         }
@@ -155,9 +205,9 @@ public sealed partial class ReplayDirectorTests
         using (var two = new Studio())
         {
             // Another recording turns up in the folder meanwhile: neither is taken or deleted, and the scene is filmed again
-            two.Sim.Tick = s => { if (s.State!.Capturing == true) File.WriteAllText(Path.Combine(two.FilmFolder, "other.mp4"), "20"); };
+            two.Sim.Tick = s => { if (s.State!.Capturing == true && s.Films.Count == 1) File.WriteAllText(Path.Combine(two.FilmFolder, "other.mp4"), "20"); };
             var job = await two.FilmAsync(two.Job(Pass));
-            Assert.Equal((VideoState.Waiting, 2), (job.State, two.Sim.Films.Count));
+            Assert.Equal((VideoState.Waiting, 3), (job.State, two.Sim.Films.Count));
             Assert.Equal(3, two.Left.Length);
             Assert.Contains("other.mp4", two.Left);
         }
@@ -172,7 +222,7 @@ public sealed partial class ReplayDirectorTests
         {
             (job, var checks) = await new VideoFilming(studio.Store, studio.Tools, hold, studio.FilmFolder, _ => null, (_, _) => { }).TestAsync(studio.Job(), None);
             Assert.All(checks, c => Assert.Equal(ReplayVerdict.Works, c.Verdict));
-            Assert.Equal(5, checks.Count);
+            Assert.Equal(6, checks.Count);
         }
         Assert.Equal(VideoState.Waiting, job.State);
         job = await EditAsync(studio, job.Id);
@@ -269,6 +319,8 @@ public sealed partial class ReplayDirectorTests
         Assert.InRange(studio.Tools.Mixed[^1].Quiet, 0.49, 0.51); // nobody speaks: the engines as filmed
         Assert.InRange(studio.Tools.Mixed[^1].Loud, 0.02, 0.3); // under a voice
         Assert.Empty(Directory.GetFiles(studio.Store.FolderOf(job.Id), "*.wav"));
+
+        Assert.Equal([false, true, false], studio.Tools.Rendered[^1].Clips.Select(c => c.Silent)); // slow motion's silence doesn't stop the mix
 
         // Other lines, from the same films; the first video stays
         Assert.True(job.CanRedo);

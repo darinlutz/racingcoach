@@ -17,8 +17,9 @@ public sealed record VideoSpeech(string Id, string Scene, double At, double Seco
 /// <summary>What a storyboard has to say. Missing: its lines without a voice, or that don't fit.</summary>
 public sealed record VideoCommentary(IReadOnlyList<VideoSpeech> Clips, int Missing);
 
-/// <summary>A scene and its film: the file's name in the job's own folder, and where in it the scene is.</summary>
-public sealed record VideoScene(StoryScene Scene, string? File = null, double In = 0, double Out = 0, string? Problem = null, IReadOnlyList<string>? Cameras = null);
+/// <summary>A scene and its film: the file's name in the job's own folder, and where in it the scene is.
+/// Silent: it was slowed down after filming, which leaves no sound.</summary>
+public sealed record VideoScene(StoryScene Scene, string? File = null, double In = 0, double Out = 0, string? Problem = null, IReadOnlyList<string>? Cameras = null, bool Silent = false);
 
 public sealed record VideoJob
 {

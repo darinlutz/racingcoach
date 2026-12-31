@@ -12,7 +12,7 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 | 2 Replay integration | Commands verified on one real replay, except long jumps to a session time. Matching verified on another. Analyzing failed with 1.146.0 as the replay never got to the race (`session`); 1.146.1's jumps by frame await a retry |
 | 3 Highlight selection | Built and tested on simulated races. AI story sequencing isn't built |
 | 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Switching cameras and drivers verified; previews await a real replay |
-| 5 Capture and editing | Verified on 2026-12-31 with collector 1.147.0: a test clip and a storyboard's video, with good sound and no jumps. Not yet seen: slow motion, Film missing scenes, waiting for the driver to leave the car |
+| 5 Capture and editing | Verified on 2026-12-31 with collector 1.147.0: a test clip and a storyboard's video, with good sound and no jumps. Its slow-motion films, and the first film after iRacing starts, came out too short; 1.148.0 films slow motion at normal speed and slows it down, and throws a first short film away. Not yet seen: that, Film missing scenes, waiting for the driver to leave the car |
 | 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. **The mix in collector 1.148.0 hasn't been heard yet**: steps 11 and 12 of the checklist |
 | 7 Broadcast graphics | Not started |
 | 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
@@ -159,14 +159,15 @@ Make video → for each scene: hide iRacing's controls → seek, camera, settle 
 - iRacing doesn't name the file, so it's the one that appears in `Documents\iRacing\videos` meanwhile. Two, and none is taken
 - **Where to cut**: the film's clock starts when `VidCapActive` turns true; the scene's start and end are when the replay's clock passed them. Any lag between that flag and the first picture shifts every cut by as much: the test clip measures its length, and eyes on the result the rest
 - iRacing's settings are read from `app.ini`'s `[Video]`, never written: `videoCaptureMic` on refuses to film, as the microphone would be in it. The names come from [public](https://github.com/wopian/iracing/blob/master/app.ini) [copies](https://github.com/CraigLager/iRacing/blob/master/app.ini) of the file, not iRacing's documentation
-- Each film must be readable and as long as its scene; a bad one is deleted and filmed once more, then left as missing while the rest goes on. Film missing scenes does only those
+- Each film must be readable and as long as its scene; a bad one is deleted and filmed up to twice more, then left as missing while the rest goes on. Film missing scenes does only those
+- **Films that come out short** (2026-12-31, 1.147.0, two runs): every film of iRacing's own 0.5x replay (4 of 4), and the first film after iRacing starts (2 of 2), were over 0.35 s short of the scene's end, all others fine. Why isn't known; the log now gives each film's length. So the replay is always filmed at normal speed, and 2 s are filmed and thrown away first
 - Free space is checked before each scene: 2 GB and 6 MB for each second still to film
 
 ### Editing
 
 Windows' own `Windows.Media.Editing`: part of Windows, so nothing is bundled or licensed. FFmpeg isn't used: an LGPL build would do, but those with libx264 are GPL. It trims, joins, fades and writes H.264 and AAC in MP4, using the graphics card's encoder (NVENC, AMF, Quick Sync) when Windows picks one; it doesn't say which it used. The films' own size and rate, never made bigger. Windows N needs the Media Feature Pack.
 
-- `EditPlan` (pure) is the cut. Slow motion is filmed slow, not stretched. Fades open and close the video and set off second looks at a moment; they're steps of black, as this API has no transitions. If they fail, the video is made without
+- `EditPlan` (pure) is the cut. Slow motion is filmed at normal speed and slowed by `SlowFilm`, which rewrites the times in a copy of the MP4's index: the same pictures, 30 a second at 0.5x and 15 at 0.25x, and no engine sound, as it wouldn't fit. One that can't be slowed is used at normal speed. Fades open and close the video and set off second looks at a moment; they're steps of black, as this API has no transitions. If they fail, the video is made without
 - `VideoEditing` makes one at a time in the background, never while the driver is in the car. One cut off starts again
 - The result must be as long as the plan, then goes to the driver's folder (`Videos\RacingCoach` unless changed), never replacing a file
 - **Not there**: graphics (Phase 7), other transitions
@@ -281,7 +282,7 @@ An Admin account, collector 1.148.0, about an hour and a half. Send back the cop
 8. **Analyze.** With a replay the collector never recorded, Analyze existing replay. Note the speed it settles on and how long it takes, then compare its timeline with the race
 9. **Test clip.** In iRacing's settings turn video capture on and its microphone off, and restart iRacing. With any replay open, Film a test clip: about 5 seconds, in Videos\RacingCoach. Is it iRacing's picture and sound only, without the replay controls, with a short fade at each end? Copy the report
 10. **Video.** Match a race, pick a storyboard, Make video. Does each scene start and end on its moment, are slow motion and second looks right, are there jumps, black or frozen pictures, or lost sound? Then: Stop partway and Film missing scenes; get in a car while it's being made (it must wait)
-11. **Test clip again.** The report now has Read the film's sound, which commentary needs. It should say Works
+11. **Test clip again.** The report now has Read the film's sound, which commentary needs, and Slow the film down, which slow motion needs. Both should say Works
 12. **Commentary.** On the website, open a saved storyboard, Write commentary, read it, Make the voices. In the collector press Refresh, pick the storyboard, tick Commentary, Make video. Are the voices clear over the engines, do the engines go down and come back smoothly, are passes called as they happen, is the engines' sound still in time with the picture? The list says how many lines are in it. Then change a line on the website, make its voice, and press Make again with the latest commentary: nothing should be filmed
 13. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
 

@@ -54,6 +54,19 @@ internal sealed class WindowsVideoTools : IVideoTools
         }
     }
 
+    public Task<bool> SlowAsync(string file, string slowed, double speed, CancellationToken ct) => Task.Run(() =>
+    {
+        try
+        {
+            return SlowFilm.Write(file, slowed, speed);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException)
+        {
+            ActivityLog.Shared.Write($"AI Race Director: couldn't slow {Path.GetFileName(file)} down: {e.Message}", isError: true);
+            return false;
+        }
+    }, ct);
+
     public async Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct)
     {
         try

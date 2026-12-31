@@ -38,6 +38,8 @@ public sealed partial class ReplayDirectorTests
             if (Seconds >= _frozenUntil)
                 Time = Math.Clamp(Time + seconds * (Slow ? 1.0 / (Speed + SlowConvention) : Speed), Start - Before, End);
             _film?.Add((Seconds - _filmAt, Time));
+            if (_film is not null && Slow)
+                _slowed += seconds * (1 - 1.0 / (Speed + SlowConvention));
             Tick?.Invoke(this);
             return Task.CompletedTask;
         }
@@ -56,13 +58,14 @@ public sealed partial class ReplayDirectorTests
         /// <summary>For each film, what the replay showed at each moment of it.</summary>
         public Dictionary<string, List<(double Second, double Time)>> Films = [];
         public double LoseSeconds;
+        private double _slowed;
         private List<(double Second, double Time)>? _film;
         private double _filmAt;
         public void SetCameraState(int state) => Later($"state {state}", () => CamState = state);
         public void StartCapture() => Later("film", () =>
         {
             if (!IgnoreCapture)
-                (_film, _filmAt) = ([], Seconds);
+                (_film, _filmAt, _slowed) = ([], Seconds, 0);
         });
         public void StopCapture()
         {
@@ -72,7 +75,7 @@ public sealed partial class ReplayDirectorTests
                 if (_film is not { } film)
                     return;
                 _film = null;
-                var (name, length) = (Path.Combine(FilmFolder!, $"iRacing {Films.Count}.mp4"), Seconds - _filmAt - LoseSeconds);
+                var (name, length) = (Path.Combine(FilmFolder!, $"iRacing {Films.Count}.mp4"), Seconds - _filmAt - LoseSeconds - _slowed - (Films.Count == 0 ? 1.2 : 0)); // as seen on a real PC: the first is short, and slow motion too
                 _later.Add((Seconds + 0.6, () => { File.WriteAllText(name, length.ToString(System.Globalization.CultureInfo.InvariantCulture)); Films[name] = film; }));
             }));
         }

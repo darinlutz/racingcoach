@@ -1,0 +1,108 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using RacingCoach.Collector.RaceDirector.Replay;
+
+namespace RacingCoach.Collector.RaceDirector.Video;
+
+/// <summary>Unfilmed: scenes are missing, and only the driver's button films them. Waiting: filmed, in line to be
+/// edited.</summary>
+public enum VideoState { Unfilmed, Waiting, Editing, Done, Failed }
+public enum VideoQuality { High, Standard, Small }
+
+public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High);
+
+/// <summary>A scene and its film: the file's name in the job's own folder, and where in it the scene is.</summary>
+public sealed record VideoScene(StoryScene Scene, string? File = null, double In = 0, double Out = 0, string? Problem = null, IReadOnlyList<string>? Cameras = null);
+
+public sealed record VideoJob
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    /// <summary>The race on the site it's of; empty for a test clip.</summary>
+    public string RaceId { get; init; } = "";
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? FinishedAt { get; init; }
+    public VideoState State { get; init; }
+    public string? Problem { get; init; }
+    public VideoOptions Options { get; init; } = new();
+    public IReadOnlyList<VideoScene> Scenes { get; init; } = [];
+    public string OutputFolder { get; init; } = "";
+    /// <summary>The finished video, the driver's own from then on: never touched again.</summary>
+    public string? Output { get; init; }
+
+    [JsonIgnore] public int Filmed => Scenes.Count(s => s.File is not null);
+}
+
+/// <summary>The videos being made, a folder each with its films and production.json, so one survives the collector closing.
+/// Everything in here is RacingCoach's own and temporary; iRacing's replays and the finished videos are elsewhere, and this
+/// deletes nothing outside its folder.</summary>
+public sealed class VideoStore
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter() } };
+    /// <summary>Days the films of a finished video, and of one that never was, are kept.</summary>
+    public const int DoneDays = 3, UnfinishedDays = 14;
+    private readonly object _gate = new();
+    private readonly string _folder;
+    private readonly Dictionary<string, VideoJob> _jobs = [];
+
+    public VideoStore(string folder)
+    {
+        _folder = folder;
+        if (!Directory.Exists(folder))
+            return;
+        foreach (var file in Directory.EnumerateDirectories(folder).Select(d => Path.Combine(d, "production.json")).Where(File.Exists))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<VideoJob>(File.ReadAllText(file), Json) is { } job && job.Id == Path.GetFileName(Path.GetDirectoryName(file)) && Guid.TryParse(job.Id, out _))
+                    // One cut off while editing starts its edit again
+                    _jobs[job.Id] = job.State == VideoState.Editing ? job with { State = VideoState.Waiting } : job;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // left as it is: not known to be ours to delete
+            }
+        }
+    }
+
+    public string Folder => _folder;
+    public IReadOnlyList<VideoJob> Jobs { get { lock (_gate) return [.. _jobs.Values.OrderByDescending(j => j.CreatedAt)]; } }
+    public VideoJob? Get(string id) { lock (_gate) return _jobs.GetValueOrDefault(id); }
+    public string FolderOf(string id) => Path.Combine(_folder, Guid.Parse(id).ToString());
+    public string FilmOf(string id, string file) => Path.Combine(FolderOf(id), Path.GetFileName(file));
+
+    public VideoJob Save(VideoJob job)
+    {
+        var folder = FolderOf(job.Id);
+        lock (_gate)
+        {
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "production.json");
+            File.WriteAllText(file + ".new", JsonSerializer.Serialize(job, Json));
+            File.Move(file + ".new", file, overwrite: true);
+            _jobs[job.Id] = job;
+        }
+        return job;
+    }
+
+    /// <summary>Forgets a job and deletes its films. The finished video stays.</summary>
+    public void Remove(string id)
+    {
+        lock (_gate)
+        {
+            if (!_jobs.ContainsKey(id))
+                return;
+            if (Directory.Exists(FolderOf(id)))
+                Directory.Delete(FolderOf(id), recursive: true);
+            _jobs.Remove(id);
+        }
+    }
+
+    public int Sweep(DateTimeOffset now)
+    {
+        var old = Jobs.Where(j => j.State == VideoState.Done ? now - (j.FinishedAt ?? j.CreatedAt) > TimeSpan.FromDays(DoneDays) : j.State != VideoState.Editing && now - j.CreatedAt > TimeSpan.FromDays(UnfinishedDays)).ToList();
+        foreach (var job in old)
+            Remove(job.Id);
+        return old.Count;
+    }
+}

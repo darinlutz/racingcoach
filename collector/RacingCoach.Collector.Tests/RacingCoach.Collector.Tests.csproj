@@ -3,7 +3,7 @@
   <!-- The collector's regression and adapter tests: dotnet test collector/RacingCoach.Collector.Tests
        (or npm run test:collector). Needs no simulator: see docs/multi-simulator.md for what that leaves unproven. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>

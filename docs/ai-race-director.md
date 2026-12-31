@@ -8,18 +8,18 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 
 | Phase | State |
 | --- | --- |
-| 1 Race event timeline | Built and tested on simulated races. Awaiting real races |
-| 2 Replay integration | Commands verified on one real replay, except long jumps to a session time. Analyzing it failed with 1.146.0; 1.146.1's jumps by frame await a retry. Matching awaits a real replay |
-| 3 Highlight selection | Built and tested on simulated races. The storyboard is the end product until Phase 5. AI story sequencing isn't built |
+| 1 Race event timeline | Built and tested on simulated races. The owner recorded a real race live on 2026-12-30 and found its timeline correct |
+| 2 Replay integration | Commands verified on one real replay, except long jumps to a session time. Matching verified on another. Analyzing failed with 1.146.0 as the replay never got to the race (`session`); 1.146.1's jumps by frame await a retry |
+| 3 Highlight selection | Built and tested on simulated races. AI story sequencing isn't built |
 | 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Switching cameras and drivers verified; previews await a real replay |
-| 5 Capture and editing | Not started. Design below. **No video file can be made yet** |
+| 5 Capture and editing | Built in collector 1.147.0, tested against stand-ins. **No real video has been made with it yet**: step 10 of the checklist |
 | 6 AI commentary | Not started |
 | 7 Broadcast graphics | Not started |
 | 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
 | 9 Video library and sharing | Not started |
 | 10 Administration | Partly: access, retention, usage figures and the detector review. The rest belongs to phases that don't exist |
 
-There is no Generate Highlights button anywhere, on purpose: the pages and the collector say that making the video file isn't available yet.
+Videos are made in the collector's AI Race Director tab, not on the website, which plans them.
 
 ## Architecture
 
@@ -29,7 +29,7 @@ iRacing (replay, no timeline) → ReplayAnalyzer → the same recorder ───
                                                                              ▼
 website: chunks (R2 or Postgres) → detectRace (rules, no AI) → events → the driver's edits → buildStoryboard
                                                                              │
-collector: match the replay → calibrate its clock → preview scenes on their cameras ◄┘
+collector: match the replay → calibrate its clock → preview scenes, or film and edit them ◄┘
 ```
 
 - **Detection is only on the website**, in TypeScript. The collector records positions, never decides what an event is, so better rules reach old races by analyzing them again
@@ -45,7 +45,7 @@ collector: match the replay → calibrate its clock → preview scenes on their 
 | Pages | `/race-director`, `/race-director/[id]`, `/admin/race-director`; `src/components/raceDirector/` |
 | Text | `raceDirectorText*.ts` in the dictionaries; `director.*` in the collector's `Loc.cs`, `LocFrenchItalian.cs` |
 
-**Reused**: the collector's SDK connection, upload key and settings; the telemetry bucket, its cleanup queue and Postgres fallback; Track Data's outlines, focus areas and lengths; Live Racing's map and car colors; the privacy inventory, export and erasure; `abuseGuards`. **New dependencies**: none, in the site or the collector.
+**Reused**: the collector's SDK connection, upload key and settings; the telemetry bucket, its cleanup queue and Postgres fallback; Track Data's outlines, focus areas and lengths; Live Racing's map and car colors; the privacy inventory, export and erasure; `abuseGuards`. **New dependencies**: none; from 1.147.0 the collector targets Windows 10 1809 or later's own APIs, which makes it 6 MB bigger.
 
 ## Race timeline format (RDT1)
 
@@ -115,7 +115,7 @@ The diagnostics of 2026-12-30: one replay file, 19 drivers, 36 minutes, collecto
 - Pause, 1x, 4x and 16x play at those rates. Slow motion n plays at 1 / (n + 1): 1 is 0.5x, 3 is 0.25x (`SlowMotionOffset` 1, now the default)
 - Jumping to a frame is exact; to a session time close by, within 0.1 s, settled in 0.25 s. Lap and incident searches move
 - All 22 camera groups and another car answered
-- **A jump of 5 minutes by session time didn't arrive.** Unknown whether session 0 was simply over by then. Analyze existing replay then failed on the same replay, cause not confirmed
+- **A jump of 5 minutes by session time didn't arrive.** Unknown whether session 0 was simply over by then. Analyze existing replay then failed on the same replay: the log says it never got to the race's session
 - Race positions and gaps weren't reported, and the flags were 0. Unknown whether that's replays or that moment: from 1.146.1 the diagnostics read them during the race session
 
 So `SeekAsync` tries the session time for 6 s, then looks for the moment by frame, halving the tape (`FindAsync`), and the analysis finds the race's first frame that way.
@@ -134,6 +134,44 @@ So `SeekAsync` tries the session time for 6 s, then looks for the moment by fram
 ### A replay with no timeline
 
 Analyze Existing Replay plays the race through at up to 16x, slowing down when samples come more than 0.3 s of race apart, into the same recorder. A replay can never replace a live timeline. The race's date is when it was analyzed, as a replay doesn't say when it was driven. Whether a replay reports the driver's incident count, the flags and the session state is unknown: the diagnostics say.
+
+## Video
+
+Phase 5, all on the driver's PC and only from their button. Code: `.../RaceDirector/Video/` in Core (tested), `WindowsVideoTools.cs`, `RaceDirectorReplay.cs`, `MainWindow.RaceDirectorVideo.cs`. **Tested against stand-ins only: no real film or video has been made with it yet.**
+
+```
+Make video → for each scene: hide iRacing's controls → seek, camera, settle → iRacing's capture on → play → capture off
+           → find the film, check it, move it to the job's folder → next
+           → in the background: cut, join, fade, encode → check the length → the driver's folder
+```
+
+### Capture
+
+| | For | Against |
+| --- | --- | --- |
+| **iRacing's own** (chosen): the SDK's `VideoCapture.Start/Stop`, seen in `VidCapEnabled`, `VidCapActive` | Only ever films iRacing: no window or notification can get in. Nothing to install, no third party | On in iRacing's settings; 1080p at 60 at most, so **no 1440p or 4K**; encoder, bit rate and start delay are iRacing's |
+| Windows Graphics Capture of the window, with its process's sound | Any size, our timing | Much more code, a border round the window, exclusive full screen unproven. What 1440p would need |
+| OBS over obs-websocket | Good encoders | Another program to install and set up, which films whatever its scenes hold |
+
+- `ClipCamera` starts it, waits for `VidCapActive`, and always stops what it started, even once the driver is in the car: the one command sent unchecked. A recording already running is the driver's and is left alone
+- iRacing doesn't name the file, so it's the one that appears in `Documents\iRacing\videos` meanwhile. Two, and none is taken
+- **Where to cut**: the film's clock starts when `VidCapActive` turns true; the scene's start and end are when the replay's clock passed them. Any lag between that flag and the first picture shifts every cut by as much: the test clip measures its length, and eyes on the result the rest
+- iRacing's settings are read from `app.ini`'s `[Video]`, never written: `videoCaptureMic` on refuses to film, as the microphone would be in it. The names come from [public](https://github.com/wopian/iracing/blob/master/app.ini) [copies](https://github.com/CraigLager/iRacing/blob/master/app.ini) of the file, not iRacing's documentation
+- Each film must be readable and as long as its scene; a bad one is deleted and filmed once more, then left as missing while the rest goes on. Film missing scenes does only those
+- Free space is checked before each scene: 2 GB and 6 MB for each second still to film
+
+### Editing
+
+Windows' own `Windows.Media.Editing`: part of Windows, so nothing is bundled or licensed. FFmpeg isn't used: an LGPL build would do, but those with libx264 are GPL. It trims, joins, fades and writes H.264 and AAC in MP4, using the graphics card's encoder (NVENC, AMF, Quick Sync) when Windows picks one; it doesn't say which it used. The films' own size and rate, never made bigger. Windows N needs the Media Feature Pack.
+
+- `EditPlan` (pure) is the cut. Slow motion is filmed slow, not stretched. Fades open and close the video and set off second looks at a moment; they're steps of black, as this API has no transitions. If they fail, the video is made without
+- `VideoEditing` makes one at a time in the background, never while the driver is in the car. One cut off starts again
+- The result must be as long as the plan, then goes to the driver's folder (`Videos\RacingCoach` unless changed), never replacing a file
+- **Not there**: evening out sound levels and mixing (with the commentary, Phase 6), graphics (Phase 7), other transitions
+
+Films are in `%LOCALAPPDATA%\RacingCoach\RaceDirectorVideo`, a folder a job with its `production.json`, deleted 3 days after the video is made, 14 when it never was, or with Remove from list. Finished videos and iRacing's replays are never deleted. Nothing is uploaded or published.
+
+**Before publishing a video**, see [iRacing's terms](#iracings-terms): the logo they ask for isn't added until Phase 7.
 
 ## Camera selection
 
@@ -207,7 +245,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.146.1, about an hour. Send back the copied report and `collector.log`.
+An Admin account, collector 1.147.0, about an hour and a half. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -217,7 +255,9 @@ An Admin account, collector 1.146.1, about an hour. Send back the copied report 
 6. **Match.** Match replay: the offset, and cars within 25 m. Try a different race's replay: it must refuse
 7. **Preview.** Preview an overtake, an incident and a battle. Is the moment on screen, the right car followed, the camera sensible, the scene loaded when it starts? Stop puts the replay back
 8. **Analyze.** With a replay the collector never recorded, Analyze existing replay. Note the speed it settles on and how long it takes, then compare its timeline with the race
-9. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
+9. **Test clip.** In iRacing's settings turn video capture on and its microphone off, and restart iRacing. With any replay open, Film a test clip: about 5 seconds, in Videos\RacingCoach. Is it iRacing's picture and sound only, without the replay controls, with a short fade at each end? Copy the report
+10. **Video.** Match a race, pick a storyboard, Make video. Does each scene start and end on its moment, are slow motion and second looks right, are there jumps, black or frozen pictures, or lost sound? Then: Stop partway and Film missing scenes; get in a car while it's being made (it must wait)
+11. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
 
 ## Troubleshooting
 
@@ -229,24 +269,13 @@ An Admin account, collector 1.146.1, about an hour. Send back the copied report 
 | Match says the cars aren't there | Another race's replay, or another split |
 | Match says the clock differs | An edited replay. Use the original |
 | A preview used another camera | The track has no group of that name, or iRacing didn't answer |
+| Didn't start filming | Video capture is off in iRacing, or iRacing wasn't restarted after turning it on |
+| The video couldn't be made | `collector.log` has Windows' reason. Windows N needs the Media Feature Pack |
 | Nothing moves | You're in the car, or no replay is open |
 
 ## Next phases
 
-Each waits for the one before it. Phase 5 waits for steps 4 to 7 of the checklist: filming depends on seeking, cameras and speeds doing what's documented, and building an editor on guesses would be building it twice.
-
-### 5 Capture and editing
-
-One scene at a time: seek, settle, film, check the file, next. A failed scene is filmed again without redoing the rest; progress is saved so a production survives a restart; cancelling puts the replay back. Local only, started and confirmed on the PC.
-
-| Capture | For | Against |
-| --- | --- | --- |
-| iRacing's own, `VideoCapture.Start/Stop` in the SDK | Only ever films iRacing; no window, notification or microphone can get in; no third-party program | Has to be turned on in iRacing's settings; format, quality, file name and the start delay are iRacing's and unmeasured |
-| Windows Graphics Capture of iRacing's window, with process loopback audio | Quality and timing are ours; one window's picture and one process's sound | Much more code; Windows draws a border round the window unless the user consents to none; exclusive full screen is unproven |
-
-Start with iRacing's own and measure it, then decide. Never the whole desktop, never the microphone.
-
-Editing: Windows' Media Foundation ships with Windows, so there's nothing to redistribute. FFmpeg is LGPL 2.1 or later, but a build with libx264 is GPL and one with nonfree parts can't be redistributed at all; if it's needed, an LGPL build with the hardware encoders, as a separate program, with its licence and source offer. H.264's patent terms need checking either way.
+Each waits for the one before it: commentary and graphics go over a video that has been seen to come out right, so Phase 6 waits for step 10 of the checklist.
 
 ### 6 to 10
 
@@ -272,11 +301,13 @@ Read on 2026-12-30. The owner says iRacing has since approved AI Race Director; 
 | Rules, not AI, for events and storyboards | Repeatable, free, and says what it's based on |
 | A binary format | A 60-car hour is 6 MB with changes only |
 | "Possible" event types | iRacing doesn't report contact or anyone else's incident points |
+| iRacing's own capture first | Can't film anything else on the PC, and needs nothing installed |
+| Windows' own editing | Nothing to bundle or license |
 | Calibrate on car positions | A replay's clock isn't promised to be the race's |
 | No retention limit by default | Nothing is deleted without someone choosing it |
 
 ## Tests
 
 - `npm run test:race-director`: format, detector, storyboards, edits; the database part with `RACE_DIRECTOR_TEST_DATABASE_URL`
-- `npm run test:collector-core`: recorder, store, uploader, and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
+- `npm run test:collector-core`: recorder, store, uploader, filming, editing's plan and queue, and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
 - `e2e/race-director.spec.ts`

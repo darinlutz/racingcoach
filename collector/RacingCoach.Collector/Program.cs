@@ -155,6 +155,10 @@ namespace RacingCoach.Collector;
     TelemetryVar.CamCarIdx,
     TelemetryVar.CamGroupNumber,
     TelemetryVar.CamCameraNumber,
+    TelemetryVar.CamCameraState,
+    // iRacing's own video capture, which films its highlight videos (ClipCamera)
+    TelemetryVar.VidCapEnabled,
+    TelemetryVar.VidCapActive,
 ])]
 public static class Program
 {

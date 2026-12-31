@@ -95,7 +95,7 @@ test('a race recorded by the collector is listed, explored, edited and planned',
   await page.getByRole('tab', { name: 'Highlights' }).click();
   await page.getByRole('button', { name: 'Plan highlights' }).click();
   await expect(page.getByText(/Scene 1/).first()).toBeVisible();
-  await expect(page.getByText(/isn.t available yet/)).toBeVisible();
+  await expect(page.getByText(/press Make video in the collector/)).toBeVisible();
   await shot(page, 'highlights');
   await page.getByRole('tab', { name: 'Detection check' }).click();
   await expect(page.getByText('Your incident points')).toBeVisible();

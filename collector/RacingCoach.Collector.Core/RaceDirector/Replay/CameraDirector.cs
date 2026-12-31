@@ -1,3 +1,5 @@
+using RacingCoach.Collector.RaceDirector.Video;
+
 namespace RacingCoach.Collector.RaceDirector.Replay;
 
 /// <summary>A storyboard's scene, from the site. Times are the timeline's; the camera is one of CAMERA_KINDS in
@@ -86,16 +88,18 @@ public static class CameraDirector
 
 public enum PreviewStep { Seeking, Camera, Playing, Done }
 public sealed record PreviewProgress(PreviewStep Step, string? Group, double Share);
-public sealed record PreviewResult(bool Ok, string? Problem, IReadOnlyList<string> Cameras, bool Fallback, double SettleSeconds, double PlayedSeconds);
+public sealed record PreviewResult(bool Ok, string? Problem, IReadOnlyList<string> Cameras, bool Fallback, double SettleSeconds, double PlayedSeconds, FilmedClip? Clip = null);
 
-/// <summary>Plays one scene in iRacing as it would be filmed: there, settled, on its camera, at its speed, to its end.
-/// Nothing is captured.</summary>
+/// <summary>Plays one scene in iRacing: there, settled, on its camera, at its speed, to its end. With a
+/// <see cref="ClipCamera"/> it's filmed too, from just before it to just after; without one, nothing is captured.</summary>
 public sealed class ShotPlayer(ReplayHold hold, IReadOnlyList<CameraGroup> groups, Func<int, ReplayCar?> car, CameraRules rules)
 {
     // Groups that didn't answer, so a fallback isn't waited for each time
     private readonly HashSet<int> _dead = [];
+    /// <summary>Filmed on after a scene's end, so the cut never runs out of picture.</summary>
+    private const double FilmTail = 0.6;
 
-    public async Task<PreviewResult> PlayAsync(StoryScene scene, int sessionNum, double offset, Action<PreviewProgress>? progress, CancellationToken ct)
+    public async Task<PreviewResult> PlayAsync(StoryScene scene, int sessionNum, double offset, Action<PreviewProgress>? progress, CancellationToken ct, ClipCamera? film = null)
     {
         var started = hold.Clock.Seconds;
         var cameras = new List<string>();
@@ -137,32 +141,74 @@ public sealed class ShotPlayer(ReplayHold hold, IReadOnlyList<CameraGroup> group
         if (!await Aim(shots[0].Camera))
             return Failed("camera");
         await hold.DelayAsync(rules.SettleSeconds, ct);
-        if (!await hold.PlayAsync(scene.Speed, ct))
-            return Failed("speed");
-        var settled = hold.Clock.Seconds - started;
-
-        var playing = hold.Clock.Seconds;
-        var next = 1;
-        var (from, to) = (scene.Start + offset, scene.End + offset);
-        // Real time it should take, and then some: a replay that ends early or stops must not hang this
-        var limit = playing + (to - lead) / scene.Speed * 1.5 + 5;
-        while (true)
+        if (film is not null)
         {
-            var state = hold.State;
-            if (state.SessionNum != sessionNum || state.SessionTime is not { } t || hold.Clock.Seconds > limit)
+            try
             {
-                await hold.PauseAsync(ct);
-                return Failed("ended");
+                return await film.StartAsync(ct) ? await Play() : Failed(film.Problem ?? "captureStart");
             }
-            if (t >= to)
-                break;
-            if (next < shots.Count && t >= shots[next].Start + offset)
-                await Aim(shots[next++].Camera); // one that can't be had leaves the shot as it is
-            progress?.Invoke(new PreviewProgress(PreviewStep.Playing, cameras[^1], Math.Clamp((t - from) / (to - from), 0, 1)));
-            await hold.Clock.Delay(ReplayController.PollSeconds, ct);
+            finally
+            {
+                await film.StopAsync(); // whatever happened, iRacing isn't left filming
+            }
         }
-        await hold.PauseAsync(ct);
-        progress?.Invoke(new PreviewProgress(PreviewStep.Done, cameras[^1], 1));
-        return new PreviewResult(true, null, cameras, fallback, settled, hold.Clock.Seconds - playing);
+        return await Play();
+
+        async Task<PreviewResult> Play()
+        {
+            if (!await hold.PlayAsync(scene.Speed, ct))
+                return Failed("speed");
+            var settled = hold.Clock.Seconds - started;
+
+            var playing = hold.Clock.Seconds;
+            var next = 1;
+            var (from, to) = (scene.Start + offset, scene.End + offset);
+            // Real time it should take, and then some: a replay that ends early or stops must not hang this
+            var limit = playing + (to - lead) / scene.Speed * 1.5 + 5;
+            // When the scene began and ended, by the clock the film runs on
+            double? began = null, ended = null;
+            while (true)
+            {
+                var state = hold.State;
+                var now = hold.Clock.Seconds;
+                if (ended is { } over)
+                {
+                    if (now >= over + FilmTail)
+                        break;
+                    await hold.Clock.Delay(ReplayController.PollSeconds, ct);
+                    continue;
+                }
+                if (state.SessionNum != sessionNum || state.SessionTime is not { } t || hold.Clock.Seconds > limit)
+                {
+                    await hold.PauseAsync(ct);
+                    return Failed("ended");
+                }
+                if (t >= from)
+                    began ??= now - (t - from) / scene.Speed;
+                if (t >= to)
+                {
+                    ended = now - (t - to) / scene.Speed;
+                    if (film is null)
+                        break;
+                    continue;
+                }
+                if (next < shots.Count && t >= shots[next].Start + offset)
+                    await Aim(shots[next++].Camera); // one that can't be had leaves the shot as it is
+                progress?.Invoke(new PreviewProgress(PreviewStep.Playing, cameras[^1], Math.Clamp((t - from) / (to - from), 0, 1)));
+                await hold.Clock.Delay(ReplayController.PollSeconds, ct);
+            }
+            var played = hold.Clock.Seconds - playing;
+            FilmedClip? clip = null;
+            if (film is not null)
+            {
+                clip = await film.StopAsync();
+                if (clip is null)
+                    return Failed(film.Problem ?? "captureFile");
+                clip = clip with { In = Math.Max(0, began!.Value - film.ActiveAt), Out = ended!.Value - film.ActiveAt };
+            }
+            await hold.PauseAsync(ct);
+            progress?.Invoke(new PreviewProgress(PreviewStep.Done, cameras[^1], 1));
+            return new PreviewResult(true, null, cameras, fallback, settled, played, clip);
+        }
     }
 }

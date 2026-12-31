@@ -20,7 +20,13 @@ public sealed record ReplayState
     public int? CameraCar { get; init; }
     public int? CameraGroup { get; init; }
     public int? Camera { get; init; }
+    /// <summary>iRacing's camera state bits; <see cref="UiHidden"/> is the replay screen's own controls hidden.</summary>
+    public int? CameraState { get; init; }
+    /// <summary>iRacing's own video capture: turned on in its settings, and running now.</summary>
+    public bool? CaptureEnabled { get; init; }
+    public bool? Capturing { get; init; }
 
+    public const int UiHidden = 0x8;
     public bool Showing => FromFile || Playing == true;
 }
 
@@ -39,6 +45,10 @@ public interface IReplayControl
     void SeekSessionTime(int sessionNum, int ms);
     void Search(ReplaySearch search);
     void SwitchCamera(string carNumber, int group, int camera);
+    void SetCameraState(int state);
+    /// <summary>iRacing's own video capture, which films nothing but iRacing.</summary>
+    void StartCapture();
+    void StopCapture();
 }
 
 /// <summary>Time, so the tests don't have to wait for it.</summary>
@@ -116,6 +126,10 @@ public sealed class ReplayController(IReplayControl control, Func<ReplayState?> 
         Check();
         command(control);
     }
+
+    /// <summary>The one command sent unchecked: a recording this started must end even when the driver has got in the car,
+    /// and stopping one moves nothing in iRacing.</summary>
+    internal void StopCapture() => control.StopCapture();
 }
 
 public sealed record SeekResult(bool Ok, double Seconds, double? ErrorSeconds);
@@ -125,7 +139,7 @@ public sealed class ReplayHold : IAsyncDisposable
 {
     private readonly ReplayController _controller;
     private readonly ReplayState _before;
-    private bool _released;
+    private bool _released, _uiChanged;
 
     internal ReplayHold(ReplayController controller, ReplayState before) => (_controller, _before) = (controller, before);
 
@@ -139,6 +153,21 @@ public sealed class ReplayHold : IAsyncDisposable
     public IReplayClock Clock => _controller.Clock;
 
     public void Send(Action<IReplayControl> command) => _controller.Send(command);
+    /// <summary>The state unchecked, for what must be finished whatever has happened.</summary>
+    internal ReplayState? Latest => _controller.Latest;
+    internal void StopCapture() => _controller.StopCapture();
+
+    /// <summary>Hides the replay screen's controls, which would be in the picture; put back when let go.</summary>
+    public async Task<bool> HideUiAsync(CancellationToken ct)
+    {
+        if (State.CameraState is not { } now)
+            return false;
+        if ((now & ReplayState.UiHidden) != 0)
+            return true;
+        _uiChanged = true;
+        Send(c => c.SetCameraState(now | ReplayState.UiHidden));
+        return await UntilAsync(s => s.CameraState is { } state && (state & ReplayState.UiHidden) != 0, 2, ct);
+    }
 
     /// <summary>Waits until the telemetry says so, or the time is up.</summary>
     public async Task<bool> UntilAsync(Func<ReplayState, bool> seen, double timeout, CancellationToken ct)
@@ -275,6 +304,8 @@ public sealed class ReplayHold : IAsyncDisposable
         try
         {
             using var limit = new CancellationTokenSource();
+            if (_uiChanged && _before.CameraState is { } shown)
+                Send(c => c.SetCameraState(shown));
             if (_before is { SessionNum: { } num, SessionTime: { } time })
                 await SeekAsync(num, time, limit.Token, timeout: 6);
             if (_before is { CameraCar: { } car, CameraGroup: { } group } && CarNumber?.Invoke(car) is { } number)

@@ -19,6 +19,8 @@ export const raceMetaSchema = z.object({
   raceKey: z.string().regex(/^(sub-\d{1,12}-s\d{1,3}|local-[0-9a-f-]{8,40})$/),
   // The one simulator with the whole field in its telemetry, session times and a replay to control
   simulator: z.literal('iracing').default('iracing'),
+  // Recorded as it was raced, or later from its replay, which has less in it
+  source: z.enum(['live', 'replay']).default('live'),
   subSessionId: z.number().int().min(0).max(1e12).default(0),
   sessionId: maybeInt(0, 1e12),
   sessionNum: z.number().int().min(0).max(100),
@@ -79,6 +81,9 @@ export const raceMetaSchema = z.object({
 export type RaceMeta = z.output<typeof raceMetaSchema>;
 
 export const finalizeSchema = z.object({ chunks: z.number().int().min(1).max(100_000), sawFinish: z.boolean() });
+
+// What the collector found when it lined an open replay up with the race (ReplaySync in ReplayMatching.cs)
+export const replayMatchSchema = z.object({ status: z.enum(['matched', 'manual']), offsetSeconds: z.number().min(-1_000_000).max(1_000_000), errorSeconds: z.number().min(0).max(60).nullish().transform((n) => n ?? null) });
 
 export function contextFrom(meta: RaceMeta, areas: RaceContext['areas']): RaceContext {
   return {

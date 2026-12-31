@@ -52,10 +52,14 @@ export async function beginRace(userId: number, meta: RaceMeta): Promise<{ raceI
   return transaction(async (client) => {
     // One request at a time per driver, so two can't both make the race
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('race_director'), $1)`, [userId]);
+    // A race analyzed from its replay was asked for by the driver, so one they deleted before may come back
+    if (meta.source === 'replay') await client.query('DELETE FROM racingcoach."RaceDirectorDeleted" WHERE user_id = $1 AND race_key = $2', [userId, meta.raceKey]);
     const { rows: gone } = await client.query('SELECT 1 FROM racingcoach."RaceDirectorDeleted" WHERE user_id = $1 AND race_key = $2', [userId, meta.raceKey]);
     if (gone.length > 0) throw new RaceRefusedError('deleted', 'This race was deleted on RacingCoach.app');
     const { rows: existing } = await client.query<{ id: string; meta: RaceMeta }>('SELECT id, meta FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND race_key = $2', [userId, meta.raceKey]);
     let raceId = existing[0]?.id;
+    // The race as it was recorded has more in it than its replay
+    if (raceId && meta.source === 'replay' && existing[0].meta.source !== 'replay') throw new RaceRefusedError('invalid', 'This race already has its own timeline');
     if (!raceId) {
       const { rows } = await client.query<{ races: number; bytes: string }>(
         `SELECT (SELECT count(*) FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1)::int AS races,
@@ -290,7 +294,7 @@ const plain = { query: async (sql: string, params?: unknown[]) => ({ rows: await
 export type ReplayMatch = { status: 'matched' | 'manual'; offsetSeconds: number; errorSeconds: number | null; at: string };
 
 export type RaceListItem = {
-  id: string; startedAt: string; track: string; trackConfig: string | null; car: string | null; carPath: string | null; series: number | null; official: boolean | null;
+  id: string; startedAt: string; fromReplay: boolean; track: string; trackConfig: string | null; car: string | null; carPath: string | null; series: number | null; official: boolean | null;
   start: number | null; finish: number | null; finishOfficial: boolean; overtakes: number | null; overtaken: number | null; incidents: number | null; battles: number | null;
   seconds: number | null; status: RaceStatus; statusDetail: string | null; sawFinish: boolean; outdated: boolean; storyboards: number;
   // Whether the collector has matched the race with a replay, by its IDs or by hand (docs/ai-race-director.md, Phase 2)
@@ -305,7 +309,7 @@ type RaceRow = {
 function listItem(row: Omit<RaceRow, 'bytes' | 'chunks' | 'analysis_ms' | 'analyzed_at'>): RaceListItem {
   const { meta, summary } = row;
   return {
-    id: row.id, startedAt: row.started_at.toISOString(), track: meta.track, trackConfig: meta.trackConfig, car: meta.car, carPath: meta.carPath, series: meta.seriesId, official: meta.official,
+    id: row.id, startedAt: row.started_at.toISOString(), fromReplay: meta.source === 'replay', track: meta.track, trackConfig: meta.trackConfig, car: meta.car, carPath: meta.carPath, series: meta.seriesId, official: meta.official,
     start: summary?.gridPosition?.inClass ?? null, finish: summary?.finishPosition?.inClass ?? null, finishOfficial: summary?.finishOfficial ?? false,
     overtakes: summary?.overtakes ?? null, overtaken: summary?.overtaken ?? null, incidents: summary?.incidentPoints ?? null, battles: summary?.battles ?? null,
     seconds: summary?.green != null ? (summary.checkered ?? summary.to) - summary.green : null,
@@ -359,7 +363,7 @@ export async function readField(userId: number, raceId: string, t: number): Prom
   const cars: FieldCar[] = [];
   for (const [car, track] of timeline.cars) {
     let at = -1;
-    for (let i = 0; i < track.n && track.t[i] <= ms + 250; i++) at = i;
+    for (let i = 0; i < track.n && (track.t[i] <= ms || (at < 0 && track.t[i] <= ms + 250)); i++) at = i;
     if (at < 0 || !track.present(at) || ms - track.t[at] > 3000) continue;
     // On to the moment itself, between the two samples round it
     let pct = track.pct[at] / 1e6;
@@ -372,6 +376,75 @@ export async function readField(userId: number, raceId: string, t: number): Prom
     cars.push({ car, pct, position: track.pos[at] || null, classPosition: track.classPos[at] || null, pit: track.pit(at), offTrack: track.surface(at) === 0 });
   }
   return cars;
+}
+
+// ------------------------------------------------------------------------------------------------ the collector's replays
+
+export type CollectorRace = {
+  id: string; startedAt: string; track: string; trackConfig: string | null; trackKey: string | null; car: string | null; subSessionId: number; sessionNum: number; trackLengthM: number | null;
+  from: number | null; to: number | null; drivers: { carIdx: number; name: string; carNumber: string | null; customerId: number | null }[];
+  events: number; overtakes: number | null; incidents: number | null; ready: boolean; fromReplay: boolean; replay: ReplayMatch | null;
+};
+
+// The driver's races as the collector matches an open replay with them: with subSessionId the ones of that iRacing
+// session, else the latest offline ones
+export async function racesForReplay(userId: number, subSessionId: number | null): Promise<CollectorRace[]> {
+  await ensureUserSchema();
+  const rows = await query<RaceRow & { events: number }>(
+    `SELECT id, started_at, meta, status, summary - 'progress' AS summary, replay_match, (SELECT count(*) FROM racingcoach."RaceDirectorEvents" e WHERE e.race_id = r.id)::int AS events
+     FROM racingcoach."RaceDirectorRaces" r WHERE user_id = $1 AND subsession_id IS NOT DISTINCT FROM $2::bigint ORDER BY started_at DESC LIMIT 40`,
+    [userId, subSessionId]
+  );
+  return rows.map(({ meta, summary, ...row }) => ({
+    id: row.id, startedAt: row.started_at.toISOString(), track: meta.track, trackConfig: meta.trackConfig, trackKey: meta.trackKey, car: meta.car, subSessionId: meta.subSessionId, sessionNum: meta.sessionNum,
+    trackLengthM: meta.trackLengthM, from: summary?.from ?? null, to: summary?.to ?? null,
+    drivers: meta.drivers.map((d) => ({ carIdx: d.carIdx, name: d.name, carNumber: d.carNumber, customerId: d.customerId })),
+    events: row.events, overtakes: summary?.overtakes ?? null, incidents: summary?.incidentPoints ?? null, ready: row.status === 'ready', fromReplay: meta.source === 'replay', replay: row.replay_match,
+  }));
+}
+
+export type CalibrationWindow = { at: number; from: number; step: number; cars: { car: number; pcts: number[] }[] };
+const CALIBRATION = { half: 15, step: 0.25, shares: [0.15, 0.4, 0.65, 0.9] } as const;
+
+// Where the cars were for half a minute round a few moments of the race, for the collector to find the replay's clock by
+export async function readCalibration(userId: number, raceId: string): Promise<{ windows: CalibrationWindow[] } | null> {
+  await ensureUserSchema();
+  const [race] = await query<{ summary: RaceSummary | null }>(`SELECT summary - 'progress' AS summary FROM racingcoach."RaceDirectorRaces" WHERE id = $1 AND user_id = $2`, [raceId, userId]);
+  if (!race) return null;
+  if (!race.summary) return { windows: [] };
+  const { summary } = race;
+  const [start, end] = [summary.green ?? summary.from, summary.checkered ?? summary.to];
+  const { half, step, shares } = CALIBRATION;
+  const count = Math.round((2 * half) / step) + 1;
+  const windows: CalibrationWindow[] = [];
+  for (const share of shares) {
+    const at = Math.round(start + (end - start) * share);
+    const from = Math.max(0, at - half);
+    const timeline = await readTimeline(raceId, (from - 3) * 1000, (at + half + 3) * 1000);
+    const cars = [...timeline.cars].map(([car, track]) => {
+      let i = 0;
+      const pcts = Array.from({ length: count }, (_, k) => {
+        const ms = (from + k * step) * 1000;
+        while (i + 1 < track.n && track.t[i + 1] <= ms) i++;
+        // Only between two samples close together: a gap in the timeline isn't guessed at
+        if (i + 1 >= track.n || track.t[i] > ms || track.t[i + 1] - track.t[i] > 1500 || !track.present(i) || !track.present(i + 1) || track.pit(i)) return -1;
+        let d = (track.pct[i + 1] - track.pct[i]) / 1e6;
+        if (d < -0.5) d += 1;
+        if (Math.abs(d) > 0.1) return -1;
+        return Math.round((((track.pct[i] / 1e6 + (d * (ms - track.t[i])) / (track.t[i + 1] - track.t[i]) + 1) % 1) + Number.EPSILON) * 1e5) / 1e5;
+      });
+      return { car, pcts };
+    });
+    const moving = cars.filter((c) => c.pcts.some((p) => p >= 0));
+    if (moving.length > 0) windows.push({ at, from, step, cars: moving });
+  }
+  return { windows };
+}
+
+export async function saveReplayMatch(userId: number, raceId: string, match: Omit<ReplayMatch, 'at'>): Promise<boolean> {
+  await ensureUserSchema();
+  const rows = await query('UPDATE racingcoach."RaceDirectorRaces" SET replay_match = $3::jsonb, updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING id', [raceId, userId, JSON.stringify({ ...match, at: new Date().toISOString() })]);
+  return rows.length > 0;
 }
 
 // ------------------------------------------------------------------------------------------------ the driver's changes

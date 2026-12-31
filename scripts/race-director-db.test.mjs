@@ -113,6 +113,44 @@ describe('AI Race Director store', { skip }, () => {
     assert.notEqual((await store.beginRace(mine, meta)).raceId, (await store.beginRace(other, meta)).raceId);
   });
 
+  test('the collector finds the race a replay is of, its cars at a few moments, and saves the match', async () => {
+    const [user, other] = [await makeUser(), await makeUser()];
+    const meta = metaOf();
+    const { raceId } = await upload(user, meta);
+    const [race] = await store.racesForReplay(user, meta.subSessionId);
+    assert.equal(race.id, raceId);
+    assert.ok(race.ready && race.events > 5 && race.drivers.length === 3 && race.to > race.from);
+    assert.equal((await store.racesForReplay(user, null)).length, 0); // offline ones only
+    assert.equal((await store.racesForReplay(other, meta.subSessionId)).length, 0);
+    const { windows } = await store.readCalibration(user, raceId);
+    assert.equal(windows.length, 4);
+    for (const w of windows) {
+      const field = await store.readField(user, raceId, w.at);
+      for (const { car, pcts } of w.cars) {
+        assert.equal(pcts.length, 121);
+        const there = field.find((c) => c.car === car);
+        const here = pcts[Math.round((w.at - w.from) / w.step)];
+        if (there && here >= 0) assert.ok(Math.abs(there.pct - here) < 0.001, `${car} at ${w.at}: ${here}, ${there.pct}`);
+      }
+    }
+    assert.equal(await store.readCalibration(other, raceId), null);
+    assert.equal(await store.saveReplayMatch(other, raceId, { status: 'matched', offsetSeconds: 0, errorSeconds: 0 }), false);
+    assert.equal(await store.saveReplayMatch(user, raceId, schemas.replayMatchSchema.parse({ status: 'matched', offsetSeconds: 0.12, errorSeconds: 0.05 })), true);
+    assert.equal((await store.listRaces(user))[0].replay, 'matched');
+    assert.equal(schemas.replayMatchSchema.safeParse({ status: 'maybe', offsetSeconds: 0 }).success, false);
+  });
+
+  test("a race's replay never replaces its own timeline, and a deleted race may be analyzed again from its replay", async () => {
+    const user = await makeUser();
+    const meta = metaOf();
+    const { raceId } = await upload(user, meta);
+    await assert.rejects(store.beginRace(user, { ...meta, source: 'replay' }), refused('invalid'));
+    await store.deleteRace(user, raceId);
+    await assert.rejects(store.beginRace(user, meta), refused('deleted'));
+    await upload(user, { ...meta, source: 'replay' });
+    assert.equal((await store.listRaces(user))[0].fromReplay, true);
+  });
+
   test("the driver's changes survive another analysis", async () => {
     const user = await makeUser();
     const { raceId } = await upload(user, metaOf());

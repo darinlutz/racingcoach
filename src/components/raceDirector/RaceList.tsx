@@ -69,6 +69,7 @@ export default function RaceList() {
                 <td className="px-3 py-2"><LocalTime iso={race.startedAt} format="dateTime" /></td>
                 <td className="px-3 py-2">
                   <Link href={`/race-director/${race.id}`} aria-label={fmt(list.open, { track })} className="font-semibold text-primary hover:underline">{track}</Link>
+                  {race.fromReplay && <span className="block text-xs text-muted-foreground">{list.fromReplay}</span>}
                 </td>
                 <td className="px-3 py-2">{race.car ?? text.none}</td>
                 <td className="px-3 py-2 text-right">{place(race.start)}</td>

@@ -122,7 +122,7 @@ function Race({ race: details, reload }: { race: RaceDetails; reload: () => Prom
   ];
   const notes = summary
     ? [
-        race.finish != null && !race.finishOfficial && words.provisional, summary.joinedLate && words.joinedLate, !race.sawFinish && words.endsEarly,
+        race.fromReplay && words.fromReplay, race.finish != null && !race.finishOfficial && words.provisional, summary.joinedLate && words.joinedLate, !race.sawFinish && words.endsEarly,
         summary.missing.length > 0 && words.missing.replace('{list}', summary.missing.map((m) => (text.evidence as Record<string, string>)[m] ?? m).join(', ')), race.outdated && words.outdated,
       ].filter((n): n is string => typeof n === 'string')
     : [];

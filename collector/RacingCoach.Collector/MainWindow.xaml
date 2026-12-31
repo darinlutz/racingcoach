@@ -883,7 +883,11 @@
                                 <CheckBox x:Name="DirectorFades" local:Loc.Key="director.videoFades" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
                                 <CheckBox x:Name="DirectorCommentary" local:Loc.Key="director.videoCommentary" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
                                 <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.videoQuality" VerticalAlignment="Center" Margin="0,0,8,6" />
-                                <ComboBox x:Name="DirectorQuality" Style="{StaticResource Combo}" MinWidth="150" Margin="0,0,0,6" SelectionChanged="DirectorVideoOption_Changed" />
+                                <ComboBox x:Name="DirectorQuality" Style="{StaticResource Combo}" MinWidth="150" Margin="0,0,20,6" SelectionChanged="DirectorVideoOption_Changed" />
+                                <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.graphics" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                <ComboBox x:Name="DirectorGraphics" Style="{StaticResource Combo}" MinWidth="190" Margin="0,0,20,6" SelectionChanged="DirectorVideoOption_Changed" />
+                                <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.shape" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                <ComboBox x:Name="DirectorShape" Style="{StaticResource Combo}" MinWidth="170" Margin="0,0,0,6" SelectionChanged="DirectorVideoOption_Changed" />
                             </WrapPanel>
                             <DockPanel Margin="0,0,0,10">
                                 <Button DockPanel.Dock="Right" x:Name="DirectorFolderPick" Style="{StaticResource Button}" local:Loc.Key="director.videoFolderPick" Click="DirectorFolder_Click" Margin="8,0,0,0" />

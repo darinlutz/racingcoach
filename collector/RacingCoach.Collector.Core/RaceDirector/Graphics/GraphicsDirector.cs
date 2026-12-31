@@ -8,7 +8,7 @@ public enum GraphicsStyle { None, Minimal, Professional, Telemetry, Cinematic, S
 /// <summary>A filmed scene in the finished video: from At for Seconds, showing the race from its scene's start to its end.</summary>
 public sealed record GraphicsClip(VideoScene Filmed, double At, double Seconds)
 {
-    private double Rate => (Filmed.Scene.End - Filmed.Scene.Start) / Seconds;
+    private double Rate => Filmed.Silent ? Filmed.Scene.Speed : 1; // one that couldn't be slowed is at normal speed
     public double RaceAt(double video) => Filmed.Scene.Start + (video - At) * Rate;
     public double VideoAt(double race) => At + (race - Filmed.Scene.Start) / Rate;
     public double End => At + Seconds;
@@ -22,7 +22,9 @@ public static class GraphicsDirector
     private const string Panel = "#e60d0f13", Darker = "#f2090a0d", Row = "#26ffffff", White = "#f4f5f7", Muted = "#a9adb4", Red = "#e4202f", Green = "#2eb872", Amber = "#f2a93b", Blue = "#3b8bff";
     private const double RowHeight = 38, Rail = 6;
     private const double IntroSeconds = 5, TitleSeconds = 5, StoryLeast = 2.5, BattleSeconds = 12;
-    private const double MapStep = 0.2, InputStep = 0.1;
+    private const double LeastMapStep = 0.2, LeastInputStep = 0.1;
+    // Pictures a video has at most of each: a long one's move less often
+    private const int MostMaps = 1500, MostInputs = 2500;
 
     private sealed record Style(bool Tower, bool Map, bool Inputs, bool Intro, bool Events, bool Results, double Size, int Rows);
     private static Style Of(GraphicsStyle style) => style switch
@@ -52,9 +54,13 @@ public static class GraphicsDirector
         return new Drawing(data, clips, frame, fps, look, scale, at, culture, flags ?? new Dictionary<int, string>()).Make();
     }
 
+    /// <summary>What's behind a film that doesn't fill the video, and behind the closing pictures.</summary>
+    public static Card Behind(double width, double height) => new(width, height, [new Box(0, 0, width, height, "#0c0d0f"), new Box(0, 0, width, 8, Red)]);
+
     private sealed class Drawing(RaceGraphics? data, IReadOnlyList<GraphicsClip> clips, VideoFrame frame, int fps, Style look, double scale, Places at, CultureInfo culture, IReadOnlyDictionary<int, string> flags)
     {
         private readonly List<Shown> _shown = [];
+        private readonly double MapStep = Math.Max(LeastMapStep, clips[^1].End / MostMaps), InputStep = Math.Max(LeastInputStep, clips[^1].End / MostInputs);
         private readonly Dictionary<int, GraphicsCar> _cars = data?.Cars.GroupBy(c => c.Car).ToDictionary(g => g.Key, g => g.First()) ?? [];
         // Under the film in a vertical video, where there's nothing to hide
         private double Under => at.Tall ? Math.Clamp((frame.Y + frame.H) / scale + 24, at.H * 0.5, at.Bottom - 200) : at.Top;
@@ -461,7 +467,7 @@ public static class GraphicsDirector
 
         // ---- after the last scene
 
-        private Card Back() => new(at.W, at.H, [new Box(0, 0, at.W, at.H, "#0c0d0f"), new Box(0, 0, at.W, 8, Red)]);
+        private Card Back() => Behind(at.W, at.H);
 
         private List<Still> Closing()
         {

@@ -1,3 +1,5 @@
+using System.Globalization;
+using RacingCoach.Collector.RaceDirector.Graphics;
 using RacingCoach.Collector.RaceDirector.Replay;
 
 namespace RacingCoach.Collector.RaceDirector.Video;
@@ -11,9 +13,13 @@ public interface IVideoTools
     Task<bool> DecodeAsync(string file, string wav, CancellationToken ct);
     /// <summary>A silent copy of a film that plays at a share of its speed. False when it can't be made.</summary>
     Task<bool> SlowAsync(string file, string slowed, double speed, CancellationToken ct);
+    /// <summary>Draws cards as PNGs of a size in pixels. Throws VideoException when it can't.</summary>
+    Task PaintAsync(IReadOnlyList<CardPicture> cards, CancellationToken ct);
     /// <summary>Makes the video. Throws VideoException when it can't.</summary>
     Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct);
 }
+
+public sealed record CardPicture(Card Card, int Width, int Height, string File);
 
 public sealed class VideoException(string message, Exception? inner = null) : Exception(message, inner);
 
@@ -233,7 +239,7 @@ public sealed class VideoEditing : IAsyncDisposable
         Wake();
     }
 
-    /// <summary>A finished or failed video, made again from its films with the commentary the job has now. The one there
+    /// <summary>A finished or failed video, made again from its films with the choices and commentary the job has now. The one there
     /// already stays.</summary>
     public void Redo(string id)
     {
@@ -241,6 +247,9 @@ public sealed class VideoEditing : IAsyncDisposable
             _store.Save(job with { State = VideoState.Waiting, Problem = null });
         Wake();
     }
+
+    /// <summary>The language the graphics' dates and capitals are in.</summary>
+    public Func<CultureInfo> Culture { get; init; } = () => CultureInfo.InvariantCulture;
 
     private async Task LoopAsync()
     {
@@ -279,8 +288,8 @@ public sealed class VideoEditing : IAsyncDisposable
             var first = await _tools.InspectAsync(_store.FilmOf(job.Id, opening.File!), current.Token) ?? throw new VideoException("the first film can't be read");
             if (opening.Silent)
                 first = first with { Fps = first.Fps / opening.Scene.Speed }; // the others' rate, not a slowed one's
-            var plan = EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first);
             var started = DateTime.UtcNow;
+            var (plan, drawn) = await DrawAsync(job, first, current.Token);
             var (mix, spoken) = await MixAsync(job, plan, current.Token);
             plan = plan with { Mix = mix };
             while (true)
@@ -289,6 +298,13 @@ public sealed class VideoEditing : IAsyncDisposable
                 {
                     await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
                     break;
+                }
+                catch (VideoException e) when (plan.Over.Count > 0 || plan.Closing.Count > 0 || plan.Frame is not null)
+                {
+                    _log($"AI Race Director: the video couldn't be made with graphics ({e.Message}), so it's made without them, as filmed.", true);
+                    (plan, drawn) = (EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first), false);
+                    (mix, spoken) = await MixAsync(job, plan, current.Token);
+                    plan = plan with { Mix = mix };
                 }
                 catch (VideoException e) when (plan.Black.Count > 0)
                 {
@@ -305,8 +321,8 @@ public sealed class VideoEditing : IAsyncDisposable
             if (made is null || Math.Abs(made.Seconds - plan.Seconds) > 1 + plan.Seconds * 0.02)
                 throw new VideoException(FormattableString.Invariant($"it came out {made?.Seconds ?? 0:0.0} s long instead of {plan.Seconds:0.0}"));
             var output = Place(part, job.OutputFolder, job.Name);
-            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken });
-            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {spoken} of {job.Lines} lines of commentary, {new FileInfo(output).Length / 1e6:0} MB."), false);
+            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken, Drawn = drawn });
+            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {(plan.Over.Count == 0 ? "no graphics" : $"{job.Options.Graphics} graphics ({plan.Over.Count} pictures)")}, {spoken} of {job.Lines} lines of commentary, {new FileInfo(output).Length / 1e6:0} MB."), false);
         }
         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
         {
@@ -330,11 +346,55 @@ public sealed class VideoEditing : IAsyncDisposable
             {
                 File.Delete(part);
                 DeleteWavs(job.Id);
+                if (Directory.Exists(PicturesOf(job.Id)))
+                    Directory.Delete(PicturesOf(job.Id), recursive: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // goes with the job's folder
             }
+        }
+    }
+
+    private string PicturesOf(string id) => Path.Combine(_store.FolderOf(id), "pictures");
+
+    /// <summary>The cut with its graphics and its shape. Whatever can't be drawn is left out, never what stops a video.</summary>
+    private async Task<(EditPlan Plan, bool Drawn)> DrawAsync(VideoJob job, ClipInfo first, CancellationToken ct)
+    {
+        string Film(string file) => _store.FilmOf(job.Id, file);
+        var plain = EditPlan.Build(job, Film, first);
+        if (job.Options is { Graphics: GraphicsStyle.None, Shape: VideoShape.Film })
+            return (plain, false);
+        try
+        {
+            var frame = VideoFrame.For(first, job.Options.Shape);
+            var encoding = EditPlan.Encode(first with { Width = frame.Width, Height = frame.Height }, job.Options.Quality);
+            var clips = new List<GraphicsClip>();
+            foreach (var (scene, clip) in EditPlan.Filmed(job).Zip(plain.Clips))
+                clips.Add(new GraphicsClip(scene, clips.Count == 0 ? 0 : clips[^1].End, clip.Out - clip.In));
+            var file = _store.GraphicsOf(job.Id);
+            var data = job.Options.Graphics != GraphicsStyle.None && File.Exists(file) ? RaceGraphics.Read(await File.ReadAllTextAsync(file, ct)) : null;
+            var graphics = await Task.Run(() => GraphicsDirector.Plan(data, clips, frame, encoding.Fps, job.Options.Graphics, Culture(), job.Flags), ct);
+            Directory.CreateDirectory(PicturesOf(job.Id));
+            var pictures = new Dictionary<string, CardPicture>();
+            string Picture(Card card, double width, double height)
+            {
+                var (w, h) = (Math.Max(1, (int)width), Math.Max(1, (int)height));
+                var key = $"{card.Key}-{w}x{h}";
+                if (!pictures.TryGetValue(key, out var picture))
+                    pictures[key] = picture = new CardPicture(card, w, h, Path.Combine(PicturesOf(job.Id), key + ".png"));
+                return picture.File;
+            }
+            var over = (graphics?.Over ?? []).Select(s => new EditPicture(Picture(s.Card, s.W, s.H), s.Layer, s.At, s.Seconds, s.X, s.Y, s.W, s.H, s.Opacity)).ToList();
+            var closing = (graphics?.Closing ?? []).Select(s => new EditStill(Picture(s.Card, frame.Width, frame.Height), s.Seconds)).ToList();
+            var back = frame.Whole ? null : Picture(graphics?.Back ?? GraphicsDirector.Behind(frame.Width, frame.Height), frame.Width, frame.Height);
+            await _tools.PaintAsync([.. pictures.Values], ct);
+            return (EditPlan.Build(job, Film, first, closing) with { Encoding = encoding, Over = over, Back = back, Frame = frame.Whole ? null : frame }, data is not null);
+        }
+        catch (Exception e) when (e is VideoException or IOException or UnauthorizedAccessException)
+        {
+            _log($"AI Race Director: the video's graphics couldn't be drawn ({e.Message}), so it's made without them, as filmed.", true);
+            return (plain, false);
         }
     }
 

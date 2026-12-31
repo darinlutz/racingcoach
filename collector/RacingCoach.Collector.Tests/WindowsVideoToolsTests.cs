@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using RacingCoach.Collector.RaceDirector.Graphics;
+using RacingCoach.Collector.RaceDirector.Replay;
 using RacingCoach.Collector.RaceDirector.Video;
 using Windows.Media.Editing;
 using Windows.Media.MediaProperties;
@@ -72,6 +74,43 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
             await Shot(file, 6, name + "-6"); // slow: 4 s into the slowed film, 2 s into the film, so the bar is at half
             Assert.True(await tools.DecodeAsync(file, Path.Combine(Out, name + ".wav"), default));
         }
+    }
+
+    /// <summary>Whole videos, as the collector makes them from filmed scenes, over the race the site's tests make.</summary>
+    [Theory]
+    [InlineData(GraphicsStyle.Professional, VideoShape.Film)]
+    [InlineData(GraphicsStyle.Telemetry, VideoShape.Vertical)]
+    [InlineData(GraphicsStyle.Social, VideoShape.Vertical)]
+    [InlineData(GraphicsStyle.Telemetry, VideoShape.Landscape)]
+    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape)
+    {
+        var name = $"{style}-{shape}".ToLowerInvariant();
+        var store = new VideoStore(Path.Combine(Path.GetTempPath(), $"rc-jobs-{Guid.NewGuid():n}"));
+        // The start, seven pieces of a battle, and one of them again in slow motion
+        var scenes = new List<StoryScene> { new("s1", "raceStart", 15, 19, 0, "", 1, false) };
+        for (var i = 0; i < 7; i++)
+            scenes.Add(new StoryScene("s2", "battle", 101 + i * 4, 105 + i * 4, 0, "", 1, false));
+        scenes.Add(new StoryScene("s2", "battle", 110, 112, 0, "", 0.5, true));
+        var job = new VideoJob
+        {
+            Id = Guid.NewGuid().ToString(), Name = name, RaceId = "race", CreatedAt = DateTimeOffset.UtcNow, OutputFolder = Out, State = VideoState.Waiting, Options = new VideoOptions(Graphics: style, Shape: shape),
+            Flags = new Dictionary<int, string> { [0] = "us", [1] = "de" }, Scenes = [.. scenes.Select(s => new VideoScene(s, "film.mp4", 0, 4, Silent: s.Speed < 1))],
+        };
+        Directory.CreateDirectory(store.FolderOf(job.Id));
+        File.Copy(Film(), store.FilmOf(job.Id, "film.mp4"));
+        using (var race = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Film())!, "..", "..", "..", "scripts", "fixtures", "race-graphics.json"))))
+            File.WriteAllText(store.GraphicsOf(job.Id), race.RootElement.GetProperty("graphics").GetRawText());
+        store.Save(job);
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using (new VideoEditing(store, new WindowsVideoTools(), () => false, (m, _) => said.Enqueue(m)) { Culture = () => System.Globalization.CultureInfo.GetCultureInfo("en-US") })
+            for (var i = 0; i < 3000 && store.Get(job.Id)!.State is VideoState.Waiting or VideoState.Editing; i++)
+                await Task.Delay(100);
+        output.WriteLine($"{name}: {string.Join(" | ", said)} {Environment.WorkingSet / 1e6:0} MB");
+        job = store.Get(job.Id)!;
+        Assert.Equal((VideoState.Done, true), (job.State, job.Drawn));
+        foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 })
+            await Shot(job.Output!, at, $"{name}-{at:00}");
+        store.Remove(job.Id);
     }
 
     [Fact]

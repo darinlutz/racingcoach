@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.IO;
 using RacingCoach.Collector.RaceDirector;
+using RacingCoach.Collector.RaceDirector.Graphics;
 using RacingCoach.Collector.RaceDirector.Replay;
 using RacingCoach.Collector.RaceDirector.Video;
+using RacingCoach.Collector.Simulators;
 using SVappsLAB.iRacingTelemetrySDK;
 using SVappsLAB.iRacingTelemetrySDK.SimControl;
 
@@ -92,9 +94,11 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         {
             log($"AI Race Director: couldn't delete old temporary films: {e.Message}", true);
         }
-        Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log);
+        Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log) { Culture = () => Language() is { } language ? Loc.Culture(language) : CultureInfo.CurrentCulture };
     }
 
+    /// <summary>The driver's Preferred Language, once the site has said it.</summary>
+    public Func<string?> Language { get; set; } = () => null;
     public VideoStore Videos { get; }
     public VideoEditing Editing { get; }
     /// <summary>The job being filmed now.</summary>
@@ -122,7 +126,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         var weekend = session.WeekendInfo;
         _groups = [.. (session.CameraInfo?.Groups ?? []).Where(g => !string.IsNullOrWhiteSpace(g.GroupName)).Select(g => new CameraGroup(g.GroupNum, g.GroupName!.Trim()))];
         _cars = [.. (session.DriverInfo?.Drivers ?? []).Where(d => d.CarIsPaceCar != 1 && d.IsSpectator != 1 && !string.IsNullOrWhiteSpace(d.CarNumber))
-            .Select(d => new ReplayCar(d.CarIdx, d.CarNumber!.Trim(), d.UserName?.Trim() ?? "", d.UserID > 0 ? d.UserID : null))];
+            .Select(d => new ReplayCar(d.CarIdx, d.CarNumber!.Trim(), d.UserName?.Trim() ?? "", d.UserID > 0 ? d.UserID : null, DriverBadges.FlagCode(d.FlairName)))];
         var races = RaceDirectorTimelines.Races(session);
         // Another replay, or another session: what was matched no longer holds
         var identity = $"{fromFile}|{weekend?.SubSessionID}|{weekend?.TrackName}|{string.Join(',', races.Select(r => r.SessionNum))}|{(weekend?.SubSessionID > 0 ? "" : string.Join(',', _cars.Select(c => c.Name)))}";
@@ -390,14 +394,31 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         return job;
     }
 
-    /// <summary>Makes a video again from its films with the commentary as it is on the site now.</summary>
+    /// <summary>What a job's graphics show, as the site has it now, kept in the job's folder. Without it the video is made
+    /// without them, and says so.</summary>
+    private async Task WithGraphicsAsync(VideoJob job, CancellationToken ct)
+    {
+        if (job.Options.Graphics == GraphicsStyle.None || job.RaceId.Length == 0 || _api() is not { } api)
+            return;
+        var (outcome, json, message) = await api.GetRaceGraphicsAsync(job.RaceId, job.Scenes.Select(s => s.Scene), ct);
+        if (outcome != RaceApiOutcome.Ok || json is null || RaceGraphics.Read(json) is null)
+        {
+            _log($"AI Race Director: the video's graphics couldn't be loaded: {message}", true);
+            return;
+        }
+        Directory.CreateDirectory(Videos.FolderOf(job.Id));
+        await File.WriteAllTextAsync(Videos.GraphicsOf(job.Id), json, ct);
+    }
+
+    /// <summary>Makes a video again from its films, with the choices in the tab and the commentary as they are now.</summary>
     public void Redo(string id) => _ = Task.Run(async () =>
     {
         if (Videos.Get(id) is not { CanRedo: true } job)
             return;
         try
         {
-            await WithCommentaryAsync(job, CancellationToken.None);
+            job = await WithCommentaryAsync(Videos.Save(job with { Options = OptionsNow() }), CancellationToken.None);
+            await WithGraphicsAsync(job, CancellationToken.None);
             Editing.Redo(id);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -419,12 +440,16 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
 
     private static VideoJob NewJob(string name)
     {
+        return new VideoJob { Id = Guid.NewGuid().ToString(), Name = name, CreatedAt = DateTimeOffset.UtcNow, OutputFolder = CollectorSettings.Load().VideoFolder ?? DefaultVideoFolder, Options = OptionsNow() };
+    }
+
+    private static VideoOptions OptionsNow()
+    {
         var settings = CollectorSettings.Load();
-        return new VideoJob
-        {
-            Id = Guid.NewGuid().ToString(), Name = name, CreatedAt = DateTimeOffset.UtcNow, OutputFolder = settings.VideoFolder ?? DefaultVideoFolder,
-            Options = new VideoOptions(settings.VideoSound, settings.VideoFades, Enum.TryParse<VideoQuality>(settings.VideoQuality, ignoreCase: true, out var quality) ? quality : VideoQuality.High, settings.VideoCommentary),
-        };
+        return new VideoOptions(settings.VideoSound, settings.VideoFades, Named(settings.VideoQuality, VideoQuality.High), settings.VideoCommentary,
+            Named(settings.VideoGraphics, GraphicsStyle.Professional), Named(settings.VideoShape, VideoShape.Film));
+
+        static T Named<T>(string? name, T fallback) where T : struct, Enum => Enum.TryParse<T>(name, ignoreCase: true, out var value) && Enum.IsDefined(value) ? value : fallback;
     }
 
     // iRacing can mix the driver's microphone into its films, which nobody asked for here
@@ -460,10 +485,13 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
                 return;
             var map = ReplayCalibration.CarMap(_view.Races.First(r => r.SessionNum == matched.SessionNum).Drivers, matched.Race.Drivers);
             var player = new ShotPlayer(hold, _groups, car => map(car) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index) : null, new CameraRules());
-            FilmingId = Videos.Save(job).Id;
+            var flags = matched.Race.Drivers.Select(d => (d.CarIdx, Flag: map(d.CarIdx) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index)?.Flag : null)).Where(d => d.Flag is not null).ToDictionary(d => d.CarIdx, d => d.Flag!);
+            job = Videos.Save(flags.Count > 0 ? job with { Flags = flags } : job);
+            FilmingId = job.Id;
             try
             {
                 job = await WithCommentaryAsync(job, ct);
+                await WithGraphicsAsync(job, ct);
                 var left = job.Scenes.Count(s => s.File is null);
                 var done = await Filming(hold).RunAsync(job, player, matched.SessionNum, sync.OffsetSeconds,
                     p => Show(v => v with { Share = (p.Scene - 1 + p.Share) / p.Of, Now = $"{p.Scene}/{p.Of} {p.Label}{(p.Camera is null ? "" : $" · {p.Camera}")}" }), ct);

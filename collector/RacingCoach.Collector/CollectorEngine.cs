@@ -204,7 +204,7 @@ internal sealed class CollectorEngine
         {
             void Say(string message, bool isError) => Log(message, isError);
             var folder = Path.Combine(documents, "RacingCoach", "RaceDirector");
-            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, Say));
+            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, Say) { Language = () => Language });
         }
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
         if (settings.RaceDirector && settings.EncryptedUploadKey is not null && RaceDirector is not null)

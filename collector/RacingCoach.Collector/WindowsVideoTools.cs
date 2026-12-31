@@ -67,18 +67,44 @@ internal sealed class WindowsVideoTools : IVideoTools
         }
     }, ct);
 
+    public Task PaintAsync(IReadOnlyList<CardPicture> cards, CancellationToken ct) => GraphicsPainter.PaintAsync(cards, ct);
+
+    private static async Task<MediaClip> PictureAsync(string file, double seconds, CancellationToken ct) =>
+        await MediaClip.CreateFromImageFileAsync(await StorageFile.GetFileFromPathAsync(file).AsTask(ct), TimeSpan.FromSeconds(seconds)).AsTask(ct);
+
     public async Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct)
     {
         try
         {
             var composition = new MediaComposition();
+            // Films that don't fill the video are laid over a picture that does: Windows has no other way to place them
+            var films = plan is { Frame: not null, Back: not null } ? new MediaOverlayLayer() : null;
+            if (films is not null)
+            {
+                composition.Clips.Add(await PictureAsync(plan.Back!, plan.FilmSeconds, ct));
+                composition.OverlayLayers.Add(films);
+            }
+            var at = 0.0;
             foreach (var part in plan.Clips)
             {
                 var clip = await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(part.File).AsTask(ct)).AsTask(ct);
                 clip.TrimTimeFromStart = TimeSpan.FromSeconds(part.In);
                 clip.TrimTimeFromEnd = TimeSpan.FromSeconds(Math.Max(0, clip.OriginalDuration.TotalSeconds - part.Out));
                 clip.Volume = plan.Sound && plan.Mix is null ? 1 : 0;
-                composition.Clips.Add(clip);
+                if (films is null)
+                    composition.Clips.Add(clip);
+                else
+                    films.Overlays.Add(new MediaOverlay(clip, new Rect(plan.Frame!.X, plan.Frame.Y, plan.Frame.W, plan.Frame.H), 1) { Delay = TimeSpan.FromSeconds(at), AudioEnabled = clip.Volume > 0 });
+                at += part.Out - part.In;
+            }
+            foreach (var still in plan.Closing)
+                composition.Clips.Add(await PictureAsync(still.File, still.Seconds, ct));
+            foreach (var pictures in plan.Over.GroupBy(o => o.Layer))
+            {
+                var layer = new MediaOverlayLayer();
+                foreach (var p in pictures.OrderBy(p => p.At))
+                    layer.Overlays.Add(new MediaOverlay(await PictureAsync(p.File, p.Seconds, ct), new Rect(p.X, p.Y, p.W, p.H), p.Opacity) { Delay = TimeSpan.FromSeconds(p.At) });
+                composition.OverlayLayers.Add(layer);
             }
             if (plan.Mix is { } mix)
                 composition.BackgroundAudioTracks.Add(await BackgroundAudioTrack.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(mix).AsTask(ct)).AsTask(ct));

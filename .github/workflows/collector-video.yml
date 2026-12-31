@@ -7,6 +7,8 @@ on:
   push:
     paths:
       - 'collector/RacingCoach.Collector/WindowsVideoTools.cs'
+      - 'collector/RacingCoach.Collector/GraphicsPainter.cs'
+      - 'collector/RacingCoach.Collector.Core/RaceDirector/Graphics/**'
       - 'collector/RacingCoach.Collector.Core/RaceDirector/Video/**'
       - 'collector/RacingCoach.Collector.Tests/WindowsVideoToolsTests.cs'
       - '.github/workflows/collector-video.yml'

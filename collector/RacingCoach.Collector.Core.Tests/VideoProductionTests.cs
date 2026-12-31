@@ -1,4 +1,5 @@
 using System.Globalization;
+using RacingCoach.Collector.RaceDirector.Graphics;
 using RacingCoach.Collector.RaceDirector.Replay;
 using RacingCoach.Collector.RaceDirector.Video;
 using Xunit;
@@ -30,11 +31,25 @@ public sealed partial class ReplayDirectorTests
             Tone(wav, s, file.EndsWith(".mp4", StringComparison.Ordinal) ? 0.5 : 0.05);
             return Task.FromResult(true);
         }
+        public bool NoPictures, NoPaint;
+        public List<int> Painted = [];
+        public Task PaintAsync(IReadOnlyList<CardPicture> cards, CancellationToken ct)
+        {
+            if (NoPaint)
+                throw new VideoException("no");
+            foreach (var c in cards)
+                File.WriteAllText(c.File, "png");
+            Painted.Add(cards.Count);
+            return Task.CompletedTask;
+        }
         public async Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct)
         {
             File.WriteAllText(output, "part");
             if (During is not null)
                 await During(ct);
+            if (NoPictures && plan.Over.Count > 0)
+                throw new VideoException("no");
+            Assert.All(plan.Over, o => Assert.True(File.Exists(o.File)));
             if (NoFades && plan.Black.Count > 0)
                 throw new VideoException("no");
             if (NoMix && plan.Mix is not null)
@@ -309,7 +324,7 @@ public sealed partial class ReplayDirectorTests
         using var studio = new Studio();
         var fetched = 0;
         Task<byte[]?> Download(string id, CancellationToken ct) => Task.FromResult<byte[]?>(++fetched == 3 ? null : Voice);
-        var job = studio.Store.Save(studio.Job(Pass, Again, Later) with { StoryboardId = "board" });
+        var job = studio.Store.Save(studio.Job(Pass, Again, Later) with { StoryboardId = "board", RaceId = "race" });
         // The third can't be fetched
         job = await SpeechLines.FetchAsync(studio.Store, job, [Board(1, ("a", 4), ("b", 1), ("c", 2))], Download, None);
         Assert.Equal((2, 2, 4), (job.Speech.Count, job.SpeechMissing, job.Lines));
@@ -334,6 +349,47 @@ public sealed partial class ReplayDirectorTests
         Assert.True(File.Exists(job.Output));
         Assert.Equal(3, fetched); // a line it has already isn't fetched again
     }
+
+    [Fact]
+    public async Task GraphicsAreDrawnAndCanChangeWithoutFilmingAgain()
+    {
+        using var studio = new Studio();
+        var job = studio.Store.Save(studio.Job(Pass, Again, Later) with { RaceId = "race", Options = new VideoOptions(Graphics: GraphicsStyle.Professional) });
+        Directory.CreateDirectory(studio.Store.FolderOf(job.Id));
+        // The race the site's tests make, as if these were its scenes
+        using (var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "scripts", "fixtures", "race-graphics.json"))))
+            File.WriteAllText(studio.Store.GraphicsOf(job.Id), file.RootElement.GetProperty("graphics").GetRawText().Replace("\"id\":\"s1\"", "\"id\":\"a\"", StringComparison.Ordinal));
+        job = await EditAsync(studio, (await studio.FilmAsync(job)).Id);
+        var plan = studio.Tools.Rendered[^1];
+        Assert.Equal((VideoState.Done, true, false), (job.State, job.Drawn, job.Undrawn));
+        Assert.NotEmpty(plan.Over);
+        Assert.Equal((3, null, null), (plan.Closing.Count, plan.Frame, plan.Back));
+        Assert.Equal(14, plan.Seconds - plan.FilmSeconds, 0.001);
+        Assert.InRange(plan.Black.Max(b => b.At + b.Seconds), plan.Seconds - 0.001, plan.Seconds + 0.001);
+        Assert.False(Directory.Exists(Path.Combine(studio.Store.FolderOf(job.Id), "pictures"))); // only the video is kept
+
+        // Vertical, from the same films
+        var films = studio.Sim.Films.Count;
+        studio.Store.Save(job with { State = VideoState.Waiting, Options = job.Options with { Shape = VideoShape.Vertical, Graphics = GraphicsStyle.None } });
+        job = await EditAsync(studio, job.Id);
+        plan = studio.Tools.Rendered[^1];
+        Assert.Equal((VideoState.Done, false, films, 1080, 1920), (job.State, job.Drawn, studio.Sim.Films.Count, plan.Encoding.Width, plan.Encoding.Height));
+        Assert.NotNull(plan.Back);
+        Assert.Empty(plan.Over);
+        Assert.Empty(plan.Closing);
+
+        // And whatever goes wrong with them, there's a video
+        foreach (var paint in new[] { true, false })
+        {
+            (studio.Tools.NoPaint, studio.Tools.NoPictures) = (paint, !paint);
+            studio.Store.Save(job with { State = VideoState.Waiting, Options = new VideoOptions(Graphics: GraphicsStyle.Telemetry, Shape: VideoShape.Vertical) });
+            job = await EditAsync(studio, job.Id);
+            plan = studio.Tools.Rendered[^1];
+            Assert.Equal((VideoState.Done, true, null, 1920, 0), (job.State, job.Undrawn, plan.Frame, plan.Encoding.Width, plan.Closing.Count));
+        }
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 
     [Fact]
     public async Task CommentaryNeverStopsAVideoOrGoesOverFootageItIsNotOf()

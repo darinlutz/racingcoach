@@ -7,7 +7,7 @@ namespace RacingCoach.Collector.Core.Tests;
 /// <summary>AI Race Director's replay control and cameras, against a stand-in for iRacing with a virtual clock. It
 /// behaves as the SDK documents; what a real iRacing does is what the collector's replay diagnostics are for.
 /// docs/ai-race-director.md.</summary>
-public sealed class ReplayDirectorTests
+public sealed partial class ReplayDirectorTests
 {
     private const double Lap = 90, Track = 4000;
 
@@ -37,6 +37,7 @@ public sealed class ReplayDirectorTests
             }
             if (Seconds >= _frozenUntil)
                 Time = Math.Clamp(Time + seconds * (Slow ? 1.0 / (Speed + SlowConvention) : Speed), Start - Before, End);
+            _film?.Add((Seconds - _filmAt, Time));
             Tick?.Invoke(this);
             return Task.CompletedTask;
         }
@@ -45,7 +46,36 @@ public sealed class ReplayDirectorTests
         {
             FromFile = FromFile, Playing = FromFile || Speed != 0, Driving = Driving, Frame = (int)Math.Round((Time - Start + Before) * 60), FramesLeft = (int)((End - Time) * 60),
             Speed = Speed, SlowMotion = Slow, SessionNum = Time < Start ? Session - 1 : Session, SessionTime = Time < Start ? Time - Start + Before + 110 : Time, CameraCar = CamCar, CameraGroup = Group, Camera = 1,
+            CameraState = CamState, CaptureEnabled = CaptureOn, Capturing = _film is not null,
         };
+
+        // iRacing's own capture: starts a little after it's asked, and writes its file a little after it's stopped
+        public bool CaptureOn = true, IgnoreCapture;
+        public int CamState = 1;
+        public string? FilmFolder;
+        /// <summary>For each film, what the replay showed at each moment of it.</summary>
+        public Dictionary<string, List<(double Second, double Time)>> Films = [];
+        public double LoseSeconds;
+        private List<(double Second, double Time)>? _film;
+        private double _filmAt;
+        public void SetCameraState(int state) => Later($"state {state}", () => CamState = state);
+        public void StartCapture() => Later("film", () =>
+        {
+            if (!IgnoreCapture)
+                (_film, _filmAt) = ([], Seconds);
+        });
+        public void StopCapture()
+        {
+            Sent.Add("cut"); // allowed whatever the driver is doing
+            _later.Add((Seconds + 0.1, () =>
+            {
+                if (_film is not { } film)
+                    return;
+                _film = null;
+                var (name, length) = (Path.Combine(FilmFolder!, $"iRacing {Films.Count}.mp4"), Seconds - _filmAt - LoseSeconds);
+                _later.Add((Seconds + 0.6, () => { File.WriteAllText(name, length.ToString(System.Globalization.CultureInfo.InvariantCulture)); Films[name] = film; }));
+            }));
+        }
 
         private void Later(string what, Action act)
         {

@@ -191,7 +191,7 @@ export const raceDirectorEn = {
   highlights: {
     title: 'Plan highlights',
     intro: 'Pick a kind of video and RacingCoach.app picks and orders the moments. Then change anything you like and save it.',
-    notYet: 'This plans the video. Making the video file from a plan isn’t available yet; saved plans will be ready for it.',
+    makeIt: 'This plans the video. To film it, open the race’s replay in iRacing and press Make video in the collector’s AI Race Director tab.',
     preset: 'Kind of video', length: 'Length to aim for (seconds)', scope: 'Whose race', mine: 'One driver', field: 'The whole field', driver: 'Driver', me: 'Me', carClass: 'Class', allClasses: 'All classes',
     include: 'Include', slowMotion: 'Slow-motion replays', angles: 'Show big moments from a second camera', confidence: 'Leave out events less certain than', lengths: 'Clip lengths (seconds)',
     clip: {

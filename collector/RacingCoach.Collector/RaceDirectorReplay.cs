@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.IO;
 using RacingCoach.Collector.RaceDirector;
 using RacingCoach.Collector.RaceDirector.Replay;
+using RacingCoach.Collector.RaceDirector.Video;
 using SVappsLAB.iRacingTelemetrySDK;
 using SVappsLAB.iRacingTelemetrySDK.SimControl;
 
@@ -20,9 +22,12 @@ internal sealed class IRacingReplayControl(Func<ISimController?> sim) : IReplayC
         _ => ReplaySearchMode.NextIncident,
     });
     public void SwitchCamera(string carNumber, int group, int camera) => sim()?.Camera.SwitchToCar(carNumber, group, camera);
+    public void SetCameraState(int state) => sim()?.Camera.SetState((CameraState)state);
+    public void StartCapture() => sim()?.VideoCapture.Start();
+    public void StopCapture() => sim()?.VideoCapture.Stop();
 }
 
-internal enum ReplayJob { None, Matching, Analyzing, Previewing, Diagnosing }
+internal enum ReplayJob { None, Matching, Analyzing, Previewing, Diagnosing, Filming }
 
 /// <summary>What the AI Race Director tab shows, made anew at each change. Notice is a Loc key with its values.</summary>
 internal sealed record ReplayView
@@ -68,13 +73,35 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     private string? _identity;
     private CancellationTokenSource? _cancel;
     private Task _job = Task.CompletedTask;
+    private readonly WindowsVideoTools _tools = new();
+    private static readonly string IRacingFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "iRacing");
 
     public RaceDirectorReplay(RaceDirectorTimelines timelines, IReplayControl control, Func<RacingCoachApi?> api, Action<string, bool> log)
     {
         (_timelines, _api, _log) = (timelines, api, log);
         _controller = new ReplayController(control, () => _state, new RealReplayClock());
         _recorder = new RaceTimelineRecorder(timelines.Store, log, _ => timelines.Uploader.Wake());
+        // Temporary, and apart from anything of the driver's: the films until the video is made, and a few days after
+        Videos = new VideoStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RacingCoach", "RaceDirectorVideo"));
+        try
+        {
+            if (Videos.Sweep(DateTimeOffset.UtcNow) is > 0 and var swept)
+                log($"AI Race Director: deleted the temporary films of {swept} old video{(swept == 1 ? "" : "s")}.", false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log($"AI Race Director: couldn't delete old temporary films: {e.Message}", true);
+        }
+        Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log);
     }
+
+    public VideoStore Videos { get; }
+    public VideoEditing Editing { get; }
+    /// <summary>The job being filmed now.</summary>
+    public string? FilmingId { get; private set; }
+    /// <summary>iRacing's own capture settings, read from its app.ini.</summary>
+    public static CaptureSettings Capture => CaptureSettings.Read(Path.Combine(IRacingFolder, "app.ini"));
+    public static string DefaultVideoFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "RacingCoach");
 
     public ReplayView View => _view;
     public ReplayState? State => _state;
@@ -130,6 +157,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
             FromFile = _fromFile, Playing = d.IsReplayPlaying, Driving = d.IsOnTrack == true, Frame = d.ReplayFrameNum, FramesLeft = d.ReplayFrameNumEnd,
             Speed = d.ReplayPlaySpeed, SlowMotion = d.ReplayPlaySlowMotion == true, SessionNum = d.ReplaySessionNum, SessionTime = d.ReplaySessionTime,
             CameraCar = d.CamCarIdx, CameraGroup = d.CamGroupNumber, Camera = d.CamCameraNumber,
+            CameraState = d.CamCameraState is { } camera ? (int)camera : null, CaptureEnabled = d.VidCapEnabled, Capturing = d.VidCapActive,
         };
         _state = state;
         if (state.Driving || !_controller.Busy)
@@ -337,10 +365,128 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         Notice("director.diagnosed", result.Checks.Count(c => c.Verdict == ReplayVerdict.Works), result.Checks.Count(c => c.Verdict is not ReplayVerdict.Skipped));
     });
 
+    /// <summary>Films a list of scenes and puts them in line to be edited into a video. Only from the driver's button.</summary>
+    public void MakeVideo(string name, IReadOnlyList<StoryScene> scenes)
+    {
+        if (_view.Matched is { } matched)
+            Film(NewJob(name) with { RaceId = matched.Race.Id, Scenes = [.. scenes.Select(s => new VideoScene(s))] });
+    }
+
+    /// <summary>The scenes of a job that have no film yet, once its race's replay is open and matched again.</summary>
+    public void FilmMissing(string id)
+    {
+        if (Videos.Get(id) is not { State: VideoState.Unfilmed, RaceId.Length: > 0 } job)
+            return;
+        if (_view.Matched?.Race.Id != job.RaceId)
+            Notice("director.film.otherRace");
+        else
+            Film(job);
+    }
+
+    private static VideoJob NewJob(string name)
+    {
+        var settings = CollectorSettings.Load();
+        return new VideoJob
+        {
+            Id = Guid.NewGuid().ToString(), Name = name, CreatedAt = DateTimeOffset.UtcNow, OutputFolder = settings.VideoFolder ?? DefaultVideoFolder,
+            Options = new VideoOptions(settings.VideoSound, settings.VideoFades, Enum.TryParse<VideoQuality>(settings.VideoQuality, ignoreCase: true, out var quality) ? quality : VideoQuality.High),
+        };
+    }
+
+    // iRacing can mix the driver's microphone into its films, which nobody asked for here
+    private bool MicrophoneOn()
+    {
+        if (Capture.Microphone != true)
+            return false;
+        Notice("director.film.mic");
+        return true;
+    }
+
+    private static long? FreeBytes(string folder)
+    {
+        try
+        {
+            return Path.GetPathRoot(Path.GetFullPath(folder)) is { Length: > 0 } root ? new DriveInfo(root).AvailableFreeSpace : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null; // a network folder
+        }
+    }
+
+    private VideoFilming Filming(ReplayHold hold) => new(Videos, _tools, hold, Path.Combine(IRacingFolder, "videos"), FreeBytes, _log);
+
+    private void Film(VideoJob job)
+    {
+        if (_view.Job != ReplayJob.None || MicrophoneOn())
+            return;
+        Start(ReplayJob.Filming, async (hold, ct) =>
+        {
+            if (_view is not { Matched: { } matched, Sync: { Status: SyncStatus.Matched } sync } || matched.Race.Id != job.RaceId)
+                return;
+            var map = ReplayCalibration.CarMap(_view.Races.First(r => r.SessionNum == matched.SessionNum).Drivers, matched.Race.Drivers);
+            var player = new ShotPlayer(hold, _groups, car => map(car) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index) : null, new CameraRules());
+            FilmingId = Videos.Save(job).Id;
+            try
+            {
+                var left = job.Scenes.Count(s => s.File is null);
+                var done = await Filming(hold).RunAsync(job, player, matched.SessionNum, sync.OffsetSeconds,
+                    p => Show(v => v with { Share = (p.Scene - 1 + p.Share) / p.Of, Now = $"{p.Scene}/{p.Of} {p.Label}{(p.Camera is null ? "" : $" · {p.Camera}")}" }), ct);
+                _log($"AI Race Director: filming finished: {done.Filmed} of {done.Scenes.Count} scenes ({left} were to film).", false);
+                if (done.State == VideoState.Waiting)
+                    Notice("director.filmed");
+                else
+                    Notice("director.filmedPart", done.Filmed, done.Scenes.Count);
+            }
+            finally
+            {
+                FilmingId = null;
+                Editing.Wake();
+            }
+        });
+    }
+
+    /// <summary>A few seconds from where the replay is, made into a video: tries the capture and the editing.</summary>
+    public void TestVideo(string name)
+    {
+        if (_view.Job != ReplayJob.None || MicrophoneOn())
+            return;
+        Start(ReplayJob.Filming, async (hold, ct) =>
+        {
+            Show(v => v with { Checks = [], Now = name });
+            var job = Videos.Save(NewJob(name));
+            FilmingId = job.Id;
+            try
+            {
+                var (made, checks) = await Filming(hold).TestAsync(job, ct);
+                var settings = Capture;
+                Show(v => v with { Checks = [.. checks, new ReplayCheck("iRacing's capture settings", ReplayVerdict.Works,
+                    $"on {settings.Enabled?.ToString() ?? "?"}, microphone {settings.Microphone?.ToString() ?? "?"}, {settings.Fps?.ToString(CultureInfo.InvariantCulture) ?? "?"} fps, size {settings.Size ?? "?"}")] });
+                foreach (var check in _view.Checks)
+                    _log($"AI Race Director: video test: {check.Verdict} {check.Name}: {check.Detail}", check.Verdict != ReplayVerdict.Works);
+                if (made.State == VideoState.Waiting)
+                {
+                    Notice("director.filmed");
+                }
+                else
+                {
+                    Notice($"director.film.{made.Problem ?? "captureFile"}");
+                    Videos.Remove(made.Id);
+                }
+            }
+            finally
+            {
+                FilmingId = null;
+                Editing.Wake();
+            }
+        });
+    }
+
     public async ValueTask DisposeAsync()
     {
         _cancel?.Cancel();
         await Task.WhenAny(_job, Task.Delay(TimeSpan.FromSeconds(8)));
         await _recorder.DisposeAsync();
+        await Editing.DisposeAsync(); // one under way starts again next time
     }
 }

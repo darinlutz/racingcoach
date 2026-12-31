@@ -29,6 +29,12 @@ internal sealed class CollectorSettings
     public bool RecordRaceTimelines { get; set; } = true;
     /// <summary>How this iRacing counts slow motion, as the replay diagnostics measured it (ReplayHold.SlowMotionOffset).</summary>
     public int ReplaySlowMotionOffset { get; set; } = 1;
+    /// <summary>AI Race Director's videos: where they're saved (null: RacingCoach in Windows' Videos folder), with the
+    /// simulator's sound, with fades, and high, standard or small.</summary>
+    public string? VideoFolder { get; set; }
+    public bool VideoSound { get; set; } = true;
+    public bool VideoFades { get; set; } = true;
+    public string VideoQuality { get; set; } = "high";
     /// <summary>Driver Radio's push to talk button on a wheel or button box, or null for iRacing's radio button only.</summary>
     public WheelButton? RadioButton { get; set; }
     /// <summary>The Live Racing tab's satellite imagery opacity under the map, 0-100 (the website's default, 60).</summary>

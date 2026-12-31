@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The Windows version is for Windows' own video editing (WindowsVideoTools.cs), there since 2018 -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <!-- Lets the project restore and build on macOS/Linux (e.g. VS Code's C# Dev Kit); it still only runs on Windows -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -10,7 +12,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>RacingCoach.Collector</RootNamespace>
     <!-- The release workflow (.github/workflows/collector-release.yml) sets this from the collector-v* tag -->
-    <Version>1.146.1</Version>
+    <Version>1.147.0</Version>
     <!-- Shown in the exe's Properties; the same publisher as its signature (Clarivex LLC, via Azure Artifact Signing
          in the release workflow) and the installer (collector/installer) -->
     <Product>RacingCoach.app Collector</Product>

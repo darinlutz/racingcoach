@@ -875,6 +875,31 @@
                     </Border>
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.video" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,6" local:Loc.Key="director.videoDesc" />
+                            <TextBlock x:Name="DirectorCapture" Foreground="{StaticResource FgBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10" />
+                            <WrapPanel Margin="0,0,0,8">
+                                <CheckBox x:Name="DirectorSound" local:Loc.Key="director.videoSound" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
+                                <CheckBox x:Name="DirectorFades" local:Loc.Key="director.videoFades" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
+                                <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.videoQuality" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                <ComboBox x:Name="DirectorQuality" Style="{StaticResource Combo}" MinWidth="150" Margin="0,0,0,6" SelectionChanged="DirectorVideoOption_Changed" />
+                            </WrapPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" x:Name="DirectorFolderPick" Style="{StaticResource Button}" local:Loc.Key="director.videoFolderPick" Click="DirectorFolder_Click" Margin="8,0,0,0" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.videoFolder" />
+                                    <TextBlock x:Name="DirectorFolder" Foreground="{StaticResource FgBrush}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                            <WrapPanel>
+                                <Button x:Name="DirectorMakeVideo" Style="{StaticResource PrimaryButton}" Click="DirectorMakeVideo_Click" Margin="0,0,8,8" />
+                                <Button x:Name="DirectorTestVideo" Style="{StaticResource Button}" local:Loc.Key="director.videoTest" Click="DirectorTestVideo_Click" Margin="0,0,8,8" />
+                            </WrapPanel>
+                            <StackPanel x:Name="DirectorVideos" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
                             <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.diagnostics" />
                             <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="director.diagnosticsDesc" />
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">

@@ -173,7 +173,7 @@ export const raceDirectorFr: RaceDirectorText = {
   highlights: {
     title: 'Préparer les temps forts',
     intro: 'Choisissez un type de vidéo : RacingCoach.app sélectionne et ordonne les moments. Modifiez ensuite ce que vous voulez et enregistrez.',
-    notYet: 'La vidéo se prépare ici. Créer le fichier vidéo à partir d’un plan n’est pas encore possible ; les plans enregistrés seront prêts pour cela.',
+    makeIt: 'La vidéo se prépare ici. Pour la filmer, ouvre le replay de la course dans iRacing et appuie sur Créer la vidéo dans l’onglet AI Race Director du Collector.',
     preset: 'Type de vidéo', length: 'Durée visée (secondes)', scope: 'La course de qui', mine: 'D’un pilote', field: 'De tout le peloton', driver: 'Pilote', me: 'Moi', carClass: 'Catégorie', allClasses: 'Toutes les catégories',
     include: 'Inclure', slowMotion: 'Replays au ralenti', angles: 'Montrer les grands moments d’une seconde caméra', confidence: 'Écarter les événements dont la certitude est inférieure à', lengths: 'Durée des clips (secondes)',
     clip: {

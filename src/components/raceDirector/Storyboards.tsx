@@ -118,7 +118,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
       <section className={card} aria-label={words.title}>
         <h2 className="text-lg font-semibold">{words.title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{words.intro}</p>
-        <p className="mt-2 rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">{words.notYet}</p>
+        <p className="mt-2 rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">{words.makeIt}</p>
         <div className="mt-4 space-y-3 text-sm">
           <label className="block">{words.preset}
             <select className={`${field} mt-1`} value={options.preset} onChange={(e) => pick(e.target.value as Preset)}>

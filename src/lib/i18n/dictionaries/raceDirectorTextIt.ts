@@ -173,7 +173,7 @@ export const raceDirectorIt: RaceDirectorText = {
   highlights: {
     title: 'Pianifica i momenti salienti',
     intro: 'Scegli un tipo di video e RacingCoach.app seleziona e ordina i momenti. Poi cambia ciò che vuoi e salva.',
-    notYet: 'Qui si pianifica il video. Creare il file video da un piano non è ancora possibile; i piani salvati saranno già pronti.',
+    makeIt: 'Qui si pianifica il video. Per filmarlo, apri il replay della gara in iRacing e premi Crea video nella scheda AI Race Director del Collector.',
     preset: 'Tipo di video', length: 'Durata desiderata (secondi)', scope: 'La gara di chi', mine: 'Di un pilota', field: 'Di tutto il gruppo', driver: 'Pilota', me: 'Io', carClass: 'Classe', allClasses: 'Tutte le classi',
     include: 'Includi', slowMotion: 'Replay al rallentatore', angles: 'Mostra i grandi momenti da una seconda telecamera', confidence: 'Escludi gli eventi con certezza inferiore a', lengths: 'Durata delle clip (secondi)',
     clip: {

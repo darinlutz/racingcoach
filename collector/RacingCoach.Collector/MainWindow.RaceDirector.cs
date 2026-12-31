@@ -7,8 +7,8 @@ namespace RacingCoach.Collector;
 
 // The AI Race Director tab, shown to accounts that may use it (docs/ai-race-director.md): whether races are recorded,
 // the replay open in iRacing and which race it is, previews of scenes and the replay diagnostics. RaceDirectorReplay
-// does the work; this shows its View and starts things from the buttons. There's no button for making a video, as that
-// isn't built yet.
+// does the work; this shows its View and starts things from the buttons. The videos' card is in
+// MainWindow.RaceDirectorVideo.cs.
 public partial class MainWindow
 {
     private ReplayView? _directorShown;
@@ -36,6 +36,7 @@ public partial class MainWindow
             return;
         ShowRecorder(timelines);
         ShowReplay(view, running);
+        ShowVideos(running);
     }
 
     private void ShowDirectorBar(ReplayView view, bool running)
@@ -49,6 +50,7 @@ public partial class MainWindow
             ReplayJob.Analyzing => T("director.jobAnalyzing", view.Now ?? "", Clock(view.SecondsLeft ?? 0)),
             ReplayJob.Previewing => T("director.jobPreviewing", view.Now ?? ""),
             ReplayJob.Diagnosing => T("director.jobDiagnosing", view.Now ?? ""),
+            ReplayJob.Filming => T("director.jobFilming", view.Now ?? ""),
             _ => view.Notice is { } notice ? T(notice.Key, notice.Args) : "",
         };
     }

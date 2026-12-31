@@ -11,7 +11,7 @@ public sealed record ReplayCheck(string Name, ReplayVerdict Verdict, string Deta
 public sealed record CameraGroup(int Number, string Name);
 
 /// <summary>A car of the replay's session info that the camera can follow.</summary>
-public sealed record ReplayCar(int CarIdx, string CarNumber, string Name, int? CustomerId);
+public sealed record ReplayCar(int CarIdx, string CarNumber, string Name, int? CustomerId, string? Flag = null);
 
 /// <summary>What the telemetry gives while a replay plays, beside the replay's own state.</summary>
 public sealed record ReplayTelemetry(int CarsPlaced, int CarsWithPosition, bool Surfaces, bool GapsToLeader, bool OwnSpeed, int? OwnIncidents, uint? Flags, int? SessionState);

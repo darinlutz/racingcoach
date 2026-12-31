@@ -37,6 +37,9 @@ internal sealed class CollectorSettings
     /// <summary>With the storyboard's commentary, when it has any.</summary>
     public bool VideoCommentary { get; set; } = true;
     public string VideoQuality { get; set; } = "high";
+    /// <summary>A GraphicsStyle and a VideoShape, by name.</summary>
+    public string VideoGraphics { get; set; } = "professional";
+    public string VideoShape { get; set; } = "film";
     /// <summary>Driver Radio's push to talk button on a wheel or button box, or null for iRacing's radio button only.</summary>
     public WheelButton? RadioButton { get; set; }
     /// <summary>The Live Racing tab's satellite imagery opacity under the map, 0-100 (the website's default, 60).</summary>

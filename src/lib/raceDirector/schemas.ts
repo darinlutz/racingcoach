@@ -91,3 +91,12 @@ export function contextFrom(meta: RaceMeta, areas: RaceContext['areas']): RaceCo
     resultsOfficial: meta.resultsOfficial, standingStart: meta.standingStart, trackLengthM: meta.trackLengthM, areas,
   };
 }
+
+// The scenes the collector filmed, which it wants graphics for
+export const graphicsRequestSchema = z.object({
+  scenes: z
+    .array(z.object({ id: z.string().min(1).max(100), type: z.string().max(60), start: z.number().min(0).max(1_300_000), end: z.number().min(0).max(1_300_000), car: carIdx.nullish().transform((c) => c ?? null) }))
+    .min(1)
+    .max(200)
+    .refine((scenes) => scenes.every((s) => s.end > s.start && s.end - s.start <= 3700) && scenes.reduce((n, s) => n + s.end - s.start, 0) <= 4 * 3600),
+});

@@ -1,3 +1,5 @@
+using RacingCoach.Collector.RaceDirector.Graphics;
+
 namespace RacingCoach.Collector.RaceDirector.Video;
 
 /// <summary>What a video file holds, as Windows reads it.</summary>
@@ -7,36 +9,54 @@ public sealed record EditClip(string File, double In, double Out, bool Silent = 
 public sealed record BlackStep(double At, double Seconds, double Opacity);
 public sealed record VideoEncoding(int Width, int Height, int Fps, int Bitrate);
 
-/// <summary>The cut: which part of each film, in order, and where it fades. Mix is a WAV with the whole sound, in place of the
-/// films' own. Pure; what makes it is IVideoTools.</summary>
+/// <summary>A transparent picture over the video for a while, in its pixels. One layer never overlaps itself.</summary>
+public sealed record EditPicture(string File, string Layer, double At, double Seconds, double X, double Y, double W, double H, double Opacity);
+/// <summary>A picture that fills the video, after the last film.</summary>
+public sealed record EditStill(string File, double Seconds);
+
+/// <summary>The cut: which part of each film, in order, what's over them and after them, and where it fades. Mix is a WAV
+/// with the whole sound, in place of the films' own. Back is the picture behind films that don't fill the video. Pure; what
+/// makes it is IVideoTools.</summary>
 public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<BlackStep> Black, bool Sound, VideoEncoding Encoding, string? Mix = null)
 {
     public const double FadeSeconds = 0.4;
     private const int FadeSteps = 8;
-    public double Seconds => Clips.Sum(c => c.Out - c.In);
+    public IReadOnlyList<EditPicture> Over { get; init; } = [];
+    public IReadOnlyList<EditStill> Closing { get; init; } = [];
+    public string? Back { get; init; }
+    /// <summary>Where the films go; null when they fill the video.</summary>
+    public VideoFrame? Frame { get; init; }
+    public double FilmSeconds => Clips.Sum(c => c.Out - c.In);
+    public double Seconds => FilmSeconds + Closing.Sum(c => c.Seconds);
+
+    public static IReadOnlyList<VideoScene> Filmed(VideoJob job) => [.. job.Scenes.Where(s => s.File is not null && s.Out > s.In)];
 
     /// <summary>From the filmed scenes. Fades: in at the start, out at the end, and through black round a second look at a
-    /// moment, so it isn't taken for the race going on.</summary>
-    public static EditPlan Build(VideoJob job, Func<string, string> film, ClipInfo first)
+    /// moment and the closing pictures, so neither is taken for the race going on.</summary>
+    public static EditPlan Build(VideoJob job, Func<string, string> film, ClipInfo first, IReadOnlyList<EditStill>? closing = null)
     {
-        var filmed = job.Scenes.Where(s => s.File is not null && s.Out > s.In).ToList();
+        var filmed = Filmed(job);
         var clips = filmed.Select(s => new EditClip(film(s.File!), s.In, s.Out, s.Silent)).ToList();
         var black = new List<BlackStep>();
+        var at = 0.0;
         if (job.Options.Fades && clips.Count > 0)
         {
-            var at = 0.0;
             for (var i = 0; i < filmed.Count; i++)
-            {
-                var length = clips[i].Out - clips[i].In;
-                var fade = Math.Min(FadeSeconds, length / 4);
-                if (i == 0 || filmed[i].Scene.Replay || filmed[i - 1].Scene.Replay)
-                    Fade(at, fade, k => 1 - (k + 0.5) / FadeSteps);
-                if (i == filmed.Count - 1 || filmed[i].Scene.Replay || filmed[i + 1].Scene.Replay)
-                    Fade(at + length - fade, fade, k => (k + 0.5) / FadeSteps);
-                at += length;
-            }
+                Part(clips[i].Out - clips[i].In, i == 0 || filmed[i].Scene.Replay || filmed[i - 1].Scene.Replay, i == filmed.Count - 1 || filmed[i].Scene.Replay || filmed[i + 1].Scene.Replay);
+            foreach (var still in closing ?? [])
+                Part(still.Seconds, true, true);
         }
-        return new EditPlan(clips, black, job.Options.Sound, Encode(first, job.Options.Quality));
+        return new EditPlan(clips, black, job.Options.Sound, Encode(first, job.Options.Quality)) { Closing = closing ?? [] };
+
+        void Part(double length, bool fadeIn, bool fadeOut)
+        {
+            var fade = Math.Min(FadeSeconds, length / 4);
+            if (fadeIn)
+                Fade(at, fade, k => 1 - (k + 0.5) / FadeSteps);
+            if (fadeOut)
+                Fade(at + length - fade, fade, k => (k + 0.5) / FadeSteps);
+            at += length;
+        }
 
         void Fade(double from, double seconds, Func<int, double> opacity)
         {

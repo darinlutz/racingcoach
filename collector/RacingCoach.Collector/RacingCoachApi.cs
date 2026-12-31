@@ -666,6 +666,14 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.Replay.PreviewScenes? Value, string Message)> GetPreviewScenesAsync(string raceId, CancellationToken ct) =>
         RaceRequestAsync<RaceDirector.Replay.PreviewScenes>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/storyboards", null, ct);
 
+    /// <summary>What the graphics over these scenes show, as JSON (RaceGraphics).</summary>
+    public async Task<(RaceDirector.RaceApiOutcome Outcome, string? Json, string Message)> GetRaceGraphicsAsync(string raceId, IEnumerable<RaceDirector.Replay.StoryScene> scenes, CancellationToken ct)
+    {
+        var (outcome, value, message) = await RaceRequestAsync<System.Text.Json.Nodes.JsonObject>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/graphics",
+            () => JsonContent.Create(new { scenes = scenes.Select(s => new { s.Id, s.Type, s.Start, s.End, s.Car }) }, options: JsonOptions), ct);
+        return (outcome, value?.ToJsonString(), message);
+    }
+
     /// <summary>A spoken line of a storyboard's commentary, an MP3 of a few hundred KB. Null when it can't be had.</summary>
     public async Task<byte[]?> GetRaceSpeechAsync(string id, CancellationToken ct)
     {

@@ -236,6 +236,10 @@ export const raceDirectorDe: RaceDirectorText = {
     sceneGone: 'Zeilen, deren Szene nicht mehr im Storyboard ist',
     badText: 'Jede Zeile braucht Text, höchstens {n} Zeichen.',
   },
+  // Drawn on videos by the collector
+  graphics: {
+    lap: 'RUNDE {lap}', lapOf: 'RUNDE {lap}/{total}', lapsDown: '+{n} RD', pit: 'BOX', checkered: 'ZIEL', replay: 'WIEDERHOLUNG', slowMotion: 'ZEITLUPE', grid: 'STARTAUFSTELLUNG', classification: 'ERGEBNIS', provisional: 'VORLÄUFIG', summary: 'RENNEN IM ÜBERBLICK', started: 'Start', finished: 'Ziel', placesGained: 'Gewonnene Plätze', overtakes: 'Überholmanöver', fastestLap: 'Schnellste Runde', incidents: 'Zwischenfälle', laps: '{n} Runden', cars: '{n} Autos', gap: 'ABSTAND', gear: 'GANG', throttle: 'GAS', brake: 'BREMSE', steering: 'LENKUNG', madeWith: 'Erstellt mit RacingCoach.app', seconds: '{n} s',
+  },
   admin: {
     title: 'KI-Rennregie', open: 'KI-Rennregie öffnen', adminLinkHint: 'Wer sie hat, wie lange Rennen aufbewahrt werden und was gespeichert ist.', backToAdmin: 'Admin',
     intro: 'Renn-Zeitleisten vom Collector, auf diesem Server nach festen Regeln ausgewertet. KI schreibt nur den Kommentar eines Videos, mit dem dafür in der KI-Modellsteuerung gewählten Modell.',

@@ -9,10 +9,16 @@ import { query, transaction } from '../db';
 import { mapLimited, telemetryStore } from '../telemetryStorage';
 import { raceTimelineObjectKey } from '../telemetryStorageRules';
 import { PENDING_GRACE_SQL } from '../telemetryStorageSchema';
+import { ownSessionLaps } from '../collectorLaps';
+import { lapSamplesFromText } from '../lapData';
+import { readLiveTrack } from '../trackOutlines';
 import { findTrackByKey, readTracks } from '../tracks';
+import type { Units } from '../units';
 import { ensureUserSchema } from '../users';
 import { detectRace } from './detect';
 import { cleanText, customEvent, hasEdits, matchEvents, mergeEdits, viewEvent, type EventEdits, type StoredEvent, type ViewEvent } from './edits';
+import { lapNumbers, raceGraphics, type FilmedScene, type GraphicsWords, type RaceGraphics } from './graphics';
+import { buildRaceModel } from './raceModel';
 import { buildStoryboard, cleanOptions, cleanScenes, optionsProblem, sceneProblem, type HighlightOptions, type Scene, type Storyboard } from './highlights';
 import { contextFrom, type RaceMeta } from './schemas';
 import { emptyTimeline, readChunk, TimelineFormatError, type Timeline } from './timelineFormat';
@@ -463,6 +469,22 @@ export async function readPreviewScenes(userId: number, raceId: string, name: (t
     id: p.id, name: p.name, scenes: p.scenes.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: label(type, car) })),
   }));
   return { moments, storyboards };
+}
+
+// What the graphics of these scenes show (graphics.ts), from the whole race's timeline and the driver's own laps of it
+export async function readRaceGraphics(userId: number, raceId: string, scenes: FilmedScene[], text: { words: GraphicsWords; names: (type: EventType) => string; locale: string; units: Units }): Promise<RaceGraphics | null> {
+  const race = await readRace(userId, raceId);
+  if (!race?.summary) return null;
+  const { meta, summary, events, areas } = race;
+  const track = meta.trackKey ? await readLiveTrack(meta.trackKey) : null;
+  return oneAtATime(async () => {
+    const timeline = await readTimeline(raceId);
+    const model = buildRaceModel(timeline, contextFrom(meta, areas));
+    if (!model) return null;
+    const own = scenes.filter((s) => s.car === meta.playerCarIdx);
+    const laps = meta.subSessionId > 0 ? await ownSessionLaps(userId, meta.subSessionId, meta.sessionNum, lapNumbers(timeline.cars.get(meta.playerCarIdx), own)) : [];
+    return raceGraphics({ meta, summary, events, areas, timeline, model, outline: track?.outline ?? null, scenes, laps: laps.map(lapSamplesFromText) }, text);
+  });
 }
 
 export async function saveReplayMatch(userId: number, raceId: string, match: Omit<ReplayMatch, 'at'>): Promise<boolean> {

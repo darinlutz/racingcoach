@@ -1,0 +1,47 @@
+# AI Race Director's video editing on real Windows (WindowsVideoTools.cs, docs/ai-race-director.md): the one part of it no
+# Mac or stand-in can try. Runs when that code changes; its pictures and videos are kept a week, to look at.
+name: Collector video
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'collector/RacingCoach.Collector/WindowsVideoTools.cs'
+      - 'collector/RacingCoach.Collector/GraphicsPainter.cs'
+      - 'collector/RacingCoach.Collector.Core/RaceDirector/Graphics/**'
+      - 'collector/RacingCoach.Collector.Core/RaceDirector/Video/**'
+      - 'collector/RacingCoach.Collector.Tests/WindowsVideoToolsTests.cs'
+      - '.github/workflows/collector-video.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collector-video-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  video:
+    name: Windows video editing
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # Windows Server leaves out what every Windows PC has
+      - name: Media Foundation
+        shell: pwsh
+        run: Install-WindowsFeature Server-Media-Foundation | Format-List
+      - name: Edit videos
+        shell: pwsh
+        env:
+          VIDEO_TEST_OUT: ${{ runner.temp }}\video
+        run: dotnet test collector/RacingCoach.Collector.Tests --filter "FullyQualifiedName~WindowsVideoTools" --logger "console;verbosity=detailed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: video
+          path: ${{ runner.temp }}\video
+          retention-days: 7

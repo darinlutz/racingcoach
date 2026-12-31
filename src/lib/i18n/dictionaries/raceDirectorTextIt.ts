@@ -236,6 +236,10 @@ export const raceDirectorIt: RaceDirectorText = {
     sceneGone: 'Righe la cui scena non è più nello storyboard',
     badText: 'Ogni riga ha bisogno di testo, al massimo {n} caratteri.',
   },
+  // Drawn on videos by the collector
+  graphics: {
+    lap: 'GIRO {lap}', lapOf: 'GIRO {lap}/{total}', lapsDown: '+{n} G', pit: 'BOX', checkered: 'ARRIVO', replay: 'REPLAY', slowMotion: 'RALLENTATORE', grid: 'GRIGLIA DI PARTENZA', classification: 'CLASSIFICA', provisional: 'PROVVISORIA', summary: 'RIEPILOGO DELLA GARA', started: 'Partenza', finished: 'Arrivo', placesGained: 'Posizioni guadagnate', overtakes: 'Sorpassi', fastestLap: 'Giro veloce', incidents: 'Incidenti', laps: '{n} giri', cars: '{n} auto', gap: 'DISTACCO', gear: 'MARCIA', throttle: 'ACCELERATORE', brake: 'FRENO', steering: 'STERZO', madeWith: 'Realizzato con RacingCoach.app', seconds: '{n} s',
+  },
   admin: {
     title: 'Regista di gara IA', open: 'Apri Regista di gara IA', adminLinkHint: 'Chi può usarlo, per quanto si conservano le gare e che cosa è archiviato.', backToAdmin: 'Admin',
     intro: 'Cronologie di gara dal Collector, analizzate con regole fisse su questo server. L’IA scrive solo il commento di un video, con il modello scelto per questo nel controllo dei modelli di IA.',

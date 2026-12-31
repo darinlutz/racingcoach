@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RacingCoach.Collector.RaceDirector.Graphics;
 using RacingCoach.Collector.RaceDirector.Replay;
 
 namespace RacingCoach.Collector.RaceDirector.Video;
@@ -9,7 +10,8 @@ namespace RacingCoach.Collector.RaceDirector.Video;
 public enum VideoState { Unfilmed, Waiting, Editing, Done, Failed }
 public enum VideoQuality { High, Standard, Small }
 
-public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High, bool Commentary = true);
+public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High, bool Commentary = true,
+    GraphicsStyle Graphics = GraphicsStyle.None, VideoShape Shape = VideoShape.Film);
 
 /// <summary>A spoken line, from the site: the scene it's in, how far into it and how long it is. File is its MP3 in the job's
 /// folder, once fetched.</summary>
@@ -39,6 +41,10 @@ public sealed record VideoJob
     public int SpeechMissing { get; init; }
     /// <summary>The lines that made it into the finished video.</summary>
     public int Spoken { get; init; }
+    /// <summary>The cars' countries by the race's car index, from the replay it was filmed from.</summary>
+    public IReadOnlyDictionary<int, string> Flags { get; init; } = new Dictionary<int, string>();
+    /// <summary>The finished video has the race's graphics.</summary>
+    public bool Drawn { get; init; }
     public string OutputFolder { get; init; } = "";
     /// <summary>The finished video, the driver's own from then on: never touched again.</summary>
     public string? Output { get; init; }
@@ -46,8 +52,10 @@ public sealed record VideoJob
     [JsonIgnore] public int Filmed => Scenes.Count(s => s.File is not null);
     /// <summary>The lines it should have had.</summary>
     [JsonIgnore] public int Lines => Options.Commentary ? Speech.Count + SpeechMissing : 0;
-    /// <summary>It can be edited again from its films, with the commentary as it is now.</summary>
-    [JsonIgnore] public bool CanRedo => State is VideoState.Done or VideoState.Failed && StoryboardId is not null && Options.Commentary && Scenes.Count > 0 && Filmed == Scenes.Count;
+    /// <summary>It should have the race's graphics and doesn't.</summary>
+    [JsonIgnore] public bool Undrawn => Options.Graphics != GraphicsStyle.None && RaceId.Length > 0 && !Drawn;
+    /// <summary>It can be edited again from its films, with other choices and the commentary as it is now.</summary>
+    [JsonIgnore] public bool CanRedo => State is VideoState.Done or VideoState.Failed && RaceId.Length > 0 && Scenes.Count > 0 && Filmed == Scenes.Count;
 }
 
 /// <summary>The videos being made, a folder each with its films and production.json, so one survives the collector closing.
@@ -86,6 +94,8 @@ public sealed class VideoStore
     public IReadOnlyList<VideoJob> Jobs { get { lock (_gate) return [.. _jobs.Values.OrderByDescending(j => j.CreatedAt)]; } }
     public VideoJob? Get(string id) { lock (_gate) return _jobs.GetValueOrDefault(id); }
     public string FolderOf(string id) => Path.Combine(_folder, Guid.Parse(id).ToString());
+    /// <summary>What the race's graphics show, as the site answered it.</summary>
+    public string GraphicsOf(string id) => Path.Combine(FolderOf(id), "graphics.json");
     public string FilmOf(string id, string file) => Path.Combine(FolderOf(id), Path.GetFileName(file));
 
     public VideoJob Save(VideoJob job)

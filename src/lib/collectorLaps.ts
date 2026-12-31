@@ -444,6 +444,19 @@ export async function readOwnLapCsvBytes(userId: number, lapId: number): Promise
   return gzip ? gunzipCsv(gzip) : null;
 }
 
+// The CSVs of the user's own laps with these numbers in one iRacing session, for AI Race Director's graphics
+export async function ownSessionLaps(userId: number, subSessionId: number, sessionNum: number, lapNumbers: number[]): Promise<string[]> {
+  if (lapNumbers.length === 0) return [];
+  await ensureUserSchema();
+  const rows = await query<StorageRow>(
+    `SELECT ${STORAGE_COLUMNS} FROM racingcoach."CollectorLaps" l
+     WHERE l.user_id = $1 AND l.simulator = '${DEFAULT_SIMULATOR}' AND l.iracing_subsession_id = $2 AND l.session_num = $3 AND l.lap_number = ANY($4::int[]) AND l.expires_at > now()
+     ORDER BY l.lap_number LIMIT 200`,
+    [userId, subSessionId, sessionNum, lapNumbers]
+  );
+  return (await mapLimited(rows, READ_CONCURRENCY, lapCsvText)).filter((csv): csv is string => csv !== null);
+}
+
 // Every unexpired iRacing lap of these users that touched pit road (not off track) and has track positions, oldest
 // first, with its CSV, for re-measuring Track Data's pit road (src/lib/virtualCircuit/pitRemeasure.ts). A lap whose
 // object is gone is skipped.

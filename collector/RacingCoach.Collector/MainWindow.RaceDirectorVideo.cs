@@ -64,7 +64,10 @@ public partial class MainWindow
         DirectorCommentary.IsChecked = settings.VideoCommentary;
         DirectorFolder.Text = settings.VideoFolder ?? RaceDirectorReplay.DefaultVideoFolder;
         Fill(DirectorQuality, [(T("director.qualityHigh"), "high"), (T("director.qualityStandard"), "standard"), (T("director.qualitySmall"), "small")]);
-        DirectorQuality.SelectedItem = DirectorQuality.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == settings.VideoQuality) ?? DirectorQuality.Items[0];
+        Fill(DirectorGraphics, [.. new[] { "professional", "minimal", "telemetry", "cinematic", "social", "none" }.Select(s => (T($"director.graphics.{s}"), s))]);
+        Fill(DirectorShape, [.. new[] { "film", "landscape", "vertical" }.Select(s => (T($"director.shape.{s}"), s))]);
+        foreach (var (combo, value) in new[] { (DirectorQuality, settings.VideoQuality), (DirectorGraphics, settings.VideoGraphics), (DirectorShape, settings.VideoShape) })
+            combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == value) ?? combo.Items[0];
         _fillingVideo = false;
     }
 
@@ -76,7 +79,7 @@ public partial class MainWindow
             VideoState.Unfilmed => $"{T("director.stateUnfilmed", job.Filmed, job.Scenes.Count)} {(job.Problem is { } p ? T($"director.film.{p}") : "")}",
             VideoState.Waiting => T(director.State?.Driving == true ? "director.stateDriving" : "director.stateWaiting"),
             VideoState.Editing => T("director.stateEditing", (int)(share * 100)),
-            VideoState.Done => T("director.stateDone") + (job.Lines > 0 ? $" · {T("director.spoken", job.Spoken, job.Lines)}" : ""),
+            VideoState.Done => T("director.stateDone") + (job.Lines > 0 ? $" · {T("director.spoken", job.Spoken, job.Lines)}" : "") + (job.Undrawn ? $" · {T("director.undrawn")}" : ""),
             _ => T(job.Problem == "cancelled" ? "director.stateCancelled" : "director.film.edit"),
         };
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -131,10 +134,11 @@ public partial class MainWindow
 
     private void DirectorVideoOption_Changed(object sender, RoutedEventArgs e)
     {
-        if (_fillingVideo || DirectorQuality.SelectedItem is not ComboBoxItem { Tag: string quality })
+        if (_fillingVideo || DirectorQuality.SelectedItem is not ComboBoxItem { Tag: string quality } || DirectorGraphics.SelectedItem is not ComboBoxItem { Tag: string graphics } || DirectorShape.SelectedItem is not ComboBoxItem { Tag: string shape })
             return;
         var settings = CollectorSettings.Load();
         (settings.VideoSound, settings.VideoFades, settings.VideoCommentary, settings.VideoQuality) = (DirectorSound.IsChecked == true, DirectorFades.IsChecked == true, DirectorCommentary.IsChecked == true, quality);
+        (settings.VideoGraphics, settings.VideoShape) = (graphics, shape);
         settings.Save();
     }
 

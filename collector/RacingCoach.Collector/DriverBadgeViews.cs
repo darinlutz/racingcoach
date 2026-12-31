@@ -22,27 +22,33 @@ internal static class DriverBadgeViews
 
     public static ImageSource? Maker(string? car) => DriverBadges.Maker(car) is { } maker ? Image($"Makers/{maker.Logo}.png") : null;
 
+    /// <summary>A flag by its code, on any thread.</summary>
+    public static ImageSource? LoadFlag(string code) => Load($"Flags/{code}.png");
+
     private static ImageSource? Image(string path)
     {
-        if (Images.TryGetValue(path, out var cached))
-            return cached;
-        ImageSource? image;
+        if (!Images.TryGetValue(path, out var image))
+            Images[path] = image = Load(path);
+        return image;
+    }
+
+    private static BitmapImage? Load(string path)
+    {
         try
         {
+            _ = Application.Current; // what makes pack:// known
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
-            bitmap.UriSource = new Uri($"pack://application:,,,/Assets/{path}");
+            bitmap.UriSource = new Uri($"pack://application:,,,/RacingCoach.Collector;component/Assets/{path}");
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.EndInit();
             bitmap.Freeze();
-            image = bitmap;
+            return bitmap;
         }
         catch (Exception e) when (e is IOException or UriFormatException or NotSupportedException)
         {
-            image = null;
+            return null;
         }
-        Images[path] = image;
-        return image;
     }
 
     public static SolidColorBrush Hex(string hex)

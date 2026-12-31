@@ -1,0 +1,104 @@
+// AI Race Director's tables (docs/ai-race-director.md), created by ensureUserSchema so export, erasure and account
+// deletion always find them. Additive only. Everything here is one driver's own and cascades with their account; other
+// drivers appear only as iRacing's session info lists them. A race's timeline is in the private telemetry bucket
+// (race-director/u{user}/{race}/...) when that's configured, else in the row; a deleted or replaced chunk's object is
+// queued in "TelemetryObjectCleanup" by the triggers, like a lap's.
+
+export const RACE_DIRECTOR_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorRaces" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    race_key TEXT NOT NULL CHECK (length(race_key) <= 100),
+    simulator TEXT NOT NULL DEFAULT 'iracing',
+    subsession_id BIGINT,
+    session_num INTEGER NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL,
+    meta JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'recording' CHECK (status IN ('recording', 'analyzing', 'ready', 'failed')),
+    status_detail TEXT,
+    saw_finish BOOLEAN NOT NULL DEFAULT false,
+    summary JSONB,
+    detector_version INTEGER,
+    analysis_ms INTEGER,
+    analyzed_at TIMESTAMPTZ,
+    replay_match JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, race_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_races_user ON racingcoach."RaceDirectorRaces" (user_id, started_at DESC)`,
+  // A race the driver deleted, so the collector sending its details again doesn't bring it back
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorDeleted" (
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    race_key TEXT NOT NULL,
+    deleted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, race_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorChunks" (
+    race_id UUID NOT NULL REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK (seq BETWEEN 1 AND 100000),
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    from_ms BIGINT NOT NULL,
+    to_ms BIGINT NOT NULL,
+    storage_provider TEXT NOT NULL CHECK (storage_provider IN ('postgres', 'r2')),
+    storage_bucket TEXT,
+    storage_key TEXT,
+    data BYTEA,
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (race_id, seq),
+    CONSTRAINT race_director_chunks_storage CHECK (
+      (storage_provider = 'postgres' AND data IS NOT NULL) OR (storage_provider = 'r2' AND storage_key IS NOT NULL AND storage_bucket IS NOT NULL)
+    )
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_chunks_user ON racingcoach."RaceDirectorChunks" (user_id)`,
+  `CREATE INDEX IF NOT EXISTS race_director_chunks_object ON racingcoach."RaceDirectorChunks" (storage_bucket, storage_key) WHERE storage_key IS NOT NULL`,
+  `CREATE OR REPLACE FUNCTION racingcoach.queue_race_director_chunk_object() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     INSERT INTO racingcoach."TelemetryObjectCleanup" (storage_provider, storage_bucket, storage_key, user_id, reason)
+     VALUES (OLD.storage_provider, OLD.storage_bucket, OLD.storage_key, OLD.user_id, 'deleted')
+     ON CONFLICT (storage_bucket, storage_key) DO UPDATE SET reason = 'deleted',
+       not_before = LEAST(racingcoach."TelemetryObjectCleanup".not_before, now());
+     RETURN NULL;
+   END $$`,
+  `DROP TRIGGER IF EXISTS race_director_chunk_object_deleted ON racingcoach."RaceDirectorChunks"`,
+  `CREATE TRIGGER race_director_chunk_object_deleted AFTER DELETE ON racingcoach."RaceDirectorChunks"
+     FOR EACH ROW WHEN (OLD.storage_provider = 'r2') EXECUTE FUNCTION racingcoach.queue_race_director_chunk_object()`,
+  `DROP TRIGGER IF EXISTS race_director_chunk_object_replaced ON racingcoach."RaceDirectorChunks"`,
+  `CREATE TRIGGER race_director_chunk_object_replaced AFTER UPDATE ON racingcoach."RaceDirectorChunks"
+     FOR EACH ROW WHEN (OLD.storage_provider = 'r2' AND OLD.storage_key IS DISTINCT FROM NEW.storage_key)
+     EXECUTE FUNCTION racingcoach.queue_race_director_chunk_object()`,
+  // detected is what the detector found (NULL for an event the driver added), edits what the driver changed. Analyzing
+  // the race again replaces the first and never touches the second: an edited event it no longer finds stays, as gone
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorEvents" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    race_id UUID NOT NULL REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    t DOUBLE PRECISION NOT NULL,
+    detected JSONB,
+    edits JSONB NOT NULL DEFAULT '{}'::jsonb,
+    custom JSONB,
+    gone BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT race_director_events_source CHECK ((detected IS NULL) <> (custom IS NULL))
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_events_race ON racingcoach."RaceDirectorEvents" (race_id, t)`,
+  `CREATE INDEX IF NOT EXISTS race_director_events_user ON racingcoach."RaceDirectorEvents" (user_id)`,
+  // Highlight storyboards: what was asked for and the scenes chosen, as the driver edited them
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorProductions" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    race_id UUID NOT NULL REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+    preset TEXT NOT NULL,
+    options JSONB NOT NULL,
+    scenes JSONB NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_productions_race ON racingcoach."RaceDirectorProductions" (race_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS race_director_productions_user ON racingcoach."RaceDirectorProductions" (user_id)`,
+];

@@ -94,6 +94,8 @@ internal sealed class CollectorEngine
     private readonly FirstPitExit _practiceExit = new();
     private readonly BrakeBeeps _brakeBeeps;
     private readonly RaceResultTracker? _races;
+    /// <summary>AI Race Director's race timelines; null for a played-back file without --upload.</summary>
+    public RaceDirectorTimelines? RaceDirector { get; }
     // The car's setup for the Setups page (SetupCapture.cs); null for a played-back file, like race results
     private readonly SetupCaptureTracker? _setups;
     private readonly LogUploader _logs;
@@ -198,10 +200,22 @@ internal sealed class CollectorEngine
         _races = options.Playback && !options.Upload
             ? null
             : new RaceResultTracker(Path.Combine(documents, "RacingCoach", "Races"), message => Log(message));
+        if (!options.Playback || options.Upload)
+        {
+            void Say(string message, bool isError) => Log(message, isError);
+            var folder = Path.Combine(documents, "RacingCoach", "RaceDirector");
+            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, Say));
+        }
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
+        if (settings.RaceDirector && settings.EncryptedUploadKey is not null && RaceDirector is not null)
+        {
+            RaceDirectorEnabled = true; // as the account was last run; the site says again in a moment
+            RaceDirector.Recorder.Enabled = settings.RecordRaceTimelines;
+        }
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
         Live.ImpactDetected += hit => Log($"Impact: {ImpactDamage.Name(hit.Zone)}, severity {hit.Severity}/10 ({hit.PeakG:0.0} g)");
+        Live.ImpactDetected += hit => RaceDirector?.OnImpact(ImpactDamage.Name(hit.Zone), hit.Severity, hit.PeakG);
         Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
         MicRecorder.DeviceName = settings.Microphone;
         Radio = new DriverRadio(() => Api, _coach.RadioContext, Log, settings.RadioButton);
@@ -426,6 +440,7 @@ internal sealed class CollectorEngine
             PoliciesAccepted = null;
             CanCoach = false;
             IsAdmin = false;
+            SetRaceDirector(false, null);
             return;
         }
         _ = Task.Run(async () =>
@@ -451,6 +466,7 @@ internal sealed class CollectorEngine
                     PoliciesAccepted = preferences.PoliciesAccepted;
                     CanCoach = preferences.CanCoach;
                     IsAdmin = preferences.IsAdmin;
+                    SetRaceDirector(preferences.RaceDirector == true, api);
                 }
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -459,6 +475,35 @@ internal sealed class CollectorEngine
             }
         });
     }
+
+    // Whether the account may use AI Race Director. Kept in the settings, so a race driven before the site can be reached
+    // (or while it's down) is recorded all the same
+    private RacingCoachApi? _raceDirectorApi;
+    private void SetRaceDirector(bool enabled, RacingCoachApi? api)
+    {
+        if (RaceDirector is null || enabled == RaceDirectorEnabled && api == _raceDirectorApi)
+            return;
+        (RaceDirectorEnabled, _raceDirectorApi) = (enabled, api);
+        var settings = CollectorSettings.Load();
+        RaceDirector.SetEnabled(enabled, settings.RecordRaceTimelines, api);
+        if (settings.RaceDirector == enabled)
+            return;
+        settings.RaceDirector = enabled;
+        settings.Save();
+    }
+
+    /// <summary>The driver's switch in the AI Race Director tab. Turned off mid-race, what's recorded stays.</summary>
+    public void SetRecordRaceTimelines(bool on)
+    {
+        var settings = CollectorSettings.Load();
+        settings.RecordRaceTimelines = on;
+        settings.Save();
+        if (RaceDirector is not null)
+            RaceDirector.Recorder.Enabled = on && RaceDirectorEnabled;
+    }
+
+    /// <summary>The account may use AI Race Director: its tab shows and races are recorded.</summary>
+    public bool RaceDirectorEnabled { get; private set; }
 
     // Tells the key's account which Terms of Service and Privacy Policy versions this PC's installer accepted, once
     // per key; tried again at the next track if the site can't be reached
@@ -609,6 +654,8 @@ internal sealed class CollectorEngine
                 _races.SaveUnfinished(); // a race still going, as it stands
                 await _races.FinishUploadsAsync(TimeSpan.FromSeconds(5));
             }
+            if (RaceDirector is not null)
+                await RaceDirector.DisposeAsync(); // the race timeline, as far as it got
             if (_uploader is not null)
                 await _uploader.DisposeAsync(); // give queued uploads a few seconds; the rest go next run
             await _writer.DisposeAsync(); // record the last upload results in session.json
@@ -675,6 +722,7 @@ internal sealed class CollectorEngine
                 _ownedIbt.EndOwnership(_enricher.IbtFolder);
             _writer.AddPositionsFromIbt();
             _races?.SaveUnfinished();
+            RaceDirector?.OnDisconnected();
         }
     }
 
@@ -845,6 +893,7 @@ internal sealed class CollectorEngine
                     _ownedIbt.EndOwnership(_enricher.IbtFolder); // the recording the collector turned on ends with it
                 _writer.AddPositionsFromIbt(); // iRacing closed its .ibt file
                 _races?.SaveUnfinished(); // left a race before its result was official
+                RaceDirector?.OnDisconnected();
                 _setups?.OnDisconnected();
                 _practiceExit.Disconnect();
                 Live.OnDisconnected();
@@ -924,6 +973,7 @@ internal sealed class CollectorEngine
             _coach.SetTrack(_recorder.Session.Track);
             _brakeBeeps.SetTrack(_recorder.Session.Track, Session.TrackLength);
             _races?.OnSessionInfo(session, _recorder.Session.Track, Session.Car);
+            RaceDirector?.OnSessionInfo(session);
             Rotation.SetCar(string.IsNullOrWhiteSpace(driver?.CarPath) ? null : driver.CarPath, Session.Car);
             var sessionNames = session.SessionInfo?.Sessions?
                 .Where(s => !string.IsNullOrWhiteSpace(s.SessionName))
@@ -956,6 +1006,7 @@ internal sealed class CollectorEngine
             _recorder.OnSample(data);
             _pitStallTires.OnSample(data);
             _races?.OnSample(data.SessionNum, data.SessionTime);
+            RaceDirector?.OnSample(data);
             OnLiveSample(data);
             var now = DateTime.UtcNow;
 

@@ -114,7 +114,7 @@ internal static class TrackKeys
 /// Talks to RacingCoach.app's collector API (src/app/api/collector in the website), authenticated with
 /// the user's upload key from the Account page.
 /// </summary>
-internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable
+internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable, RaceDirector.IRaceTimelineApi
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     /// <summary>Bump when a lap's details or CSV change meaning, with a way for the site to read the old one
@@ -163,7 +163,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<MeResponse>(JsonOptions, ct);
         return new AccountPreferences(body?.Units == "metric", Loc.Normalize(body?.Language), body?.BrakeBeeps, body?.BrakeBeepsVolume,
-            body?.PoliciesAccepted, body?.Role);
+            body?.PoliciesAccepted, body?.Role, body?.RaceDirector);
     }
 
     /// <summary>The Track Data track another simulator's track is mapped to (the Coach page's Simulator Mapping), or
@@ -630,6 +630,73 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         }
     }
 
+    // ---- AI Race Director's race timelines (RaceTimelineUploader in Core decides what to send and when)
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.RaceBegun? Value, string Message)> BeginRaceAsync(string metaJson, CancellationToken ct) =>
+        RaceRequestAsync<RaceDirector.RaceBegun>(HttpMethod.Post, "api/collector/race-director/races",
+            () => new StringContent(metaJson, System.Text.Encoding.UTF8, "application/json"), ct);
+
+    public async Task<(RaceDirector.RaceApiOutcome Outcome, string Message)> UploadRaceChunkAsync(string raceId, RaceDirector.RaceChunk chunk, byte[] body, CancellationToken ct)
+    {
+        var (outcome, _, message) = await RaceRequestAsync<object>(HttpMethod.Put,
+            $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/chunks/{chunk.Seq}?sha256={chunk.Sha256}", () =>
+            {
+                var content = new ByteArrayContent(body);
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/gzip");
+                return content;
+            }, ct);
+        return (outcome, message);
+    }
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.RaceCounts? Value, string Message)> FinalizeRaceAsync(string raceId, int chunks, bool sawFinish, CancellationToken ct) =>
+        RaceRequestAsync<RaceDirector.RaceCounts>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/finalize",
+            () => JsonContent.Create(new { chunks, sawFinish }, options: JsonOptions), ct);
+
+    // Matching an open replay with one of the driver's races, and previewing its scenes (RaceDirectorReplay)
+
+    public sealed record ReplayRaces(IReadOnlyList<RaceDirector.Replay.SiteRace> Races);
+    public sealed record Calibration(IReadOnlyList<RaceDirector.Replay.CalibrationWindow> Windows);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, ReplayRaces? Value, string Message)> GetReplayRacesAsync(int subSessionId, CancellationToken ct) =>
+        RaceRequestAsync<ReplayRaces>(HttpMethod.Get, $"api/collector/race-director/races{(subSessionId > 0 ? $"?subsession={subSessionId}" : "")}", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, Calibration? Value, string Message)> GetRaceCalibrationAsync(string raceId, CancellationToken ct) =>
+        RaceRequestAsync<Calibration>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/calibration", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.Replay.PreviewScenes? Value, string Message)> GetPreviewScenesAsync(string raceId, CancellationToken ct) =>
+        RaceRequestAsync<RaceDirector.Replay.PreviewScenes>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/storyboards", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> SaveReplayMatchAsync(string raceId, RaceDirector.Replay.SavedReplayMatch match, CancellationToken ct) =>
+        RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(match, options: JsonOptions), ct);
+
+    private async Task<(RaceDirector.RaceApiOutcome Outcome, T? Value, string Message)> RaceRequestAsync<T>(HttpMethod method, string path, Func<HttpContent>? content, CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = content?.Invoke() };
+            using var response = await _uploadHttp.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode)
+                return (RaceDirector.RaceApiOutcome.Ok, await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct), "");
+            var message = await ErrorMessageAsync(response, ct);
+            return ((int)response.StatusCode switch
+            {
+                401 => RaceDirector.RaceApiOutcome.Unauthorized,
+                403 => RaceDirector.RaceApiOutcome.NotAllowed,
+                400 or 404 or 410 or 413 or 422 => RaceDirector.RaceApiOutcome.Refused,
+                _ => RaceDirector.RaceApiOutcome.RetryLater, // 409: chunks are missing; the next try sends them
+            }, null, message);
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
+        {
+            return (RaceDirector.RaceApiOutcome.RetryLater, null, e.Message);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return (RaceDirector.RaceApiOutcome.RetryLater, null, "the request timed out");
+        }
+    }
+
     /// <summary>The car's setup as iRacing has it loaded (SetupCapture.cs), for the Setups page. 409 (the account's
     /// setups are full) isn't retried; 429 and failures are.</summary>
     public async Task<(UploadOutcome Outcome, string Message)> UploadSetupAsync(SetupCaptureData capture, CancellationToken ct)
@@ -757,7 +824,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     }
 
     private sealed record MeResponse(string? UserName, string? Units, string? Language, bool? BrakeBeeps, int? BrakeBeepsVolume,
-        bool? PoliciesAccepted, string? Role = null);
+        bool? PoliciesAccepted, string? Role = null, bool? RaceDirector = null);
 
     private sealed record SimulatorTrackResponse(SimulatorTrackInfo? Track);
 
@@ -815,7 +882,7 @@ internal sealed record MapSettings(bool Available, string? Attribution);
 /// <summary>The account's preferences from GET /api/collector/me, and whether it has accepted the current Terms of
 /// Service and Privacy Policy (null from a site from before it was sent).</summary>
 internal sealed record AccountPreferences(bool Metric, string Language, bool? BrakeBeeps, int? BrakeBeepsVolume, bool? PoliciesAccepted,
-    string? Role = null)
+    string? Role = null, bool? RaceDirector = null)
 {
     /// <summary>Coaches and Admins (canCoach in src/lib/roles.ts), who get the Rotation Overlay button.</summary>
     public bool CanCoach => Role is "Admin" or "Coach";

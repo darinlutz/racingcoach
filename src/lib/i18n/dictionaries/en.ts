@@ -18,6 +18,7 @@ import { aiLabEn } from './aiLabText.ts';
 import { aiMemoryEn } from './aiMemoryText.ts';
 import { track3dEn } from './track3dText.ts';
 import { visualCoachingEn } from './visualCoachingText.ts';
+import { raceDirectorEn } from './raceDirectorText.ts';
 import { avatarsEn } from './avatarsText.ts';
 
 export const en = {
@@ -173,6 +174,7 @@ export const en = {
   },
   nav: {
     visualCoaching: 'Visual Coaching',
+    raceDirector: 'AI Race Director',
     aiCoach: 'AI Coach',
     myDashboard: 'My Dashboard',
     learning: 'Learning',
@@ -2396,6 +2398,7 @@ export const en = {
         broadcastCameras: '3D Camera Manager',
         driverRating: 'Driver Rating',
         visualCoaching: 'Visual Coaching',
+        raceDirector: 'AI Race Director',
         aiAvatars: 'AI Avatars',
         expertReferences: 'Expert References',
         broadcastIntelligence: 'Broadcast Intelligence',
@@ -4398,6 +4401,8 @@ export const en = {
   track3d: track3dEn,
   // Visual Coaching, in its own file (visualCoachingText.ts)
   visualCoaching: visualCoachingEn,
+  // AI Race Director, in its own file (raceDirectorText.ts)
+  raceDirector: raceDirectorEn,
   // AI avatars, in their own file (avatarsText.ts)
   avatars: avatarsEn,
 };

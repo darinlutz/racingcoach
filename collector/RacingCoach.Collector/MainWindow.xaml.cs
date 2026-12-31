@@ -461,6 +461,7 @@ public partial class MainWindow : Window
         RefreshMic();
         if (LivePanel.Visibility == Visibility.Visible)
             RefreshLiveRacing();
+        RefreshDirector();
     }
 
     // Shows the window in the account's Preferred Language: the XAML's texts (Loc.Key), and the ones set once
@@ -654,13 +655,16 @@ public partial class MainWindow : Window
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
         // Checked fires for the default tab inside InitializeComponent, before the panels exist
-        if (DashboardPanel is null || LivePanel is null || OverlaysPanel is null)
+        if (DashboardPanel is null || LivePanel is null || OverlaysPanel is null || DirectorPanel is null)
             return;
         var live = LiveRacingTab.IsChecked == true;
         var overlays = OverlaysTab.IsChecked == true;
-        DashboardPanel.Visibility = live || overlays ? Visibility.Collapsed : Visibility.Visible;
+        var director = DirectorTab.IsChecked == true;
+        DashboardPanel.Visibility = live || overlays || director ? Visibility.Collapsed : Visibility.Visible;
         LivePanel.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         OverlaysPanel.Visibility = overlays ? Visibility.Visible : Visibility.Collapsed;
+        DirectorPanel.Visibility = director ? Visibility.Visible : Visibility.Collapsed;
+        RefreshDirector();
         if (overlays)
             RefreshOverlayCards();
         // The map's dot moves every frame while the tab shows

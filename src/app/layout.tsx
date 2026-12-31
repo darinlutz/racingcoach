@@ -18,6 +18,7 @@ import { consentReviewDays, getConsentState } from "@/lib/cookieConsentServer";
 import { getDictionary, getLanguage } from "@/lib/i18n/server";
 import { hasAcceptedCurrentPolicies } from "@/lib/policyAcceptances";
 import { canCoach, isAdmin } from "@/lib/roles";
+import { canUseRaceDirector } from "@/lib/raceDirector/access";
 import { canUseVisualCoachingNow } from "@/lib/visualCoaching/entitlements";
 import { getCurrentUser } from "@/lib/session";
 import { getEnableAiFeatures, getShowPricing, getShowProDriverLesson } from "@/lib/siteSettings";
@@ -75,12 +76,14 @@ export default async function RootLayout({
   // (no notice if the check fails); the sidebar's picture (the red helmet if the check fails); and the visitor's
   // cookie choices, read here so optional technologies are left out from the first render
   // (src/lib/cookieConsentServer.ts); CookieConsentProvider shows the banner when a choice is needed
-  const [needsPolicyAcceptance, pictureVersion, consent, visualCoaching] = await Promise.all([
+  const [needsPolicyAcceptance, pictureVersion, consent, visualCoaching, raceDirector] = await Promise.all([
     user ? hasAcceptedCurrentPolicies(user.id).then((accepted) => !accepted, () => false) : false,
     user ? getProfilePictureVersion(user.id).catch(() => null) : null,
     getConsentState(),
     // The Visual Coaching link: the Admin page's entitlements (Gold members and Admins by default)
     canUseVisualCoachingNow(user).catch(() => false),
+    // The AI Race Director link: Admins only until its Admin page opens it to Gold members
+    canUseRaceDirector(user).catch(() => false),
   ]);
 
   return (
@@ -107,7 +110,7 @@ export default async function RootLayout({
               {/* Pops up when an AI feature was refused because the user's AI limit is used up */}
               <RateLimitDialog />
               <Navigation
-                user={user ? { userName: user.userName, canUpgrade: canBuyAnything(user), isAdmin: isAdmin(user.role), canCoach: canCoach(user.role), canUseVisualCoaching: visualCoaching, pictureVersion } : null}
+                user={user ? { userName: user.userName, canUpgrade: canBuyAnything(user), isAdmin: isAdmin(user.role), canCoach: canCoach(user.role), canUseVisualCoaching: visualCoaching, canUseRaceDirector: raceDirector, pictureVersion } : null}
                 showPricing={showPricing}
                 showProDriverLesson={showProDriverLesson}
                 enableAiFeatures={enableAiFeatures}

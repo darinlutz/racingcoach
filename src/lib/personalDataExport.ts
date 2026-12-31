@@ -353,6 +353,20 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       await addCsv('racing/race_results.csv', 'raceResults', races);
+      // AI Race Director: each race as a file, with its details, its events and the driver's changes and storyboards
+      const directed = await query<{ id: string }>('SELECT id FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 ORDER BY started_at', [userId]);
+      for (const { id } of directed) {
+        const [race] = await query(
+          `SELECT race_key, simulator, started_at, meta, status, saw_finish, summary, analyzed_at, created_at,
+                  (SELECT COALESCE(jsonb_agg(jsonb_build_object('event', COALESCE(e.detected, e.custom), 'addedByYou', e.custom IS NOT NULL, 'yourChanges', e.edits) ORDER BY e.t), '[]'::jsonb)
+                   FROM racingcoach."RaceDirectorEvents" e WHERE e.race_id = r.id) AS events,
+                  (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', p.name, 'preset', p.preset, 'options', p.options, 'scenes', p.scenes, 'createdAt', p.created_at) ORDER BY p.created_at), '[]'::jsonb)
+                   FROM racingcoach."RaceDirectorProductions" p WHERE p.race_id = r.id) AS storyboards
+           FROM racingcoach."RaceDirectorRaces" r WHERE id = $1 AND user_id = $2`,
+          [id, userId]
+        );
+        if (race) await add(`racing/race_director/${id}.json`, 'raceResults', json(race));
+      }
     }
 
     if (want('connections')) {
@@ -668,7 +682,7 @@ export async function countPersonalData(userId: number): Promise<Record<string, 
         + (SELECT count(*) FROM racingcoach."VisualLessonProgress" WHERE user_id = $1)
         + (SELECT count(*) FROM racingcoach."VisualCoachingPractice" WHERE user_id = $1 AND expires_at > now())
         + (SELECT count(*) FROM racingcoach."DriverSessionAssessments" WHERE user_id = $1))::int AS debriefs,
-       (SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result)::int AS "raceResults",
+       ((SELECT count(*) FROM racingcoach."RaceResults" WHERE user_id = $1 AND has_result) + (SELECT count(*) FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1))::int AS "raceResults",
        ${targetLap}::int AS "targetLap",
        (SELECT count(*) FROM racingcoach."Setups" WHERE user_id = $1)::int AS setups,
        (SELECT count(*) FROM racingcoach."UserPictures" WHERE user_id = $1)::int AS "profilePicture",

@@ -419,5 +419,6 @@ test('laps are counted to the checkered flag, and what ends a lap belongs to it'
   assert.equal(summary.laps, 4);
   assert.deepEqual(summary.progress.lap, [0, 1, 2, 3, 4]);
   assert.equal(events.find((e) => e.type === 'finish' && e.car === 0).lap, 4);
+  assert.equal(events.find((e) => e.type === 'finish' && e.car === 0).pct, 0);
   assert.equal(events.find((e) => e.type === 'fastestLap').lap, 2);
 });

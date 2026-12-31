@@ -763,7 +763,9 @@ function finish(drafts: Draft[], a: { model: RaceModel; context: RaceContext; us
   const events = drafts.map((d): RaceEvent => {
     const car = d.car != null ? a.model.byIdx.get(d.car) : undefined;
     const k = a.model.stepAt(d.t);
-    const progress = car && car.first <= k && !(car.finishedAt != null && d.t > car.finishedAt) ? car.progress[k] : null;
+    // As it finishes a car is on the line; after that its progress only keeps the finishing order (raceModel.ts)
+    const finishing = car?.finishedAt != null && Math.abs(d.t - car.finishedAt) < 0.01;
+    const progress = !car || car.first > k ? null : finishing ? Math.floor(car.progress[a.model.stepAt(car.finishedAt! + 1)]) : car.finishedAt != null && d.t > car.finishedAt ? null : car.progress[k];
     const pct = progress != null && progress >= 0 ? progress % 1 : null;
     // What ends a lap belongs to that lap, not the one it starts
     const onLap = progress == null ? null : LAP_ENDS.has(d.type) && progress % 1 < 0.5 ? progress - 0.5 : progress;

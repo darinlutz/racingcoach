@@ -21,6 +21,7 @@ const shape = (p) => 1 + 0.45 * Math.sin(2 * Math.PI * 3 * p);
   green, laps, rolling, formation (seconds of parade before green), flags: [{ from, to, bits }], incidents: [{ t, add }]
   yaw: [{ from, to, rate }], hz, silent: [{ from, to }] (nothing recorded), noStates, noFlags, noSurface, lapsFrom (raw lap offset)
 */
+/** @param {Record<string, any>} options */
 export function simulate({ cars, laps = 5, green = 20, rolling = false, flags = [], incidents = [], yaw = [], hz = 2, silent = [], from = 0, noStates = false, noFlags = false, noSurface = false, rawLapOffset = 0, player = 0, until, markers = [], lastLapTimes = false, trackM = 5000 }) {
   const writer = new TimelineWriter();
   const state = cars.map((c) => ({

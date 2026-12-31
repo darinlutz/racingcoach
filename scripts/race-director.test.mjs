@@ -667,7 +667,7 @@ test('graphics: names, words and what is missing', () => {
 test('graphics: the shape the collector reads', () => {
   const { scenes, of, lap } = drawn;
   const picked = [scenes[0], ...['overtake', 'battle', 'offTrack'].map((type) => scenes.find((s) => s.type === type)).filter(Boolean), scenes.at(-1)].filter((s, i, all) => all.indexOf(s) === i);
-  const made = { scenes: picked.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: type })), graphics: of(picked, [lap(200, 900)]) };
+  const made = { scenes: picked.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: type })), graphics: of(picked, [lap(100, 200), lap(980, 1030)]) };
   if (process.env.UPDATE_FIXTURES) writeFileSync(GRAPHICS_FIXTURE, JSON.stringify(made));
   assert.deepEqual(JSON.parse(JSON.stringify(made)), JSON.parse(readFileSync(GRAPHICS_FIXTURE, 'utf8')));
 });

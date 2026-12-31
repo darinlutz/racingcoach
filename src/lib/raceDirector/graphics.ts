@@ -156,7 +156,7 @@ export function inputsFor(scene: FilmedScene, own: CarTrack | undefined, laps: L
     for (const [k, i] of found) {
       const row = [
         Math.round(lap.speeds[i] * (units === 'metric' ? 3.6 : 2.23694)), lap.gears[i], Math.round(lap.rpms[i]), Math.round(lap.throttles[i] * 100), Math.round(lap.brakes[i] * 100),
-        Math.round((-lap.steerings[i] * 180) / Math.PI),
+        Math.round((-lap.steerings[i] * 180) / Math.PI) + 0,
       ];
       if (row.every(Number.isFinite)) rows[k] = row;
     }
@@ -191,6 +191,7 @@ export function raceGraphics({ meta, summary, events, areas, timeline, model, ou
   };
   const total = meta.scheduledLaps && meta.scheduledLaps < 5000 ? meta.scheduledLaps : null;
   const headAt = (t: number) => {
+    if (model.green !== null && t < model.green && byGrid.length > 0) return words.grid;
     if (model.checkered !== null && t >= model.checkered) return words.checkered;
     const k = model.stepAt(t);
     const lap = Math.max(1, Math.floor(Math.max(0, ...model.cars.map((c) => c.progress[k]))));
@@ -213,7 +214,8 @@ export function raceGraphics({ meta, summary, events, areas, timeline, model, ou
       .slice(0, 20)
       .map((e) => {
         const kind = kindOf(e.type)!;
-        const rival = e.others.find((c) => drivers.has(c)) ?? null;
+        // The scene's own car, when others were in it too
+        const rival = (scene.car !== null && e.others.includes(scene.car) ? scene.car : e.others.find((c) => drivers.has(c))) ?? null;
         const [from, until] = e.type === 'battle' ? [Math.max(e.start, scene.start), Math.min(e.end, scene.end)] : [e.t, Math.min(e.t + 6, scene.end)];
         const [one, two] = [model.byIdx.get(e.car ?? -1), model.byIdx.get(rival ?? -1)];
         const gaps: Moment['gaps'] = [];

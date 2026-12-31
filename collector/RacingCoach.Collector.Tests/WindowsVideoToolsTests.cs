@@ -4,7 +4,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using RacingCoach.Collector.RaceDirector.Video;
 using Windows.Media.Editing;
-using Windows.Media.Effects;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
 using Windows.Storage;
@@ -101,32 +100,54 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
             }
             catch (Exception e) { output.WriteLine($"{name}: FAILED {e}"); }
         }
-        await Try("png", 1280, 720, async c =>
+        async Task<MediaClip> Clip(double from = 0, double to = 4)
         {
+            var clip = await MediaClip.CreateFromFileAsync(await Open(Film()));
+            (clip.TrimTimeFromStart, clip.TrimTimeFromEnd) = (TimeSpan.FromSeconds(from), clip.OriginalDuration - TimeSpan.FromSeconds(to));
+            return clip;
+        }
+        async Task<MediaClip> Still(string file, double seconds) => await MediaClip.CreateFromImageFileAsync(await Open(file), TimeSpan.FromSeconds(seconds));
+        var back = Path.Combine(Out, "back.png");
+        Png(back, 1080, 1920, d => d.DrawRectangle(new LinearGradientBrush(Colors.DarkRed, Colors.Black, 90), null, new Rect(0, 0, 1080, 1920)));
+        await Try("vertical", 1080, 1920, async c =>
+        {
+            c.Clips.Clear();
+            c.Clips.Add(await Still(back, 6));
             var l = new MediaOverlayLayer();
-            l.Overlays.Add(new MediaOverlay(await MediaClip.CreateFromImageFileAsync(await Open(png), TimeSpan.FromSeconds(2)), new Windows.Foundation.Rect(50, 50, 400, 200), 1));
+            l.Overlays.Add(new MediaOverlay(await Clip(1, 4), new Windows.Foundation.Rect(-324, 474, 1728, 972), 1) { AudioEnabled = true });
+            l.Overlays.Add(new MediaOverlay(await Clip(0, 3), new Windows.Foundation.Rect(-324, 474, 1728, 972), 1) { AudioEnabled = true, Delay = TimeSpan.FromSeconds(3) });
             c.OverlayLayers.Add(l);
+            var over = new MediaOverlayLayer();
+            over.Overlays.Add(new MediaOverlay(await Still(png, 5), new Windows.Foundation.Rect(50, 1300, 400, 200), 1) { Delay = TimeSpan.FromSeconds(0.5) });
+            c.OverlayLayers.Add(over);
         });
-        await Try("many", 1280, 720, async c =>
+        var wav = Path.Combine(Out, "vertical.wav");
+        if (await new WindowsVideoTools().DecodeAsync(Path.Combine(Out, "vertical.mp4"), wav, default))
+            using (var sound = WavFile.Open(wav))
+                output.WriteLine($"vertical sound {sound!.Seconds:0.00} s, loudest {File.ReadAllBytes(wav).Skip(200000).Take(400000).Max()}");
+        await Try("closing", 1280, 720, async c => c.Clips.Add(await Still(back, 3)));
+        // As many as a long video needs, each a picture of its own
+        var pngs = new List<string>();
+        for (var i = 0; i < 300; i++)
         {
-            for (var k = 0; k < 2; k++)
+            var file = Path.Combine(Path.GetTempPath(), $"p{i}.png");
+            var n = i;
+            Png(file, 300, 300, d => d.DrawEllipse(Brushes.Yellow, null, new Point(20 + n % 260, 150), 20, 20));
+            pngs.Add(file);
+        }
+        foreach (var many in new[] { 300, 2400 })
+            await Try($"many{many}", 1280, 720, async c =>
             {
-                var l = new MediaOverlayLayer();
-                for (var i = 0; i < 40; i++)
-                    l.Overlays.Add(new MediaOverlay(await MediaClip.CreateFromImageFileAsync(await Open(png), TimeSpan.FromSeconds(0.1)), new Windows.Foundation.Rect(10 + i * 10, 50 + k * 300, 400, 200), 1) { Delay = TimeSpan.FromSeconds(i * 0.1) });
-                c.OverlayLayers.Add(l);
-            }
-        });
-        await Try("video", 1280, 720, async c =>
-        {
-            var l = new MediaOverlayLayer();
-            l.Overlays.Add(new MediaOverlay(await MediaClip.CreateFromFileAsync(await Open(Film())), new Windows.Foundation.Rect(50, 50, 400, 200), 0.9) { AudioEnabled = false, Delay = TimeSpan.FromSeconds(1) });
-            c.OverlayLayers.Add(l);
-        });
-        await Try("crop", 720, 1280, c =>
-        {
-            c.Clips[0].VideoEffectDefinitions.Add(new VideoTransformEffectDefinition { CropRectangle = new Windows.Foundation.Rect(280, 0, 720, 720), OutputSize = new Windows.Foundation.Size(720, 720) });
-            return Task.CompletedTask;
-        });
+                for (var i = 1; i < 30; i++)
+                    c.Clips.Add(await Clip());
+                for (var k = 0; k < 3; k++)
+                {
+                    var l = new MediaOverlayLayer();
+                    for (var i = 0; i < many / 3; i++)
+                        l.Overlays.Add(new MediaOverlay(await Still(pngs[i % pngs.Count], 360.0 / many), new Windows.Foundation.Rect(50 + 320 * k, 50, 300, 300), 1) { Delay = TimeSpan.FromSeconds(i * 360.0 / many) });
+                    c.OverlayLayers.Add(l);
+                }
+                output.WriteLine($"memory {Environment.WorkingSet / 1e6:0} MB");
+            });
     }
 }

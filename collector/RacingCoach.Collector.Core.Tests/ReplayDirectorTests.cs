@@ -149,7 +149,9 @@ public sealed class ReplayDirectorTests
     public async Task DiagnosticsMeasureWhatWorksAndHowSlowMotionCounts(int convention)
     {
         var sim = new FakeSim { SlowConvention = convention, MissingGroups = [14] };
-        var result = await new ReplayDiagnostics(Control(sim), () => new(10, 10, true, true, false, null, 0, 4)).RunAsync(Groups, Cars, 1, null, None);
+        ReplayDiagnosis result;
+        await using (var hold = Control(sim).Take())
+            result = await new ReplayDiagnostics(hold, () => new(10, 10, true, true, false, null, 0, 4)).RunAsync(Groups, Cars, 1, null, None);
         string Verdict(string name) => result.Checks.Single(c => c.Name == name).Verdict.ToString();
         Assert.True(result.CanSeek && result.CanPlay && result.CanSwitch, result.Report());
         Assert.Equal(convention, result.SlowMotionOffset);
@@ -168,7 +170,8 @@ public sealed class ReplayDirectorTests
     public async Task DiagnosticsSayWhenAReplayIgnoresSeeks()
     {
         var sim = new FakeSim { IgnoreSeeks = true };
-        var result = await new ReplayDiagnostics(Control(sim), () => null).RunAsync([], [], 0, null, None);
+        await using var hold = Control(sim).Take();
+        var result = await new ReplayDiagnostics(hold, () => null).RunAsync([], [], 0, null, None);
         Assert.False(result.CanSwitch);
         Assert.Equal(ReplayVerdict.WrongResult, result.Checks.Single(c => c.Name == "Seek 5 minutes away").Verdict);
         Assert.Equal(ReplayVerdict.NoResponse, result.Checks.Single(c => c.Name == "Seek to a frame").Verdict);

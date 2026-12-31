@@ -652,12 +652,29 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         RaceRequestAsync<RaceDirector.RaceCounts>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/finalize",
             () => JsonContent.Create(new { chunks, sawFinish }, options: JsonOptions), ct);
 
-    private async Task<(RaceDirector.RaceApiOutcome Outcome, T? Value, string Message)> RaceRequestAsync<T>(HttpMethod method, string path, Func<HttpContent> content, CancellationToken ct)
+    // Matching an open replay with one of the driver's races, and previewing its scenes (RaceDirectorReplay)
+
+    public sealed record ReplayRaces(IReadOnlyList<RaceDirector.Replay.SiteRace> Races);
+    public sealed record Calibration(IReadOnlyList<RaceDirector.Replay.CalibrationWindow> Windows);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, ReplayRaces? Value, string Message)> GetReplayRacesAsync(int subSessionId, CancellationToken ct) =>
+        RaceRequestAsync<ReplayRaces>(HttpMethod.Get, $"api/collector/race-director/races{(subSessionId > 0 ? $"?subsession={subSessionId}" : "")}", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, Calibration? Value, string Message)> GetRaceCalibrationAsync(string raceId, CancellationToken ct) =>
+        RaceRequestAsync<Calibration>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/calibration", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.Replay.PreviewScenes? Value, string Message)> GetPreviewScenesAsync(string raceId, CancellationToken ct) =>
+        RaceRequestAsync<RaceDirector.Replay.PreviewScenes>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/storyboards", null, ct);
+
+    public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> SaveReplayMatchAsync(string raceId, RaceDirector.Replay.SavedReplayMatch match, CancellationToken ct) =>
+        RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(match, options: JsonOptions), ct);
+
+    private async Task<(RaceDirector.RaceApiOutcome Outcome, T? Value, string Message)> RaceRequestAsync<T>(HttpMethod method, string path, Func<HttpContent>? content, CancellationToken ct)
         where T : class
     {
         try
         {
-            using var request = new HttpRequestMessage(method, path) { Content = content() };
+            using var request = new HttpRequestMessage(method, path) { Content = content?.Invoke() };
             using var response = await _uploadHttp.SendAsync(request, ct);
             if (response.IsSuccessStatusCode)
                 return (RaceDirector.RaceApiOutcome.Ok, await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct), "");

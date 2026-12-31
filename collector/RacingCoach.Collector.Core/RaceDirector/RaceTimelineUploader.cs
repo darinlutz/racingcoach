@@ -53,6 +53,14 @@ public sealed class RaceTimelineUploader : IAsyncDisposable
         Wake();
     }
 
+    /// <summary>Tries a race again that the site refused earlier.</summary>
+    public void Retry(string key)
+    {
+        lock (_refused)
+            _refused.Remove(key);
+        Wake();
+    }
+
     /// <summary>Something new to send.</summary>
     public void Wake()
     {

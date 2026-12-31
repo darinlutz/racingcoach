@@ -143,6 +143,16 @@ public sealed partial class RaceTimelineStore(string folder)
         return null;
     }
 
+    /// <summary>Whether this PC has a race's own timeline, as it was driven.</summary>
+    public bool HasLive(string key) => Load(key) is { Meta.Source: not "replay", Chunks.Count: > 0 };
+
+    /// <summary>Clears what an earlier analysis of a race's replay left here, before another. Never a race recorded live.</summary>
+    public void ForgetReplay(string key)
+    {
+        if (ValidKey(key) && Load(key) is { Meta.Source: "replay" } && Directory.Exists(FolderOf(key)))
+            Directory.Delete(FolderOf(key), true);
+    }
+
     /// <summary>Deletes chunks the site has checked and finalized, and the records of races long finished. Nothing the
     /// site doesn't have is ever deleted.</summary>
     public void Tidy(DateTimeOffset now)

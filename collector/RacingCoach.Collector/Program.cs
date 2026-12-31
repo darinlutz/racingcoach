@@ -145,6 +145,16 @@ namespace RacingCoach.Collector;
     // the website's wet-weather coaching (LiveRacing.cs, and each lap's conditions)
     TelemetryVar.PlayerTireCompound,
     TelemetryVar.PitSvTireCompound,
+    // the replay showing and its camera, for AI Race Director (RaceDirectorReplay)
+    TelemetryVar.ReplayFrameNum,
+    TelemetryVar.ReplayFrameNumEnd,
+    TelemetryVar.ReplayPlaySpeed,
+    TelemetryVar.ReplayPlaySlowMotion,
+    TelemetryVar.ReplaySessionNum,
+    TelemetryVar.ReplaySessionTime,
+    TelemetryVar.CamCarIdx,
+    TelemetryVar.CamGroupNumber,
+    TelemetryVar.CamCameraNumber,
 ])]
 public static class Program
 {

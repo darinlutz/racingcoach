@@ -1,0 +1,344 @@
+using System.Globalization;
+using RacingCoach.Collector.RaceDirector;
+using RacingCoach.Collector.RaceDirector.Replay;
+using SVappsLAB.iRacingTelemetrySDK;
+using SVappsLAB.iRacingTelemetrySDK.SimControl;
+
+namespace RacingCoach.Collector;
+
+/// <summary>iRacing's documented replay and camera messages, over the SDK. Only ReplayController calls it.</summary>
+internal sealed class IRacingReplayControl(Func<ISimController?> sim) : IReplayControl
+{
+    public void SetSpeed(int speed, bool slowMotion) => sim()?.Replay.SetPlaySpeed(speed, slowMotion);
+    public void SeekFrame(int frame) => sim()?.Replay.SetPlayPosition(ReplayPositionMode.Begin, Math.Max(0, frame));
+    public void SeekSessionTime(int sessionNum, int ms) => sim()?.Replay.SearchSessionTime(sessionNum, Math.Max(0, ms));
+    public void Search(ReplaySearch search) => sim()?.Replay.Search(search switch
+    {
+        ReplaySearch.PreviousLap => ReplaySearchMode.PreviousLap,
+        ReplaySearch.NextLap => ReplaySearchMode.NextLap,
+        ReplaySearch.PreviousIncident => ReplaySearchMode.PreviousIncident,
+        _ => ReplaySearchMode.NextIncident,
+    });
+    public void SwitchCamera(string carNumber, int group, int camera) => sim()?.Camera.SwitchToCar(carNumber, group, camera);
+}
+
+internal enum ReplayJob { None, Matching, Analyzing, Previewing, Diagnosing }
+
+/// <summary>What the AI Race Director tab shows, made anew at each change. Notice is a Loc key with its values.</summary>
+internal sealed record ReplayView
+{
+    public string? Track { get; init; }
+    public bool FromFile { get; init; }
+    /// <summary>The race sessions in the replay's session info.</summary>
+    public IReadOnlyList<RaceMeta> Races { get; init; } = [];
+    public IReadOnlyList<ReplayCandidate> Candidates { get; init; } = [];
+    public bool Loaded { get; init; }
+    public ReplayCandidate? Matched { get; init; }
+    public ReplaySync? Sync { get; init; }
+    public PreviewScenes? Scenes { get; init; }
+    public ReplayDiagnosis? Diagnosis { get; init; }
+    public IReadOnlyList<ReplayCheck> Checks { get; init; } = [];
+    public ReplayJob Job { get; init; }
+    public double Share { get; init; }
+    public double? SecondsLeft { get; init; }
+    public string? Now { get; init; }
+    public (string Key, object?[] Args)? Notice { get; init; }
+}
+
+/// <summary>
+/// AI Race Director's side of a replay open in iRacing (docs/ai-race-director.md, Phases 2 and 4): which of the driver's
+/// races it is, lining its clock up with the race's timeline, making a timeline from a replay that has none, previewing
+/// scenes and the diagnostics. Everything that moves the replay starts with a button press; the logic is in Core.
+/// </summary>
+internal sealed class RaceDirectorReplay : IAsyncDisposable
+{
+    private readonly RaceDirectorTimelines _timelines;
+    private readonly Func<RacingCoachApi?> _api;
+    private readonly Action<string, bool> _log;
+    private readonly ReplayController _controller;
+    private readonly RaceTimelineRecorder _recorder;
+    private readonly object _gate = new();
+    private volatile ReplayState? _state;
+    private volatile ReplayTelemetry? _telemetry;
+    private volatile IReadOnlyList<double> _pcts = [];
+    private volatile IReadOnlyList<CameraGroup> _groups = [];
+    private volatile IReadOnlyList<ReplayCar> _cars = [];
+    private volatile ReplayView _view = new();
+    private volatile bool _fromFile, _recording;
+    private string? _identity;
+    private CancellationTokenSource? _cancel;
+    private Task _job = Task.CompletedTask;
+
+    public RaceDirectorReplay(RaceDirectorTimelines timelines, IReplayControl control, Func<RacingCoachApi?> api, Action<string, bool> log)
+    {
+        (_timelines, _api, _log) = (timelines, api, log);
+        _controller = new ReplayController(control, () => _state, new RealReplayClock());
+        _recorder = new RaceTimelineRecorder(timelines.Store, log, _ => timelines.Uploader.Wake());
+    }
+
+    public ReplayView View => _view;
+    public ReplayState? State => _state;
+    public IReadOnlyList<CameraGroup> Cameras => _groups;
+    /// <summary>Why the replay can't be controlled now, or null.</summary>
+    public ReplayStop? Refusal => _controller.Refusal;
+
+    private void Show(Func<ReplayView, ReplayView> change)
+    {
+        lock (_gate)
+            _view = change(_view);
+    }
+    private void Notice(string key, params object?[] args) => Show(v => v with { Notice = (key, args) });
+
+    public void OnSessionInfo(TelemetrySessionInfo session, bool fromFile)
+    {
+        _fromFile = fromFile;
+        var weekend = session.WeekendInfo;
+        _groups = [.. (session.CameraInfo?.Groups ?? []).Where(g => !string.IsNullOrWhiteSpace(g.GroupName)).Select(g => new CameraGroup(g.GroupNum, g.GroupName!.Trim()))];
+        _cars = [.. (session.DriverInfo?.Drivers ?? []).Where(d => d.CarIsPaceCar != 1 && d.IsSpectator != 1 && !string.IsNullOrWhiteSpace(d.CarNumber))
+            .Select(d => new ReplayCar(d.CarIdx, d.CarNumber!.Trim(), d.UserName?.Trim() ?? "", d.UserID > 0 ? d.UserID : null))];
+        var races = RaceDirectorTimelines.Races(session);
+        // Another replay, or another session: what was matched no longer holds
+        var identity = $"{fromFile}|{weekend?.SubSessionID}|{weekend?.TrackName}|{string.Join(',', races.Select(r => r.SessionNum))}|{(weekend?.SubSessionID > 0 ? "" : string.Join(',', _cars.Select(c => c.Name)))}";
+        var changed = identity != _identity;
+        _identity = identity;
+        var config = string.IsNullOrWhiteSpace(weekend?.TrackConfigName) ? "" : $" ({weekend.TrackConfigName.Trim()})";
+        if (changed)
+        {
+            _cancel?.Cancel();
+            Show(_ => new ReplayView { Track = $"{weekend?.TrackDisplayName}{config}", FromFile = fromFile, Races = races });
+            _ = Task.Run(LoadRacesAsync);
+        }
+        else
+        {
+            Show(v => v with { Races = races });
+        }
+    }
+
+    public void OnDisconnected()
+    {
+        _state = null;
+        _identity = null;
+        _cancel?.Cancel();
+        Show(_ => new ReplayView());
+    }
+
+    /// <summary>Called with every telemetry sample. While driving it only notes that.</summary>
+    public void OnSample(in TelemetryData d)
+    {
+        var state = new ReplayState
+        {
+            FromFile = _fromFile, Playing = d.IsReplayPlaying, Driving = d.IsOnTrack == true, Frame = d.ReplayFrameNum, FramesLeft = d.ReplayFrameNumEnd,
+            Speed = d.ReplayPlaySpeed, SlowMotion = d.ReplayPlaySlowMotion == true, SessionNum = d.ReplaySessionNum, SessionTime = d.ReplaySessionTime,
+            CameraCar = d.CamCarIdx, CameraGroup = d.CamGroupNumber, Camera = d.CamCameraNumber,
+        };
+        _state = state;
+        if (state.Driving || !_controller.Busy)
+            return;
+        var pcts = d.CarIdxLapDistPct ?? [];
+        var there = new double[pcts.Length];
+        for (var i = 0; i < pcts.Length; i++)
+            there[i] = pcts[i] is >= 0 and <= 1.0001f && d.CarIdxTrackSurface is var surfaces && (surfaces is null || i < surfaces.Length && (int)surfaces[i] >= 0) ? pcts[i] : -1;
+        _pcts = there;
+        _telemetry = new ReplayTelemetry(there.Count(p => p >= 0), d.CarIdxPosition?.Count(p => p > 0) ?? 0, d.CarIdxTrackSurface?.Any(s => (int)s >= 0) == true,
+            d.CarIdxF2Time?.Any(t => t > 0) == true, d.Speed is > 0, d.PlayerCarMyIncidentCount, d.SessionFlags is { } flags ? (uint)flags : null, d.SessionState is { } s ? (int)s : null);
+        if (_recording && state is { SessionNum: { } num, SessionTime: { } time } && _recorder.Wants(num, time))
+            _recorder.Offer(RaceDirectorTimelines.Frame(d, num, time));
+    }
+
+    /// <summary>Asks the site which of the driver's races this may be. Sends iRacing nothing.</summary>
+    public async Task LoadRacesAsync()
+    {
+        var view = _view;
+        if (view.Races.Count == 0 || _api() is not { } api)
+        {
+            Show(v => v with { Loaded = view.Races.Count == 0 });
+            return;
+        }
+        var (outcome, races, message) = await api.GetReplayRacesAsync(view.Races[0].SubSessionId, CancellationToken.None);
+        if (outcome != RaceApiOutcome.Ok || races is null)
+        {
+            Notice("director.siteFailed", message);
+            return;
+        }
+        var found = ReplayMatcher.Match(view.Races, races.Races);
+        Show(v => v.Track == view.Track ? v with { Candidates = found, Loaded = true, Matched = v.Matched is { } m ? found.FirstOrDefault(c => c.Race.Id == m.Race.Id && c.SessionNum == m.SessionNum) : null } : v);
+    }
+
+    public void Cancel() => _cancel?.Cancel();
+
+    // One thing at a time, each from a button. Whatever stops it is said in the tab, and iRacing is left as it was found
+    private void Start(ReplayJob job, Func<ReplayHold, CancellationToken, Task> work)
+    {
+        lock (_gate)
+        {
+            if (_view.Job != ReplayJob.None)
+                return;
+            _view = _view with { Job = job, Share = 0, SecondsLeft = null, Now = null, Notice = null };
+            _cancel = new CancellationTokenSource();
+        }
+        var ct = _cancel.Token;
+        _job = Task.Run(async () =>
+        {
+            try
+            {
+                await using var hold = _controller.Take();
+                hold.CarNumber = car => _cars.FirstOrDefault(c => c.CarIdx == car)?.CarNumber;
+                hold.SlowMotionOffset = CollectorSettings.Load().ReplaySlowMotionOffset;
+                await work(hold, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                Notice("director.cancelled");
+            }
+            catch (ReplayStoppedException e)
+            {
+                Notice($"director.stop{e.Reason}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                _log($"AI Race Director: {e.GetType().Name}: {e.Message}", true);
+                Notice("director.failed", e.Message);
+            }
+            finally
+            {
+                Show(v => v with { Job = ReplayJob.None, Share = 0, SecondsLeft = null, Now = null });
+            }
+        });
+    }
+
+    public void Match(ReplayCandidate candidate) => Start(ReplayJob.Matching, async (hold, ct) =>
+    {
+        var api = _api() ?? throw new InvalidOperationException("no upload key");
+        var (outcome, calibration, message) = await api.GetRaceCalibrationAsync(candidate.Race.Id, ct);
+        if (outcome != RaceApiOutcome.Ok || calibration is null)
+        {
+            Notice("director.siteFailed", message);
+            return;
+        }
+        var replay = _view.Races.First(r => r.SessionNum == candidate.SessionNum);
+        var sync = await ReplayCalibration.RunAsync(hold, candidate.SessionNum, calibration.Windows, ReplayCalibration.CarMap(replay.Drivers, candidate.Race.Drivers),
+            candidate.Race.TrackLengthM ?? replay.TrackLengthM ?? 4000, () => _pcts, ct);
+        _log(string.Create(CultureInfo.InvariantCulture, $"AI Race Director: replay match {sync.Status}, offset {sync.OffsetSeconds:0.000} s, spread {sync.ErrorSeconds:0.000} s, cars within {sync.ErrorMeters:0.0} m, {sync.Reached} of {sync.Tried} moments in the replay."), false);
+        if (sync.Status != SyncStatus.Matched)
+        {
+            Show(v => v with { Sync = sync, Matched = null, Scenes = null });
+            Notice($"director.sync{sync.Status}");
+            return;
+        }
+        Show(v => v with { Sync = sync, Matched = candidate });
+        Notice("director.syncMatched", Math.Round(sync.ErrorMeters), sync.Reached, sync.Tried);
+        await api.SaveReplayMatchAsync(candidate.Race.Id, new SavedReplayMatch(candidate.Certain ? "matched" : "manual", sync.OffsetSeconds, sync.ErrorSeconds), ct);
+        await LoadScenesAsync(api, candidate, ct);
+    });
+
+    private async Task LoadScenesAsync(RacingCoachApi api, ReplayCandidate candidate, CancellationToken ct)
+    {
+        var (outcome, scenes, message) = await api.GetPreviewScenesAsync(candidate.Race.Id, ct);
+        if (outcome == RaceApiOutcome.Ok)
+            Show(v => v.Matched == candidate ? v with { Scenes = scenes } : v);
+        else
+            Notice("director.siteFailed", message);
+    }
+
+    /// <summary>The storyboards again, after a change on the site.</summary>
+    public void ReloadScenes()
+    {
+        if (_view.Matched is { } matched && _api() is { } api)
+            _ = Task.Run(() => LoadScenesAsync(api, matched, CancellationToken.None));
+    }
+
+    /// <summary>A replay file of a race with no timeline here or on the site, as far as is known.</summary>
+    public RaceMeta? Analyzable
+    {
+        get
+        {
+            var view = _view;
+            if (!view.FromFile || !view.Loaded || view.Races.Count == 0 || view.Candidates.Any(c => c.Certain))
+                return null;
+            return view.Races.FirstOrDefault(r => r.SubSessionId == 0 || !_timelines.Store.HasLive(r.RaceKey));
+        }
+    }
+
+    public void Analyze(RaceMeta race, int topSpeed) => Start(ReplayJob.Analyzing, async (hold, ct) =>
+    {
+        // Offline there's no ID: the one it's given stays with it, so analyzing it again makes another
+        var key = race.SubSessionId > 0 ? race.RaceKey : $"local-{Guid.NewGuid():n}";
+        _timelines.Store.ForgetReplay(key);
+        _recorder.Enabled = true;
+        _recorder.SetRaces([race with { RaceKey = key, Source = "replay" }]);
+        var started = false;
+        AnalysisResult result;
+        try
+        {
+            result = await new ReplayAnalyzer(hold).RunAsync(race.SessionNum, topSpeed, on => _recording = on, () =>
+            {
+                var recording = _recorder.Status.State == RaceRecorderState.Recording;
+                started |= recording;
+                return started && !recording; // the recorder closes a while into the cool-down
+            }, p => Show(v => v with { Share = p.Share, SecondsLeft = p.SecondsLeft, Now = $"{p.Speed}x" }), ct);
+        }
+        finally
+        {
+            _recording = false;
+            await _recorder.StopAsync();
+            _recorder.Enabled = false;
+        }
+        _log(string.Create(CultureInfo.InvariantCulture, $"AI Race Director: replay analyzed: {result.FromTime:0}-{result.ToTime:0} s of the race in {result.Seconds:0} s at {result.Speed}x, samples at most {result.MaxGapMs:0} ms apart{(result.Problem is { } p ? $" ({p})" : "")}."), !result.Ok);
+        if (!result.Ok)
+        {
+            Notice("director.analyzeFailed");
+            return;
+        }
+        Notice("director.analyzed", TimeSpan.FromSeconds(result.ToTime - result.FromTime).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture));
+        _timelines.Uploader.Retry(key);
+        await _timelines.Uploader.SendAllAsync(ct);
+        await LoadRacesAsync();
+    });
+
+    public void Preview(IReadOnlyList<StoryScene> scenes) => Start(ReplayJob.Previewing, async (hold, ct) =>
+    {
+        if (_view is not { Matched: { } matched, Sync: { Status: SyncStatus.Matched } sync })
+            return;
+        var map = ReplayCalibration.CarMap(_view.Races.First(r => r.SessionNum == matched.SessionNum).Drivers, matched.Race.Drivers);
+        var player = new ShotPlayer(hold, _groups, car => map(car) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index) : null, new CameraRules());
+        var (shown, settle) = (0, 0.0);
+        string? problem = null;
+        foreach (var scene in scenes)
+        {
+            var result = await player.PlayAsync(scene, matched.SessionNum, sync.OffsetSeconds,
+                p => Show(v => v with { Share = (scenes.TakeWhile(s => s != scene).Count() + p.Share) / scenes.Count, Now = $"{scene.Label}{(p.Group is null ? "" : $" · {p.Group}")}" }), ct);
+            _log(string.Create(CultureInfo.InvariantCulture, $"AI Race Director: previewed {scene.Type} at {scene.Start:0.0} s: {(result.Ok ? $"{string.Join(", ", result.Cameras)}{(result.Fallback ? " (fallback)" : "")}, ready in {result.SettleSeconds:0.0} s" : $"failed ({result.Problem})")}."), !result.Ok);
+            if (result.Ok)
+                (shown, settle) = (shown + 1, Math.Max(settle, result.SettleSeconds));
+            else
+                problem ??= result.Problem;
+        }
+        if (problem is null)
+            Notice("director.previewed", shown);
+        else
+            Notice($"director.preview.{problem}", shown, scenes.Count);
+    });
+
+    public void Diagnose() => Start(ReplayJob.Diagnosing, async (hold, ct) =>
+    {
+        Show(v => v with { Checks = [], Diagnosis = null });
+        var result = await new ReplayDiagnostics(hold, () => _telemetry).RunAsync(_groups, _cars, _view.Races.Count,
+            check => Show(v => v with { Checks = [.. v.Checks, check], Now = check.Name }), ct);
+        Show(v => v with { Diagnosis = result });
+        if (result.SlowMotionOffset is { } offset)
+        {
+            var settings = CollectorSettings.Load();
+            settings.ReplaySlowMotionOffset = offset;
+            settings.Save();
+        }
+        _log("AI Race Director: replay diagnostics finished: " + string.Join("; ", result.Checks.GroupBy(c => c.Verdict).Select(g => $"{g.Count()} {g.Key}")), false);
+        Notice("director.diagnosed", result.Checks.Count(c => c.Verdict == ReplayVerdict.Works), result.Checks.Count(c => c.Verdict is not ReplayVerdict.Skipped));
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        _cancel?.Cancel();
+        await Task.WhenAny(_job, Task.Delay(TimeSpan.FromSeconds(8)));
+        await _recorder.DisposeAsync();
+    }
+}

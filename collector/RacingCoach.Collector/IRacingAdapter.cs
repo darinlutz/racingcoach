@@ -107,6 +107,10 @@ internal sealed class IRacingAdapter(string? ibtFile = null, int speed = 1) : IS
     /// <summary>Asks iRacing to record an .ibt file (what Alt+L does).</summary>
     public void StartDiskRecording() => _client?.SimControl.TelemetryRecording.Start();
 
+    /// <summary>iRacing's replay and cameras, only for AI Race Director's ReplayController, which checks each command.</summary>
+    public RaceDirector.Replay.IReplayControl ReplayControl => _replayControl ??= new IRacingReplayControl(() => _client?.SimControl);
+    private IRacingReplayControl? _replayControl;
+
     public Task RunAsync(ITelemetrySink sink, CancellationToken cancel) => RunNativeAsync(new TelemetryHandlers<TelemetryData>
     {
         OnConnectStateChanged = state =>

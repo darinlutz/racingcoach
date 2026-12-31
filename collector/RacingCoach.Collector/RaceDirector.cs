@@ -19,13 +19,16 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
     public RaceTimelineStore Store { get; }
     public RaceTimelineRecorder Recorder { get; }
     public RaceTimelineUploader Uploader { get; }
+    /// <summary>The replay open in iRacing; none when a file is played back.</summary>
+    public RaceDirectorReplay? Replay { get; }
 
-    public RaceDirectorTimelines(string folder, Action<string, bool> log)
+    public RaceDirectorTimelines(string folder, Action<string, bool> log, Func<RaceDirectorTimelines, RaceDirectorReplay>? replay = null)
     {
         _log = log;
         Store = new RaceTimelineStore(folder);
         Uploader = new RaceTimelineUploader(Store, log);
         Recorder = new RaceTimelineRecorder(Store, log, _ => Uploader.Wake());
+        Replay = replay?.Invoke(this);
         // Off the startup path: what an earlier run was cut off writing
         _ = Task.Run(() =>
         {
@@ -42,10 +45,10 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
         });
     }
 
-    /// <summary>The account's, from GET /api/collector/me.</summary>
-    public void SetEnabled(bool enabled, RacingCoachApi? api)
+    /// <summary>Whether the account may (GET /api/collector/me), and whether the driver wants races recorded.</summary>
+    public void SetEnabled(bool enabled, bool record, RacingCoachApi? api)
     {
-        Recorder.Enabled = enabled;
+        Recorder.Enabled = enabled && record;
         Uploader.UseApi(enabled ? api : null);
     }
 
@@ -56,6 +59,7 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
             // Opened from a file rather than a session being raced
             _isReplay = string.Equals(session.WeekendInfo?.SimMode, "replay", StringComparison.OrdinalIgnoreCase);
             Recorder.SetRaces(_isReplay ? [] : Races(session));
+            Replay?.OnSessionInfo(session, _isReplay);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NullReferenceException or FormatException)
         {
@@ -66,6 +70,7 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
     /// <summary>Called with every telemetry sample; copies one in six.</summary>
     public void OnSample(in TelemetryData d)
     {
+        Replay?.OnSample(d);
         if (_isReplay || d.IsReplayPlaying == true || d.SessionNum is not { } num || d.SessionTime is not { } time || !Recorder.Wants(num, time))
             return;
         try
@@ -87,7 +92,11 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
     public void OnImpact(string zone, int severity, double peakG) =>
         Recorder.Mark("impact", new { zone, severity, peakG = Math.Round(peakG, 1) });
 
-    public void OnDisconnected() => _ = Recorder.StopAsync();
+    public void OnDisconnected()
+    {
+        _ = Recorder.StopAsync();
+        Replay?.OnDisconnected();
+    }
 
     private void Failed(Exception e)
     {
@@ -227,6 +236,8 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
     /// <summary>Saves what's recorded, and gives the uploads a few seconds; the rest go next run.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (Replay is not null)
+            await Replay.DisposeAsync();
         await Recorder.DisposeAsync();
         using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try

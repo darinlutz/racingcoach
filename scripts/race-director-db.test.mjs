@@ -134,6 +134,10 @@ describe('AI Race Director store', { skip }, () => {
       }
     }
     assert.equal(await store.readCalibration(other, raceId), null);
+    const scenes = await store.readPreviewScenes(user, raceId, (type) => type);
+    assert.ok(scenes.moments.length > 3 && scenes.moments.every((m, i, all) => m.end > m.start && m.car != null && m.label.startsWith(m.type) && (i === 0 || m.start >= all[i - 1].start - 60)));
+    assert.deepEqual(scenes.storyboards, []);
+    assert.equal(await store.readPreviewScenes(other, raceId, (type) => type), null);
     assert.equal(await store.saveReplayMatch(other, raceId, { status: 'matched', offsetSeconds: 0, errorSeconds: 0 }), false);
     assert.equal(await store.saveReplayMatch(user, raceId, schemas.replayMatchSchema.parse({ status: 'matched', offsetSeconds: 0.12, errorSeconds: 0.05 })), true);
     assert.equal((await store.listRaces(user))[0].replay, 'matched');

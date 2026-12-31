@@ -200,13 +200,17 @@ internal sealed class CollectorEngine
         _races = options.Playback && !options.Upload
             ? null
             : new RaceResultTracker(Path.Combine(documents, "RacingCoach", "Races"), message => Log(message));
-        RaceDirector = options.Playback && !options.Upload ? null
-            : new RaceDirectorTimelines(Path.Combine(documents, "RacingCoach", "RaceDirector"), (message, isError) => Log(message, isError));
+        if (!options.Playback || options.Upload)
+        {
+            void Say(string message, bool isError) => Log(message, isError);
+            var folder = Path.Combine(documents, "RacingCoach", "RaceDirector");
+            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, Say));
+        }
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
         if (settings.RaceDirector && settings.EncryptedUploadKey is not null && RaceDirector is not null)
         {
             RaceDirectorEnabled = true; // as the account was last run; the site says again in a moment
-            RaceDirector.Recorder.Enabled = true;
+            RaceDirector.Recorder.Enabled = settings.RecordRaceTimelines;
         }
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
@@ -480,12 +484,22 @@ internal sealed class CollectorEngine
         if (RaceDirector is null || enabled == RaceDirectorEnabled && api == _raceDirectorApi)
             return;
         (RaceDirectorEnabled, _raceDirectorApi) = (enabled, api);
-        RaceDirector.SetEnabled(enabled, api);
         var settings = CollectorSettings.Load();
+        RaceDirector.SetEnabled(enabled, settings.RecordRaceTimelines, api);
         if (settings.RaceDirector == enabled)
             return;
         settings.RaceDirector = enabled;
         settings.Save();
+    }
+
+    /// <summary>The driver's switch in the AI Race Director tab. Turned off mid-race, what's recorded stays.</summary>
+    public void SetRecordRaceTimelines(bool on)
+    {
+        var settings = CollectorSettings.Load();
+        settings.RecordRaceTimelines = on;
+        settings.Save();
+        if (RaceDirector is not null)
+            RaceDirector.Recorder.Enabled = on && RaceDirectorEnabled;
     }
 
     /// <summary>The account may use AI Race Director: its tab shows and races are recorded.</summary>

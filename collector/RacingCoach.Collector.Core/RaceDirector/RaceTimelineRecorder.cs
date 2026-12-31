@@ -257,7 +257,7 @@ public sealed class RaceTimelineRecorder : IAsyncDisposable
 
     private void Open(RaceMeta race, RaceFrame frame)
     {
-        _key = race.SubSessionId > 0 ? race.RaceKey : _store.FindOffline(race, frame.TimeMs) ?? $"local-{Guid.NewGuid():n}";
+        _key = race.SubSessionId > 0 || race.Source == "replay" ? race.RaceKey : _store.FindOffline(race, frame.TimeMs) ?? $"local-{Guid.NewGuid():n}";
         var before = _store.Load(_key);
         _open = race with { RaceKey = _key, StartedAt = before?.Meta?.StartedAt ?? DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Math.Max(0, frame.TimeMs)) };
         SaveMeta(_key, _open);

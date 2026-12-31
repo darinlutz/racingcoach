@@ -301,6 +301,7 @@
                     <RadioButton x:Name="DashboardTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.dashboard" IsChecked="True" Checked="Tab_Checked" />
                     <RadioButton x:Name="LiveRacingTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.liveRacing" Checked="Tab_Checked" />
                     <RadioButton x:Name="OverlaysTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="main.manageOverlays" Checked="Tab_Checked" />
+                    <RadioButton x:Name="DirectorTab" Style="{StaticResource Tab}" GroupName="Tabs" local:Loc.Key="director.tab" Checked="Tab_Checked" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
 
@@ -795,6 +796,105 @@
                 </Border>
             </Grid>
 
+            <!-- AI Race Director (docs/ai-race-director.md), for accounts that may use it: the race recording, the replay open in
+                 iRacing and its race, previews of scenes and the replay diagnostics (MainWindow.RaceDirector.cs) -->
+            <ScrollViewer x:Name="DirectorPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock local:Loc.Key="director.record" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <ToggleButton x:Name="DirectorRecord" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="DirectorRecord_Click" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.recording" />
+                            </DockPanel>
+                            <UniformGrid Columns="4" Margin="0,10,0,0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.status" />
+                                    <TextBlock x:Name="DirectorStatus" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.race" />
+                                    <TextBlock x:Name="DirectorRace" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.lastRace" />
+                                    <TextBlock x:Name="DirectorCounts" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.uploads" />
+                                    <TextBlock x:Name="DirectorUploads" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <StackPanel Orientation="Horizontal"><Button x:Name="DirectorOpenSite" Style="{StaticResource Button}" local:Loc.Key="director.viewTimeline" Click="DirectorOpenSite_Click" Margin="0,0,8,0" /></StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.replay" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="director.replayDesc" />
+                            <UniformGrid Columns="4">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.status" />
+                                    <TextBlock x:Name="DirectorReplay" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.position" />
+                                    <TextBlock x:Name="DirectorPosition" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.camera" />
+                                    <TextBlock x:Name="DirectorCamera" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.matched" />
+                                    <TextBlock x:Name="DirectorMatched" Foreground="{StaticResource FgBrush}" FontSize="14" Margin="0,2,16,10" TextWrapping="Wrap" Text="—" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.pickRace" />
+                            <ComboBox x:Name="DirectorRaceCombo" Style="{StaticResource Combo}" Margin="0,4,0,10" MaxWidth="640" HorizontalAlignment="Left" MinWidth="420" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="DirectorMatch" Style="{StaticResource PrimaryButton}" local:Loc.Key="director.match" Click="DirectorMatch_Click" Margin="0,0,8,0" />
+                                <Button x:Name="DirectorAnalyze" Style="{StaticResource Button}" local:Loc.Key="director.analyze" Click="DirectorAnalyze_Click" Margin="0,0,8,0" />
+                                <Button x:Name="DirectorRefresh" Style="{StaticResource Button}" local:Loc.Key="director.refresh" Click="DirectorRefresh_Click" Margin="0,0,8,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="DirectorPreviewCard" Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.preview" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="director.previewDesc" />
+                            <ComboBox x:Name="DirectorStoryCombo" Style="{StaticResource Combo}" Margin="0,0,0,8" HorizontalAlignment="Left" MinWidth="420" SelectionChanged="DirectorStoryCombo_Changed" />
+                            <ListBox x:Name="DirectorScenes" MaxHeight="260" Background="Transparent" Foreground="{StaticResource FgBrush}" BorderBrush="{StaticResource BorderBrush}" Margin="0,0,0,10" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="DirectorPreview" Style="{StaticResource PrimaryButton}" local:Loc.Key="director.previewScene" Click="DirectorPreview_Click" Margin="0,0,8,0" />
+                                <Button x:Name="DirectorPreviewAll" Style="{StaticResource Button}" local:Loc.Key="director.previewAll" Click="DirectorPreviewAll_Click" Margin="0,0,8,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="director.diagnostics" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="director.diagnosticsDesc" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button x:Name="DirectorDiagnose" Style="{StaticResource Button}" local:Loc.Key="director.diagnose" Click="DirectorDiagnose_Click" Margin="0,0,8,0" />
+                                <Button x:Name="DirectorCopy" Style="{StaticResource Button}" local:Loc.Key="director.copyReport" Click="DirectorCopy_Click" Margin="0,0,8,0" />
+                            </StackPanel>
+                            <TextBox x:Name="DirectorReport" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{StaticResource FgBrush}" FontFamily="Consolas" FontSize="12" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            <Border x:Name="DirectorBar" Style="{StaticResource Card}" VerticalAlignment="Bottom" Visibility="Collapsed" Panel.ZIndex="2">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="DirectorStop" Style="{StaticResource PrimaryButton}" local:Loc.Key="director.stop" Click="DirectorStop_Click" Margin="12,0,0,0" />
+                    <StackPanel>
+                        <TextBlock x:Name="DirectorBarText" Foreground="{StaticResource FgBrush}" TextWrapping="Wrap" />
+                        <ProgressBar x:Name="DirectorProgress" Height="4" Margin="0,6,0,0" Maximum="1" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
             <!-- Manage Overlays: each overlay's Enabled switch, Open, where it is and its opacity (OverlayManager); the
                  cards are made in code (BuildOverlayCards) -->
             <ScrollViewer x:Name="OverlaysPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

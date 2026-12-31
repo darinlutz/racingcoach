@@ -34,9 +34,10 @@ public sealed record ReplayDiagnosis(IReadOnlyList<ReplayCheck> Checks, int? Slo
 
 /// <summary>
 /// Tries each documented replay command on the replay that's open and measures what the telemetry does after it, as the
-/// SDK's documentation doesn't say what a given iRacing build, track or replay really allows. Puts the replay back after.
+/// SDK's documentation doesn't say what a given iRacing build, track or replay really allows. Letting go of the hold puts
+/// the replay back.
 /// </summary>
-public sealed class ReplayDiagnostics(ReplayController controller, Func<ReplayTelemetry?> telemetry)
+public sealed class ReplayDiagnostics(ReplayHold hold, Func<ReplayTelemetry?> telemetry)
 {
     public async Task<ReplayDiagnosis> RunAsync(IReadOnlyList<CameraGroup> groups, IReadOnlyList<ReplayCar> cars, int raceSessions, Action<ReplayCheck>? progress, CancellationToken ct)
     {
@@ -53,8 +54,6 @@ public sealed class ReplayDiagnostics(ReplayController controller, Func<ReplayTe
         void Reported(string name, object? value) =>
             Add(name, value is null ? ReplayVerdict.NotReported : ReplayVerdict.Works, value is null ? "not reported" : Convert.ToString(value, CultureInfo.InvariantCulture)!);
 
-        await using var hold = controller.Take();
-        hold.CarNumber = car => cars.FirstOrDefault(c => c.CarIdx == car)?.CarNumber;
         var s = hold.State;
         Reported("Replay detected", s.FromFile ? "a replay file" : "the session's own replay");
         Reported("IsReplayPlaying", s.Playing);

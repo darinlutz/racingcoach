@@ -28,6 +28,8 @@ public sealed record RaceMeta
     /// iRacing has no ID for a session, so it's one the collector made (local-...), kept across a restart.</summary>
     public required string RaceKey { get; init; }
     public string Simulator { get; init; } = "iracing";
+    /// <summary>"live", or "replay" for one analyzed from its replay afterwards.</summary>
+    public string Source { get; init; } = "live";
     public int SubSessionId { get; init; }
     public int? SessionId { get; init; }
     public required int SessionNum { get; init; }

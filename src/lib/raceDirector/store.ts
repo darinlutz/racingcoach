@@ -441,6 +441,30 @@ export async function readCalibration(userId: number, raceId: string): Promise<{
   return { windows };
 }
 
+// Scenes the collector can preview in the replay: the race's biggest moments, and each saved storyboard's. `name` says
+// what an event type is called, in the driver's language
+export type PreviewScene = Pick<Scene, 'id' | 'type' | 'start' | 'end' | 'car' | 'camera' | 'speed' | 'replay'> & { label: string };
+export const MAX_MOMENTS = 60;
+export async function readPreviewScenes(userId: number, raceId: string, name: (type: EventType) => string): Promise<{ moments: PreviewScene[]; storyboards: { id: string; name: string; scenes: PreviewScene[] }[] } | null> {
+  const race = await readRace(userId, raceId);
+  if (!race) return null;
+  const drivers = new Map(race.meta.drivers.map((d) => [d.carIdx, d.name]));
+  const label = (type: EventType, car: number | null) => (car != null && drivers.has(car) ? `${name(type)}: ${drivers.get(car)}` : name(type));
+  const moments = race.events
+    .filter((e) => !e.gone && e.edits.highlight !== 'exclude' && (e.edits.preferredCar ?? e.car) != null)
+    .sort((a, b) => b.importance - a.importance)
+    .slice(0, MAX_MOMENTS)
+    .sort((a, b) => a.t - b.t)
+    .map((e) => {
+      const car = e.edits.preferredCar ?? e.car;
+      return { id: e.id, type: e.type, start: e.clip.start, end: e.clip.end, car, camera: e.clip.camera, speed: 1, replay: false, label: label(e.type, car) };
+    });
+  const storyboards = (await listProductions(userId, raceId)).map((p) => ({
+    id: p.id, name: p.name, scenes: p.scenes.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: label(type, car) })),
+  }));
+  return { moments, storyboards };
+}
+
 export async function saveReplayMatch(userId: number, raceId: string, match: Omit<ReplayMatch, 'at'>): Promise<boolean> {
   await ensureUserSchema();
   const rows = await query('UPDATE racingcoach."RaceDirectorRaces" SET replay_match = $3::jsonb, updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING id', [raceId, userId, JSON.stringify({ ...match, at: new Date().toISOString() })]);

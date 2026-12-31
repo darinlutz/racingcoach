@@ -136,7 +136,7 @@ export default function EventTimeline({ events, summary, drivers, me, zero, time
         </label>
         {laps.length > 0 && (
           <label className="flex items-center gap-2">
-            {words.goToLap}
+            <span className="whitespace-nowrap">{words.goToLap}</span>
             <select className={`${field} w-24`} value={lap} onChange={(e) => onTime(Number(e.target.value) === 0 ? (summary.green ?? summary.from) : laps[Number(e.target.value) - 1])}>
               {laps.map((_, i) => <option key={i} value={i}>{summary.progress.lap[i]}</option>)}
             </select>

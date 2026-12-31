@@ -56,7 +56,8 @@ export function detectRace(timeline: Timeline, context: RaceContext): Detection 
   };
   const leaderEnds: { lap: number; t: number }[] = []; // when the leader completes each lap
   for (const car of cars) for (const c of car.crossings) if (c.lap >= 2 && (leaderEnds[c.lap - 2] == null || c.t < leaderEnds[c.lap - 2].t)) leaderEnds[c.lap - 2] = c;
-  const laps = leaderEnds.filter(Boolean);
+  // Laps driven after the checkered flag aren't the race's
+  const laps = leaderEnds.filter((l) => l && (model.checkered == null || l.t <= model.checkered + 3));
   const firstLapEnd = model.green != null ? (laps[0]?.t ?? Infinity) : -1;
   // The leader's last lap: from the crossing before the checkered flag
   const lastLapStart = model.checkered != null ? (laps.filter((l) => l.t < model.checkered! - 5).at(-1)?.t ?? model.whiteFlag) : null;
@@ -754,6 +755,8 @@ function raceEvents(a: {
   return drafts;
 }
 
+const LAP_ENDS = new Set<RaceEvent['type']>(['firstLap', 'finalLap', 'fastestLap', 'personalBest', 'finish', 'closeFinish']);
+
 // Fills in what every event has: where on the track, how much it matters and the footage that shows it
 function finish(drafts: Draft[], a: { model: RaceModel; context: RaceContext; user: CarLine | undefined; length: number | null }): RaceEvent[] {
   const areas = a.context.areas;
@@ -762,10 +765,12 @@ function finish(drafts: Draft[], a: { model: RaceModel; context: RaceContext; us
     const k = a.model.stepAt(d.t);
     const progress = car && car.first <= k && !(car.finishedAt != null && d.t > car.finishedAt) ? car.progress[k] : null;
     const pct = progress != null && progress >= 0 ? progress % 1 : null;
+    // What ends a lap belongs to that lap, not the one it starts
+    const onLap = progress == null ? null : LAP_ENDS.has(d.type) && progress % 1 < 0.5 ? progress - 0.5 : progress;
     const area = pct == null ? undefined : areas.find((x) => (x.start <= x.end ? pct >= x.start && pct <= x.end : pct >= x.start || pct <= x.end));
     const event = {
       type: d.type, subtype: d.subtype ?? null, t: round(d.t, 2)!, start: round(d.start ?? d.t, 2)!, end: round(Math.max(d.end ?? d.t, d.start ?? d.t), 2)!,
-      lap: progress != null && progress >= 0 ? Math.max(1, Math.floor(progress)) : null, pct: pct == null ? null : round(pct, 5), distanceM: pct != null && a.length ? round(pct * a.length, 0) : null,
+      lap: progress != null && progress >= 0 ? Math.max(1, Math.floor(onLap!)) : null, pct: pct == null ? null : round(pct, 5), distanceM: pct != null && a.length ? round(pct * a.length, 0) : null,
       place: area?.name ?? null, turns: area ? areaTurns(area.name) : [], car: d.car ?? null, others: d.others ?? [], before: d.before ?? null, after: d.after ?? null,
       incidentPoints: d.incidentPoints ?? null, severity: round(d.severity ?? 0, 2)!, confidence: round(Math.min(1, Math.max(0.05, d.confidence ?? 0.5)), 2)!, evidence: unique(d.evidence ?? []),
       data: d.data ?? {}, tags: unique(d.tags ?? []), involvesUser: a.user != null && (d.car === a.user.idx || (d.others ?? []).includes(a.user.idx)),

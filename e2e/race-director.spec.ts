@@ -1,0 +1,130 @@
+// AI Race Director in a real browser: npm run test:e2e (playwright.config.ts has the database it needs)
+//
+// A simulated race (scripts/lib/simulatedRace.mjs) goes up through the collector's own routes, as a collector sends
+// it, then its driver looks round it. RACE_DIRECTOR_SCREENSHOTS=<folder> also saves pictures of the pages.
+
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import pg from 'pg';
+import { POLICY_VERSIONS } from '../src/lib/policyVersions';
+import { contextOf, simulate } from '../scripts/lib/simulatedRace.mjs';
+
+let db: pg.Client;
+test.beforeAll(async () => {
+  db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
+  await db.connect();
+});
+test.afterAll(async () => {
+  await db?.end();
+});
+
+async function signUp(browser: Browser, role: 'Admin' | 'User', viewport = { width: 1440, height: 1000 }) {
+  const email = `director-${randomUUID()}@example.test`;
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.goto('/cookies');
+  await page.getByRole('button', { name: 'Reject All' }).first().click();
+  await expect(page.getByRole('button', { name: 'Reject All' })).toHaveCount(0);
+  const response = await page.request.post('/api/auth/signup', { data: { userName: 'Test Driver', emailAddress: email, password: 'correct-horse-9', preferredLanguage: 'en', acceptedPolicies: POLICY_VERSIONS } });
+  expect(response.status()).toBe(201);
+  await db.query('UPDATE racingcoach."Users" SET role = $2, email_verified_at = now() WHERE email_address = $1', [email, role]);
+  return { context, page };
+}
+
+const CARS = Array.from({ length: 16 }, (_, idx) => ({ idx, grid: 0.002 + ((idx + 7) % 16) * 0.0025, lap: 88 + ((idx * 7) % 16) * 0.35, does: idx === 5 ? [{ from: 210, to: 222, surface: 0, pace: 0.4 }] : idx === 0 ? [{ from: 430, pit: 8 }] : [] }));
+
+async function uploadRace(page: Page, track: string) {
+  const { key } = await (await page.request.post('/api/collector/key')).json();
+  const headers = { Authorization: `Bearer ${key}` };
+  const { drivers } = contextOf(CARS);
+  const meta = {
+    raceKey: `local-${randomUUID()}`, subSessionId: 4242, sessionNum: 2, startedAt: '2026-12-01T18:00:00+00:00', track, trackKey: 'e2e test', car: 'Test GT3', trackLengthM: 5000, playerCarIdx: 0,
+    drivers: drivers.map((d: { carIdx: number }) => ({ ...d, car: 'Test GT3', iRating: 1500 + d.carIdx * 90 })),
+  };
+  const begun = await page.request.post('/api/collector/race-director/races', { headers, data: meta });
+  expect(begun.status(), await begun.text()).toBe(200);
+  const { raceId } = await begun.json();
+  const race = { cars: CARS, laps: 9, incidents: [{ t: 211, add: 1 }], player: 0 };
+  const chunks = [simulate({ ...race, until: 400 }), simulate({ ...race, from: 400 })].map((c) => gzipSync(c));
+  for (const [i, body] of chunks.entries()) {
+    const sent = await page.request.put(`/api/collector/race-director/races/${raceId}/chunks/${i + 1}?sha256=${createHash('sha256').update(body).digest('hex')}`, { headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: body });
+    expect(sent.status(), await sent.text()).toBe(200);
+  }
+  const done = await page.request.post(`/api/collector/race-director/races/${raceId}/finalize`, { headers, data: { chunks: chunks.length, sawFinish: true } });
+  expect(done.status(), await done.text()).toBe(200);
+  return raceId as string;
+}
+
+const shot = async (page: Page, name: string) => {
+  const folder = process.env.RACE_DIRECTOR_SCREENSHOTS;
+  if (!folder) return;
+  // A tall window rather than fullPage, whose resizing sets the sidebar's opening off
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${folder}/${name}.png` });
+  await page.setViewportSize(size);
+};
+
+test('a race recorded by the collector is listed, explored, edited and planned', async ({ browser }) => {
+  const { context, page } = await signUp(browser, 'Admin');
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/race-director');
+  await expect(page.getByText('No races yet.')).toBeVisible();
+  const raceId = await uploadRace(page, 'E2E Test Track');
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open E2E Test Track' })).toBeVisible();
+  await shot(page, 'list');
+  await page.getByRole('link', { name: 'Open E2E Test Track' }).click();
+  await expect(page).toHaveURL(new RegExp(`/race-director/${raceId}`));
+  await expect(page.getByRole('region', { name: 'Race summary' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Race start/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: /Overtake/ }).last().click();
+  await expect(page.getByRole('button', { name: 'Bookmark', exact: true })).toBeVisible();
+  await shot(page, 'race');
+
+  await page.getByRole('button', { name: 'Bookmark', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Bookmarked', exact: true })).toBeVisible();
+  await page.reload();
+  const { rows } = await db.query('SELECT 1 FROM racingcoach."RaceDirectorEvents" WHERE race_id = $1 AND edits IS NOT NULL AND edits::text LIKE \'%bookmarked%\'', [raceId]);
+  expect(rows).toHaveLength(1);
+
+  await page.getByRole('tab', { name: 'Highlights' }).click();
+  await page.getByRole('button', { name: 'Plan highlights' }).click();
+  await expect(page.getByText(/Scene 1/).first()).toBeVisible();
+  await expect(page.getByText(/isn.t available yet/)).toBeVisible();
+  await shot(page, 'highlights');
+  await page.getByRole('tab', { name: 'Detection check' }).click();
+  await expect(page.getByText('Your incident points')).toBeVisible();
+  await shot(page, 'review');
+  await page.goto('/admin/race-director');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/AI Race Director/i);
+  await shot(page, 'admin');
+  expect(errors).toEqual([]);
+
+  // Nobody else reaches it: another Admin, a member, or a visitor
+  const other = await signUp(browser, 'Admin');
+  expect((await other.page.request.get(`/api/race-director/races/${raceId}`)).status()).toBe(404);
+  await other.context.close();
+  const member = await signUp(browser, 'User');
+  expect((await member.page.goto('/race-director'))?.status()).toBe(404);
+  expect((await member.page.request.get('/api/race-director/races')).status()).toBe(404);
+  await member.page.goto('/racing');
+  await member.page.locator('nav').first().hover();
+  await expect(member.page.locator('nav').first().getByRole('link', { name: 'AI Race Director' })).toHaveCount(0);
+  await member.context.close();
+  await context.close();
+});
+
+test('the race page fits a phone', async ({ browser }) => {
+  const { context, page } = await signUp(browser, 'Admin', { width: 390, height: 844 });
+  const raceId = await uploadRace(page, 'Phone Track');
+  await page.goto(`/race-director/${raceId}`);
+  await expect(page.getByRole('region', { name: 'Race summary' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, 'phone');
+  await context.close();
+});

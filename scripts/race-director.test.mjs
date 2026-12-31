@@ -395,3 +395,29 @@ test('the words: every language has every key and placeholder', async () => {
   for (const { subtypes } of Object.values(EVENT_TYPES)) for (const s of subtypes) assert.ok(en.has(`.details.subtypes.${s}`), s);
   for (const e of busy.view) for (const key of Object.keys(e.data)) assert.ok(en.has(`.details.data.${key}`), key);
 });
+
+test('the page filters: my events keep the start and what I added, and each filter narrows', async () => {
+  const { shownEvents, startingFilters } = await import('../src/components/raceDirector/eventFilters.ts');
+  const events = busy.view;
+  const mine = startingFilters(events, true);
+  const shown = shownEvents(events, mine);
+  assert.ok(mine.mine && shown.length < events.length);
+  assert.ok(shown.some((e) => e.type === 'raceStart'));
+  assert.ok(shown.every((e) => e.involvesUser || e.car == null || e.type === 'raceStart'));
+  assert.equal(shownEvents(events, { ...mine, mine: false }).length, events.length);
+  const other = events.find((e) => !e.involvesUser && e.car != null && e.type !== 'raceStart');
+  assert.ok(shownEvents([{ ...other, edits: { bookmarked: true } }], mine).length === 1);
+  assert.ok(shownEvents(events, { ...mine, mine: false, driver: 5 }).every((e) => e.car === 5 || e.others.includes(5)));
+  assert.ok(shownEvents(events, { ...mine, mine: false, importance: 80 }).every((e) => e.importance >= 80));
+  assert.equal(startingFilters(events, false).mine, false);
+});
+
+test('laps are counted to the checkered flag, and what ends a lap belongs to it', () => {
+  // Quick enough to drive another lap before the recording stops
+  const cars = [{ idx: 0, grid: 0.002, lap: 60 }, { idx: 1, grid: 0.006, lap: 62 }];
+  const { events, summary } = detectRace(read(simulate({ cars, laps: 4 })), contextOf(cars));
+  assert.equal(summary.laps, 4);
+  assert.deepEqual(summary.progress.lap, [0, 1, 2, 3, 4]);
+  assert.equal(events.find((e) => e.type === 'finish' && e.car === 0).lap, 4);
+  assert.equal(events.find((e) => e.type === 'fastestLap').lap, 2);
+});

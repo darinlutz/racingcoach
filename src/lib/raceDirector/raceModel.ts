@@ -25,7 +25,7 @@ export class CarLine {
   // seen, the last known value
   readonly progress: Float64Array;
   readonly flags: Uint8Array;
-  crossings: { lap: number; t: number }[] = []; // each time it completes a lap: the lap it starts, and when
+  crossings: { lap: number; t: number }[] = []; // each time it crosses the line: the lap it starts (1 at the start of the race), and when
   jumps: { t: number; toStall: boolean }[] = [];
   gone: { t: number; back: number | null; fromStall: boolean }[] = []; // it left the world, and when it came back
   pits: { entry: number; exit: number | null; stall: number; entrySeen: boolean }[] = [];

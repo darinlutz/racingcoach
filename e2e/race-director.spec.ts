@@ -5,10 +5,12 @@
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import pg from 'pg';
 import { POLICY_VERSIONS } from '../src/lib/policyVersions';
-import { contextOf, simulate } from '../scripts/lib/simulatedRace.mjs';
+import { pctAt } from '../src/lib/raceDirector/graphics';
+import { contextOf, read, simulate } from '../scripts/lib/simulatedRace.mjs';
 
 let db: pg.Client;
 test.beforeAll(async () => {
@@ -146,5 +148,72 @@ test('the race page fits a phone', async ({ browser }) => {
   await expect(page.getByRole('region', { name: 'Race summary' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   await shot(page, 'phone');
+  await context.close();
+});
+
+test('an incident is reviewed: replayed, saved as a storyboard, and never ruled on', async ({ browser }) => {
+  const { context, page } = await signUp(browser, 'Admin');
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const raceId = await uploadRace(page, 'E2E Test Track');
+  const { points } = JSON.parse(readFileSync('scripts/fixtures/road-atlanta-outline.json', 'utf8'));
+  await db.query(`INSERT INTO racingcoach."Tracks" (track_name, track_key, track_length_feet, track_outline) SELECT 'E2E Test Track', 'e2e test', 16404, $1::jsonb WHERE NOT EXISTS (SELECT 1 FROM racingcoach."Tracks" WHERE track_key = 'e2e test')`, [JSON.stringify({ kind: 'latlon', points })]);
+  // The driver's own lap round it, where the timeline has them
+  const own = read(simulate({ cars: CARS, laps: 9, incidents: [{ t: 211, add: 1 }], player: 0, until: 400 })).cars.get(0)!;
+  const rows = Array.from({ length: 90 * 60 }, (_, i) => 150 + i / 60).map((t) => {
+    const wave = Math.sin((t - 204) / 2.2);
+    return [pctAt(own, t * 1000), Math.max(0, -wave), Math.max(0, wave), 50, wave, 7000, 4, t].join(',');
+  });
+  const csv = gzipSync(['LapDistPct,Brake,Throttle,Speed,SteeringWheelAngle,RPM,Gear,SessionTime', ...rows].join('\n'));
+  await db.query(
+    `INSERT INTO racingcoach."CollectorLaps" (user_id, client_lap_id, track, car, driver, iracing_session_id, iracing_subsession_id, session_num, session_type, lap_number, lap_time_seconds, sample_count, missing_samples, incidents, pit_road, off_track, recorded_at, completed_at, expires_at, csv_bytes, csv_gzip)
+     SELECT user_id, gen_random_uuid(), 'E2E Test Track', 'x', 'x', 1, 4242, 2, 'Race', n, 90, 5400, 0, 0, false, false, now(), now(), now() + interval '1 day', 1000, $2 FROM racingcoach."RaceDirectorRaces", generate_series(2, 2) n WHERE id = $1`,
+    [raceId, csv]
+  );
+  await page.goto(`/race-director/${raceId}`);
+  await page.getByRole('button', { name: /Incident points/ }).first().click();
+  await page.getByRole('link', { name: 'Review this incident' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Incident review/);
+  await expect(page.getByText(/doesn’t say who was at fault/).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Track reconstruction' }).locator('svg')).toBeVisible();
+  await expect(page.getByText('Whether the cars touched: contact is never recorded.')).toBeVisible();
+  await page.getByRole('button', { name: 'The incident', exact: true }).click();
+  await expect(page.locator('output')).toHaveText('0.0 s');
+  await expect(page.getByRole('slider', { name: 'Brake' })).toBeVisible();
+  await shot(page, 'incident');
+  await page.getByRole('slider', { name: 'Brake' }).press('ArrowRight');
+  await expect(page.locator('output')).toHaveText('+0.2 s');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.locator('output')).not.toHaveText('+0.2 s');
+  await page.getByLabel('Slow motion').uncheck();
+  await page.getByRole('button', { name: 'Save as a storyboard' }).click();
+  await expect(page.getByText(/^Saved\. In the collector/)).toBeVisible();
+  const { rows: saved } = await db.query('SELECT preset, scenes FROM racingcoach."RaceDirectorProductions" WHERE race_id = $1', [raceId]);
+  expect(saved).toHaveLength(1);
+  expect(saved[0].preset).toBe('incidentReview');
+  expect(saved[0].scenes.map((s: { id: string }) => s.id)).not.toContain('slowMotion');
+  // No AI on this server: it says so, and nothing is kept
+  await page.getByRole('button', { name: 'Assess this incident' }).click();
+  await expect(page.getByRole('region', { name: 'AI assessment' }).getByRole('alert')).toBeVisible();
+  const address = page.url();
+  const review = `/api${new URL(address).pathname.replace('/race-director/', '/race-director/races/').replace('/incidents/', '/events/')}/review`;
+  expect((await page.request.get(review)).status()).toBe(200);
+  // It opens as a storyboard, which can't be planned again there
+  await page.goto(`/race-director/${raceId}`);
+  await page.getByRole('tab', { name: 'Highlights' }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Incident review, ' }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/Scene 1/).first()).toBeVisible();
+  await shot(page, 'incident-storyboard');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(address);
+  await expect(page.getByRole('region', { name: 'Track reconstruction' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, 'incident-phone');
+  expect(errors).toEqual([]);
+  const other = await signUp(browser, 'Admin');
+  expect((await other.page.request.get(review)).status()).toBe(404);
+  expect((await other.page.request.post(review, { data: {} })).status()).toBe(404);
+  await other.context.close();
   await context.close();
 });

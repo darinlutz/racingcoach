@@ -2846,6 +2846,7 @@ export const de: Dictionary = {
       visualCoachingCoach: 'Visuelles Coaching: Coach (Fragen und Lektionssteuerung)',
       raceDirectorCommentary: 'AI Race Director: Kommentar der Highlights',
       raceDirectorVoice: 'AI Race Director: Kommentarstimmen',
+      raceDirectorReview: 'AI Race Director: Einschätzung von Zwischenfällen',
       aiAvatar: 'KI-Coach-Avatar (Sitzung)',
       agentStudio: 'Agent Studio: orchestrierte Agenten (Driver-Coach-Synthese)',
     },

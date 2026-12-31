@@ -140,4 +140,17 @@ export const RACE_DIRECTOR_SCHEMA = [
   `DROP TRIGGER IF EXISTS race_director_speech_object_deleted ON racingcoach."RaceDirectorSpeech"`,
   `CREATE TRIGGER race_director_speech_object_deleted AFTER DELETE ON racingcoach."RaceDirectorSpeech"
      FOR EACH ROW WHEN (OLD.storage_provider = 'r2') EXECUTE FUNCTION racingcoach.queue_race_director_chunk_object()`,
+  // The AI's assessment of an incident, one an event, in the language it was written in. basis: what it rested on
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorReviews" (
+    event_id UUID PRIMARY KEY REFERENCES racingcoach."RaceDirectorEvents"(id) ON DELETE CASCADE,
+    race_id UUID NOT NULL REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    other_car INTEGER,
+    language TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    assessment JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_reviews_race ON racingcoach."RaceDirectorReviews" (race_id)`,
+  `CREATE INDEX IF NOT EXISTS race_director_reviews_user ON racingcoach."RaceDirectorReviews" (user_id)`,
 ];

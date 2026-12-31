@@ -20,6 +20,7 @@ import { cleanText, customEvent, hasEdits, matchEvents, mergeEdits, viewEvent, t
 import { lapNumbers, raceGraphics, type FilmedScene, type GraphicsWords, type RaceGraphics } from './graphics';
 import { buildRaceModel } from './raceModel';
 import { buildStoryboard, cleanOptions, cleanScenes, optionsProblem, sceneProblem, type HighlightOptions, type Scene, type Storyboard } from './highlights';
+import { reviewable, reviewGraphics, reviewIncident } from './incidentReview';
 import { contextFrom, type RaceMeta } from './schemas';
 import { emptyTimeline, readChunk, TimelineFormatError, type Timeline } from './timelineFormat';
 import { DETECTOR_VERSION, type EventType, type RaceContext, type RaceEvent, type RaceSummary } from './types';
@@ -196,7 +197,7 @@ async function chunkBytes(chunk: ChunkRow): Promise<Buffer> {
   return gunzipSync(body, { maxOutputLength: RACE_LIMITS.chunkRawBytes });
 }
 
-async function readTimeline(raceId: string, fromMs = 0, toMs = Number.MAX_SAFE_INTEGER): Promise<Timeline> {
+export async function readTimeline(raceId: string, fromMs = 0, toMs = Number.MAX_SAFE_INTEGER): Promise<Timeline> {
   const chunks = await query<ChunkRow>(
     `SELECT seq, sha256, storage_provider, storage_bucket, storage_key, data FROM racingcoach."RaceDirectorChunks"
      WHERE race_id = $1 AND to_ms >= $2 AND from_ms <= $3 ORDER BY seq`,
@@ -223,7 +224,7 @@ async function trackAreas(trackKey: string | null): Promise<RaceContext['areas']
 
 // One analysis at a time per server: the live pages share its processor
 const globalForRaces = globalThis as typeof globalThis & { raceDirectorQueue?: Promise<unknown> };
-function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
   const next = (globalForRaces.raceDirectorQueue ?? Promise.resolve()).then(work, work);
   globalForRaces.raceDirectorQueue = next.catch(() => {});
   return next;
@@ -269,9 +270,13 @@ async function saveEvents(userId: number, raceId: string, events: RaceEvent[], s
     const old = await readEvents(client, userId, raceId);
     const matches = matchEvents(old, events);
     const kept = new Set([...matches.values()].map((e) => e.id));
+    const { rows: reviewed } = await client.query<{ event_id: string }>('SELECT event_id FROM racingcoach."RaceDirectorReviews" WHERE race_id = $1', [raceId]);
+    const reviews = new Set(reviewed.map((r) => r.event_id));
+    // One the driver changed, or had assessed, stays
+    const theirs = (e: StoredEvent) => hasEdits(e.edits) || reviews.has(e.id);
     const lost = old.filter((e) => e.detected && !kept.has(e.id));
-    await client.query('DELETE FROM racingcoach."RaceDirectorEvents" WHERE race_id = $1 AND id = ANY($2::uuid[])', [raceId, lost.filter((e) => !hasEdits(e.edits)).map((e) => e.id)]);
-    await client.query('UPDATE racingcoach."RaceDirectorEvents" SET gone = true, updated_at = now() WHERE race_id = $1 AND id = ANY($2::uuid[])', [raceId, lost.filter((e) => hasEdits(e.edits)).map((e) => e.id)]);
+    await client.query('DELETE FROM racingcoach."RaceDirectorEvents" WHERE race_id = $1 AND id = ANY($2::uuid[])', [raceId, lost.filter((e) => !theirs(e)).map((e) => e.id)]);
+    await client.query('UPDATE racingcoach."RaceDirectorEvents" SET gone = true, updated_at = now() WHERE race_id = $1 AND id = ANY($2::uuid[])', [raceId, lost.filter(theirs).map((e) => e.id)]);
     const rows = events.map((event, i) => ({ id: matches.get(i)?.id ?? null, t: event.t, detected: event }));
     for (let i = 0; i < rows.length; i += 500)
       await client.query(
@@ -472,18 +477,31 @@ export async function readPreviewScenes(userId: number, raceId: string, name: (t
 }
 
 // What the graphics of these scenes show (graphics.ts), from the whole race's timeline and the driver's own laps of it
-export async function readRaceGraphics(userId: number, raceId: string, scenes: FilmedScene[], text: { words: GraphicsWords; names: (type: EventType) => string; locale: string; units: Units }): Promise<RaceGraphics | null> {
+// An incident's review, by its storyboard, also has what's drawn over its viewpoints (incidentReview.ts)
+export async function readRaceGraphics(
+  userId: number, raceId: string, scenes: FilmedScene[], storyboard: string | null,
+  text: { words: GraphicsWords; names: (type: EventType) => string; angle: (scene: Scene, driver: string | null) => string; locale: string; units: Units }
+): Promise<RaceGraphics | null> {
   const race = await readRace(userId, raceId);
   if (!race?.summary) return null;
   const { meta, summary, events, areas } = race;
   const track = meta.trackKey ? await readLiveTrack(meta.trackKey) : null;
+  const board = storyboard && isUuid(storyboard) ? (await listProductions(userId, raceId)).find((p) => p.id === storyboard && p.options.preset === 'incidentReview') : undefined;
+  const incident = board && events.find((e) => board.scenes.some((s) => s.events[0] === e.id) && reviewable(e));
   return oneAtATime(async () => {
     const timeline = await readTimeline(raceId);
     const model = buildRaceModel(timeline, contextFrom(meta, areas));
     if (!model) return null;
     const own = scenes.filter((s) => s.car === meta.playerCarIdx);
     const laps = meta.subSessionId > 0 ? await ownSessionLaps(userId, meta.subSessionId, meta.sessionNum, lapNumbers(timeline.cars.get(meta.playerCarIdx), own)) : [];
-    return raceGraphics({ meta, summary, events, areas, timeline, model, outline: track?.outline ?? null, scenes, laps: laps.map(lapSamplesFromText) }, text);
+    const read = laps.map(lapSamplesFromText);
+    const outline = track?.outline ?? null;
+    const graphics = raceGraphics({ meta, summary, events, areas, timeline, model, outline, scenes, laps: read }, text);
+    const review = incident && reviewIncident({ event: incident, meta, summary, timeline, laps: read, units: text.units, other: board!.scenes.find((s) => s.id === 'other')?.car });
+    if (!review) return graphics;
+    const names = new Map(graphics.cars.map((c) => [c.car, c.name]));
+    const shown = board!.scenes.filter((s) => scenes.some((f) => f.id === s.id));
+    return { ...graphics, review: reviewGraphics(review, outline, shown, { title: text.words.review, note: text.words.reviewNote, seconds: text.words.seconds, locale: text.locale, units: text.units, angle: (s) => text.angle(s, s.car === null ? null : (names.get(s.car) ?? null)) }) };
   });
 }
 
@@ -581,6 +599,7 @@ export async function planHighlights(userId: number, raceId: string, options: un
   if (!race.summary) return { invalid: 'notReady' };
   const invalid = optionsProblem(options, { cars: new Set(race.meta.drivers.map((d) => d.carIdx)), classes: new Set(race.meta.drivers.map((d) => d.classId)) });
   if (invalid) return { invalid };
+  if ((options as HighlightOptions).preset === 'incidentReview') return { invalid: 'preset' }; // planned from its incident instead
   return buildStoryboard(race.events, { drivers: race.meta.drivers, playerCarIdx: race.meta.playerCarIdx >= 0 ? race.meta.playerCarIdx : null, summary: race.summary }, cleanOptions(options as HighlightOptions));
 }
 

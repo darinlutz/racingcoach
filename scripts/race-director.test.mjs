@@ -590,7 +590,7 @@ function drawnRace() {
   const areas = contextOf(cars).areas;
   const text = { words: raceDirectorEn.graphics, names: (type) => raceDirectorEn.types[type].name, locale: 'en', units: 'standard' };
   const of = (picked, laps, extra = {}) => graphics.raceGraphics({ meta: { ...meta, ...extra }, summary, events: view, areas, timeline, model, outline, scenes: picked, laps }, text);
-  return { scenes, lap, of, model, timeline, meta };
+  return { scenes, lap, of, model, timeline, meta, summary, view, outline, text };
 }
 const drawn = drawnRace();
 
@@ -663,11 +663,142 @@ test('graphics: names, words and what is missing', () => {
   assert.equal(graphics.flatOutline({ kind: 'latlon', points: [[1, 2]] }), null);
 });
 
+// ------------------------------------------------------------------------------------------------ incident review
+
+const reviews = await import('../src/lib/raceDirector/incidentReview.ts');
+const assess = await import('../src/lib/raceDirector/incidentAssessment.ts');
+
+// The driver's own incident in the busy race, with laps round it
+function reviewed(other) {
+  const { view, summary, timeline, lap, text } = drawn;
+  const meta = { ...drawn.meta, trackLengthM: 5000 };
+  const event = view.find((e) => e.type === 'offTrack' && [e.car, ...e.others].includes(0));
+  const laps = [lap(410, 505), lap(505, 595), lap(595, 690), lap(690, 780)];
+  const review = reviews.reviewIncident({ event, meta, summary, timeline, laps, units: 'standard', other });
+  const scenes = reviews.reviewScenes(event, review, reviews.VIEWPOINTS);
+  const words = { title: text.words.review, note: text.words.reviewNote, seconds: text.words.seconds, locale: 'en', units: 'standard', angle: (s) => raceDirectorEn.cameras[s.camera] };
+  return { event, laps, review, scenes, words };
+}
+
+test('incident review: what was measured round it, and what can never be known', () => {
+  const { review, event } = reviewed();
+  assert.equal(review.subject, 0);
+  assert.equal(review.own, true);
+  assert.equal(review.at, event.t);
+  assert.ok(Math.abs(review.to - review.from - 20) < 0.5);
+  for (const list of [review.gapMeters, review.gapSeconds, ...review.cars.flatMap((c) => [c.pcts, c.speeds])]) assert.equal(list.length, review.cars[0].pcts.length);
+  assert.ok(['room', 'contact', 'intent'].every((m) => review.missing.includes(m)));
+  assert.ok(!review.missing.includes('ownInputs'));
+  assert.ok(review.inputs.rows.some(Boolean));
+  assert.equal(review.steps.find((s) => s.code === 'points').t, 0);
+  assert.deepEqual(review.steps.map((s) => s.t), review.steps.map((s) => s.t).sort((a, b) => a - b));
+  for (const c of review.cars) if (c.car !== 0) assert.equal(c.estimated, true);
+  // Nothing uploaded: the pedals are missing, not made up
+  const { meta, summary, timeline } = drawn;
+  const bare = reviews.reviewIncident({ event, meta, summary, timeline, laps: [], units: 'metric' });
+  assert.equal(bare.inputs, null);
+  assert.equal(bare.usual, null);
+  assert.ok(bare.missing.includes('ownInputs'));
+  assert.ok(!bare.steps.some((s) => s.code === 'brakes' || s.code === 'lifts'));
+  // Someone else's incident never has pedals, even with the driver's laps there
+  const theirs = reviews.reviewIncident({ event: { ...event, car: 1, others: [] }, meta, summary, timeline, laps: reviewed().laps, units: 'metric' });
+  assert.deepEqual([theirs.subject, theirs.own, theirs.inputs], [1, false, null]);
+  assert.ok(theirs.missing.includes('notInIt') && !theirs.missing.includes('ownInputs'));
+  assert.equal(reviews.reviewIncident({ event: { ...event, car: null }, meta, summary, timeline, laps: [], units: 'metric' }), null);
+  assert.equal(reviews.reviewable({ type: 'overtake', car: 1 }), false);
+  assert.equal(reviews.reviewable({ type: 'offTrack', car: null }), false);
+  assert.equal(reviews.reviewable({ type: 'custom', car: 1 }), true);
+});
+
+test('incident review: the cars, their order and who can be the other one', () => {
+  // Car 1 starts just behind the driver, catches them, overlaps and goes by
+  const cars = [{ idx: 0, grid: 0.0285, lap: 90 }, { idx: 1, grid: 0.04, lap: 82 }, { idx: 2, grid: 0.5, lap: 90 }];
+  const timeline = read(simulate({ cars, laps: 4, hz: 10 }));
+  const drivers = cars.map((c) => ({ carIdx: c.idx, name: `Driver ${'ABC'[c.idx]}`, carNumber: String(c.idx) }));
+  const meta = { ...drawn.meta, playerCarIdx: 0, trackLengthM: 5000, drivers };
+  const [a, b] = [timeline.cars.get(0), timeline.cars.get(1)];
+  let pass = 0;
+  for (let t = 25; t < 200 && !pass; t += 0.1) {
+    const d = graphics.pctAt(b, t * 1000) - graphics.pctAt(a, t * 1000);
+    if (d > 0 && d < 0.1) pass = t;
+  }
+  assert.ok(pass > 25, 'it goes by');
+  const event = { id: 'e', type: 'possibleContact', t: pass + 0.5, car: 0, others: [1], incidentPoints: null };
+  const of = (extra = {}, asked) => reviews.reviewIncident({ event: { ...event, ...extra }, meta, summary: { from: 0, to: 380 }, timeline, laps: [], units: 'metric', other: asked });
+  const review = of();
+  assert.deepEqual([review.other, review.otherNamed], [1, true]);
+  assert.ok(review.overlap.closest <= reviews.OVERLAP_M);
+  const codes = review.steps.map((s) => s.code);
+  assert.ok(codes.indexOf('leads') >= 0 && codes.indexOf('overlap') > codes.indexOf('leads') && codes.includes('passed'), codes.join());
+  assert.ok(review.gapMeters[0] > 0 && review.gapMeters.at(-1) < 0);
+  const named = of({ others: [] });
+  assert.deepEqual([named.other, named.otherNamed], [1, false]);
+  assert.equal(of({}, 2).other, 1, 'a car on the other side of the track');
+  assert.equal(of({ others: [77] }).other, 1, 'one the race doesn’t have');
+});
+
+test('incident review: its viewpoints are a storyboard the site takes, and its graphics fit them', () => {
+  const { review, scenes, words, event } = reviewed();
+  assert.equal(new Set(scenes.map((s) => s.id)).size, scenes.length);
+  assert.equal(scenes[0].replay, false);
+  assert.ok(scenes.slice(1).every((s) => s.replay));
+  assert.ok(scenes.every((s) => s.start < event.t && s.end > event.t && s.events[0] === event.id));
+  assert.equal(scenes.find((s) => s.id === 'slowMotion').speed, 0.5);
+  assert.equal(scenes.some((s) => s.id === 'other'), review.other !== null);
+  assert.equal(reviews.reviewScenes(event, { ...review, other: null }, reviews.VIEWPOINTS).some((s) => s.id === 'other'), false);
+  assert.deepEqual(reviews.reviewScenes(event, review, ['chase']).map((s) => [s.id, s.replay]), [['chase', false]]);
+  const options = reviews.reviewOptions(scenes);
+  assert.equal(options.preset, 'incidentReview');
+  assert.equal(highlights.optionsProblem(options, drawn.meta.drivers), null);
+  assert.ok(!highlights.PRESETS.includes('incidentReview'));
+  const g = reviews.reviewGraphics(review, drawn.outline, scenes, words);
+  assert.equal(g.angles.length, scenes.length);
+  assert.ok(g.map.points.flat().every((n) => n >= 0 && n <= 1) && g.map.to > g.map.from);
+  assert.equal(g.gaps.length, g.cars[0].speeds.length);
+  assert.equal(reviews.reviewGraphics(review, null, scenes, words).map, null);
+});
+
+test('incident review: the AI gets facts, not telemetry, and may not rule on it', () => {
+  const { event, review } = reviewed();
+  const facts = assess.assessmentFacts(event, review, drawn.meta, 'standard');
+  assert.ok(JSON.stringify(facts).length < 6000, String(JSON.stringify(facts).length));
+  assert.ok(facts.notKnown.some((n) => n.includes('racing room')));
+  assert.equal(facts.reviewedDriver.isTheReader, true);
+  const problem = (text, type = event.type) => assess.partProblem(text, facts, { type }, drawn.meta);
+  assert.equal(problem('You came off the throttle early and may have been caught out by how quickly the gap closed.'), null);
+  assert.equal(problem('Leave a little more margin when you follow this closely.'), null);
+  for (const ruling of ['It was your fault.', 'He was to blame.', 'The stewards would give a penalty.', 'Du warst schuld.', 'Das gibt eine Strafe.', 'Fue tu culpa.', 'Foi culpa sua.', 'Vous êtes fautif.', 'È colpa tua.', 'Es responsable de esto.'])
+    assert.match(problem(ruling) ?? '', /at fault/, ruling);
+  for (const fine of ['The default line is fine.', 'Il colpo di gas è arrivato presto.']) assert.doesNotMatch(problem(fine) ?? '', /at fault/, fine);
+  assert.match(problem('The cars made contact.') ?? '', /contact/);
+  assert.equal(problem('The two may have touched, which is never recorded.', 'possibleContact'), null);
+  assert.match(problem('You were going 987 there.') ?? '', /./);
+  assert.match(problem('It happened 300 ft after the start/finish line.') ?? '', /where on the track/);
+  // How far apart the cars were is a fact it was given, not a place on the track
+  const gap = facts.around.map((m) => m.gap?.distance).find(Boolean);
+  const feet = parseInt(gap, 10);
+  for (const fine of [`The gap was ${feet} ft along the road at the incident.`, `The gap was ${feet - 5}–${feet} ft along the track.`]) assert.equal(assess.partProblem(fine, { ...facts, sequence: [{ distance: `${feet - 5} ft` }] }, { type: event.type }, drawn.meta), null, fine);
+  const raw = { developed: 'You were close behind.', overlap: '', braking: 'It was your fault.', factors: ['The gap may have been small.', 'They are to blame.'], avoidable: 'perhaps', avoidableWhy: 'You may have had time to lift.', alternatives: ['Lift earlier.'], advice: ['Look further ahead.'], doubts: ['How far apart the cars were across the track.'] };
+  const { good, wrong } = assess.checkAssessment(raw, problem);
+  assert.equal(wrong.length, 2);
+  assert.equal(good.braking, undefined);
+  assert.deepEqual(good.factors, ['The gap may have been small.']);
+  assert.equal(assess.finishAssessment(good, 'perhaps', true).avoidable, 'perhaps');
+  const untold = assess.finishAssessment(good, 'perhaps', false);
+  assert.deepEqual([untold.avoidable, untold.avoidableWhy], ['cannotTell', '']);
+  assert.equal(assess.finishAssessment({ ...good, developed: '' }, 'perhaps', true), null);
+  assert.equal(assess.canJudge({ ...review, own: false }), false);
+  assert.equal(assess.canJudge({ ...review, inputs: null }), false);
+});
+
 // What the collector's tests draw from (GraphicsDirectorTests.cs). UPDATE_FIXTURES=1 writes it again
 test('graphics: the shape the collector reads', () => {
   const { scenes, of, lap } = drawn;
   const picked = [scenes[0], ...['overtake', 'battle', 'offTrack'].map((type) => scenes.find((s) => s.type === type)).filter(Boolean), scenes.at(-1)].filter((s, i, all) => all.indexOf(s) === i);
   const made = { scenes: picked.map(({ id, type, start, end, car, camera, speed, replay }) => ({ id, type, start, end, car, camera, speed, replay, label: type })), graphics: of(picked, [lap(100, 200), lap(980, 1030)]) };
+  // And an incident's review, from every viewpoint
+  const looked = reviewed();
+  made.review = { scenes: looked.scenes.map((s) => ({ ...s, label: s.id })), graphics: { ...of(looked.scenes, looked.laps), review: reviews.reviewGraphics(looked.review, drawn.outline, looked.scenes, looked.words) } };
   if (process.env.UPDATE_FIXTURES) writeFileSync(GRAPHICS_FIXTURE, JSON.stringify(made));
   assert.deepEqual(JSON.parse(JSON.stringify(made)), JSON.parse(readFileSync(GRAPHICS_FIXTURE, 'utf8')));
 });

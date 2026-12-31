@@ -41,6 +41,8 @@ export const RATE_LIMITED_FEATURES = [
   // and kept (src/lib/raceDirector/commentaryStore.ts)
   'raceDirectorCommentary',
   'raceDirectorVoice',
+  // One incident's assessment, written when asked and kept (src/lib/raceDirector/reviewStore.ts)
+  'raceDirectorReview',
 ] as const;
 
 export type RateLimitedFeature = (typeof RATE_LIMITED_FEATURES)[number];
@@ -225,6 +227,7 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     // Up to 8 scenes' commentary (up to two model calls), and one spoken line
     raceDirectorCommentary: 1,
     raceDirectorVoice: 1,
+    raceDirectorReview: 1,
   },
   // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
   // voiceSample, against the level's limit); the

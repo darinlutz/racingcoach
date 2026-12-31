@@ -6,7 +6,8 @@ import { CAMERA_KINDS, categoryOf, type CameraKind, type EventType, type RaceDri
 // the driver's own choices, no AI (docs/ai-race-director.md). Pure: the page shows it and the server checks it.
 
 export const PRESETS = ['myRace', 'fullRace', 'overtakes', 'incidents', 'condensed', 'social', 'coaching', 'bestBattle', 'custom'] as const;
-export type Preset = (typeof PRESETS)[number];
+// The kinds the page offers to plan, and an incident's review, which incidentReview.ts plans
+export type Preset = (typeof PRESETS)[number] | 'incidentReview';
 
 export const INCLUDES = ['start', 'finish', 'overtakes', 'battles', 'incidents', 'pit', 'laps', 'cautions'] as const;
 export type Include = (typeof INCLUDES)[number];
@@ -37,7 +38,7 @@ export type HighlightOptions = {
 export const TARGET_SECONDS = { min: 20, max: 1800 } as const;
 
 const everything: Include[] = ['start', 'finish', 'overtakes', 'battles', 'incidents', 'pit', 'laps', 'cautions'];
-const RULES: Record<Preset, Omit<HighlightOptions, 'preset' | 'driver' | 'classId' | 'lengths'>> = {
+const RULES: Record<(typeof PRESETS)[number], Omit<HighlightOptions, 'preset' | 'driver' | 'classId' | 'lengths'>> = {
   myRace: { targetSeconds: 210, scope: 'mine', include: ['start', 'finish', 'overtakes', 'battles', 'incidents', 'pit', 'laps'], slowMotion: true, alternateAngles: true, minConfidence: 0.45 },
   fullRace: { targetSeconds: 450, scope: 'field', include: everything, slowMotion: true, alternateAngles: true, minConfidence: 0.5 },
   overtakes: { targetSeconds: 180, scope: 'mine', include: ['overtakes'], slowMotion: true, alternateAngles: true, minConfidence: 0.5 },
@@ -50,7 +51,7 @@ const RULES: Record<Preset, Omit<HighlightOptions, 'preset' | 'driver' | 'classI
 };
 // A clip of less than a minute has no time for run-ups
 const SHORT_LENGTHS: ClipLengths = { overtakeBefore: 5, overtakeAfter: 4, incidentBefore: 4, incidentAfter: 5, battleMin: 8, battleMax: 14, startBefore: 2, startAfter: 8, finishBefore: 5, finishAfter: 4 };
-export const optionsFor = (preset: Preset): HighlightOptions => ({
+export const optionsFor = (preset: (typeof PRESETS)[number]): HighlightOptions => ({
   preset, driver: null, classId: null, lengths: { ...(preset === 'social' ? SHORT_LENGTHS : DEFAULT_LENGTHS) }, ...RULES[preset], include: [...RULES[preset].include],
 });
 
@@ -267,7 +268,7 @@ export const cleanScenes = (scenes: Scene[]): Scene[] => scenes.map(({ id, event
 export function optionsProblem(raw: unknown, race: { cars: Set<number>; classes: Set<number | null> }): string | null {
   const o = raw as Partial<HighlightOptions> | null;
   if (!o || typeof o !== 'object') return 'options';
-  if (!PRESETS.includes(o.preset as Preset)) return 'preset';
+  if (o.preset !== 'incidentReview' && !(PRESETS as readonly unknown[]).includes(o.preset)) return 'preset';
   if (typeof o.targetSeconds !== 'number' || !(o.targetSeconds >= TARGET_SECONDS.min && o.targetSeconds <= TARGET_SECONDS.max)) return 'targetSeconds';
   if (o.scope !== 'mine' && o.scope !== 'field') return 'scope';
   if (o.driver !== null && !race.cars.has(o.driver as number)) return 'driver';

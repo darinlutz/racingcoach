@@ -12,6 +12,9 @@ export const POST = (request: Request, { params }: { params: Promise<{ id: strin
     const parsed = graphicsRequestSchema.safeParse(await readJsonLimited(request, 65_536).catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'Invalid scenes' }, { status: 400 });
     const { raceDirector } = getDictionary(language);
-    const graphics = isUuid(id) ? await readRaceGraphics(userId, id, parsed.data.scenes, { words: raceDirector.graphics, names: (type) => raceDirector.types[type].name, locale: language, units }) : null;
+    const graphics = isUuid(id) ? await readRaceGraphics(userId, id, parsed.data.scenes, parsed.data.storyboard, {
+          words: raceDirector.graphics, names: (type) => raceDirector.types[type].name, locale: language, units,
+          angle: (scene, driver) => [scene.speed < 1 ? raceDirector.graphics.slowMotion : raceDirector.cameras[scene.camera], driver].filter(Boolean).join(': '),
+        }) : null;
     return graphics ? NextResponse.json(graphics) : NextResponse.json({ error: 'No such race' }, { status: 404 });
   });

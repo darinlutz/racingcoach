@@ -25,7 +25,9 @@ async function makeUser(role = 'Admin', level = 'Bronze') {
 const cars = [{ idx: 0, grid: 0.012, lap: 90 }, { idx: 1, grid: 0.002, lap: 92 }, { idx: 2, grid: 0.004, lap: 96 }];
 const { drivers } = contextOf(cars);
 let key = 100;
-const metaOf = (extra = {}) => schemas.raceMetaSchema.parse({ raceKey: `sub-${++key}-s2`, subSessionId: key, sessionNum: 2, startedAt: '2026-12-01T18:00:00+00:00', track: 'Road Atlanta', trackKey: 'roadatlanta full', trackLengthM: 5000, playerCarIdx: 0, drivers, ...extra });
+// Lately, whenever this runs: races from a fixed day grow old enough to be purged
+const raced = new Date(Date.now() - 2 * 86_400_000).toISOString().replace('Z', '+00:00');
+const metaOf = (extra = {}) => schemas.raceMetaSchema.parse({ raceKey: `sub-${++key}-s2`, subSessionId: key, sessionNum: 2, startedAt: raced, track: 'Road Atlanta', trackKey: 'roadatlanta full', trackLengthM: 5000, playerCarIdx: 0, drivers, ...extra });
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const chunksOf = () => [simulate({ cars, laps: 4, until: 180 }), simulate({ cars, laps: 4, from: 180 })].map((b) => gzipSync(b));
 async function upload(userId, meta, chunks = chunksOf()) {

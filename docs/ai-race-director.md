@@ -13,8 +13,8 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 | 3 Highlight selection | Built and tested on simulated races. AI story sequencing isn't built |
 | 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Switching cameras and drivers verified; previews await a real replay |
 | 5 Capture and editing | Verified on 2026-12-31 with collector 1.147.0: a test clip and a storyboard's video, with good sound and no jumps. Its slow-motion films, and the first film after iRacing starts, came out too short; 1.148.0 films slow motion at normal speed and slows it down, and throws a first short film away. Not yet seen: that, Film missing scenes, waiting for the driver to leave the car |
-| 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. **The mix in collector 1.148.0 hasn't been heard yet**: steps 11 and 12 of the checklist |
-| 7 Broadcast graphics | Not started |
+| 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. The mix and slow motion render on real Windows in CI; **nobody has heard the mix over a real race yet**: steps 11 and 12 of the checklist |
+| 7 Broadcast graphics | Built in collector 1.149.0. Whole videos with them, landscape and vertical, are made on real Windows in CI from a simulated race and a test film, and were looked at. **Not yet seen over a real race**: step 14 of the checklist |
 | 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
 | 9 Video library and sharing | Not started |
 | 10 Administration | Partly: access, retention, usage figures and the detector review. The rest belongs to phases that don't exist |
@@ -41,7 +41,8 @@ collector: match the replay → calibrate its clock → preview scenes, or film 
 | --- | --- |
 | Recording | `collector/RacingCoach.Collector.Core/RaceDirector/` (no SDK or WPF; tested on any OS), glue in `RacingCoach.Collector/RaceDirector.cs` |
 | Replay control, diagnostics, matching, cameras, analysis | `.../RaceDirector/Replay/`, glue in `RaceDirectorReplay.cs`, tab in `MainWindow.RaceDirector.cs` |
-| Format, model, rules, storyboards | `src/lib/raceDirector/` (pure except `store.ts`, `access.ts`, `collectorRoute.ts`, `pageRoute.ts`) |
+| Filming, editing, graphics | `.../RaceDirector/Video/`, `.../RaceDirector/Graphics/`; `WindowsVideoTools.cs`, `GraphicsPainter.cs` |
+| Format, model, rules, storyboards, what graphics show | `src/lib/raceDirector/` (pure except `store.ts`, `access.ts`, `collectorRoute.ts`, `pageRoute.ts`) |
 | Pages | `/race-director`, `/race-director/[id]`, `/admin/race-director`; `src/components/raceDirector/` |
 | Text | `raceDirectorText*.ts` in the dictionaries; `director.*` in the collector's `Loc.cs`, `LocFrenchItalian.cs` |
 
@@ -170,7 +171,9 @@ Windows' own `Windows.Media.Editing`: part of Windows, so nothing is bundled or 
 - `EditPlan` (pure) is the cut. Slow motion is filmed at normal speed and slowed by `SlowFilm`, which rewrites the times in a copy of the MP4's index: the same pictures, 30 a second at 0.5x and 15 at 0.25x, and no engine sound, as it wouldn't fit. One that can't be slowed is used at normal speed. Fades open and close the video and set off second looks at a moment; they're steps of black, as this API has no transitions. If they fail, the video is made without
 - `VideoEditing` makes one at a time in the background, never while the driver is in the car. One cut off starts again
 - The result must be as long as the plan, then goes to the driver's folder (`Videos\RacingCoach` unless changed), never replacing a file
-- **Not there**: graphics (Phase 7), other transitions
+- **Shape**: as filmed, 16:9 or 9:16 (`VideoFrame`). A film of another shape is laid over a dark background, enlarged and cut at the sides: 1.35 times in a vertical video, 1.6 in a landscape one. Windows can't crop, but takes a picture placed past the edges
+- **Make again with the choices above** edits the same films with another style, shape, quality or the latest commentary, for the 3 days they're kept
+- **Not there**: other transitions
 
 Films are in `%LOCALAPPDATA%\RacingCoach\RaceDirectorVideo`, a folder a job with its `production.json`, deleted 3 days after the video is made, 14 when it never was, or with Remove from list. Finished videos and iRacing's replays are never deleted. Nothing is uploaded or published.
 
@@ -193,7 +196,31 @@ saved storyboard → planScene (rules: who, when, how long) → AI writes the wo
 - **Fitting** (`placeScript`): by the real lengths, never overlapping. A line that doesn't fit is left out and says so, with Make it shorter. When a scene's times or car change, its lines wait for It still fits or a rewrite
 - **Who**: `canUseVoiceAi`, as for the Race Announcers, and Enable AI Features. AI Model Control and rate limits: `raceDirectorCommentary`, and `raceDirectorVoice` for each clip
 - **Mix** (`SoundMix`): with commentary, the films' sound and the voices are decoded to WAV by Windows and mixed by us: engines down to 22% under a voice with smooth ramps, voices at one loudness. Without commentary nothing changes: the films keep their own sound
-- **It never stops a video.** If the engines or voices can't be read or mixed, the video is made without commentary and the list says 0 of n lines. Make again with the latest commentary edits from the same films, for the 3 days they're kept
+- **It never stops a video.** If the engines or voices can't be read or mixed, the video is made without commentary and the list says 0 of n lines. Make again with the choices above edits from the same films, for the 3 days they're kept
+
+## Graphics
+
+```
+website: timeline + events + results + the driver's own laps → raceGraphics (what is true at each moment, in their language and units)
+collector: → GraphicsDirector (which card, where, when) → GraphicsPainter (PNGs) → Windows lays them over the films
+```
+
+| Style | Has |
+| --- | --- |
+| Minimal | Title, driver's name and place, events, replay and slow-motion marks |
+| Professional broadcast (default) | Also the running order (12 cars) with gaps, the track map with the cars and corner names, classification and race summary |
+| Telemetry analysis | Also the driver's speed, gear, rpm, throttle, brake and steering |
+| Cinematic | Title, driver's name, replay and slow-motion marks |
+| Social media | As Professional without the map, bigger, 5 cars |
+
+- **Nothing is made up.** Order, gaps and places come from the recorded timeline, the grid and classification from iRacing's results (marked provisional until they're official). A gap that can't be worked out is blank. An inferred event keeps its "possible" name
+- **Inputs are the driver's own, measured, or not there.** Only in scenes that follow them, from their uploaded laps, and only while the lap's place on the track agrees with the timeline to 0.4% of a lap. Never another driver's
+- **Countries** come from the replay's session info while filming. iRacing's logo isn't used, as agreed
+- **The scenes sent are the ones filmed**, so a storyboard changed since doesn't put the wrong names on the footage
+- **Places**: clear of the edges and of where captions go; in a vertical video under and over the film, above what phone apps put at the bottom and left of their buttons. One layer never overlaps another, which the tests check for every style and shape
+- **The title is over the first scene**, so the commentary stays where it was timed. Classification (6 s), summary (5 s) and the closing title (3 s) come after the last film, in silence
+- **They never stop a video.** Without the race's data, or if drawing or laying them fails, it's made without, as filmed, and the list says the graphics couldn't be made
+- The map moves 5 times a second and the inputs 10, less in long videos, so Windows never has more than a few thousand pictures: 2,400 in a 2-minute video took 37 s to make in CI, 300 took 33 s
 
 ## Camera selection
 
@@ -211,6 +238,7 @@ Collector routes take the upload key, page routes the session; every query is by
 | `POST .../races/[id]/finalize` | The race is complete: analyze it |
 | `GET .../races/[id]/calibration`, `POST .../replay` | Moments to check a replay against, and the result |
 | `GET .../races/[id]/storyboards` | Moments and storyboards to preview |
+| `POST .../races/[id]/graphics` | `{ scenes }` as filmed: what graphics over them show |
 | `/api/race-director/races`, `/[id]`, `/field`, `/analyze`, `/events`, `/events/[eventId]`, `/storyboard`, `/productions`, `/productions/[productionId]` | The pages |
 | `GET /api/collector/race-director/speech/[id]`, `GET /api/race-director/speech/[id]` | A clip's MP3, for its owner |
 | `/api/race-director/races/[id]/productions/[productionId]/commentary`, `/voices` | Read, save, write (8 scenes a request) and delete the script; make its voices (8 a request) |
@@ -270,7 +298,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.148.0, about an hour and a half. Send back the copied report and `collector.log`.
+An Admin account, collector 1.149.0, about two hours. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -283,8 +311,10 @@ An Admin account, collector 1.148.0, about an hour and a half. Send back the cop
 9. **Test clip.** In iRacing's settings turn video capture on and its microphone off, and restart iRacing. With any replay open, Film a test clip: about 5 seconds, in Videos\RacingCoach. Is it iRacing's picture and sound only, without the replay controls, with a short fade at each end? Copy the report
 10. **Video.** Match a race, pick a storyboard, Make video. Does each scene start and end on its moment, are slow motion and second looks right, are there jumps, black or frozen pictures, or lost sound? Then: Stop partway and Film missing scenes; get in a car while it's being made (it must wait)
 11. **Test clip again.** The report now has Read the film's sound, which commentary needs, and Slow the film down, which slow motion needs. Both should say Works
-12. **Commentary.** On the website, open a saved storyboard, Write commentary, read it, Make the voices. In the collector press Refresh, pick the storyboard, tick Commentary, Make video. Are the voices clear over the engines, do the engines go down and come back smoothly, are passes called as they happen, is the engines' sound still in time with the picture? The list says how many lines are in it. Then change a line on the website, make its voice, and press Make again with the latest commentary: nothing should be filmed
+12. **Commentary.** On the website, open a saved storyboard, Write commentary, read it, Make the voices. In the collector press Refresh, pick the storyboard, tick Commentary, Make video. Are the voices clear over the engines, do the engines go down and come back smoothly, are passes called as they happen, is the engines' sound still in time with the picture? The list says how many lines are in it. Then change a line on the website, make its voice, and press Make again with the choices above: nothing should be filmed
 13. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
+
+14. **Graphics.** Make a video with Professional broadcast. Are the order, gaps, places and lap right beside the replay's own, do events show as they happen, are the cars where the map says, are names and flags right, does anything hide the racing? Then change Graphics to Telemetry analysis and press Make again with the choices above: do speed, gear and pedals move with the car? Once more with Format Vertical 9:16, looked at on a phone. Note how long each took
 
 ## Troubleshooting
 
@@ -299,15 +329,14 @@ An Admin account, collector 1.148.0, about an hour and a half. Send back the cop
 | Didn't start filming | Video capture is off in iRacing, or iRacing wasn't restarted after turning it on |
 | The video couldn't be made | `collector.log` has Windows' reason. Windows N needs the Media Feature Pack |
 | The video has no commentary, or too little | Lines without a voice or that don't fit are left out: the website marks them. Otherwise `collector.log` says why |
+| The video has no graphics | The site couldn't be reached or Windows couldn't draw them: `collector.log` says which. Make again with the choices above |
+| No speed, gear or pedals | The driver's laps of that race aren't on the site, or the scene follows another car |
 | Nothing moves | You're in the car, or no replay is open |
 
 ## Next phases
 
-Graphics share the edit with commentary, so Phase 7 should wait for step 12 of the checklist.
+### 8 to 10
 
-### 7 to 10
-
-- **7 Graphics**: drawn over the clips from the timeline. The driver's own inputs only, from their recorded lap
 - **8 Incident review**: the same scene from several cameras. The AI's assessment says what isn't known and is never a ruling
 - **9 Library**: the old Broadcast Video Library was removed, so this is new work on `objectStorage.ts`. Private, with quotas; links the driver makes and can revoke
 - **10 Administration**: limits on productions, resolution, storage and AI once those exist. No change to prices or Stripe
@@ -337,5 +366,7 @@ Read on 2026-12-30. The owner says iRacing has since approved AI Race Director, 
 ## Tests
 
 - `npm run test:race-director`: format, detector, storyboards, edits; the database part with `RACE_DIRECTOR_TEST_DATABASE_URL`
-- `npm run test:collector-core`: recorder, store, uploader, filming, editing's plan and queue, and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
+- `npm run test:collector-core`: recorder, store, uploader, filming, editing's plan and queue, graphics (`GRAPHICS_PREVIEW=<folder>` draws them as SVG to look at), and replay control against `FakeSim`, a stand-in with its own clock that ignores commands, answers late and loses cameras when told to
+- `.github/workflows/collector-video.yml`: slow motion, the mix and whole videos with graphics on real Windows; its videos and pictures are kept a week
+- `scripts/fixtures/race-graphics.json` is what both sides' graphics tests read; `UPDATE_FIXTURES=1 npm run test:race-director` makes it again
 - `e2e/race-director.spec.ts`

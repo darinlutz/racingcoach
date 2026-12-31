@@ -34,6 +34,8 @@ internal sealed class CollectorSettings
     public string? VideoFolder { get; set; }
     public bool VideoSound { get; set; } = true;
     public bool VideoFades { get; set; } = true;
+    /// <summary>With the storyboard's commentary, when it has any.</summary>
+    public bool VideoCommentary { get; set; } = true;
     public string VideoQuality { get; set; } = "high";
     /// <summary>Driver Radio's push to talk button on a wheel or button box, or null for iRacing's radio button only.</summary>
     public WheelButton? RadioButton { get; set; }

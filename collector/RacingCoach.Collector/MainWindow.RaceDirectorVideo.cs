@@ -16,7 +16,8 @@ public partial class MainWindow
     private DateTime _captureReadAt;
     private bool _fillingVideo;
 
-    private IReadOnlyList<StoryScene> ScenesPicked => (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as IReadOnlyList<StoryScene> ?? [];
+    private IReadOnlyList<StoryScene> ScenesPicked => BoardPicked?.Scenes ?? (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as IReadOnlyList<StoryScene> ?? [];
+    private Storyboard? BoardPicked => (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as Storyboard;
 
     private void ShowVideos(bool running)
     {
@@ -37,6 +38,10 @@ public partial class MainWindow
         var scenes = ScenesPicked;
         DirectorMakeVideo.Content = T("director.videoMake", scenes.Count, Math.Max(1, (int)Math.Ceiling(scenes.Sum(s => (s.End - s.Start) / s.Speed + 8) / 60)));
         DirectorMakeVideo.IsEnabled = director.Refusal is null && !running && director.View.Matched is not null && scenes.Count > 0;
+        // What the video will be missing is said before it's filmed, not after
+        var missing = DirectorCommentary.IsChecked == true && BoardPicked?.Commentary is { Missing: > 0 } said ? said.Missing : 0;
+        DirectorCommentaryNote.Text = missing > 0 ? T("director.commentaryMissing", missing) : "";
+        DirectorCommentaryNote.Visibility = missing > 0 ? Visibility.Visible : Visibility.Collapsed;
         DirectorTestVideo.IsEnabled = director.Refusal is null && !running;
 
         var jobs = director.Videos.Jobs;
@@ -56,6 +61,7 @@ public partial class MainWindow
         var settings = CollectorSettings.Load();
         DirectorSound.IsChecked = settings.VideoSound;
         DirectorFades.IsChecked = settings.VideoFades;
+        DirectorCommentary.IsChecked = settings.VideoCommentary;
         DirectorFolder.Text = settings.VideoFolder ?? RaceDirectorReplay.DefaultVideoFolder;
         Fill(DirectorQuality, [(T("director.qualityHigh"), "high"), (T("director.qualityStandard"), "standard"), (T("director.qualitySmall"), "small")]);
         DirectorQuality.SelectedItem = DirectorQuality.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == settings.VideoQuality) ?? DirectorQuality.Items[0];
@@ -70,7 +76,7 @@ public partial class MainWindow
             VideoState.Unfilmed => $"{T("director.stateUnfilmed", job.Filmed, job.Scenes.Count)} {(job.Problem is { } p ? T($"director.film.{p}") : "")}",
             VideoState.Waiting => T(director.State?.Driving == true ? "director.stateDriving" : "director.stateWaiting"),
             VideoState.Editing => T("director.stateEditing", (int)(share * 100)),
-            VideoState.Done => T("director.stateDone"),
+            VideoState.Done => T("director.stateDone") + (job.Lines > 0 ? $" · {T("director.spoken", job.Spoken, job.Lines)}" : ""),
             _ => T(job.Problem == "cancelled" ? "director.stateCancelled" : "director.film.edit"),
         };
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -89,6 +95,8 @@ public partial class MainWindow
             Button("director.videoFilmMissing", () => director.FilmMissing(job.Id), !running && director.Refusal is null);
         if (job.State == VideoState.Failed)
             Button("director.videoAgain", () => director.Editing.Retry(job.Id));
+        if (job.State == VideoState.Done && job.CanRedo)
+            Button("director.videoRedo", () => director.Redo(job.Id));
         if (job.State is VideoState.Waiting or VideoState.Editing)
             Button("director.videoCancel", () => director.Editing.Cancel(job.Id));
         else if (!filming)
@@ -126,7 +134,7 @@ public partial class MainWindow
         if (_fillingVideo || DirectorQuality.SelectedItem is not ComboBoxItem { Tag: string quality })
             return;
         var settings = CollectorSettings.Load();
-        (settings.VideoSound, settings.VideoFades, settings.VideoQuality) = (DirectorSound.IsChecked == true, DirectorFades.IsChecked == true, quality);
+        (settings.VideoSound, settings.VideoFades, settings.VideoCommentary, settings.VideoQuality) = (DirectorSound.IsChecked == true, DirectorFades.IsChecked == true, DirectorCommentary.IsChecked == true, quality);
         settings.Save();
     }
 
@@ -144,7 +152,7 @@ public partial class MainWindow
     private void DirectorMakeVideo_Click(object sender, RoutedEventArgs e)
     {
         if (Director?.View.Matched is { } matched && ScenesPicked is { Count: > 0 } scenes && DirectorStoryCombo.SelectedItem is ComboBoxItem { Content: string list })
-            Director.MakeVideo($"{RaceName(matched.Race)} - {matched.Race.StartedAt.ToLocalTime():yyyy-MM-dd} - {list}", scenes);
+            Director.MakeVideo($"{RaceName(matched.Race)} - {matched.Race.StartedAt.ToLocalTime():yyyy-MM-dd} - {list}", scenes, BoardPicked);
     }
 
     private void DirectorTestVideo_Click(object sender, RoutedEventArgs e) => Director?.TestVideo($"{T("director.videoTestName")} {DateTime.Now:yyyy-MM-dd HH.mm}");

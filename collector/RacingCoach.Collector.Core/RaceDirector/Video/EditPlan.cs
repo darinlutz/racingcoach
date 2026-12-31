@@ -2,13 +2,14 @@ namespace RacingCoach.Collector.RaceDirector.Video;
 
 /// <summary>What a video file holds, as Windows reads it.</summary>
 public sealed record ClipInfo(double Seconds, int Width, int Height, double Fps);
-public sealed record EditClip(string File, double In, double Out);
+public sealed record EditClip(string File, double In, double Out, bool Silent = false);
 /// <summary>Black over the picture, for a stretch of the finished video. Opacity 1 hides it.</summary>
 public sealed record BlackStep(double At, double Seconds, double Opacity);
 public sealed record VideoEncoding(int Width, int Height, int Fps, int Bitrate);
 
-/// <summary>The cut: which part of each film, in order, and where it fades. Pure; what makes it is IVideoTools.</summary>
-public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<BlackStep> Black, bool Sound, VideoEncoding Encoding)
+/// <summary>The cut: which part of each film, in order, and where it fades. Mix is a WAV with the whole sound, in place of the
+/// films' own. Pure; what makes it is IVideoTools.</summary>
+public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<BlackStep> Black, bool Sound, VideoEncoding Encoding, string? Mix = null)
 {
     public const double FadeSeconds = 0.4;
     private const int FadeSteps = 8;
@@ -19,7 +20,7 @@ public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<Black
     public static EditPlan Build(VideoJob job, Func<string, string> film, ClipInfo first)
     {
         var filmed = job.Scenes.Where(s => s.File is not null && s.Out > s.In).ToList();
-        var clips = filmed.Select(s => new EditClip(film(s.File!), s.In, s.Out)).ToList();
+        var clips = filmed.Select(s => new EditClip(film(s.File!), s.In, s.Out, s.Silent)).ToList();
         var black = new List<BlackStep>();
         if (job.Options.Fades && clips.Count > 0)
         {

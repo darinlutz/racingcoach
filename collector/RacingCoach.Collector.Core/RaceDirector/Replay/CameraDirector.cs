@@ -5,7 +5,8 @@ namespace RacingCoach.Collector.RaceDirector.Replay;
 /// <summary>A storyboard's scene, from the site. Times are the timeline's; the camera is one of CAMERA_KINDS in
 /// src/lib/raceDirector/types.ts.</summary>
 public sealed record StoryScene(string Id, string Type, double Start, double End, int? Car, string Camera, double Speed, bool Replay, string? Label = null);
-public sealed record Storyboard(string Id, string Name, IReadOnlyList<StoryScene> Scenes);
+/// <summary>Commentary is null when it has none, or it's turned off.</summary>
+public sealed record Storyboard(string Id, string Name, IReadOnlyList<StoryScene> Scenes, VideoCommentary? Commentary = null);
 /// <summary>What can be previewed: the race's biggest moments and its saved storyboards.</summary>
 public sealed record PreviewScenes(IReadOnlyList<StoryScene> Moments, IReadOnlyList<Storyboard> Storyboards);
 

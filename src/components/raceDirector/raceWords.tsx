@@ -8,6 +8,7 @@ import { useLanguage } from '@/components/LanguageProvider';
 import { useUnits } from '@/components/UnitsProvider';
 import type { ViewEvent } from '@/lib/raceDirector/edits';
 import { categoryOf, type EventCategory, type EventType, type RaceDriverInfo } from '@/lib/raceDirector/types';
+import { reportRateLimit } from '@/lib/rateLimitClient';
 import { formatSpeed } from '@/lib/units';
 
 export const CATEGORY_COLORS: Record<EventCategory, string> = {
@@ -89,11 +90,13 @@ export async function send<T>(url: string, method = 'GET', body?: unknown): Prom
   const response = await fetch(url, { method, cache: 'no-store', ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => null);
   const json = await response?.json().catch(() => null);
   if (response?.ok) return { data: json as T, error: null, field: null };
+  if (response) reportRateLimit(response, json);
   return { data: null, error: typeof json?.error === 'string' ? json.error : 'failed', field: json?.field ?? null };
 }
 export function useErrorText() {
   const errors = useLanguage().t.raceDirector.errors as Record<string, string>;
-  return (code: string | null) => (code === null ? null : (errors[code] ?? errors.failed));
+  // A rate limit or an unconfirmed address answers a sentence, already in the user's language
+  return (code: string | null) => (code === null ? null : (errors[code] ?? (code.includes(' ') ? code : errors.failed)));
 }
 
 export const card = 'rounded-xl border border-border bg-card p-4';

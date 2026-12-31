@@ -85,6 +85,16 @@ export function raceTimelineObjectKey(userId: number, raceId: string, seq: numbe
 }
 export const isRaceTimelineObjectKey = (key: string) => /^race-director\/u\d+\/[0-9a-f-]{36}\/\d+-[0-9a-f]{64}\.rdt\.gz$/.test(key);
 
+// AI Race Director's commentary clips (src/lib/raceDirector/commentaryStore.ts), outside telemetry/:
+// race-commentary/u{userId}/{race's UUID}/{sha256 of the clip's identity}.mp3
+export const RACE_COMMENTARY_PREFIX = 'race-commentary/';
+export function raceCommentaryObjectKey(userId: number, raceId: string, hash: string): string {
+  const key = `${RACE_COMMENTARY_PREFIX}u${userId}/${raceId}/${hash}.mp3`;
+  if (!isRaceCommentaryObjectKey(key)) throw new Error('Invalid race commentary object key');
+  return key;
+}
+export const isRaceCommentaryObjectKey = (key: string) => /^race-commentary\/u\d+\/[0-9a-f-]{36}\/[0-9a-f]{64}\.mp3$/.test(key);
+
 export const isNarrationObjectKey = (key: string) => /^visual-coaching\/narration\/u\d+\/[0-9a-f]{64}\.mp3$/.test(key);
 
 // The prefix holding every one of a user's laps, for a reconciliation or an account's safety-net sweep

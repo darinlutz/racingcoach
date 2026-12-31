@@ -29,6 +29,44 @@ internal sealed class WindowsVideoTools : IVideoTools
         }
     }
 
+    public async Task<bool> DecodeAsync(string file, string wav, CancellationToken ct)
+    {
+        try
+        {
+            var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.High);
+            profile.Audio = AudioEncodingProperties.CreatePcm(SoundMix.Rate, 2, 16);
+            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(wav)!).AsTask(ct);
+            var to = await folder.CreateFileAsync(Path.GetFileName(wav), CreationCollisionOption.ReplaceExisting).AsTask(ct);
+            var made = await new MediaTranscoder().PrepareFileTranscodeAsync(await StorageFile.GetFileFromPathAsync(file).AsTask(ct), to, profile).AsTask(ct);
+            if (!made.CanTranscode)
+            {
+                ActivityLog.Shared.Write($"AI Race Director: Windows can't read the sound of {Path.GetFileName(file)}: {made.FailureReason}", isError: true);
+                return false;
+            }
+            await made.TranscodeAsync().AsTask(ct);
+            using var check = WavFile.Open(wav);
+            return check is { Frames: > 0 };
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            ActivityLog.Shared.Write($"AI Race Director: Windows couldn't read the sound of {Path.GetFileName(file)}: {e.Message}", isError: true);
+            return false;
+        }
+    }
+
+    public Task<bool> SlowAsync(string file, string slowed, double speed, CancellationToken ct) => Task.Run(() =>
+    {
+        try
+        {
+            return SlowFilm.Write(file, slowed, speed);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException)
+        {
+            ActivityLog.Shared.Write($"AI Race Director: couldn't slow {Path.GetFileName(file)} down: {e.Message}", isError: true);
+            return false;
+        }
+    }, ct);
+
     public async Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct)
     {
         try
@@ -39,9 +77,11 @@ internal sealed class WindowsVideoTools : IVideoTools
                 var clip = await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(part.File).AsTask(ct)).AsTask(ct);
                 clip.TrimTimeFromStart = TimeSpan.FromSeconds(part.In);
                 clip.TrimTimeFromEnd = TimeSpan.FromSeconds(Math.Max(0, clip.OriginalDuration.TotalSeconds - part.Out));
-                clip.Volume = plan.Sound ? 1 : 0;
+                clip.Volume = plan.Sound && plan.Mix is null ? 1 : 0;
                 composition.Clips.Add(clip);
             }
+            if (plan.Mix is { } mix)
+                composition.BackgroundAudioTracks.Add(await BackgroundAudioTrack.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(mix).AsTask(ct)).AsTask(ct));
             var size = plan.Encoding;
             if (plan.Black.Count > 0)
             {

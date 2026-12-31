@@ -360,8 +360,8 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
           `SELECT race_key, simulator, started_at, meta, status, saw_finish, summary, analyzed_at, created_at,
                   (SELECT COALESCE(jsonb_agg(jsonb_build_object('event', COALESCE(e.detected, e.custom), 'addedByYou', e.custom IS NOT NULL, 'yourChanges', e.edits) ORDER BY e.t), '[]'::jsonb)
                    FROM racingcoach."RaceDirectorEvents" e WHERE e.race_id = r.id) AS events,
-                  (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', p.name, 'preset', p.preset, 'options', p.options, 'scenes', p.scenes, 'createdAt', p.created_at) ORDER BY p.created_at), '[]'::jsonb)
-                   FROM racingcoach."RaceDirectorProductions" p WHERE p.race_id = r.id) AS storyboards
+                  (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', p.name, 'preset', p.preset, 'options', p.options, 'scenes', p.scenes, 'commentary', s.segments, 'createdAt', p.created_at) ORDER BY p.created_at), '[]'::jsonb)
+                   FROM racingcoach."RaceDirectorProductions" p LEFT JOIN racingcoach."RaceDirectorScripts" s ON s.production_id = p.id WHERE p.race_id = r.id) AS storyboards
            FROM racingcoach."RaceDirectorRaces" r WHERE id = $1 AND user_id = $2`,
           [id, userId]
         );

@@ -666,6 +666,29 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     public Task<(RaceDirector.RaceApiOutcome Outcome, RaceDirector.Replay.PreviewScenes? Value, string Message)> GetPreviewScenesAsync(string raceId, CancellationToken ct) =>
         RaceRequestAsync<RaceDirector.Replay.PreviewScenes>(HttpMethod.Get, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/storyboards", null, ct);
 
+    /// <summary>A spoken line of a storyboard's commentary, an MP3 of a few hundred KB. Null when it can't be had.</summary>
+    public async Task<byte[]?> GetRaceSpeechAsync(string id, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var response = await _uploadHttp.GetAsync($"api/collector/race-director/speech/{Uri.EscapeDataString(id)}", ct);
+                if (response.IsSuccessStatusCode)
+                    return await response.Content.ReadAsByteArrayAsync(ct);
+                if ((int)response.StatusCode is < 500 and not 429)
+                    return null;
+            }
+            catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                // tried again below
+            }
+            if (attempt == 3)
+                return null;
+            await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
+        }
+    }
+
     public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> SaveReplayMatchAsync(string raceId, RaceDirector.Replay.SavedReplayMatch match, CancellationToken ct) =>
         RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(match, options: JsonOptions), ct);
 

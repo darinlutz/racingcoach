@@ -2785,6 +2785,8 @@ export const fr: Dictionary = {
       visualLessonGenerator: 'Coaching visuel : générateur de leçons visuelles',
       visualLessonNarration: 'Coaching visuel : narration des leçons',
       visualCoachingCoach: 'Coaching visuel : coach (questions et contrôle des leçons)',
+      raceDirectorCommentary: 'AI Race Director : commentaire des vidéos',
+      raceDirectorVoice: 'AI Race Director : voix du commentaire',
       aiAvatar: 'Avatar du coach IA (session)',
       agentStudio: 'Agent Studio : agents orchestrés (synthèse du Driver Coach)',
     } as Record<string, string>,

@@ -37,6 +37,10 @@ export const RATE_LIMITED_FEATURES = [
   'visualLessonNarration',
   'visualCoachingCoach',
   'aiAvatar',
+  // AI Race Director: the commentary of up to 8 scenes, or one line again, written by the AI, and each line spoken once
+  // and kept (src/lib/raceDirector/commentaryStore.ts)
+  'raceDirectorCommentary',
+  'raceDirectorVoice',
 ] as const;
 
 export type RateLimitedFeature = (typeof RATE_LIMITED_FEATURES)[number];
@@ -218,6 +222,9 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
     visualCoachingCoach: 1,
     // An AI Coach avatar session (docs/ai-avatars.md); its time is limited by its own settings
     aiAvatar: 1,
+    // Up to 8 scenes' commentary (up to two model calls), and one spoken line
+    raceDirectorCommentary: 1,
+    raceDirectorVoice: 1,
   },
   // Bronze only has the collector's spoken debrief and messages and other drivers' radio (the Listen buttons are
   // voiceSample, against the level's limit); the

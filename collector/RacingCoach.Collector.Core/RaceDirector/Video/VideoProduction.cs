@@ -7,6 +7,10 @@ public interface IVideoTools
 {
     /// <summary>Null when it isn't a video that can be used.</summary>
     Task<ClipInfo?> InspectAsync(string file, CancellationToken ct);
+    /// <summary>A film's or an MP3's sound as the WAV SoundMix reads. False when it has none, or it can't be read.</summary>
+    Task<bool> DecodeAsync(string file, string wav, CancellationToken ct);
+    /// <summary>A silent copy of a film that plays at a share of its speed. False when it can't be made.</summary>
+    Task<bool> SlowAsync(string file, string slowed, double speed, CancellationToken ct);
     /// <summary>Makes the video. Throws VideoException when it can't.</summary>
     Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct);
 }
@@ -21,18 +25,21 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
 {
     /// <summary>Bytes a second of film may take: iRacing's 1080p at 60 with room to spare. Its own rate isn't documented.</summary>
     public const long FilmBytesPerSecond = 6_000_000, SpareBytes = 2_000_000_000;
-    private const int Attempts = 2;
+    private const int Attempts = 3;
+    /// <summary>iRacing's first film after it starts came out short on a real PC, twice out of twice, so the first one is
+    /// this long and thrown away.</summary>
+    private const double WarmUpSeconds = 2;
     // Nothing would be different the second time, or for the next scene
     private static readonly string[] Hopeless = ["captureOff", "captureBusy", "captureStart"];
 
-    public static double SecondsLeft(VideoJob job) => job.Scenes.Where(s => s.File is null).Sum(s => (s.Scene.End - s.Scene.Start) / s.Scene.Speed + 8);
+    public static double SecondsLeft(VideoJob job) => job.Scenes.Where(s => s.File is null).Sum(s => s.Scene.End - s.Scene.Start + 8);
 
     public bool HasSpace(VideoJob job) => new[] { filmFolder, store.Folder, job.OutputFolder }
         .All(f => freeBytes(f) is not { } free || free > SpareBytes + (long)(SecondsLeft(job) * FilmBytesPerSecond));
 
     public async Task<VideoJob> RunAsync(VideoJob job, ShotPlayer player, int sessionNum, double offset, Action<FilmProgress>? progress, CancellationToken ct)
     {
-        string? stopped = null;
+        string? stopped = job.Filmed == job.Scenes.Count ? null : HasSpace(job) ? await WarmUpAsync(ct) : "space";
         for (var i = 0; i < job.Scenes.Count && stopped is null; i++)
         {
             if (job.Scenes[i].File is not null)
@@ -50,17 +57,21 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
                 var camera = new ClipCamera(hold, filmFolder);
                 PreviewResult result;
                 VideoScene taken;
+                double? length = null;
                 try
                 {
-                    result = await player.PlayAsync(scene, sessionNum, offset, p => progress?.Invoke(new FilmProgress(at + 1, job.Scenes.Count, p.Share, scene.Label, p.Group)), ct, camera);
-                    taken = result is { Ok: true, Clip: { } clip } ? await TakeAsync(job.Id, i, clip, ct) : new VideoScene(scene, Problem: result.Problem);
+                    result = await player.PlayAsync(scene with { Speed = 1 }, sessionNum, offset, p => progress?.Invoke(new FilmProgress(at + 1, job.Scenes.Count, p.Share, scene.Label, p.Group)), ct, camera);
+                    (taken, length) = result is { Ok: true, Clip: { } clip } ? await TakeAsync(job.Id, i, clip, scene.Speed, ct) : (new VideoScene(scene, Problem: result.Problem), null);
                 }
                 finally
                 {
                     camera.Discard(); // moved already when it was good
                 }
                 job = store.Save(job with { Scenes = [.. job.Scenes.Select((s, k) => k == at ? taken with { Scene = scene, Cameras = result.Cameras } : s)] });
-                log(FormattableString.Invariant($"AI Race Director: scene {i + 1} of {job.Scenes.Count} ({scene.Type} at {scene.Start:0.0} s): {(taken.File is null ? $"not filmed ({taken.Problem}), attempt {attempt}" : $"filmed, {taken.In:0.00}-{taken.Out:0.00} s of {result.Clip!.Active:0.00} s, {string.Join(", ", result.Cameras)}, started after {result.Clip.StartDelay:0.00} s")}."), taken.File is null);
+                var last = attempt == Attempts || taken.Problem == "car" || Hopeless.Contains(taken.Problem);
+                var measured = result.Clip is { } c ? FormattableString.Invariant($", scene {c.In:0.00}-{c.Out:0.00} s of a {length ?? 0:0.00} s film that took {c.Active:0.00} s, started after {c.StartDelay:0.00} s") : "";
+                var slow = scene.Speed >= 1 ? "" : taken.File is null ? "" : taken.Silent ? FormattableString.Invariant($", slowed to {scene.Speed:0.##}x") : ", couldn't be slowed down so it's at normal speed";
+                log(FormattableString.Invariant($"AI Race Director: scene {i + 1} of {job.Scenes.Count} ({scene.Type} at {scene.Start:0.0} s): {(taken.File is null ? $"{(last ? "not filmed" : "filming it again")} ({taken.Problem}), attempt {attempt}" : $"filmed, {string.Join(", ", result.Cameras)}")}{slow}{measured}."), taken.File is null && last);
                 if (taken.File is not null || taken.Problem == "car")
                     break;
                 if (Hopeless.Contains(taken.Problem))
@@ -74,6 +85,28 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
         return store.Save(job with { State = missing == 0 ? VideoState.Waiting : VideoState.Unfilmed, Problem = missing == 0 ? null : stopped ?? job.Scenes.First(s => s.File is null).Problem });
     }
 
+    /// <summary>Films a moment of wherever the replay is and throws it away. Why nothing can be filmed, or null.</summary>
+    private async Task<string?> WarmUpAsync(CancellationToken ct)
+    {
+        await hold.HideUiAsync(ct);
+        var camera = new ClipCamera(hold, filmFolder);
+        try
+        {
+            if (!await camera.StartAsync(ct))
+                return camera.Problem;
+            await hold.SpeedAsync(1, false, ct);
+            await hold.DelayAsync(WarmUpSeconds, ct);
+            if (await camera.StopAsync() is { } clip)
+                log(FormattableString.Invariant($"AI Race Director: ready to film (a {(await tools.InspectAsync(clip.File, ct))?.Seconds ?? 0:0.00} s film took {clip.Active:0.00} s)."), false);
+            return null;
+        }
+        finally
+        {
+            await camera.StopAsync();
+            camera.Discard();
+        }
+    }
+
     /// <summary>Films a few seconds from wherever the replay is, which tries the whole way from iRacing's capture to a
     /// finished video, and says what was measured. The job is ready to edit when it worked.</summary>
     public async Task<(VideoJob Job, IReadOnlyList<ReplayCheck> Checks)> TestAsync(VideoJob job, CancellationToken ct)
@@ -84,6 +117,8 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
         var state = hold.State;
         Add("Video capture turned on in iRacing", state.CaptureEnabled == true, $"{state.CaptureEnabled?.ToString() ?? "not reported"}");
         Add("Hide the replay controls", await hold.HideUiAsync(ct), $"camera state 0x{hold.State.CameraState ?? 0:x}");
+        if (await WarmUpAsync(ct) is null)
+            await hold.PauseAsync(ct);
         var scene = new StoryScene("test", "custom", 0, Length - 1, null, "", 1, false);
         var taken = new VideoScene(scene);
         var camera = new ClipCamera(hold, filmFolder);
@@ -101,7 +136,17 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
             {
                 var info = await tools.InspectAsync(clip.File, ct);
                 Add("Read the film", info is not null, $"{Path.GetExtension(clip.File)}, {new FileInfo(clip.File).Length / 1e6:0.0} MB, {info?.Seconds ?? 0:0.00} s, {info?.Width ?? 0}x{info?.Height ?? 0} at {info?.Fps ?? 0:0.##}");
-                taken = await TakeAsync(job.Id, 0, clip with { In = 0.5, Out = Length - 0.5 }, ct);
+                // Only commentary needs it, but this is where to find out
+                var wav = Path.Combine(store.FolderOf(job.Id), "test.wav");
+                var decoded = await tools.DecodeAsync(clip.File, wav, ct);
+                using (var sound = decoded ? WavFile.Open(wav) : null)
+                    Add("Read the film's sound", sound is not null && info is not null && Math.Abs(sound.Seconds - info.Seconds) < 0.5, $"{(sound is null ? "none" : FormattableString.Invariant($"{sound.Seconds:0.00} s"))}");
+                File.Delete(wav);
+                var half = Path.Combine(store.FolderOf(job.Id), "test-slow" + Path.GetExtension(clip.File));
+                var slowed = await tools.SlowAsync(clip.File, half, 0.5, ct) ? await tools.InspectAsync(half, ct) : null;
+                Add("Slow the film down", slowed is not null && info is not null && Slowed(slowed, info, 0.5), $"{slowed?.Seconds ?? 0:0.00} s at half speed");
+                File.Delete(half);
+                (taken, _) = await TakeAsync(job.Id, 0, clip with { In = 0.5, Out = Length - 0.5 }, 1, ct);
             }
             else
             {
@@ -117,21 +162,36 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
         return (job, checks);
     }
 
-    /// <summary>Checks a film and moves it, as RacingCoach had it made, out of iRacing's folder into the job's.</summary>
-    public async Task<VideoScene> TakeAsync(string jobId, int index, FilmedClip clip, CancellationToken ct)
+    private static bool Slowed(ClipInfo slowed, ClipInfo film, double speed) => Math.Abs(slowed.Seconds * speed - film.Seconds) < 0.1 + film.Seconds * 0.02;
+
+    /// <summary>Checks a film and moves it, as RacingCoach had it made, out of iRacing's folder into the job's, slowed down
+    /// for slow motion: iRacing's own films of its slow motion came out too short to use. One that can't be slowed down stays
+    /// at normal speed. And how long the film was.</summary>
+    public async Task<(VideoScene Scene, double? Seconds)> TakeAsync(string jobId, int index, FilmedClip clip, double speed, CancellationToken ct)
     {
         var scene = new VideoScene(new StoryScene("", "", 0, 0, null, "", 1, false));
         var info = await tools.InspectAsync(clip.File, ct);
         if (info is null || info.Width < 2)
-            return scene with { Problem = "captureFile" };
+            return (scene with { Problem = "captureFile" }, info?.Seconds);
         // The film can be a little shorter than iRacing said it filmed; much shorter and the scene's end is missing
         if (info.Seconds < clip.Out - 0.35)
-            return scene with { Problem = "captureShort" };
+            return (scene with { Problem = "captureShort" }, info.Seconds);
         var name = $"{index + 1:000}{Path.GetExtension(clip.File).ToLowerInvariant()}";
         var file = store.FilmOf(jobId, name);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var taken = scene with { File = name, In = clip.In, Out = Math.Min(clip.Out, info.Seconds) };
+        if (speed < 1)
+        {
+            var slow = store.FilmOf(jobId, "slow-" + name);
+            if (await tools.SlowAsync(clip.File, slow, speed, ct) && await tools.InspectAsync(slow, ct) is { } slowed && Slowed(slowed, info, speed))
+            {
+                File.Move(slow, file, overwrite: true); // the film itself is discarded with the camera
+                return (taken with { In = taken.In / speed, Out = Math.Min(taken.Out / speed, slowed.Seconds), Silent = true }, info.Seconds);
+            }
+            File.Delete(slow);
+        }
         File.Move(clip.File, file, overwrite: true);
-        return scene with { File = name, In = clip.In, Out = Math.Min(clip.Out, info.Seconds) };
+        return (taken, info.Seconds);
     }
 }
 
@@ -173,6 +233,15 @@ public sealed class VideoEditing : IAsyncDisposable
         Wake();
     }
 
+    /// <summary>A finished or failed video, made again from its films with the commentary the job has now. The one there
+    /// already stays.</summary>
+    public void Redo(string id)
+    {
+        if (_store.Get(id) is { CanRedo: true } job)
+            _store.Save(job with { State = VideoState.Waiting, Problem = null });
+        Wake();
+    }
+
     private async Task LoopAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -206,24 +275,38 @@ public sealed class VideoEditing : IAsyncDisposable
         var watch = WatchAsync(current);
         try
         {
-            var first = await _tools.InspectAsync(_store.FilmOf(job.Id, job.Scenes.First(s => s.File is not null).File!), current.Token) ?? throw new VideoException("the first film can't be read");
+            var opening = job.Scenes.First(s => s.File is not null);
+            var first = await _tools.InspectAsync(_store.FilmOf(job.Id, opening.File!), current.Token) ?? throw new VideoException("the first film can't be read");
+            if (opening.Silent)
+                first = first with { Fps = first.Fps / opening.Scene.Speed }; // the others' rate, not a slowed one's
             var plan = EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first);
             var started = DateTime.UtcNow;
-            try
+            var (mix, spoken) = await MixAsync(job, plan, current.Token);
+            plan = plan with { Mix = mix };
+            while (true)
             {
-                await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
-            }
-            catch (VideoException e) when (plan.Black.Count > 0)
-            {
-                _log($"AI Race Director: the fades couldn't be made ({e.Message}), so the video is made without them.", true);
-                await _tools.RenderAsync(plan with { Black = [] }, part, share => Now = (job.Id, share), current.Token);
+                try
+                {
+                    await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
+                    break;
+                }
+                catch (VideoException e) when (plan.Black.Count > 0)
+                {
+                    _log($"AI Race Director: the video couldn't be made with fades ({e.Message}), so it's made without them.", true);
+                    plan = plan with { Black = [] };
+                }
+                catch (VideoException e) when (plan.Mix is not null)
+                {
+                    _log($"AI Race Director: the video couldn't be made with commentary ({e.Message}), so it's made without it.", true);
+                    (plan, spoken) = (plan with { Mix = null }, 0);
+                }
             }
             var made = await _tools.InspectAsync(part, current.Token);
             if (made is null || Math.Abs(made.Seconds - plan.Seconds) > 1 + plan.Seconds * 0.02)
                 throw new VideoException(FormattableString.Invariant($"it came out {made?.Seconds ?? 0:0.0} s long instead of {plan.Seconds:0.0}"));
             var output = Place(part, job.OutputFolder, job.Name);
-            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow });
-            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {new FileInfo(output).Length / 1e6:0} MB."), false);
+            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken });
+            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {spoken} of {job.Lines} lines of commentary, {new FileInfo(output).Length / 1e6:0} MB."), false);
         }
         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
         {
@@ -246,11 +329,64 @@ public sealed class VideoEditing : IAsyncDisposable
             try
             {
                 File.Delete(part);
+                DeleteWavs(job.Id);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // goes with the job's folder
             }
+        }
+    }
+
+    private void DeleteWavs(string id)
+    {
+        if (Directory.Exists(_store.FolderOf(id)))
+            foreach (var wav in Directory.GetFiles(_store.FolderOf(id), "*.wav"))
+                File.Delete(wav);
+    }
+
+    /// <summary>The sound of a video with commentary, and how many lines are in it. No commentary, or none of it usable, and
+    /// the films keep their own sound.</summary>
+    private async Task<(string? File, int Lines)> MixAsync(VideoJob job, EditPlan plan, CancellationToken ct)
+    {
+        if (!job.Options.Commentary || job.Speech.Count == 0)
+            return (null, 0);
+        try
+        {
+            string Wav(string file) => _store.FilmOf(job.Id, Path.GetFileNameWithoutExtension(file) + ".wav");
+            var lengths = new Dictionary<string, double>();
+            foreach (var name in job.Speech.Select(l => l.File).OfType<string>().Distinct())
+            {
+                using var voice = await _tools.DecodeAsync(_store.FilmOf(job.Id, name), Wav(name), ct) ? WavFile.Open(Wav(name)) : null;
+                if (voice is not null)
+                    lengths[name] = voice.Seconds;
+                else
+                    _log($"AI Race Director: Windows couldn't read the voice {name}, so it's left out.", true);
+            }
+            var placed = SoundMix.Place(job, l => lengths.GetValueOrDefault(l.File!));
+            if (placed.Count == 0)
+                return (null, 0);
+            var films = new List<SoundFilm>();
+            var (at, silent) = (0.0, 0);
+            foreach (var clip in plan.Clips)
+            {
+                if (plan.Sound && !clip.Silent && await _tools.DecodeAsync(clip.File, Wav(clip.File), ct))
+                    films.Add(new SoundFilm(Wav(clip.File), clip.In, clip.Out, at));
+                else if (plan.Sound && !clip.Silent)
+                    silent++;
+                at += clip.Out - clip.In;
+            }
+            // The engines are the point of the film: never swapped for silence with voices over it
+            if (silent > 0)
+                throw new VideoException($"the sound of {silent} of {plan.Clips.Count} films can't be read");
+            var mix = Path.Combine(_store.FolderOf(job.Id), "mix.wav");
+            await Task.Run(() => SoundMix.Write(mix, plan.Seconds, films, [.. placed.Select(p => new SoundLine(Wav(p.Line.File!), p.At))], ct), ct);
+            return (mix, placed.Count);
+        }
+        catch (Exception e) when (e is VideoException or IOException or UnauthorizedAccessException)
+        {
+            _log($"AI Race Director: the commentary couldn't be mixed in ({e.Message}), so the video is made without it.", true);
+            return (null, 0);
         }
     }
 

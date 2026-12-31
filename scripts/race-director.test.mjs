@@ -430,3 +430,129 @@ test('laps are counted to the checkered flag, and what ends a lap belongs to it'
   assert.equal(events.find((e) => e.type === 'finish' && e.car === 0).pct, 0);
   assert.equal(events.find((e) => e.type === 'fastestLap').lap, 2);
 });
+
+// ------------------------------------------------------------------------------------------------ commentary
+
+const say = await import('../src/lib/raceDirector/commentary.ts');
+const names = ['Ann Archer', 'Bo Baker', 'Cy Carter', 'Di Dixon', 'Ed Eaton', 'Flo Foster', 'Gus Garner', 'Hal Hooper', 'Ida Irwin', 'Jo Jensen', 'Kit Keller', 'Lou Lawson', 'Max Miller', 'Nan Norris', 'Oz Osborn', 'Pam Porter'];
+const talk = {
+  meta: { track: 'Road Atlanta', trackConfig: 'Full Course', drivers: busy.race.drivers.map((d, i) => ({ ...d, name: `${names[i]}${i === 3 ? '2' : ''}` })), grid: [{ carIdx: 0, position: 10, classPosition: 10 }], results: [{ carIdx: 0, position: 6, classPosition: 6, bestLapSeconds: 90.5 }, { carIdx: 1, position: 1, classPosition: 1 }], resultsOfficial: false },
+  summary: busy.summary, events: busy.view,
+};
+const board = highlights.buildStoryboard(busy.view, busy.race, highlights.optionsFor('fullRace')).scenes;
+const facts = say.raceFacts(talk, 0);
+
+test('commentary: nobody talks over anyone, past the footage, or all the time', () => {
+  for (const preset of highlights.PRESETS)
+    for (const voices of [{ color: true, reporter: true }, { color: false, reporter: false }]) {
+      const { scenes } = highlights.buildStoryboard(busy.view, busy.race, highlights.optionsFor(preset));
+      scenes.forEach((scene, i) => {
+        const slots = say.planScene(scene, facts.main(scene), { first: i === 0, last: i === scenes.length - 1 }, voices, facts.moments(scene));
+        const length = highlights.sceneSeconds(scene);
+        slots.reduce((busyTo, s) => {
+          assert.ok(s.at >= busyTo - 0.05 && s.at + s.seconds <= length + 0.05, `${preset} ${scene.type} ${JSON.stringify(slots)} of ${length}`);
+          return s.at + s.seconds;
+        }, 0);
+        assert.ok(slots.reduce((n, s) => n + s.seconds, 0) <= length * 0.73);
+        assert.ok(slots.length <= say.MAX_PER_SCENE && slots.every((s) => s.intensity >= 1 && s.intensity <= 5));
+        if (!voices.color) assert.ok(slots.every((s) => s.speaker !== 'color'));
+        if (scene.type === 'pitStop' && !scene.replay && slots.length) assert.equal(slots[0].speaker, voices.reporter ? 'reporter' : 'lead');
+      });
+    }
+});
+
+test('commentary: an overtake is called as it happens', () => {
+  const scene = board.find((s) => s.type === 'overtake' && !s.replay && facts.main(s).t - s.start >= 6);
+  const slots = say.planScene(scene, facts.main(scene), { first: false, last: false }, { color: true, reporter: true });
+  assert.ok(slots.some((s) => s.speaker === 'lead' && Math.abs(s.at - (facts.main(scene).t - scene.start)) < 0.1), JSON.stringify(slots));
+});
+
+test('commentary: a long battle is followed all the way, its passes called as they happen', () => {
+  const scene = { ...board[0], id: 'long', type: 'battle', replay: false, speed: 1, start: 100, end: 160 };
+  const plan = (moments) => say.planScene(scene, null, { first: false, last: false }, { color: true, reporter: false }, moments);
+  for (const slots of [plan([]), plan([31.5])]) slots.slice(1).forEach((s, i) => assert.ok(s.at - slots[i].at - slots[i].seconds <= 17, JSON.stringify(slots)));
+  assert.ok(plan([31.5]).some((s) => s.at === 31.5 && s.speaker === 'lead'));
+});
+
+test('commentary: the facts say who, from where, and how sure, and only the driver\'s verdict overrules them', () => {
+  for (const scene of board) {
+    const f = facts.sceneFacts(scene);
+    assert.ok(f.events.length > 0 && f.drivers.length > 0);
+    for (const e of f.events) if (e.what.includes('possible')) assert.equal(e.certainty, 'inferred');
+    // Nothing from after the footage
+    for (const d of f.drivers) assert.ok(!('finishedPlace' in d));
+  }
+  assert.ok(JSON.stringify(facts.sceneFacts(board[0])).length < 12_000);
+  assert.equal(facts.name(3), 'Di Dixon');
+  const wrong = say.raceFacts({ ...talk, events: talk.events.map((e) => ({ ...e, edits: { verdict: 'wrong' } })) }, 0);
+  assert.equal(wrong.sceneFacts(board[0]).events.length, 0);
+});
+
+test('commentary: names, numbers, places and contact that aren\'t in the facts are refused', () => {
+  const scene = board.find((s) => s.type === 'overtake' && !s.replay);
+  const given = facts.sceneFacts(scene);
+  const [who] = facts.carsOf(scene);
+  const outsider = busy.race.drivers.find((d) => !facts.carsOf(scene).includes(d.carIdx) && ![0, 1].includes(d.carIdx)).carIdx;
+  const problem = (text) => say.lineProblem({ text, spoken: null }, scene, facts, given);
+  assert.equal(problem(`${facts.name(who)} is through!`), null);
+  assert.match(problem(`${facts.name(outsider)} is through!`), /unsupportedDriver/);
+  assert.match(problem(`${facts.name(who)} by 7.77 seconds.`), /unsupportedNumber/);
+  assert.match(problem(`${facts.name(who)}, up to P97.`), /unsupportedNumber/);
+  assert.equal(problem(`${facts.name(who)} makes contact and goes by.`), 'unsupportedContact');
+  assert.equal(problem(`Kollision! ${facts.name(who)} ist vorbei.`), 'unsupportedContact');
+  assert.match(problem(`${facts.name(who)} sets the fastest lap.`), /unsupportedFastestLap/);
+  assert.equal(problem(''), 'empty');
+  const possible = busy.view.find((e) => e.type === 'possibleContact' || e.type === 'possibleMultiCarIncident');
+  if (possible) assert.equal(say.lineProblem({ text: 'There may have been contact.', spoken: null }, { ...scene, events: [possible.id] }, facts, given), null);
+});
+
+const line = (scene, extra = {}) => ({ id: `${scene.id}-1`, scene: scene.id, key: say.sceneKey(scene), speaker: 'lead', text: 'Side by side they go into the corner.', spoken: null, at: 1, intensity: 3, edited: false, ...extra });
+
+test('commentary: placed by the voices\' real lengths, never over each other', () => {
+  const [a, b] = [{ ...board[0], id: 'a', start: 100, end: 110, speed: 1 }, { ...board[0], id: 'b', start: 200, end: 210, speed: 1 }];
+  const lines = [line(a, { at: 1 }), line(a, { id: 'a-2', at: 4 }), line(b, { at: 0.5 })];
+  const lengths = new Map([['a-1', 4], ['a-2', 4], ['b-1', 3]]);
+  const placed = say.placeScript([a, b], lines, lengths);
+  placed.reduce((to, p) => {
+    assert.equal(p.problem, null);
+    assert.ok(p.measured && p.start >= to, JSON.stringify(placed));
+    return p.start + p.seconds;
+  }, 0);
+  assert.equal(placed[2].start, 10 + placed[2].at);
+  // One that can't fit is left out, says by how much, and doesn't push the others about
+  const long = say.placeScript([a, b], lines, new Map([...lengths, ['a-2', 14]]));
+  assert.equal(long.find((p) => p.id === 'a-2').problem, 'tooLong');
+  assert.ok(long.find((p) => p.id === 'a-2').over > 0);
+  assert.equal(long.find((p) => p.id === 'b-1').problem, null);
+  // The last line never outlives the video
+  assert.equal(say.placeScript([a], [line(a, { at: 9 })], new Map([['a-1', 3]]))[0].problem, null);
+  assert.ok(say.placeScript([a], [line(a, { at: 9 })], new Map([['a-1', 3]]))[0].start + 3 <= 10);
+  // Of a scene that changed or went, not at all; another camera changes nothing
+  assert.equal(say.placeScript([{ ...a, end: 112 }], [line(a)], lengths)[0].problem, 'sceneChanged');
+  assert.equal(say.placeScript([b], [line(a)], lengths)[0].problem, 'sceneGone');
+  assert.equal(say.placeScript([{ ...a, camera: 'overhead' }], [line(a)], lengths)[0].problem, null);
+});
+
+test('commentary: the driver\'s changes are checked, and remembered as theirs', () => {
+  const [scene] = board;
+  const old = [line(scene)];
+  const merge = (change, scenes = board) => say.mergeSegments([{ ...old[0], ...change }], old, scenes);
+  assert.deepEqual(merge({}), old);
+  const [edited] = merge({ text: 'New words\u0000 here.' });
+  assert.equal(edited.text, 'New words here.');
+  assert.equal(edited.edited, true);
+  for (const [change, wrong] of [[{ text: ' ' }, 'text'], [{ text: 'x'.repeat(500) }, 'text'], [{ speaker: 'me' }, 'speaker'], [{ at: -1 }, 'at'], [{ intensity: 9 }, 'intensity'], [{ id: '../x' }, 'segments']])
+    assert.equal(merge(change), wrong);
+  assert.equal(say.mergeSegments([line(scene, { id: 'new', scene: 'nowhere' })], old, board), 'scene');
+  // A changed scene's line stays out until the driver keeps or rewrites it
+  const moved = [{ ...scene, end: scene.end + 2 }, ...board.slice(1)];
+  assert.equal(merge({}, moved)[0].key, old[0].key);
+  assert.equal(merge({ keep: true }, moved)[0].key, say.sceneKey(moved[0]));
+  assert.equal(merge({ text: 'Again.' }, moved)[0].key, say.sceneKey(moved[0]));
+});
+
+test('commentary: the voice\'s spelling must be the same line', () => {
+  assert.equal(say.spokenFor('Up to P4 on lap 12.', 'Up to P four on lap twelve.'), 'Up to P four on lap twelve.');
+  assert.equal(say.spokenFor('Up to P4.', 'Up to P4.'), null);
+  assert.equal(say.spokenFor('Up to P4.', `Something else entirely, ${'and more '.repeat(10)}`), null);
+});

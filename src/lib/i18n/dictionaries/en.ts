@@ -2856,6 +2856,8 @@ export const en = {
       visualLessonGenerator: 'Visual Coaching: Visual Lesson Generator',
       visualLessonNarration: 'Visual Coaching: lesson narration',
       visualCoachingCoach: 'Visual Coaching: Coach (questions and lesson control)',
+      raceDirectorCommentary: 'AI Race Director: highlight commentary',
+      raceDirectorVoice: 'AI Race Director: commentary voices',
       aiAvatar: 'AI Coach avatar (session)',
       agentStudio: 'Agent Studio: orchestrated agents (Driver Coach synthesis)',
     } as Record<string, string>,

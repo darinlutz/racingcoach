@@ -12,6 +12,7 @@ import {
 } from '@/lib/raceDirector/highlights';
 import type { Production } from '@/lib/raceDirector/store';
 import { CAMERA_KINDS, type CameraKind, type RaceDriverInfo } from '@/lib/raceDirector/types';
+import Commentary from './Commentary';
 import { card, clock, EventIcon, field, send, useErrorText, useRaceWords } from './raceWords';
 
 type Props = { raceId: string; events: ViewEvent[]; drivers: RaceDriverInfo[]; me: number | null; zero: number; onShow: (time: number, event: string | null) => void };
@@ -237,6 +238,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
             </label>
           </>
         )}
+        {open && !dirty && open.scenes.length > 0 && <Commentary key={open.id} url={`${url}/productions/${open.id}/commentary`} scenes={open.scenes} drivers={drivers} />}
       </section>
     </div>
   );

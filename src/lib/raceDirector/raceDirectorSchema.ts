@@ -101,4 +101,43 @@ export const RACE_DIRECTOR_SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS race_director_productions_race ON racingcoach."RaceDirectorProductions" (race_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS race_director_productions_user ON racingcoach."RaceDirectorProductions" (user_id)`,
+  // A storyboard's commentary: its lines as written and edited (commentary.ts), in the language they were written in
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorScripts" (
+    production_id UUID PRIMARY KEY REFERENCES racingcoach."RaceDirectorProductions"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    color BOOLEAN NOT NULL DEFAULT true,
+    reporter BOOLEAN NOT NULL DEFAULT true,
+    language TEXT NOT NULL,
+    segments JSONB NOT NULL DEFAULT '[]'::jsonb,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_scripts_user ON racingcoach."RaceDirectorScripts" (user_id)`,
+  // Each line spoken once and kept: content_hash is its words, voice, language and delivery
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorSpeech" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    race_id UUID NOT NULL REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    content_hash TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL CHECK (duration_ms > 0),
+    bytes INTEGER NOT NULL,
+    storage_provider TEXT NOT NULL CHECK (storage_provider IN ('postgres', 'r2')),
+    storage_bucket TEXT,
+    storage_key TEXT,
+    audio BYTEA,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (race_id, content_hash),
+    CONSTRAINT race_director_speech_storage CHECK (
+      (storage_provider = 'postgres' AND audio IS NOT NULL) OR (storage_provider = 'r2' AND storage_key IS NOT NULL AND storage_bucket IS NOT NULL)
+    )
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_speech_user ON racingcoach."RaceDirectorSpeech" (user_id)`,
+  `CREATE INDEX IF NOT EXISTS race_director_speech_object ON racingcoach."RaceDirectorSpeech" (storage_bucket, storage_key) WHERE storage_key IS NOT NULL`,
+  `DROP TRIGGER IF EXISTS race_director_speech_object_deleted ON racingcoach."RaceDirectorSpeech"`,
+  `CREATE TRIGGER race_director_speech_object_deleted AFTER DELETE ON racingcoach."RaceDirectorSpeech"
+     FOR EACH ROW WHEN (OLD.storage_provider = 'r2') EXECUTE FUNCTION racingcoach.queue_race_director_chunk_object()`,
 ];

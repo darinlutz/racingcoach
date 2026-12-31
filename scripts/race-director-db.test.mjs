@@ -15,7 +15,7 @@ const url = process.env.RACE_DIRECTOR_TEST_DATABASE_URL;
 const local = url && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
 const skip = !url ? 'RACE_DIRECTOR_TEST_DATABASE_URL is not set' : !local ? 'refusing a database that is not local' : false;
 
-let store, storage, erasure, cleanup, access, schemas, client;
+let store, storage, erasure, cleanup, access, schemas, commentary, client;
 const q = async (sql, params) => (await client.query(sql, params)).rows;
 async function makeUser(role = 'Admin', level = 'Bronze') {
   const [row] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role, membership_level) VALUES ('Test Driver', $1, 'x', $2, $3) RETURNING id`, [`${randomUUID()}@example.test`, role, level]);
@@ -25,13 +25,48 @@ async function makeUser(role = 'Admin', level = 'Bronze') {
 const cars = [{ idx: 0, grid: 0.012, lap: 90 }, { idx: 1, grid: 0.002, lap: 92 }, { idx: 2, grid: 0.004, lap: 96 }];
 const { drivers } = contextOf(cars);
 let key = 100;
-const metaOf = (extra = {}) => schemas.raceMetaSchema.parse({ raceKey: `sub-${++key}-s2`, subSessionId: key, sessionNum: 2, startedAt: '2026-12-01T18:00:00+00:00', track: 'Road Atlanta', trackKey: 'roadatlanta full', trackLengthM: 5000, playerCarIdx: 0, drivers, ...extra });
+// Lately, whenever this runs: races from a fixed day grow old enough to be purged
+const raced = new Date(Date.now() - 2 * 86_400_000).toISOString().replace('Z', '+00:00');
+const metaOf = (extra = {}) => schemas.raceMetaSchema.parse({ raceKey: `sub-${++key}-s2`, subSessionId: key, sessionNum: 2, startedAt: raced, track: 'Road Atlanta', trackKey: 'roadatlanta full', trackLengthM: 5000, playerCarIdx: 0, drivers, ...extra });
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const chunksOf = () => [simulate({ cars, laps: 4, until: 180 }), simulate({ cars, laps: 4, from: 180 })].map((b) => gzipSync(b));
 async function upload(userId, meta, chunks = chunksOf()) {
   const { raceId } = await store.beginRace(userId, meta);
   for (const [i, c] of chunks.entries()) await store.saveChunk(userId, raceId, i + 1, sha(c), c);
   return { raceId, counts: await store.finalizeRace(userId, raceId, chunks.length, true) };
+}
+// Google's voices, as far as this needs them: an MP3 of a second and a bit (48 silent frames of 24 ms, 48 kHz 64 kbit/s)
+const mp3 = Buffer.concat(Array.from({ length: 48 }, () => Buffer.concat([Buffer.from([0xff, 0xfb, 0x54, 0xc4]), Buffer.alloc(188)])));
+async function withVoices(run) {
+  const [real, key] = [globalThis.fetch, process.env.GOOGLE_TTS_API_KEY];
+  const said = [];
+  process.env.GOOGLE_TTS_API_KEY = 'test';
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /^https:\/\/texttospeech\.googleapis\.com\//);
+    said.push(JSON.parse(init.body).input.text);
+    return Response.json({ audioContent: mp3.toString('base64') });
+  };
+  try {
+    await run(said);
+  } finally {
+    globalThis.fetch = real;
+    if (key === undefined) delete process.env.GOOGLE_TTS_API_KEY;
+    else process.env.GOOGLE_TTS_API_KEY = key;
+  }
+}
+// A saved storyboard with two lines the driver wrote themselves
+async function spokenStoryboard(userId, raceId) {
+  const { optionsFor } = await import('../src/lib/raceDirector/highlights.ts');
+  const { sceneKey } = await import('../src/lib/raceDirector/commentary.ts');
+  const options = optionsFor('myRace');
+  const { scenes } = await store.planHighlights(userId, raceId, options);
+  const production = await store.saveProduction(userId, raceId, { id: null, name: 'Spoken', options, scenes, revision: null });
+  const me = { id: userId, role: 'Admin', membershipLevel: 'Bronze' };
+  const line = (n, scene, text) => ({ id: `mine-${n}`, scene: scene.id, key: sceneKey(scene), speaker: 'lead', text, spoken: null, at: 0.5, intensity: 3, edited: true });
+  const segments = [line(1, scenes[0], 'Here we go.'), line(2, scenes.at(-1), 'What a race.')];
+  const view = await commentary.saveCommentary(me, raceId, production.id, 'en', { enabled: true, color: true, reporter: true, segments, revision: 0 });
+  assert.equal(view.segments.length, 2, JSON.stringify(view));
+  return { me, production, scenes, view, save: (change) => commentary.saveCommentary(me, raceId, production.id, 'en', { enabled: true, color: true, reporter: true, segments, revision: view.revision, ...change }) };
 }
 const refused = (reason) => (error) => error.reason === reason;
 
@@ -44,7 +79,7 @@ describe('AI Race Director store', { skip }, () => {
     register(new URL('./ts-resolve-hooks.mjs', import.meta.url));
     const load = (path) => import(new URL(`../src/lib/${path}`, import.meta.url).href);
     await (await load('users.ts')).ensureUserSchema();
-    [store, storage, erasure, cleanup, access, schemas] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts'].map(load));
+    [store, storage, erasure, cleanup, access, schemas, commentary] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts', 'raceDirector/commentaryStore.ts'].map(load));
     storage.setTelemetryStoreForTests(null);
   });
   after(async () => {
@@ -214,6 +249,58 @@ describe('AI Race Director store', { skip }, () => {
     assert.equal(await store.deleteProduction(user, raceId, saved.id), true);
   });
 
+  test('commentary: saved, spoken once, sent to the collector, and private to its driver', async () => {
+    const memory = storage.memoryTelemetryStore();
+    storage.setTelemetryStoreForTests(memory);
+    try {
+      const [user, other] = [await makeUser(), await makeUser()];
+      const { raceId } = await upload(user, metaOf());
+      const { me, production, scenes, view, save } = await spokenStoryboard(user, raceId);
+      const you = { ...me, id: other };
+      assert.equal(await commentary.readCommentary(you, raceId, production.id, 'en'), null);
+      assert.equal(await commentary.saveCommentary(you, raceId, production.id, 'en', {}), null);
+      assert.equal(await commentary.missingClips(you, raceId, production.id, 'en'), null);
+      assert.equal(await commentary.deleteCommentary(other, production.id), false);
+      await withVoices(async (said) => {
+        const { missing } = await commentary.missingClips(me, raceId, production.id, 'en');
+        assert.equal(missing.length, 2);
+        assert.equal((await commentary.videoCommentary(user, raceId, 'en')).get(production.id).missing, 2);
+        assert.equal(await commentary.makeClips(user, raceId, missing), 2);
+        assert.deepEqual(said.sort(), ['Here we go.', 'What a race.']);
+        const made = await commentary.readCommentary(me, raceId, production.id, 'en');
+        assert.equal(Object.keys(made.voices).length, 2);
+        const clip = made.voices['mine-1'];
+        assert.ok(Math.abs(clip.seconds - 1.152) < 0.01, String(clip.seconds));
+        assert.deepEqual(await commentary.readClip(user, clip.id), mp3);
+        assert.equal(await commentary.readClip(other, clip.id), null);
+        const sent = (await commentary.videoCommentary(user, raceId, 'en')).get(production.id);
+        assert.deepEqual([sent.missing, sent.clips.length, sent.clips[0].scene, sent.clips[0].id], [0, 2, scenes[0].id, clip.id]);
+        assert.equal((await commentary.videoCommentary(other, raceId, 'en')).size, 0);
+        // Changed words need a voice again, the rest don't
+        const changed = await save({ segments: [{ ...view.segments[0], text: 'Off we go.' }, view.segments[1]] });
+        assert.deepEqual(Object.keys(changed.voices), ['mine-2']);
+        assert.equal(await save({}), 'stale');
+        assert.deepEqual(await save({ enabled: 'yes', revision: changed.revision }), { invalid: 'enabled' });
+        assert.equal((await commentary.missingClips(me, raceId, production.id, 'en')).missing.length, 1);
+        // Turned off: nothing for the video, and nothing lost
+        await save({ enabled: false, revision: changed.revision });
+        assert.equal((await commentary.videoCommentary(user, raceId, 'en')).size, 0);
+        assert.equal((await commentary.readCommentary(me, raceId, production.id, 'en')).segments.length, 2);
+      });
+      // Every clip's file goes with the race
+      const keys = (await q('SELECT storage_key FROM racingcoach."RaceDirectorSpeech" WHERE race_id = $1', [raceId])).map((r) => r.storage_key);
+      assert.ok(keys.length === 2 && keys.every((k) => k.startsWith(`race-commentary/u${user}/`)));
+      await q('UPDATE racingcoach."TelemetryObjectCleanup" SET not_before = now()');
+      await cleanup.runTelemetryCleanup();
+      for (const key of keys) assert.ok(await memory.headObject(key));
+      assert.equal(await store.deleteRace(user, raceId), true);
+      await cleanup.runTelemetryCleanup();
+      for (const key of keys) assert.equal(await memory.headObject(key), null);
+    } finally {
+      storage.setTelemetryStoreForTests(null);
+    }
+  });
+
   test('timelines in the bucket: read back, and queued for deletion with the race; Postgres when it fails', async () => {
     const memory = storage.memoryTelemetryStore();
     storage.setTelemetryStoreForTests(memory);
@@ -254,9 +341,14 @@ describe('AI Race Director store', { skip }, () => {
     await erasure.eraseUserData?.(user, ['raceResults']);
     if (!erasure.eraseUserData) await q('DELETE FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1', [user]);
     assert.equal((await store.listRaces(user)).length, 0);
-    await upload(user, metaOf());
+    const { raceId: last } = await upload(user, metaOf());
+    await withVoices(async () => {
+      const { me, production } = await spokenStoryboard(user, last);
+      await commentary.makeClips(user, last, (await commentary.missingClips(me, last, production.id, 'en')).missing);
+    });
+    for (const table of ['Scripts', 'Speech']) assert.ok((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length > 0);
     await q('DELETE FROM racingcoach."Users" WHERE id = $1', [user]);
-    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted'])
+    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted', 'Scripts', 'Speech'])
       assert.equal((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length, 0, table);
   });
 

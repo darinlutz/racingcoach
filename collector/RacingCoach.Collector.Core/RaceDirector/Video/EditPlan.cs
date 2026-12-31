@@ -7,8 +7,9 @@ public sealed record EditClip(string File, double In, double Out);
 public sealed record BlackStep(double At, double Seconds, double Opacity);
 public sealed record VideoEncoding(int Width, int Height, int Fps, int Bitrate);
 
-/// <summary>The cut: which part of each film, in order, and where it fades. Pure; what makes it is IVideoTools.</summary>
-public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<BlackStep> Black, bool Sound, VideoEncoding Encoding)
+/// <summary>The cut: which part of each film, in order, and where it fades. Mix is a WAV with the whole sound, in place of the
+/// films' own. Pure; what makes it is IVideoTools.</summary>
+public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<BlackStep> Black, bool Sound, VideoEncoding Encoding, string? Mix = null)
 {
     public const double FadeSeconds = 0.4;
     private const int FadeSteps = 8;

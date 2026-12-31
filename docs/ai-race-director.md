@@ -12,8 +12,8 @@ Three words are used strictly here. **Tested**: covered by automated tests that 
 | 2 Replay integration | Commands verified on one real replay, except long jumps to a session time. Matching verified on another. Analyzing failed with 1.146.0 as the replay never got to the race (`session`); 1.146.1's jumps by frame await a retry |
 | 3 Highlight selection | Built and tested on simulated races. AI story sequencing isn't built |
 | 4 Automated camera direction | Built for previewing scenes, tested against the stand-in. Switching cameras and drivers verified; previews await a real replay |
-| 5 Capture and editing | Built in collector 1.147.0, tested against stand-ins. **No real video has been made with it yet**: step 10 of the checklist |
-| 6 AI commentary | Not started |
+| 5 Capture and editing | Verified on 2026-12-31 with collector 1.147.0: a test clip and a storyboard's video, with good sound and no jumps. Not yet seen: slow motion, Film missing scenes, waiting for the driver to leave the car |
+| 6 AI commentary | Built. The writing was tried with the real model on a simulated race, the rest tested. **The mix in collector 1.148.0 hasn't been heard yet**: steps 11 and 12 of the checklist |
 | 7 Broadcast graphics | Not started |
 | 8 AI incident review | Not started. Incidents can be reviewed and corrected on the race's page, without video or AI |
 | 9 Video library and sharing | Not started |
@@ -33,7 +33,7 @@ collector: match the replay → calibrate its clock → preview scenes, or film 
 ```
 
 - **Detection is only on the website**, in TypeScript. The collector records positions, never decides what an event is, so better rules reach old races by analyzing them again
-- **No AI** is called in anything built so far, and no telemetry goes to a model
+- **AI writes the commentary and nothing else.** It gets the storyboard's events and the race's results, never telemetry
 - **iRacing only.** ACC and AC give no field or replay control
 - Live recording, replay analysis and replay control are separate; a replay's samples never reach the lap recorder's uploads, race results or Live Racing
 
@@ -137,7 +137,9 @@ Analyze Existing Replay plays the race through at up to 16x, slowing down when s
 
 ## Video
 
-Phase 5, all on the driver's PC and only from their button. Code: `.../RaceDirector/Video/` in Core (tested), `WindowsVideoTools.cs`, `RaceDirectorReplay.cs`, `MainWindow.RaceDirectorVideo.cs`. **Tested against stand-ins only: no real film or video has been made with it yet.**
+Phase 5, all on the driver's PC and only from their button. Code: `.../RaceDirector/Video/` in Core (tested), `WindowsVideoTools.cs`, `RaceDirectorReplay.cs`, `MainWindow.RaceDirectorVideo.cs`.
+
+Measured on the first real films: iRacing started 0.06 s after it was asked, and an MP4 of 6.00 s came of 6.32 s, so a cut can be up to 0.3 s off. The picture was **1920x336 at 57.8 frames a second**: iRacing films its whole window at most 1920 wide, so a very wide window gives a thin strip, which the video keeps. For a normal 16:9 video, run iRacing on one 16:9 window while filming.
 
 ```
 Make video → for each scene: hide iRacing's controls → seek, camera, settle → iRacing's capture on → play → capture off
@@ -167,11 +169,30 @@ Windows' own `Windows.Media.Editing`: part of Windows, so nothing is bundled or 
 - `EditPlan` (pure) is the cut. Slow motion is filmed slow, not stretched. Fades open and close the video and set off second looks at a moment; they're steps of black, as this API has no transitions. If they fail, the video is made without
 - `VideoEditing` makes one at a time in the background, never while the driver is in the car. One cut off starts again
 - The result must be as long as the plan, then goes to the driver's folder (`Videos\RacingCoach` unless changed), never replacing a file
-- **Not there**: evening out sound levels and mixing (with the commentary, Phase 6), graphics (Phase 7), other transitions
+- **Not there**: graphics (Phase 7), other transitions
 
 Films are in `%LOCALAPPDATA%\RacingCoach\RaceDirectorVideo`, a folder a job with its `production.json`, deleted 3 days after the video is made, 14 when it never was, or with Remove from list. Finished videos and iRacing's replays are never deleted. Nothing is uploaded or published.
 
-**Before publishing a video**, see [iRacing's terms](#iracings-terms): the logo they ask for isn't added until Phase 7.
+**Before publishing a video**, see [iRacing's terms](#iracings-terms).
+
+## Commentary
+
+A saved storyboard's commentary, by the Race Announcers: `commentary.ts` (pure), `commentaryWriter.ts` (the AI), `commentaryStore.ts`, `Commentary.tsx`, and `SoundMix.cs` in the collector's Core.
+
+```
+saved storyboard → planScene (rules: who, when, how long) → AI writes the words → each line checked → the driver edits
+                 → each line spoken and measured → placed on the footage → the collector mixes it over the engines
+```
+
+- **Rules decide, the AI words it.** `planScene` gives each scene its lines: the Lead calls a pass as it happens, the Color adds to it and takes second looks, the Reporter has the pit stops. Nobody speaks over 72% of a scene, nor is a long one silent for more than about 14 s. The AI may leave a line empty
+- **Facts** (`raceFacts`): the scene's events with how certain each is, places at the start and now, earlier battles and incidents, and the result for the last scene only. An event the driver marked wrong isn't told
+- **Checks** (`lineProblem`, the Race Broadcast's `checkLine` and more): names and numbers that weren't given, a place on the track, contact the detector didn't suspect, a fastest lap that wasn't, and English in other languages. One rewrite, then the line is left out. The checks can't tell a true number used wrongly, nor always catch a driver's gender guessed in a language that has them: that's why the page asks the driver to read it
+- **Languages**: a script stays in the language it was written in until it's all written again
+- **Voices**: the driver's own Lead, Color and Reporter voices, pronunciations and Spanish accent. A clip is kept by what it says and how (`"RaceDirectorSpeech"`), so only changed lines are made again; one unused for 30 days goes at the next run. Its length is measured from the MP3
+- **Fitting** (`placeScript`): by the real lengths, never overlapping. A line that doesn't fit is left out and says so, with Make it shorter. When a scene's times or car change, its lines wait for It still fits or a rewrite
+- **Who**: `canUseVoiceAi`, as for the Race Announcers, and Enable AI Features. AI Model Control and rate limits: `raceDirectorCommentary`, and `raceDirectorVoice` for each clip
+- **Mix** (`SoundMix`): with commentary, the films' sound and the voices are decoded to WAV by Windows and mixed by us: engines down to 22% under a voice with smooth ramps, voices at one loudness. Without commentary nothing changes: the films keep their own sound
+- **It never stops a video.** If the engines or voices can't be read or mixed, the video is made without commentary and the list says 0 of n lines. Make again with the latest commentary edits from the same films, for the 3 days they're kept
 
 ## Camera selection
 
@@ -190,14 +211,17 @@ Collector routes take the upload key, page routes the session; every query is by
 | `GET .../races/[id]/calibration`, `POST .../replay` | Moments to check a replay against, and the result |
 | `GET .../races/[id]/storyboards` | Moments and storyboards to preview |
 | `/api/race-director/races`, `/[id]`, `/field`, `/analyze`, `/events`, `/events/[eventId]`, `/storyboard`, `/productions`, `/productions/[productionId]` | The pages |
+| `GET /api/collector/race-director/speech/[id]`, `GET /api/race-director/speech/[id]` | A clip's MP3, for its owner |
+| `/api/race-director/races/[id]/productions/[productionId]/commentary`, `/voices` | Read, save, write (8 scenes a request) and delete the script; make its voices (8 a request) |
 | `/api/admin/race-director` | Settings and usage, Admins only, 404 otherwise |
 
 The collector is told `410` for a race the driver deleted (it stops sending it) and `403` when the feature isn't theirs. The site never sends the collector work to do: everything on the simulator PC starts there.
 
 ## Storage and privacy
 
-- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
+- Tables `"RaceDirectorRaces"`, `"RaceDirectorChunks"`, `"RaceDirectorEvents"`, `"RaceDirectorProductions"`, `"RaceDirectorScripts"`, `"RaceDirectorSpeech"`, `"RaceDirectorDeleted"` (`raceDirectorSchema.ts`, made by `ensureUserSchema`; additive only), all `ON DELETE CASCADE`
 - Chunks in the private telemetry bucket (`race-director/u{user}/{race}/...`), or in the row without one or when it fails. Deleting a row queues its object by trigger
+- Commentary clips the same way, under `race-commentary/u{user}/{race}/`
 - Limits in `RACE_LIMITS`: 2 MB a chunk, 200 MB a race, 2 GB and 1000 races a driver, and hourly request limits
 - Privacy category `raceResults`: exported, erased, and deleted with the account
 - On the PC: `Documents\RacingCoach\RaceDirector`, a folder a race. Chunks go once the site has checked them all; the race's `race.json` 30 days later. Nothing the site doesn't have is deleted
@@ -245,7 +269,7 @@ No frame dropped. `npm run race-director:benchmark` reruns the first table.
 
 ## Windows and iRacing checklist
 
-An Admin account, collector 1.147.0, about an hour and a half. Send back the copied report and `collector.log`.
+An Admin account, collector 1.148.0, about an hour and a half. Send back the copied report and `collector.log`.
 
 1. **Recording.** AI Race Director tab: Record race timelines on. Drive a race of 20 or more cars. The tab says Recording and the samples climb; laps, overlays, beeps, radio and Live Racing behave as before. In Task Manager, note the collector's CPU with recording on and off
 2. **Timeline.** Afterwards View race timelines opens the race. Compare five overtakes, two battles and every incident of yours with the replay, and mark each right or wrong
@@ -257,7 +281,9 @@ An Admin account, collector 1.147.0, about an hour and a half. Send back the cop
 8. **Analyze.** With a replay the collector never recorded, Analyze existing replay. Note the speed it settles on and how long it takes, then compare its timeline with the race
 9. **Test clip.** In iRacing's settings turn video capture on and its microphone off, and restart iRacing. With any replay open, Film a test clip: about 5 seconds, in Videos\RacingCoach. Is it iRacing's picture and sound only, without the replay controls, with a short fade at each end? Copy the report
 10. **Video.** Match a race, pick a storyboard, Make video. Does each scene start and end on its moment, are slow motion and second looks right, are there jumps, black or frozen pictures, or lost sound? Then: Stop partway and Film missing scenes; get in a car while it's being made (it must wait)
-11. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
+11. **Test clip again.** The report now has Read the film's sound, which commentary needs. It should say Works
+12. **Commentary.** On the website, open a saved storyboard, Write commentary, read it, Make the voices. In the collector press Refresh, pick the storyboard, tick Commentary, Make video. Are the voices clear over the engines, do the engines go down and come back smoothly, are passes called as they happen, is the engines' sound still in time with the picture? The list says how many lines are in it. Then change a line on the website, make its voice, and press Make again with the latest commentary: nothing should be filmed
+13. **Tab.** In each language, at 100% and 150% scaling: nothing cut off or overlapping
 
 ## Troubleshooting
 
@@ -271,15 +297,15 @@ An Admin account, collector 1.147.0, about an hour and a half. Send back the cop
 | A preview used another camera | The track has no group of that name, or iRacing didn't answer |
 | Didn't start filming | Video capture is off in iRacing, or iRacing wasn't restarted after turning it on |
 | The video couldn't be made | `collector.log` has Windows' reason. Windows N needs the Media Feature Pack |
+| The video has no commentary, or too little | Lines without a voice or that don't fit are left out: the website marks them. Otherwise `collector.log` says why |
 | Nothing moves | You're in the car, or no replay is open |
 
 ## Next phases
 
-Each waits for the one before it: commentary and graphics go over a video that has been seen to come out right, so Phase 6 waits for step 10 of the checklist.
+Graphics share the edit with commentary, so Phase 7 should wait for step 12 of the checklist.
 
-### 6 to 10
+### 7 to 10
 
-- **6 Commentary**: lines written from the storyboard and events only, by the Race Announcers' checks (`broadcastValidation.ts`), voices, pronunciations and languages; length measured from the made audio; edited before it's voiced; one segment made again at a time. New features in AI Model Control and `RATE_LIMITED_FEATURES`
 - **7 Graphics**: drawn over the clips from the timeline. The driver's own inputs only, from their recorded lap
 - **8 Incident review**: the same scene from several cameras. The AI's assessment says what isn't known and is never a ruling
 - **9 Library**: the old Broadcast Video Library was removed, so this is new work on `objectStorage.ts`. Private, with quotas; links the driver makes and can revoke
@@ -287,9 +313,9 @@ Each waits for the one before it: commentary and graphics go over a video that h
 
 ## iRacing's terms
 
-Read on 2026-12-30. The owner says iRacing has since approved AI Race Director; its written terms haven't been seen, so the logo stays planned until they say otherwise.
+Read on 2026-12-30. The owner says iRacing has since approved AI Race Director, and confirmed with them on 2026-12-31 that **their logo isn't needed**. The approval hasn't been seen in writing here; keep it on file before this is sold.
 
-- The [Broadcast Policy](https://ir-core-sites.iracing.com/members/pdfs/20210405-iRacing_Broadcast_Policy_dated_Apr_02_2021.pdf) (April 2021) defines "TV style" production, with overlays, commentators and several cameras, as **broadcasting**, not streaming. That's what this makes. It asks for iRacing in the title, and **an approved iRacing logo in a corner throughout, replays included, at least 185 x 45 px on a 1920 x 1080 picture**. So Phase 7 needs that mark, always on, from iRacing's approved artwork
+- The [Broadcast Policy](https://ir-core-sites.iracing.com/members/pdfs/20210405-iRacing_Broadcast_Policy_dated_Apr_02_2021.pdf) (April 2021) defines "TV style" production, with overlays, commentators and several cameras, as **broadcasting**, not streaming. That's what this makes. It asks for iRacing in the title, and **an approved iRacing logo in a corner throughout, replays included, at least 185 x 45 px on a 1920 x 1080 picture**. iRacing has waived the logo for us, as above
 - It allows only the broadcaster's own channels, no traditional television without permission, and no coverage of races iRacing broadcasts officially
 - The policy is written for broadcasts of streams. It doesn't mention software sold to make highlight videos, or paid membership features. The current Terms of Use and EULA weren't read in full. Both are questions for iRacing
 
@@ -303,6 +329,7 @@ Read on 2026-12-30. The owner says iRacing has since approved AI Race Director; 
 | "Possible" event types | iRacing doesn't report contact or anyone else's incident points |
 | iRacing's own capture first | Can't film anything else on the PC, and needs nothing installed |
 | Windows' own editing | Nothing to bundle or license |
+| Mix the sound ourselves | Windows' editing sets one volume for a whole clip; this turns the engines down smoothly, and is tested without Windows |
 | Calibrate on car positions | A replay's clock isn't promised to be the race's |
 | No retention limit by default | Nothing is deleted without someone choosing it |
 

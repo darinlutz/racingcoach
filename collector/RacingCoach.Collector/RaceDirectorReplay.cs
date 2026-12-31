@@ -366,11 +366,45 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     });
 
     /// <summary>Films a list of scenes and puts them in line to be edited into a video. Only from the driver's button.</summary>
-    public void MakeVideo(string name, IReadOnlyList<StoryScene> scenes)
+    public void MakeVideo(string name, IReadOnlyList<StoryScene> scenes, Storyboard? board)
     {
         if (_view.Matched is { } matched)
-            Film(NewJob(name) with { RaceId = matched.Race.Id, Scenes = [.. scenes.Select(s => new VideoScene(s))] });
+            Film(NewJob(name) with { RaceId = matched.Race.Id, StoryboardId = board?.Id, Scenes = [.. scenes.Select(s => new VideoScene(s))] });
     }
+
+    /// <summary>A job's commentary as it is on the site now. It's never what stops a video: without it, the job says how
+    /// many lines it went without.</summary>
+    private async Task<VideoJob> WithCommentaryAsync(VideoJob job, CancellationToken ct)
+    {
+        if (job.StoryboardId is null || !job.Options.Commentary || _api() is not { } api)
+            return job;
+        var (outcome, scenes, message) = await api.GetPreviewScenesAsync(job.RaceId, ct);
+        if (outcome != RaceApiOutcome.Ok || scenes is null)
+        {
+            _log($"AI Race Director: the video's commentary couldn't be loaded: {message}", true);
+            return job;
+        }
+        job = await SpeechLines.FetchAsync(Videos, job, scenes.Storyboards, api.GetRaceSpeechAsync, ct);
+        if (job.Lines > 0)
+            _log($"AI Race Director: commentary: {job.Speech.Count} of {job.Lines} lines ready.", job.SpeechMissing > 0);
+        return job;
+    }
+
+    /// <summary>Makes a video again from its films with the commentary as it is on the site now.</summary>
+    public void Redo(string id) => _ = Task.Run(async () =>
+    {
+        if (Videos.Get(id) is not { CanRedo: true } job)
+            return;
+        try
+        {
+            await WithCommentaryAsync(job, CancellationToken.None);
+            Editing.Redo(id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"AI Race Director: the video's commentary couldn't be saved: {e.Message}", true);
+        }
+    });
 
     /// <summary>The scenes of a job that have no film yet, once its race's replay is open and matched again.</summary>
     public void FilmMissing(string id)
@@ -389,7 +423,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         return new VideoJob
         {
             Id = Guid.NewGuid().ToString(), Name = name, CreatedAt = DateTimeOffset.UtcNow, OutputFolder = settings.VideoFolder ?? DefaultVideoFolder,
-            Options = new VideoOptions(settings.VideoSound, settings.VideoFades, Enum.TryParse<VideoQuality>(settings.VideoQuality, ignoreCase: true, out var quality) ? quality : VideoQuality.High),
+            Options = new VideoOptions(settings.VideoSound, settings.VideoFades, Enum.TryParse<VideoQuality>(settings.VideoQuality, ignoreCase: true, out var quality) ? quality : VideoQuality.High, settings.VideoCommentary),
         };
     }
 
@@ -429,6 +463,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
             FilmingId = Videos.Save(job).Id;
             try
             {
+                job = await WithCommentaryAsync(job, ct);
                 var left = job.Scenes.Count(s => s.File is null);
                 var done = await Filming(hold).RunAsync(job, player, matched.SessionNum, sync.OffsetSeconds,
                     p => Show(v => v with { Share = (p.Scene - 1 + p.Share) / p.Of, Now = $"{p.Scene}/{p.Of} {p.Label}{(p.Camera is null ? "" : $" · {p.Camera}")}" }), ct);

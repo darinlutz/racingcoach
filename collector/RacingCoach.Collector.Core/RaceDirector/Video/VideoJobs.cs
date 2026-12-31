@@ -9,7 +9,13 @@ namespace RacingCoach.Collector.RaceDirector.Video;
 public enum VideoState { Unfilmed, Waiting, Editing, Done, Failed }
 public enum VideoQuality { High, Standard, Small }
 
-public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High);
+public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High, bool Commentary = true);
+
+/// <summary>A spoken line, from the site: the scene it's in, how far into it and how long it is. File is its MP3 in the job's
+/// folder, once fetched.</summary>
+public sealed record VideoSpeech(string Id, string Scene, double At, double Seconds, string? File = null);
+/// <summary>What a storyboard has to say. Missing: its lines without a voice, or that don't fit.</summary>
+public sealed record VideoCommentary(IReadOnlyList<VideoSpeech> Clips, int Missing);
 
 /// <summary>A scene and its film: the file's name in the job's own folder, and where in it the scene is.</summary>
 public sealed record VideoScene(StoryScene Scene, string? File = null, double In = 0, double Out = 0, string? Problem = null, IReadOnlyList<string>? Cameras = null);
@@ -26,11 +32,21 @@ public sealed record VideoJob
     public string? Problem { get; init; }
     public VideoOptions Options { get; init; } = new();
     public IReadOnlyList<VideoScene> Scenes { get; init; } = [];
+    /// <summary>The storyboard it's of, whose commentary it can have; null for the race's moments and a test clip.</summary>
+    public string? StoryboardId { get; init; }
+    public IReadOnlyList<VideoSpeech> Speech { get; init; } = [];
+    public int SpeechMissing { get; init; }
+    /// <summary>The lines that made it into the finished video.</summary>
+    public int Spoken { get; init; }
     public string OutputFolder { get; init; } = "";
     /// <summary>The finished video, the driver's own from then on: never touched again.</summary>
     public string? Output { get; init; }
 
     [JsonIgnore] public int Filmed => Scenes.Count(s => s.File is not null);
+    /// <summary>The lines it should have had.</summary>
+    [JsonIgnore] public int Lines => Options.Commentary ? Speech.Count + SpeechMissing : 0;
+    /// <summary>It can be edited again from its films, with the commentary as it is now.</summary>
+    [JsonIgnore] public bool CanRedo => State is VideoState.Done or VideoState.Failed && StoryboardId is not null && Options.Commentary && Scenes.Count > 0 && Filmed == Scenes.Count;
 }
 
 /// <summary>The videos being made, a folder each with its films and production.json, so one survives the collector closing.

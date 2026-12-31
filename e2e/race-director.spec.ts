@@ -97,6 +97,25 @@ test('a race recorded by the collector is listed, explored, edited and planned',
   await expect(page.getByText(/Scene 1/).first()).toBeVisible();
   await expect(page.getByText(/press Make video in the collector/)).toBeVisible();
   await shot(page, 'highlights');
+
+  // Its commentary, written by hand: this server has no AI, and says so rather than losing anything
+  await page.getByLabel('Name', { exact: true }).fill('My race');
+  await page.getByRole('button', { name: 'Save storyboard' }).click();
+  const commentary = page.getByRole('region', { name: 'Commentary' });
+  await commentary.getByRole('button', { name: 'Add a line: Scene 1' }).click();
+  await commentary.getByLabel(/^Line: Lead Announcer/).fill('Here we go, sixteen cars into turn one.');
+  await commentary.getByRole('button', { name: 'Save changes' }).click();
+  await expect(commentary.getByText('Saved.')).toBeVisible();
+  await expect(commentary.getByText(/1 line has no voice yet/)).toBeVisible();
+  await commentary.getByRole('button', { name: 'Write this scene: Scene 2', exact: true }).click();
+  await expect(commentary.getByRole('alert')).toBeVisible();
+  await expect(commentary.getByLabel(/^Line: Lead Announcer/)).toHaveValue('Here we go, sixteen cars into turn one.');
+  await commentary.getByText('Commentary in the video').click();
+  await commentary.getByRole('button', { name: 'Save changes' }).click();
+  await expect(commentary.getByText('Saved.')).toBeVisible();
+  const { rows: scripts } = await db.query('SELECT enabled, jsonb_array_length(segments) AS lines, production_id FROM racingcoach."RaceDirectorScripts" s JOIN racingcoach."RaceDirectorProductions" p ON p.id = s.production_id WHERE p.race_id = $1', [raceId]);
+  expect(scripts).toMatchObject([{ enabled: false, lines: 1 }]);
+  await shot(page, 'commentary');
   await page.getByRole('tab', { name: 'Detection check' }).click();
   await expect(page.getByText('Your incident points')).toBeVisible();
   await shot(page, 'review');
@@ -108,6 +127,7 @@ test('a race recorded by the collector is listed, explored, edited and planned',
   // Nobody else reaches it: another Admin, a member, or a visitor
   const other = await signUp(browser, 'Admin');
   expect((await other.page.request.get(`/api/race-director/races/${raceId}`)).status()).toBe(404);
+  expect((await other.page.request.get(`/api/race-director/races/${raceId}/productions/${scripts[0].production_id}/commentary`)).status()).toBe(404);
   await other.context.close();
   const member = await signUp(browser, 'User');
   expect((await member.page.goto('/race-director'))?.status()).toBe(404);

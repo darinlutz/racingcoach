@@ -881,6 +881,7 @@
                             <WrapPanel Margin="0,0,0,8">
                                 <CheckBox x:Name="DirectorSound" local:Loc.Key="director.videoSound" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
                                 <CheckBox x:Name="DirectorFades" local:Loc.Key="director.videoFades" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
+                                <CheckBox x:Name="DirectorCommentary" local:Loc.Key="director.videoCommentary" Foreground="{StaticResource FgBrush}" VerticalAlignment="Center" Margin="0,0,20,6" Click="DirectorVideoOption_Changed" />
                                 <TextBlock Style="{StaticResource Muted}" local:Loc.Key="director.videoQuality" VerticalAlignment="Center" Margin="0,0,8,6" />
                                 <ComboBox x:Name="DirectorQuality" Style="{StaticResource Combo}" MinWidth="150" Margin="0,0,0,6" SelectionChanged="DirectorVideoOption_Changed" />
                             </WrapPanel>
@@ -891,6 +892,7 @@
                                     <TextBlock x:Name="DirectorFolder" Foreground="{StaticResource FgBrush}" FontSize="13" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DockPanel>
+                            <TextBlock x:Name="DirectorCommentaryNote" Foreground="{StaticResource FgBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                             <WrapPanel>
                                 <Button x:Name="DirectorMakeVideo" Style="{StaticResource PrimaryButton}" Click="DirectorMakeVideo_Click" Margin="0,0,8,8" />
                                 <Button x:Name="DirectorTestVideo" Style="{StaticResource Button}" local:Loc.Key="director.videoTest" Click="DirectorTestVideo_Click" Margin="0,0,8,8" />

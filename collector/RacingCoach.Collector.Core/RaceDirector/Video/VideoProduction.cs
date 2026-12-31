@@ -7,6 +7,8 @@ public interface IVideoTools
 {
     /// <summary>Null when it isn't a video that can be used.</summary>
     Task<ClipInfo?> InspectAsync(string file, CancellationToken ct);
+    /// <summary>A film's or an MP3's sound as the WAV SoundMix reads. False when it has none, or it can't be read.</summary>
+    Task<bool> DecodeAsync(string file, string wav, CancellationToken ct);
     /// <summary>Makes the video. Throws VideoException when it can't.</summary>
     Task RenderAsync(EditPlan plan, string output, Action<double> progress, CancellationToken ct);
 }
@@ -101,6 +103,12 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
             {
                 var info = await tools.InspectAsync(clip.File, ct);
                 Add("Read the film", info is not null, $"{Path.GetExtension(clip.File)}, {new FileInfo(clip.File).Length / 1e6:0.0} MB, {info?.Seconds ?? 0:0.00} s, {info?.Width ?? 0}x{info?.Height ?? 0} at {info?.Fps ?? 0:0.##}");
+                // Only commentary needs it, but this is where to find out
+                var wav = Path.Combine(store.FolderOf(job.Id), "test.wav");
+                var decoded = await tools.DecodeAsync(clip.File, wav, ct);
+                using (var sound = decoded ? WavFile.Open(wav) : null)
+                    Add("Read the film's sound", sound is not null && info is not null && Math.Abs(sound.Seconds - info.Seconds) < 0.5, $"{(sound is null ? "none" : FormattableString.Invariant($"{sound.Seconds:0.00} s"))}");
+                File.Delete(wav);
                 taken = await TakeAsync(job.Id, 0, clip with { In = 0.5, Out = Length - 0.5 }, ct);
             }
             else
@@ -173,6 +181,15 @@ public sealed class VideoEditing : IAsyncDisposable
         Wake();
     }
 
+    /// <summary>A finished or failed video, made again from its films with the commentary the job has now. The one there
+    /// already stays.</summary>
+    public void Redo(string id)
+    {
+        if (_store.Get(id) is { CanRedo: true } job)
+            _store.Save(job with { State = VideoState.Waiting, Problem = null });
+        Wake();
+    }
+
     private async Task LoopAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -209,21 +226,32 @@ public sealed class VideoEditing : IAsyncDisposable
             var first = await _tools.InspectAsync(_store.FilmOf(job.Id, job.Scenes.First(s => s.File is not null).File!), current.Token) ?? throw new VideoException("the first film can't be read");
             var plan = EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first);
             var started = DateTime.UtcNow;
-            try
+            var (mix, spoken) = await MixAsync(job, plan, current.Token);
+            plan = plan with { Mix = mix };
+            while (true)
             {
-                await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
-            }
-            catch (VideoException e) when (plan.Black.Count > 0)
-            {
-                _log($"AI Race Director: the fades couldn't be made ({e.Message}), so the video is made without them.", true);
-                await _tools.RenderAsync(plan with { Black = [] }, part, share => Now = (job.Id, share), current.Token);
+                try
+                {
+                    await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
+                    break;
+                }
+                catch (VideoException e) when (plan.Black.Count > 0)
+                {
+                    _log($"AI Race Director: the video couldn't be made with fades ({e.Message}), so it's made without them.", true);
+                    plan = plan with { Black = [] };
+                }
+                catch (VideoException e) when (plan.Mix is not null)
+                {
+                    _log($"AI Race Director: the video couldn't be made with commentary ({e.Message}), so it's made without it.", true);
+                    (plan, spoken) = (plan with { Mix = null }, 0);
+                }
             }
             var made = await _tools.InspectAsync(part, current.Token);
             if (made is null || Math.Abs(made.Seconds - plan.Seconds) > 1 + plan.Seconds * 0.02)
                 throw new VideoException(FormattableString.Invariant($"it came out {made?.Seconds ?? 0:0.0} s long instead of {plan.Seconds:0.0}"));
             var output = Place(part, job.OutputFolder, job.Name);
-            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow });
-            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {new FileInfo(output).Length / 1e6:0} MB."), false);
+            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken });
+            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {spoken} of {job.Lines} lines of commentary, {new FileInfo(output).Length / 1e6:0} MB."), false);
         }
         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
         {
@@ -246,11 +274,64 @@ public sealed class VideoEditing : IAsyncDisposable
             try
             {
                 File.Delete(part);
+                DeleteWavs(job.Id);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // goes with the job's folder
             }
+        }
+    }
+
+    private void DeleteWavs(string id)
+    {
+        if (Directory.Exists(_store.FolderOf(id)))
+            foreach (var wav in Directory.GetFiles(_store.FolderOf(id), "*.wav"))
+                File.Delete(wav);
+    }
+
+    /// <summary>The sound of a video with commentary, and how many lines are in it. No commentary, or none of it usable, and
+    /// the films keep their own sound.</summary>
+    private async Task<(string? File, int Lines)> MixAsync(VideoJob job, EditPlan plan, CancellationToken ct)
+    {
+        if (!job.Options.Commentary || job.Speech.Count == 0)
+            return (null, 0);
+        try
+        {
+            string Wav(string file) => _store.FilmOf(job.Id, Path.GetFileNameWithoutExtension(file) + ".wav");
+            var lengths = new Dictionary<string, double>();
+            foreach (var name in job.Speech.Select(l => l.File).OfType<string>().Distinct())
+            {
+                using var voice = await _tools.DecodeAsync(_store.FilmOf(job.Id, name), Wav(name), ct) ? WavFile.Open(Wav(name)) : null;
+                if (voice is not null)
+                    lengths[name] = voice.Seconds;
+                else
+                    _log($"AI Race Director: Windows couldn't read the voice {name}, so it's left out.", true);
+            }
+            var placed = SoundMix.Place(job, l => lengths.GetValueOrDefault(l.File!));
+            if (placed.Count == 0)
+                return (null, 0);
+            var films = new List<SoundFilm>();
+            var (at, silent) = (0.0, 0);
+            foreach (var clip in plan.Clips)
+            {
+                if (plan.Sound && await _tools.DecodeAsync(clip.File, Wav(clip.File), ct))
+                    films.Add(new SoundFilm(Wav(clip.File), clip.In, clip.Out, at));
+                else if (plan.Sound)
+                    silent++;
+                at += clip.Out - clip.In;
+            }
+            // The engines are the point of the film: never swapped for silence with voices over it
+            if (silent > 0)
+                throw new VideoException($"the sound of {silent} of {plan.Clips.Count} films can't be read");
+            var mix = Path.Combine(_store.FolderOf(job.Id), "mix.wav");
+            await Task.Run(() => SoundMix.Write(mix, plan.Seconds, films, [.. placed.Select(p => new SoundLine(Wav(p.Line.File!), p.At))], ct), ct);
+            return (mix, placed.Count);
+        }
+        catch (Exception e) when (e is VideoException or IOException or UnauthorizedAccessException)
+        {
+            _log($"AI Race Director: the commentary couldn't be mixed in ({e.Message}), so the video is made without it.", true);
+            return (null, 0);
         }
     }
 

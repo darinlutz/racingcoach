@@ -104,7 +104,7 @@ public partial class MainWindow
             if (!ReferenceEquals(before?.Scenes, view?.Scenes))
             {
                 Fill(DirectorStoryCombo, view?.Scenes is { } scenes
-                    ? [(T("director.moments"), (object)scenes.Moments), .. scenes.Storyboards.Select(s => (s.Name, (object)s.Scenes))] : []);
+                    ? [(T("director.moments"), (object)scenes.Moments), .. scenes.Storyboards.Select(s => (s.Name, (object)s))] : []);
                 ShowScenes();
             }
             _fillingDirector = false;
@@ -137,7 +137,7 @@ public partial class MainWindow
     private void ShowScenes()
     {
         DirectorScenes.Items.Clear();
-        foreach (var scene in (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as IReadOnlyList<StoryScene> ?? [])
+        foreach (var scene in ScenesPicked)
             DirectorScenes.Items.Add(new ListBoxItem
             {
                 Content = $"{Clock(scene.Start)}  {scene.Label}  ({((scene.End - scene.Start) / scene.Speed).ToString("0", Loc.Culture(_language))} s{(scene.Speed < 1 ? $", {scene.Speed.ToString("0.##", Loc.Culture(_language))}x" : "")})",

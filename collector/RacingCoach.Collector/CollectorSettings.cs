@@ -28,7 +28,7 @@ internal sealed class CollectorSettings
     /// <summary>The driver's own switch in the AI Race Director tab: race timelines are recorded.</summary>
     public bool RecordRaceTimelines { get; set; } = true;
     /// <summary>How this iRacing counts slow motion, as the replay diagnostics measured it (ReplayHold.SlowMotionOffset).</summary>
-    public int ReplaySlowMotionOffset { get; set; }
+    public int ReplaySlowMotionOffset { get; set; } = 1;
     /// <summary>Driver Radio's push to talk button on a wheel or button box, or null for iRacing's radio button only.</summary>
     public WheelButton? RadioButton { get; set; }
     /// <summary>The Live Racing tab's satellite imagery opacity under the map, 0-100 (the website's default, 60).</summary>

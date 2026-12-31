@@ -19,7 +19,9 @@ public sealed class ReplayAnalyzer(ReplayHold hold)
     {
         var clock = hold.Clock;
         // From the start of the race session, or as early as the replay goes
-        await hold.SeekAsync(sessionNum, 0, ct, tolerance: 5, timeout: 8);
+        await hold.FindAsync(sessionNum, 0, ct);
+        if (hold.State.SessionNum != sessionNum)
+            await hold.SeekTimeAsync(sessionNum, 0, ct, tolerance: 5);
         if (hold.State.SessionNum != sessionNum)
             return new AnalysisResult(false, "session", 0, 0, 0, 0, 0);
         var speeds = Speeds.Where(s => s <= topSpeed).DefaultIfEmpty(1).ToList();
@@ -51,8 +53,8 @@ public sealed class ReplayAnalyzer(ReplayHold hold)
                         await hold.SpeedAsync(speeds[++level], false, ct);
                     }
                 }
-                // The end of the tape stops it
-                if (clock.Seconds - moved > 3 || state.FramesLeft is <= 1)
+                // The end of the tape stops it. It may load for a while before it first moves
+                if (clock.Seconds - moved > (last > from ? 3 : 15) || state.FramesLeft is <= 1)
                 {
                     break;
                 }

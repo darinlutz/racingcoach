@@ -283,7 +283,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
             await _recorder.StopAsync();
             _recorder.Enabled = false;
         }
-        _log(string.Create(CultureInfo.InvariantCulture, $"AI Race Director: replay analyzed: {result.FromTime:0}-{result.ToTime:0} s of the race in {result.Seconds:0} s at {result.Speed}x, samples at most {result.MaxGapMs:0} ms apart{(result.Problem is { } p ? $" ({p})" : "")}."), !result.Ok);
+        _log(string.Create(CultureInfo.InvariantCulture, $"AI Race Director: replay analyzed: {result.FromTime:0}-{result.ToTime:0} s of the race in {result.Seconds:0} s at {result.Speed}x, samples at most {result.MaxGapMs:0} ms apart{(result.Problem is { } p ? $" (failed: {p}; asked for session {race.SessionNum}, the replay is at session {_state?.SessionNum}, {_state?.SessionTime:0.0} s, frame {_state?.Frame}, {_state?.FramesLeft} left, speed {_state?.Speed})" : "")}."), !result.Ok);
         if (!result.Ok)
         {
             Notice("director.analyzeFailed");
@@ -322,7 +322,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     public void Diagnose() => Start(ReplayJob.Diagnosing, async (hold, ct) =>
     {
         Show(v => v with { Checks = [], Diagnosis = null });
-        var result = await new ReplayDiagnostics(hold, () => _telemetry).RunAsync(_groups, _cars, _view.Races.Count,
+        var result = await new ReplayDiagnostics(hold, () => _telemetry).RunAsync(_groups, _cars, [.. _view.Races.Select(r => r.SessionNum)],
             check => Show(v => v with { Checks = [.. v.Checks, check], Now = check.Name }), ct);
         Show(v => v with { Diagnosis = result });
         if (result.SlowMotionOffset is { } offset)
@@ -332,6 +332,8 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
             settings.Save();
         }
         _log("AI Race Director: replay diagnostics finished: " + string.Join("; ", result.Checks.GroupBy(c => c.Verdict).Select(g => $"{g.Count()} {g.Key}")), false);
+        foreach (var check in result.Checks.Where(c => c.Verdict != ReplayVerdict.Works || c.Name.StartsWith("Session", StringComparison.Ordinal) || c.Name.StartsWith("Seek", StringComparison.Ordinal)))
+            _log($"AI Race Director: {check.Verdict} {check.Name}: {check.Detail}", false);
         Notice("director.diagnosed", result.Checks.Count(c => c.Verdict == ReplayVerdict.Works), result.Checks.Count(c => c.Verdict is not ReplayVerdict.Skipped));
     });
 

@@ -100,6 +100,9 @@ test('a race recorded by the collector is listed, explored, edited and planned',
   await expect(page.getByText(/press Make video in the collector/)).toBeVisible();
   await shot(page, 'highlights');
 
+  // Until it's saved, the page says what commentary needs
+  await expect(page.getByRole('region', { name: 'Commentary' }).getByText(/Save this storyboard, or open a saved one/)).toBeVisible();
+
   // Its commentary, written by hand: this server has no AI, and says so rather than losing anything
   await page.getByLabel('Name', { exact: true }).fill('My race');
   await page.getByRole('button', { name: 'Save storyboard' }).click();

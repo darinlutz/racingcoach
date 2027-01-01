@@ -244,7 +244,13 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
             </label>
           </>
         )}
-        {open && !dirty && open.scenes.length > 0 && <Commentary key={open.id} url={`${url}/productions/${open.id}/commentary`} scenes={open.scenes} drivers={drivers} />}
+        {open && !dirty && open.scenes.length > 0 ? <Commentary key={open.id} url={`${url}/productions/${open.id}/commentary`} scenes={open.scenes} drivers={drivers} /> : (
+          // Said rather than left out: nobody looks for what they can't see
+          <section className={`${card} mt-4`} aria-label={text.commentary.title}>
+            <h2 className="text-lg font-semibold">{text.commentary.title}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{text.commentary.saveFirst}</p>
+          </section>
+        )}
       </section>
     </div>
   );

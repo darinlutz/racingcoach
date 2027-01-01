@@ -224,6 +224,7 @@ export const raceDirectorEn = {
   commentary: {
     title: 'Commentary',
     intro: 'The Race Announcers write what they’d say over this storyboard, from the race’s own facts. Read it, change what you like, then have it spoken. The collector mixes it into the video.',
+    saveFirst: 'The Race Announcers can talk over the video. Save this storyboard, or open a saved one, to write their commentary here.',
     enabled: 'Commentary in the video',
     useColor: 'Color Announcer',
     useReporter: 'Trackside Reporter',

@@ -405,7 +405,7 @@ An Admin account, collector 1.152.0, about two hours. Send back the copied repor
 | A preview used another camera | The track has no group of that name, or iRacing didn't answer |
 | Didn't start filming | Video capture is off in iRacing, or iRacing wasn't restarted after turning it on |
 | The video couldn't be made | `collector.log` has Windows' reason. Windows N needs the Media Feature Pack |
-| The video has no commentary, or too little | Lines without a voice or that don't fit are left out: the website marks them. Otherwise `collector.log` says why |
+| The video has no commentary, or too little | None is written until Write commentary and Make the voices are pressed for a saved storyboard; the collector says so before filming. Lines without a voice or that don't fit are left out: the website marks them. Otherwise `collector.log` says why |
 | The video has no graphics | The site couldn't be reached or Windows couldn't draw them: `collector.log` says which. Make again with the choices above |
 | No speed, gear or pedals | The driver's laps of that race aren't on the site, or the scene follows another car |
 | An upload stopped | The list says why: no space, too large, or the site couldn't be reached. Press it again to go on where it was |

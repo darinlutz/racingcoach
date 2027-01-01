@@ -43,9 +43,10 @@ public partial class MainWindow
         var overLimit = limits.TooLong(scenes.Sum(s => (s.End - s.Start) / s.Speed));
         DirectorMakeVideo.IsEnabled = director.Refusal is null && !running && director.View.Matched is not null && scenes.Count > 0 && !overLimit;
         // What the video will be missing is said before it's filmed, not after
-        var missing = DirectorCommentary.IsChecked == true && BoardPicked?.Commentary is { Missing: > 0 } said ? said.Missing : 0;
-        DirectorCommentaryNote.Text = missing > 0 ? T("director.commentaryMissing", missing) : "";
-        DirectorCommentaryNote.Visibility = missing > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DirectorCommentaryNote.Text = DirectorCommentary.IsChecked != true || scenes.Count == 0 ? ""
+            : BoardPicked?.Commentary is not { } said ? T("director.commentaryNone")
+            : said.Missing > 0 ? T("director.commentaryMissing", said.Missing) : "";
+        DirectorCommentaryNote.Visibility = DirectorCommentaryNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var target = TargetPicked;
         var closing = (DirectorGraphics.SelectedItem as ComboBoxItem)?.Tag is "none" ? limits.Mark == Branding.None ? 0 : GraphicsDirector.MarkSeconds : GraphicsDirector.LongestClosing;
         var length = scenes.Sum(s => (s.End - s.Start) / s.Speed) + closing;

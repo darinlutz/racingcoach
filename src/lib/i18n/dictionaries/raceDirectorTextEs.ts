@@ -206,6 +206,7 @@ export const raceDirectorEs: RaceDirectorText = {
   commentary: {
     title: 'Comentario',
     intro: 'Los comentaristas escriben lo que dirían sobre este guion, con los datos de la propia carrera. Léelo, cambia lo que quieras y luego haz que lo digan. El Collector lo mezcla en el video.',
+    saveFirst: 'Los comentaristas pueden narrar el video. Guarda este guion, o abre uno guardado, y aquí creas su comentario.',
     enabled: 'Comentario en el video',
     useColor: 'Comentarista',
     useReporter: 'Reportero de pista',

@@ -1122,6 +1122,8 @@ internal static partial class Loc
             "Commento"),
         ["director.commentaryMissing"] = ("{0} lignes de commentaire n’ont pas encore de voix ou ne tiennent pas, elles seraient donc absentes. Terminez-les dans l’onglet des temps forts du site.",
             "{0} righe di commento non hanno ancora una voce o non ci stanno, quindi mancherebbero. Completale nella scheda dei momenti salienti sul sito."),
+        ["director.commentaryNone"] = ("Il n’y a pas de commentaire, la vidéo n’aura donc que le son des moteurs. Pour ajouter des voix, enregistrez un scénario dans l’onglet des temps forts du site, créez son commentaire et ses voix, puis actualisez ici.",
+            "Non c’è un commento, quindi il video avrà solo il suono dei motori. Per aggiungere le voci, salva uno storyboard nella scheda dei momenti salienti sul sito, crea il commento e le voci, poi aggiorna qui."),
         ["director.spoken"] = ("{0} lignes de commentaire sur {1}",
             "{0} righe di commento su {1}"),
         ["director.videoRedo"] = ("Refaire avec les choix ci-dessus",

@@ -206,6 +206,7 @@ export const raceDirectorDe: RaceDirectorText = {
   commentary: {
     title: 'Kommentar',
     intro: 'Die Rennkommentatoren schreiben aus den Fakten des Rennens, was sie zu diesem Storyboard sagen würden. Lies es, ändere, was du möchtest, und lass es dann sprechen. Der Collector mischt es ins Video.',
+    saveFirst: 'Die Rennkommentatoren können das Video kommentieren. Speichere dieses Storyboard oder öffne ein gespeichertes, dann entsteht hier ihr Kommentar.',
     enabled: 'Kommentar im Video',
     useColor: 'Co-Kommentator',
     useReporter: 'Boxenreporter',

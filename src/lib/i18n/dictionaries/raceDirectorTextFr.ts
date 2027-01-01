@@ -206,6 +206,7 @@ export const raceDirectorFr: RaceDirectorText = {
   commentary: {
     title: 'Commentaire',
     intro: 'Les commentateurs écrivent ce qu’ils diraient sur ce scénario, à partir des faits de la course. Lisez-le, changez ce que vous voulez, puis faites-le dire. Le Collector le mixe dans la vidéo.',
+    saveFirst: 'Les commentateurs peuvent parler sur la vidéo. Enregistrez ce scénario, ou ouvrez-en un enregistré, et créez ici leur commentaire.',
     enabled: 'Commentaire dans la vidéo',
     useColor: 'Consultant',
     useReporter: 'Reporter des stands',

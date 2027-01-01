@@ -206,6 +206,7 @@ export const raceDirectorPt: RaceDirectorText = {
   commentary: {
     title: 'Narração',
     intro: 'Os narradores escrevem o que diriam sobre este roteiro, a partir dos fatos da corrida. Leia, mude o que quiser e depois mande gravar. O Collector mistura tudo no vídeo.',
+    saveFirst: 'Os narradores podem falar sobre o vídeo. Salve este roteiro, ou abra um salvo, e crie aqui a narração deles.',
     enabled: 'Narração no vídeo',
     useColor: 'Comentarista',
     useReporter: 'Repórter de pista',

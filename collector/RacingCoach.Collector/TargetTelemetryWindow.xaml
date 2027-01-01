@@ -36,15 +36,15 @@
                         Width="26" Padding="0" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,0,8,0">
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.cold" Click="Cold_Click"
-                            local:Loc.ToolTip="target.coldTip" Padding="8,0" />
+                            local:Loc.ToolTip="target.coldTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectCold" Padding="8,0" />
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.warm" Click="Warm_Click"
-                            local:Loc.ToolTip="target.warmTip" Padding="8,0" Margin="5,0,0,0" />
+                            local:Loc.ToolTip="target.warmTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectWarm" Padding="8,0" Margin="5,0,0,0" />
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.target" Click="Target_Click"
-                            local:Loc.ToolTip="target.targetTip" Padding="8,0" Margin="5,0,0,0" />
+                            local:Loc.ToolTip="target.targetTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectTarget" Padding="8,0" Margin="5,0,0,0" />
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.push" Click="Push_Click"
-                            local:Loc.ToolTip="target.pushTip" Padding="8,0" Margin="5,0,0,0" />
+                            local:Loc.ToolTip="target.pushTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectPush" Padding="8,0" Margin="5,0,0,0" />
                     <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.pushPlus" Click="PushPlus_Click"
-                            local:Loc.ToolTip="target.pushPlusTip" Padding="8,0" Margin="5,0,0,0" />
+                            local:Loc.ToolTip="target.pushPlusTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectPushPlus" Padding="8,0" Margin="5,0,0,0" />
                 </StackPanel>
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
@@ -85,7 +85,7 @@
             <local:OverlayStats x:Name="Stats" DockPanel.Dock="Top" Margin="0,0,0,8" />
 
             <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise which
-                 of Cold (blue), Warm (orange), Target (green) Push (purple) and Push+ (Push Plus, bold purple) is on; two lines' space is always kept for
+                 of Cold (blue), Warm (cyan), Target (green), Push (orange) and Push+ (Push Plus, bold red) is on; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
             <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />

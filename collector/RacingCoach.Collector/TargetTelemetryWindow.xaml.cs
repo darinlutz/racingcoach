@@ -22,7 +22,7 @@ namespace RacingCoach.Collector;
 /// as showThrottle in collector.json), the driver's throttle behind the car is drawn too, brighter and thicker than
 /// the Target Lap's, which is always shown. Positions come from live LapDistPct and the track's length (Track
 /// Data's, or iRacing's when Track Data has none). The Target Lap loads when the window opens, when the track or
-/// the upload key changes, and with Target. Cold, Warm, Target, Push and Push+ (or Ctrl+Alt+Shift+C, W, T, P and F)
+/// the upload key changes, and with Target. Cold, Warm, Target, Push and Push+ (or their hotkeys, or a rotary encoder: TelemetryAdjuster)
 /// move the Target Lap's brake, throttle and gear changes 20 ft sooner, 10 ft sooner, not at all, 10 ft and 15 ft later
 /// (TargetLapShift), and the one that's on shows in its color where the In-Car Coach's words go while it says nothing.
 /// Above the chart are copies of the overlay's Max Brake, Min Speed and
@@ -144,6 +144,7 @@ public partial class TargetTelemetryWindow : Window
             DrawAxes(); // the units may have changed
         };
         _engine.TargetReloadRequested += OnTargetReload;
+        _engine.Adjuster.Changed += OnAdjusted;
         OverlayTheme.Follow(this, ApplyTheme);
         // Every frame (about 60 times a second, as fast as telemetry), so the trace scrolls smoothly
         CompositionTarget.Rendering += OnRendering;
@@ -219,22 +220,7 @@ public partial class TargetTelemetryWindow : Window
         EngineerStatusText.Text = Loc.T(statusLanguage, "target.engineerStatus",
             Loc.T(statusLanguage, connected ? "target.engineerConnected" : "target.engineerDisconnected"));
         EngineerStatusText.Foreground = connected ? EngineerConnectedBrush : EngineerDisconnectedBrush;
-
-        var coach = _engine.Coach.LatestMessage;
-        var showCoach = coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
-        // The coach's words come first; the note of which adjustment is on is back once they're gone
-        var (note, color) = _engine.TargetAdjustment switch
-        {
-            TargetLapAdjustment.Cold => ("target.cold", "Ov.NoteCold"),
-            TargetLapAdjustment.Warm => ("target.warm", "Ov.NoteWarm"),
-            TargetLapAdjustment.Push => ("target.push", "Ov.NotePush"),
-            TargetLapAdjustment.PushPlus => ("target.pushPlusNote", "Ov.NotePush"),
-            _ => ("target.target", "Ov.NoteTarget"),
-        };
-        CoachText.Text = showCoach ? coach!.Text : Loc.T(statusLanguage, note);
-        CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : color);
-        CoachText.FontWeight = !showCoach && _engine.TargetAdjustment == TargetLapAdjustment.PushPlus ? FontWeights.Bold : FontWeights.SemiBold;
-        CoachText.Visibility = Visibility.Visible;
+        ShowNote();
 
         if (feed is null)
             return;
@@ -245,6 +231,30 @@ public partial class TargetTelemetryWindow : Window
         var status = feed.Status(language, snapshot);
         OverlayStatusText.Text = status ?? "";
         OverlayStatusText.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // Another profile is on: its note at once, not at the timer's next tick (the trace follows with the next frame)
+    private void OnAdjusted(AdjustmentChange change) => Dispatcher.BeginInvoke(ShowNote);
+
+    // The coach's words, or which adjustment is on
+    private void ShowNote()
+    {
+        var statusLanguage = Loc.Normalize(_language);
+        var coach = _engine.Coach.LatestMessage;
+        var showCoach = coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
+        // The coach's words come first; the note of which adjustment is on is back once they're gone
+        var (note, color) = _engine.TargetAdjustment switch
+        {
+            TargetLapAdjustment.Cold => ("target.cold", "Ov.NoteCold"),
+            TargetLapAdjustment.Warm => ("target.warm", "Ov.NoteWarm"),
+            TargetLapAdjustment.Push => ("target.push", "Ov.NotePush"),
+            TargetLapAdjustment.PushPlus => ("target.pushPlusNote", "Ov.NotePushPlus"),
+            _ => ("target.target", "Ov.NoteTarget"),
+        };
+        CoachText.Text = showCoach ? coach!.Text : Loc.T(statusLanguage, note);
+        CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : color);
+        CoachText.FontWeight = !showCoach && _engine.TargetAdjustment == TargetLapAdjustment.PushPlus ? FontWeights.Bold : FontWeights.SemiBold;
+        CoachText.Visibility = Visibility.Visible;
     }
 
     // Wraps the unwrapped LapDistPct back into 0-1 and sorts the samples by it, so a stretch of track is one run
@@ -536,6 +546,14 @@ public partial class TargetTelemetryWindow : Window
             DragMove();
     }
 
+    // The adjustment buttons' tooltips name their hotkeys as they are now
+    private void Adjust_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        var button = (Button)sender;
+        var action = Enum.Parse<AdjusterAction>((string)button.Tag);
+        button.ToolTip = Loc.T(Loc.Normalize(_language), Loc.GetToolTip(button)!, _engine.HotKeyText(action));
+    }
+
     private void Cold_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Cold);
 
     private void Warm_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Warm);
@@ -612,6 +630,7 @@ public partial class TargetTelemetryWindow : Window
         CompositionTarget.Rendering -= OnRendering;
         _overlayTimer.Stop();
         _engine.TargetReloadRequested -= OnTargetReload;
+        _engine.Adjuster.Changed -= OnAdjusted;
         base.OnClosed(e);
     }
 }

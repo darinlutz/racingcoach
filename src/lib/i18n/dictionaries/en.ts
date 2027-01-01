@@ -3309,6 +3309,16 @@ export const en = {
     you: 'You',
     onTrack: 'On track',
     pitRoad: 'Pit road',
+    // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
+    adjustment: {
+      label: 'Target Lap',
+      tip: 'How the driver has their Target Lap adjusted in the collector: Cold and Warm brake sooner, Push and Push+ later',
+      cold: 'COLD',
+      warm: 'WARM',
+      target: 'TARGET',
+      push: 'PUSH',
+      pushPlus: 'PUSH+',
+    },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {
       active: 'PIT LIMITER ACTIVE',

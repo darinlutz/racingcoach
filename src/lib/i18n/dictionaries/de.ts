@@ -3297,6 +3297,16 @@ export const de: Dictionary = {
     you: 'Du',
     onTrack: 'Auf der Strecke',
     pitRoad: 'Boxengasse',
+    // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
+    adjustment: {
+      label: 'Zielrunde',
+      tip: 'Wie die Zielrunde im Collector angepasst ist: Kalt und Warm bremsen früher, Push und Push+ später',
+      cold: 'KALT',
+      warm: 'WARM',
+      target: 'ZIEL',
+      push: 'PUSH',
+      pushPlus: 'PUSH+',
+    },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {
       active: 'BOXENBEGRENZER AKTIV',

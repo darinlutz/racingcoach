@@ -489,12 +489,44 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
         if (active == PitLimiterActive)
             return;
         PitLimiterActive = active;
+        SendNow();
+    }
+
+    private void SendNow()
+    {
         if (_sendNow.CurrentCount == 0)
         {
             try { _sendNow.Release(); }
             catch (SemaphoreFullException) { /* already due */ }
         }
     }
+
+    // ---------------------------------------------------------------- Telemetry adjustment
+
+    private volatile AdjustmentChange? _adjustment;
+    // The change last logged as not having reached the site, so it's said once and not with every try
+    private long? _adjustmentUnsent;
+
+    /// <summary>The telemetry adjustment changed (TelemetryAdjuster): the next live update goes now. Every update carries
+    /// the latest one, so the site is right again with the first that reaches it after being away, and several quick turns
+    /// of an encoder go as one. The site only shows it; it never sends one back.</summary>
+    public void OnAdjustment(AdjustmentChange change)
+    {
+        _adjustment = change;
+        SendNow();
+    }
+
+    internal static object? AdjustmentPayload(AdjustmentChange? adjustment) => adjustment is not { } change ? null : new
+    {
+        @event = "telemetryAdjustmentChanged",
+        previousProfile = change.Previous is { } previous ? TelemetryAdjuster.Name(previous) : null,
+        currentProfile = TelemetryAdjuster.Name(change.Current),
+        profileIndex = change.Index,
+        source = TelemetryAdjuster.WireName(change.Source),
+        direction = change.Direction,
+        sequence = change.Sequence,
+        timestamp = change.At.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     // ---------------------------------------------------------------- Fuel
 
@@ -698,7 +730,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             while (!cancel.IsCancellationRequested)
             {
                 var onTrack = await SendAsync(cancel);
-                // The interval, or sooner when the pit limiter changes (TrackPitLimiter)
+                // The interval, or sooner when the pit limiter or the telemetry adjustment changes
                 await _sendNow.WaitAsync(onTrack ? OnTrackInterval : IdleInterval, cancel);
             }
         }
@@ -717,6 +749,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
         bool onTrack;
         string? trackKey;
         int fieldVersion;
+        var adjustment = _adjustment;
         lock (_lock)
         {
             if (client is null || !_hasLatest || _track is null || _car is null)
@@ -752,6 +785,8 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 onPitRoad = d.OnPitRoad,
                 // The pit speed limiter (from 1.104.0): true, false, or null when the simulator doesn't say
                 pitLimiterActive = PitLimiterActive,
+                // Which of Cold, Warm, Target, Push and Push+ is on, and its last change (from 1.154.0)
+                telemetryAdjustment = AdjustmentPayload(adjustment),
                 // The car's damage (from 1.114.0): iRacing's repair times, or ACC's damaged areas; null when not reported
                 damage = DamagePayload(d),
                 lap = d.Lap,
@@ -807,6 +842,11 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 log("Live Racing: sharing your driving live on RacingCoach.app.");
             Sharing = true;
             Problem = null;
+            if (_adjustmentUnsent is not null && adjustment is not null)
+            {
+                _adjustmentUnsent = null;
+                log($"{TelemetryAdjuster.LogTag} RacingCoach.app has {TelemetryAdjuster.Name(adjustment.Current)} ({adjustment.Index}) now");
+            }
             Watchers = answer.Watchers;
             _clearedFor = null;
             Voice.SetLiveRadio(answer.LiveRadio);
@@ -844,6 +884,11 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
             Sharing = false;
             Watchers = 0;
             Problem = e is TaskCanceledException ? "main.siteTimeout" : e.Message;
+            if (adjustment is { Previous: not null } && _adjustmentUnsent != adjustment.Sequence)
+            {
+                _adjustmentUnsent = adjustment.Sequence;
+                log($"{TelemetryAdjuster.LogTag} {TelemetryAdjuster.Name(adjustment.Current)} ({adjustment.Index}) is on here but failed to reach RacingCoach.app; it goes again with the next update: {e.Message}");
+            }
         }
         return onTrack;
     }

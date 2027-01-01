@@ -92,6 +92,32 @@ describe('the event', () => {
     assert.equal(liveUpdateSchema.safeParse(base).success, true);
   });
 
+  test('a live update carries the collector’s telemetry adjustment, shown only while it’s live and makes sense', async () => {
+    const { liveUpdateSchema } = await load('liveRacing.ts');
+    const { adjustmentView } = await load('telemetryAdjustment.ts');
+    const base = { track: 'T', car: 'C', onTrack: true };
+    // As LiveRacing.cs's AdjustmentPayload sends it
+    const sent = {
+      event: 'telemetryAdjustmentChanged',
+      previousProfile: 'Push',
+      currentProfile: 'Push Plus',
+      profileIndex: 4,
+      source: 'rotaryEncoder',
+      direction: 'increase',
+      sequence: 4,
+      timestamp: '2027-01-01T12:30:00.250Z',
+    };
+    const parse = (telemetryAdjustment) => liveUpdateSchema.parse({ ...base, telemetryAdjustment }).telemetryAdjustment;
+    assert.deepEqual(parse(sent), sent);
+    assert.deepEqual(parse({ ...sent, previousProfile: null, direction: null, source: 'startup' }).previousProfile, null);
+    for (const odd of [{ ...sent, profileIndex: 5 }, { ...sent, currentProfile: 'Turbo' }, { ...sent, source: 'keyboard' }, 'Push'])
+      assert.equal(parse(odd), null);
+    assert.equal(adjustmentView({ offline: false, telemetryAdjustment: sent }).key, 'pushPlus');
+    assert.equal(adjustmentView({ offline: true, telemetryAdjustment: sent }), null);
+    assert.equal(adjustmentView({ offline: false }), null);
+    assert.equal(adjustmentView({ offline: false, telemetryAdjustment: { ...sent, profileIndex: 1 } }), null);
+  });
+
   test('get_field’s schema is one OpenAI takes: every property required', async () => {
     const { convertToOpenAITool } = await import('@langchain/core/utils/function_calling');
     const { fieldTool } = await load('fieldTool.ts');

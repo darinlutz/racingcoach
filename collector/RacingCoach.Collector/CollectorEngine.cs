@@ -221,6 +221,10 @@ internal sealed class CollectorEngine
             : $"iRacing reports no damage after the {ImpactDamage.Name(hit.Zone)} impact; not shown as damage");
         Live.ImpactDetected += hit => RaceDirector?.OnImpact(ImpactDamage.Name(hit.Zone), hit.Severity, hit.PeakG);
         Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
+        Adjuster = new TelemetryAdjuster(profile => _brakeBeeps.SoonerFeet = TargetLapShift.SoonerFeet(profile), Log);
+        Adjuster.Changed += Live.OnAdjustment;
+        Adjuster.Start((settings.TelemetryAdjuster ?? new()).StartingProfile(Log));
+        Live.OnAdjustment(Adjuster.State);
         MicRecorder.DeviceName = settings.Microphone;
         Radio = new DriverRadio(() => Api, _coach.RadioContext, Log, settings.RadioButton);
         Voice.UseSite(() => Api, () => Language, message => Log(message)); // speech in the user's coach voice
@@ -557,32 +561,42 @@ internal sealed class CollectorEngine
         }
     }
 
-    /// <summary>Which of Target Telemetry's Cold, Warm, Target, Push and Push+ is on: the overlay and the brake beeps have the
-    /// Target Lap's braking and throttle that much sooner or later (TargetLapShift). Target at every start.</summary>
-    public TargetLapAdjustment TargetAdjustment { get; private set; }
+    /// <summary>The telemetry adjustment: which of Cold, Warm, Target, Push and Push+ is on, and the only way to change it.
+    /// The overlay and the brake beeps have the Target Lap's braking and throttle that much sooner or later
+    /// (TargetLapShift).</summary>
+    public TelemetryAdjuster Adjuster { get; }
+    public TargetLapAdjustment TargetAdjustment => Adjuster.Current;
 
-    /// <summary>Raised when Target is pressed, for the overlay to load the Target Lap again. On the caller's (the UI's)
+    /// <summary>The keys of an adjustment hotkey, as people read them, for the overlay's tooltips; set by the window, which
+    /// registers them.</summary>
+    public Func<AdjusterAction, string> HotKeyText { get; set; } = action => AdjusterHotKeys.DefaultFor(action).ToString();
+
+    /// <summary>Raised when Target is picked, for the overlay to load the Target Lap again. On the caller's (the UI's)
     /// thread.</summary>
     public event Action? TargetReloadRequested;
 
-    /// <summary>Target Telemetry's Cold, Warm, Target, Push and Push+ buttons and their shortcuts. They work with the overlay
-    /// closed too. Target also loads the Target Lap again from the site, in case it was changed there.</summary>
-    public void AdjustTarget(TargetLapAdjustment adjustment)
+    /// <summary>Picks a profile: the overlay's and the window's buttons, and the five direct hotkeys. They work with the
+    /// overlay closed too. Picking Target, on already or not, also loads the Target Lap again from the site, in case it was
+    /// changed there; turning the encoder through it, or Reset, doesn't.</summary>
+    public AdjustmentOutcome AdjustTarget(TargetLapAdjustment adjustment, AdjustmentSource source = AdjustmentSource.CollectorUI)
     {
-        var sooner = TargetLapShift.SoonerFeet(adjustment);
-        if (adjustment != TargetAdjustment)
+        var outcome = Adjuster.Select(adjustment, source);
+        if (adjustment == TargetLapAdjustment.Target && outcome != AdjustmentOutcome.Failed)
         {
-            Log(sooner == 0
-                ? "Target Lap: back to your Target Lap as it was driven."
-                : $"{(adjustment == TargetLapAdjustment.PushPlus ? "Push+" : adjustment)} Target Lap: its braking and throttle are {Math.Abs(sooner)} ft {(sooner > 0 ? "sooner" : "later")}.");
+            _brakeBeeps.Reload();
+            TargetReloadRequested?.Invoke();
         }
-        TargetAdjustment = adjustment;
-        _brakeBeeps.SoonerFeet = sooner;
-        if (adjustment != TargetLapAdjustment.Target)
-            return;
-        _brakeBeeps.Reload();
-        TargetReloadRequested?.Invoke();
+        return outcome;
     }
+
+    /// <summary>What an adjustment hotkey does.</summary>
+    public AdjustmentOutcome Adjust(AdjusterAction action) => action switch
+    {
+        AdjusterAction.Increase => Adjuster.Increase(AdjustmentSource.RotaryEncoder),
+        AdjusterAction.Decrease => Adjuster.Decrease(AdjustmentSource.RotaryEncoder),
+        AdjusterAction.Reset => Adjuster.Reset(),
+        _ => AdjustTarget((TargetLapAdjustment)(int)action, AdjustmentSource.DirectHotkey),
+    };
 
     /// <summary>The window's "Beeps before braking" checkbox (on) or volume slider (volume, 10-100): saved to the
     /// account in the background, and the beeps take it up as soon as it's saved. If it can't be saved, the account's

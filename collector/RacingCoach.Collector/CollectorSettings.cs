@@ -79,6 +79,9 @@ internal sealed class CollectorSettings
     /// <summary>The Standings overlay's cars of the driver's class, and of each other class (0 leaves them out).</summary>
     public int StandingsMyClass { get; set; } = 10;
     public int StandingsOtherClasses { get; set; } = 3;
+    /// <summary>The telemetry adjustment (Cold ... Push+): its hotkeys, the rotary encoder switch and the profile to start
+    /// in. Null: never changed, so its defaults.</summary>
+    public Simulators.TelemetryAdjusterSettings? TelemetryAdjuster { get; set; }
 
     public static CollectorSettings Load()
     {

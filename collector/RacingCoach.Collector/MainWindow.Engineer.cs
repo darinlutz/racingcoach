@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using RacingCoach.Collector.Simulators;
@@ -6,64 +5,59 @@ using RacingCoach.Collector.Simulators;
 namespace RacingCoach.Collector;
 
 // The Live Racing tab's Connect to Live Engineer button and Push To Talk / Open Mic switch (DriverRadio.Connected,
-// DriverRadio.OpenMic), and the global shortcuts, which work from anywhere, iRacing in front included, so they can be
-// put on Elgato Stream Deck keys (its Hotkey action): Ctrl+Alt+Shift+E presses that button, and Ctrl+Alt+Shift+C,
-// W, T, P and F are Target Telemetry's Cold, Warm, Target, Push and Push+.
+// DriverRadio.OpenMic), and the window's global shortcuts, which work from anywhere, iRacing in front included, so they can
+// be put on Elgato Stream Deck keys (its Hotkey action): Ctrl+Alt+Shift+E presses that button, and the rest are the
+// telemetry adjustment's (MainWindow.TelemetryAdjuster.cs).
 public partial class MainWindow
 {
     private const int EngineerHotKeyId = 0x5243; // "RC"
-    private const int ColdHotKeyId = 0x5244, WarmHotKeyId = 0x5245, TargetHotKeyId = 0x5246, PushHotKeyId = 0x5247,
-        PushPlusHotKeyId = 0x5248;
     private const int WmHotKey = 0x0312;
-    private const uint ModAlt = 0x0001, ModControl = 0x0002, ModShift = 0x0004, ModNoRepeat = 0x4000;
-    private const uint VkC = 0x43, VkE = 0x45, VkF = 0x46, VkP = 0x50, VkT = 0x54, VkW = 0x57;
-    /// <summary>The shortcut as people read it, in the log and the button's tooltip.</summary>
-    internal const string EngineerHotKeyText = "Ctrl+Alt+Shift+E";
+    private const uint VkE = 0x45;
     private HwndSource? _hotKeySource;
+    private bool _engineerKeyLogged;
 
     private void RegisterHotKeys()
     {
-        var handle = new WindowInteropHelper(this).Handle;
-        _hotKeySource = HwndSource.FromHwnd(handle);
+        _hotKeySource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
         _hotKeySource?.AddHook(HotKeyHook);
-        Register(EngineerHotKeyId, VkE, EngineerHotKeyText, "Live Engineer", "connects and disconnects it from anywhere");
-        Register(ColdHotKeyId, VkC, "Ctrl+Alt+Shift+C", "Cold Target Lap", "loads it from anywhere");
-        Register(WarmHotKeyId, VkW, "Ctrl+Alt+Shift+W", "Warm Target Lap", "loads it from anywhere");
-        Register(TargetHotKeyId, VkT, "Ctrl+Alt+Shift+T", "Target Lap as driven", "loads it from anywhere");
-        Register(PushHotKeyId, VkP, "Ctrl+Alt+Shift+P", "Push Target Lap", "loads it from anywhere");
-        Register(PushPlusHotKeyId, VkF, "Ctrl+Alt+Shift+F", "Push+ Target Lap", "loads it from anywhere");
-
-        void Register(int id, uint key, string shortcut, string what, string does)
-        {
-            if (RegisterHotKey(handle, id, ModControl | ModAlt | ModShift | ModNoRepeat, key))
-                ActivityLog.Shared.Write($"{what}: {shortcut} {does}.");
-            else
-                ActivityLog.Shared.Write($"{what}: the shortcut {shortcut} couldn't be registered (another app has it).", true);
-        }
+        RegisterKeys();
+        RefreshAdjuster();
     }
 
     private void UnregisterHotKeys()
     {
         _hotKeySource?.RemoveHook(HotKeyHook);
-        var handle = new WindowInteropHelper(this).Handle;
-        foreach (var id in (int[])[EngineerHotKeyId, ColdHotKeyId, WarmHotKeyId, TargetHotKeyId, PushHotKeyId, PushPlusHotKeyId])
-            UnregisterHotKey(handle, id);
+        UnregisterKeys();
+    }
+
+    private void RegisterKeys()
+    {
+        var registered = new WindowsHotKeys(this).Register(EngineerHotKeyId, EngineerGesture) == HotKeyStatus.Registered;
+        if (!_engineerKeyLogged)
+        {
+            _engineerKeyLogged = true;
+            if (registered)
+                ActivityLog.Shared.Write($"Live Engineer: {EngineerGesture} connects and disconnects it from anywhere.");
+            else
+                ActivityLog.Shared.Write($"Live Engineer: the shortcut {EngineerGesture} couldn't be registered (another app has it).", true);
+        }
+        _adjusterKeys?.Register();
+    }
+
+    private void UnregisterKeys()
+    {
+        new WindowsHotKeys(this).Unregister(EngineerHotKeyId);
+        _adjusterKeys?.Unregister();
     }
 
     private IntPtr HotKeyHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != WmHotKey)
             return IntPtr.Zero;
-        switch (wParam.ToInt32())
-        {
-            case EngineerHotKeyId: ToggleEngineer(); break;
-            case ColdHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Cold); break;
-            case WarmHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Warm); break;
-            case TargetHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Target); break;
-            case PushHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.Push); break;
-            case PushPlusHotKeyId: _engine.AdjustTarget(TargetLapAdjustment.PushPlus); break;
-            default: return IntPtr.Zero;
-        }
+        if (wParam.ToInt32() == EngineerHotKeyId)
+            ToggleEngineer();
+        else if (!OnAdjusterHotKey(wParam.ToInt32()))
+            return IntPtr.Zero;
         handled = true;
         return IntPtr.Zero;
     }
@@ -97,10 +91,4 @@ public partial class MainWindow
             OpenMicSwitch.IsChecked = _engine.Radio.OpenMic;
         OpenMicSwitch.IsEnabled = connected;
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 }

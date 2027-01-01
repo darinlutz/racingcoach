@@ -4,7 +4,9 @@ import { driverMapLabel } from '@/lib/driverMapLabel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DriverCarStatus from '@/components/DriverCarStatus';
 import PitLimiterIndicator from '@/components/PitLimiterIndicator';
+import TelemetryAdjustmentBadge from '@/components/TelemetryAdjustmentBadge';
 import { pitLimiterView } from '@/lib/lighting/pitLimiterView';
+import { adjustmentView } from '@/lib/telemetryAdjustment';
 import { useLanguage } from '@/components/LanguageProvider';
 import LiveDriverMessage from '@/components/LiveDriverMessage';
 import LiveDriverRadio from '@/components/LiveDriverRadio';
@@ -798,6 +800,7 @@ export default function LiveRacing({
         };
         // By account, as a track synchronized with the video lists the drivers as they were, not the live objects
         const focusedHere = focused && group.some((d) => d.userId === focused.userId) ? focused : null;
+        const adjustment = focusedHere && adjustmentView(focusedHere);
         const wetHere = wetDriver(group);
         // The 3D map is the track's 3D Virtual Circuit; a track without one (it says so) shows the track map, with a note
         const trackKeyHere = group.find((d) => d.trackKey)?.trackKey ?? null;
@@ -1047,6 +1050,7 @@ export default function LiveRacing({
                         lapsNeeded={focusedHere.sessionLapsRemain ?? null}
                       />
                       <PitLimiterIndicator view={pitLimiterView(focusedHere)} />
+                      {adjustment && <TelemetryAdjustmentBadge profile={adjustment} />}
                     </div>
                     <LiveInputs
                       driver={focusedHere.isMe ? t.liveRacing.you : focusedHere.driver}

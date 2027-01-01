@@ -58,6 +58,12 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         Assert.True(await tools.SlowAsync(Film(), slow, 0.5, default));
         var info = await tools.InspectAsync(slow, default);
         output.WriteLine($"slow {info}");
+        // And one written in pieces, which iRacing's may be
+        var (pieces, slower) = (Path.Combine(AppContext.BaseDirectory, "film-in-pieces.mp4"), Path.Combine(Out, "slow-pieces.mp4"));
+        Assert.True(await tools.SlowAsync(pieces, slower, 0.5, default));
+        var (whole, half) = (await tools.InspectAsync(pieces, default), await tools.InspectAsync(slower, default));
+        output.WriteLine($"in pieces {whole}, slow {half}");
+        Assert.InRange(half!.Seconds, whole!.Seconds * 2 - 0.3, whole.Seconds * 2 + 0.3);
         var wav = Path.Combine(Out, "sound.wav");
         Assert.True(await tools.DecodeAsync(Film(), wav, default));
         var mix = Path.Combine(Out, "mix.wav");

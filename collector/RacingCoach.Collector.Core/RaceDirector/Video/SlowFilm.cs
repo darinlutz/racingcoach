@@ -9,64 +9,101 @@ public static class SlowFilm
 {
     private const int MaxIndex = 64 << 20;
 
-    /// <summary>False when it isn't an MP4 this understands; there may be a useless copy then.</summary>
-    public static bool Write(string film, string slowed, double speed)
+    /// <summary>Null when it's done, else why this film couldn't be slowed down; there may be a useless copy then.</summary>
+    public static string? Write(string film, string slowed, double speed)
     {
         if (speed is not (> 0 and < 1))
-            return false;
+            return "not a slow speed";
         File.Copy(film, slowed, overwrite: true);
         using var file = new FileStream(slowed, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         var head = new byte[16];
+        var seen = new List<string>();
+        uint? picture = null; // the picture's track
         for (long at = 0; at + 8 <= file.Length;)
         {
             file.Position = at;
             var got = file.ReadAtLeast(head, 16, throwOnEndOfStream: false);
             var (size, body) = Size(head, got, file.Length - at);
+            var kind = System.Text.Encoding.Latin1.GetString(head, 4, 4);
+            if (seen.Count < 8)
+                seen.Add(kind);
             if (size < body || at + size > file.Length)
-                return false;
-            if (Is(head, 4, "moov"))
+                return $"unreadable at {at} of {file.Length} bytes ({string.Join(" ", seen)})";
+            // The index, and for a film written in pieces, each piece's own
+            if (kind is "moov" or "moof" or "sidx" or "mfra")
             {
                 if (size > MaxIndex)
-                    return false;
+                    return $"a {kind} of {size} bytes";
                 var index = new byte[size - body];
                 file.Position = at + body;
                 file.ReadExactly(index);
-                if (!Slow(index, speed))
-                    return false;
+                if (kind == "moov")
+                {
+                    if (Slow(index, speed, out var track) is { } problem)
+                        return $"{problem} ({string.Join(" ", seen)})";
+                    picture = track;
+                }
+                else if (picture is not { } video)
+                    return $"{kind} before moov";
+                else if (kind != "sidx")
+                    Silence(index, kind == "moof" ? "traf" : "tfra", video);
+                else if (BinaryPrimitives.ReadUInt32BigEndian(index.AsSpan(4)) == video)
+                    BinaryPrimitives.WriteUInt32BigEndian(index.AsSpan(8), (uint)Math.Round(BinaryPrimitives.ReadUInt32BigEndian(index.AsSpan(8)) * speed));
                 file.Position = at + body;
                 file.Write(index);
-                return true;
             }
             at += size;
         }
-        return false;
+        return picture is null ? $"no index ({string.Join(" ", seen)})" : null;
     }
 
-    private static bool Slow(Span<byte> moov, double speed)
+    /// <summary>Takes every track but the picture's out of a piece's index.</summary>
+    private static void Silence(Span<byte> index, string kind, uint picture)
     {
+        foreach (var (start, size, body) in Boxes(index))
+        {
+            if (!Is(index, start + 4, kind))
+                continue;
+            var box = index.Slice(start + body, size - body);
+            if (kind == "traf")
+            {
+                if (Find(box, "tfhd") is not { } about)
+                    continue;
+                box = box[about];
+            }
+            if (BinaryPrimitives.ReadUInt32BigEndian(box[4..]) != picture)
+                "free"u8.CopyTo(index[(start + 4)..]);
+        }
+    }
+
+    private static string? Slow(Span<byte> moov, double speed, out uint picture)
+    {
+        picture = 0;
         ulong length = 0;
-        // Written in fragments: the times are elsewhere
-        if (Find(moov, "mvex") is not null || Find(moov, "mvhd") is not { } movie)
-            return false;
+        if (Find(moov, "mvhd") is not { } movie)
+            return "no mvhd";
         foreach (var (start, size, body) in Boxes(moov))
         {
             if (!Is(moov, start + 4, "trak"))
                 continue;
             var track = moov.Slice(start + body, size - body);
             if (Find(track, "mdia") is not { } m || Find(track[m], "hdlr") is not { } h || Find(track[m], "mdhd") is not { } d || Find(track, "tkhd") is not { } t)
-                return false;
+                return "a track without its headings";
             var media = track[m];
             if (!Is(media[h], 8, "vide"))
             {
                 "free"u8.CopyTo(moov[(start + 4)..]); // skipped by whatever reads it
                 continue;
             }
+            if (picture != 0)
+                return "two pictures";
+            picture = BinaryPrimitives.ReadUInt32BigEndian(track[t][(track[t][0] == 1 ? 20 : 12)..]);
             // Fewer ticks to the second: each picture's own ticks stay as they are
             var ticks = media[d][(media[d][0] == 1 ? 20 : 12)..];
-            var scale = BinaryPrimitives.ReadUInt32BigEndian(ticks);
-            if (scale * speed < 100)
-                return false;
-            BinaryPrimitives.WriteUInt32BigEndian(ticks, (uint)Math.Round(scale * speed));
+            var scale = BinaryPrimitives.ReadUInt32BigEndian(ticks) * speed;
+            if (scale < 1 || Math.Abs(Math.Round(scale) / scale - 1) > 0.005)
+                return FormattableString.Invariant($"{scale / speed} ticks a second can't be slowed to {speed}x");
+            BinaryPrimitives.WriteUInt32BigEndian(ticks, (uint)Math.Round(scale));
             // These are on the movie's own clock
             length = Math.Max(length, Longer(track[t], track[t][0] == 1 ? 28 : 20, track[t][0] == 1, speed));
             if (Find(track, "edts") is { } edits && Find(track[edits], "elst") is { } e)
@@ -78,14 +115,24 @@ public static class SlowFilm
                     Longer(list, 8 + i * (wide ? 20 : 12), wide, speed);
             }
         }
-        if (length == 0)
-            return false;
+        if (picture == 0)
+            return "no picture";
+        // Written in pieces: the lengths above may be 0, and the whole's is in here
+        if (Find(moov, "mvex") is { } pieces)
+        {
+            var more = moov[pieces];
+            if (Find(more, "mehd") is { } whole)
+                Longer(more[whole], 4, more[whole][0] == 1, speed);
+            Silence(more, "trex", picture);
+        }
+        else if (length == 0)
+            return "no length";
         var head = moov[movie];
         if (head[0] == 1)
             BinaryPrimitives.WriteUInt64BigEndian(head[24..], length);
         else
             BinaryPrimitives.WriteUInt32BigEndian(head[16..], (uint)Math.Min(length, uint.MaxValue));
-        return true;
+        return null;
     }
 
     private static ulong Longer(Span<byte> box, int at, bool wide, double speed)

@@ -117,6 +117,19 @@ public sealed partial class ReplayDirectorTests
     }
 
     [Fact]
+    public async Task AFilmThatLosesItsLastSecondStillHasTheWholeScene()
+    {
+        // The scene that failed on a real PC, and lengths all round the second
+        foreach (var length in new[] { 52.2, 12, 12.25, 12.5, 12.75 })
+        {
+            using var studio = new Studio();
+            var job = await studio.FilmAsync(studio.Job(Pass with { End = Pass.Start + length }));
+            Assert.Equal((VideoState.Waiting, 2), (job.State, studio.Sim.Films.Count)); // the first time, after the one thrown away
+            Assert.InRange(job.Scenes[0].Out - job.Scenes[0].In, length - 0.15, length + 0.15);
+        }
+    }
+
+    [Fact]
     public async Task AFilmThatCannotBeSlowedDownIsUsedAtNormalSpeed()
     {
         using var studio = new Studio();
@@ -137,7 +150,7 @@ public sealed partial class ReplayDirectorTests
         {
             foreach (var speed in new[] { 0.5, 0.25 })
             {
-                Assert.True(SlowFilm.Write(film, slowed, speed));
+                Assert.Null(SlowFilm.Write(film, slowed, speed));
                 var (before, after) = (File.ReadAllBytes(film), File.ReadAllBytes(slowed));
                 Assert.Equal(before.Length, after.Length);
                 Assert.InRange(before.Zip(after).Count(p => p.First != p.Second), 1, 60);
@@ -145,8 +158,15 @@ public sealed partial class ReplayDirectorTests
                 Assert.Equal((2, 1), (Count(before, "trak"), Count(after, "trak"))); // no sound
             }
             File.WriteAllText(slowed + ".txt", "not a film at all, only words");
-            Assert.False(SlowFilm.Write(slowed + ".txt", slowed, 0.5));
-            Assert.False(SlowFilm.Write(film, slowed, 1));
+            Assert.Contains("unreadable", SlowFilm.Write(slowed + ".txt", slowed, 0.5));
+            Assert.NotNull(SlowFilm.Write(film, slowed, 1));
+            // Three seconds written in one-second pieces, also by macOS: each piece has an index of its own
+            var pieces = Path.Combine(Path.GetDirectoryName(film)!, "film-in-pieces.mp4");
+            Assert.Null(SlowFilm.Write(pieces, slowed, 0.5));
+            var (whole, slower) = (File.ReadAllBytes(pieces), File.ReadAllBytes(slowed));
+            Assert.Equal(whole.Length, slower.Length);
+            Assert.Equal((Count(whole, "moof"), Count(whole, "traf") / 2, 1), (Count(slower, "moof"), Count(slower, "traf"), Count(slower, "trak")));
+            Assert.Equal(Ticks(whole) / 2, Ticks(slower));
         }
         finally
         {
@@ -155,6 +175,7 @@ public sealed partial class ReplayDirectorTests
         }
         static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
         static int At(byte[] b, string kind) => b.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(kind));
+        static uint Ticks(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mdhd") + 16));
         static int Count(byte[] b, string kind) => System.Text.Encoding.Latin1.GetString(b).Split(kind).Length - 1;
         static double Seconds(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 20)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 16));
     }

@@ -189,11 +189,15 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
         if (speed < 1)
         {
             var slow = store.FilmOf(jobId, "slow-" + name);
-            if (await tools.SlowAsync(clip.File, slow, speed, ct) && await tools.InspectAsync(slow, ct) is { } slowed && Slowed(slowed, info, speed))
+            var made = await tools.SlowAsync(clip.File, slow, speed, ct);
+            var slowed = made ? await tools.InspectAsync(slow, ct) : null;
+            if (slowed is not null && Slowed(slowed, info, speed))
             {
                 File.Move(slow, file, overwrite: true); // the film itself is discarded with the camera
                 return (taken with { In = taken.In / speed, Out = Math.Min(taken.Out / speed, slowed.Seconds), Silent = true }, info.Seconds);
             }
+            if (made)
+                log(FormattableString.Invariant($"AI Race Director: a {info.Seconds:0.00} s film slowed to {speed:0.##}x came out {slowed?.Seconds ?? 0:0.00} s long, so it isn't used."), true);
             File.Delete(slow);
         }
         File.Move(clip.File, file, overwrite: true);

@@ -28,6 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\RacingCoach.Collector.Core.Tests\Fixtures\film-in-pieces.mp4" CopyToOutputDirectory="PreserveNewest" Link="film-in-pieces.mp4" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Using Include="Xunit" />

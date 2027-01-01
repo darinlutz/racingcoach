@@ -75,7 +75,7 @@ public sealed partial class ReplayDirectorTests
                 if (_film is not { } film)
                     return;
                 _film = null;
-                var (name, length) = (Path.Combine(FilmFolder!, $"iRacing {Films.Count}.mp4"), Seconds - _filmAt - LoseSeconds - _slowed - (Films.Count == 0 ? 1.2 : 0)); // as seen on a real PC: the first is short, and slow motion too
+                var (name, length) = (Path.Combine(FilmFolder!, $"iRacing {Films.Count}.mp4"), Math.Max(0, Math.Floor(Seconds - _filmAt - 0.3 - LoseSeconds - _slowed - (Films.Count == 0 ? 1.2 : 0)))); // as seen on a real PC: whole seconds, the first is short, and slow motion too
                 _later.Add((Seconds + 0.6, () => { File.WriteAllText(name, length.ToString(System.Globalization.CultureInfo.InvariantCulture)); Films[name] = film; }));
             }));
         }

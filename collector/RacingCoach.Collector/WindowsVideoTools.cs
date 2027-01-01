@@ -58,7 +58,10 @@ internal sealed class WindowsVideoTools : IVideoTools
     {
         try
         {
-            return SlowFilm.Write(file, slowed, speed);
+            if (SlowFilm.Write(file, slowed, speed) is not { } problem)
+                return true;
+            ActivityLog.Shared.Write($"AI Race Director: couldn't slow {Path.GetFileName(file)} down: {problem}", isError: true);
+            return false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException)
         {

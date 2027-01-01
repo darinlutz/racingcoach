@@ -216,6 +216,9 @@ internal sealed class CollectorEngine
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
         Live.ImpactDetected += hit => Log($"Impact: {ImpactDamage.Name(hit.Zone)}, severity {hit.Severity}/10 ({hit.PeakG:0.0} g)");
+        Live.ImpactChecked += (hit, damaged) => Log(damaged
+            ? $"iRacing reports damage after the {ImpactDamage.Name(hit.Zone)} impact; shown as damage"
+            : $"iRacing reports no damage after the {ImpactDamage.Name(hit.Zone)} impact; not shown as damage");
         Live.ImpactDetected += hit => RaceDirector?.OnImpact(ImpactDamage.Name(hit.Zone), hit.Severity, hit.PeakG);
         Live.IRacingDamageAreas = new IRacingDamage(_iRacing, message => Log(message)).Areas;
         MicRecorder.DeviceName = settings.Microphone;

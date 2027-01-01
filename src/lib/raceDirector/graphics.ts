@@ -114,6 +114,17 @@ export function gapAt(model: RaceModel, ahead: CarLine, behind: CarLine, t: numb
   return null;
 }
 
+// How many laps the race has: what iRacing scheduled; for a timed race the laps its winner did, once it was seen to its
+// checkered flag, else its time over the fastest qualifying lap (or the race's own, when qualifying wasn't recorded)
+export function raceLaps(meta: Pick<RaceMeta, 'scheduledLaps' | 'scheduledSeconds' | 'fastestQualifyingSeconds' | 'results'>, finished: boolean): number | null {
+  if (meta.scheduledLaps && meta.scheduledLaps < 5000) return meta.scheduledLaps;
+  const done = Math.max(0, ...meta.results.map((r) => r.lapsComplete ?? 0));
+  if (finished && done > 0) return done;
+  const laps = meta.results.map((r) => r.bestLapSeconds ?? 0).filter((s) => s > 0);
+  const fastest = meta.fastestQualifyingSeconds || (laps.length ? Math.min(...laps) : 0);
+  return meta.scheduledSeconds && fastest > 0 ? Math.max(1, Math.round(meta.scheduledSeconds / fastest)) : null;
+}
+
 export function flatOutline(outline: NonNullable<GraphicsInput['outline']>, count = MAP_POINTS): [number, number][] | null {
   const { points } = outline;
   if (points.length < 20 || !points.every((p) => p.every(Number.isFinite))) return null;
@@ -192,12 +203,13 @@ export function raceGraphics({ meta, summary, events, areas, timeline, model, ou
     return known.filter((c) => c.progress[k] >= 0).sort((a, b) => b.progress[k] - a.progress[k]).map((c) => c.idx);
   };
   const total = meta.scheduledLaps && meta.scheduledLaps < 5000 ? meta.scheduledLaps : null;
+  const raceTotal = raceLaps(meta, model.checkered !== null);
   const headAt = (t: number) => {
     if (model.green !== null && t < model.green && byGrid.length > 0) return words.grid;
     if (model.checkered !== null && t >= model.checkered) return words.checkered;
     const k = model.stepAt(t);
     const lap = Math.max(1, Math.floor(Math.max(0, ...model.cars.map((c) => c.progress[k]))));
-    return total ? fill(words.lapOf, { lap: Math.min(lap, total), total }) : fill(words.lap, { lap });
+    return raceTotal ? fill(words.lapOf, total ? { lap: Math.min(lap, total), total } : { lap, total: Math.max(lap, raceTotal) }) : fill(words.lap, { lap });
   };
   const leftAt = (t: number) => {
     if (total || (model.checkered !== null && t >= model.checkered)) return null;

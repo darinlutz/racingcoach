@@ -705,7 +705,7 @@ public partial class MainWindow : Window
             DamageText.Foreground = CarDamageView.BandBrush(band);
             var zones = string.Join(", ", impacts.Zones.OrderByDescending(z => z.Value).ThenBy(z => z.Key).Select(z => $"{T(ZoneKey(z.Key))} {z.Value}"));
             var repair = (damage.RepairSeconds ?? 0) > 0 ? " · " + T("main.damageRepair", damage.RepairSeconds!.Value) : "";
-            DamageDetail.Text = zones + repair + "\n" + T("main.damageFromImpacts");
+            DamageDetail.Text = zones + repair + "\n" + T(damage.Reported == true ? "main.damageConfirmed" : "main.damageFromImpacts");
             DamageDetail.Visibility = Visibility.Visible;
             return;
         }
@@ -720,7 +720,7 @@ public partial class MainWindow : Window
         {
             DamageText.Text = (damage.RepairSeconds ?? 0) > 0
                 ? T("main.damageRepair", damage.RepairSeconds!.Value)
-                : T("main.damageOptionalOnly", damage.OptionalRepairSeconds ?? 0);
+                : (damage.OptionalRepairSeconds ?? 0) > 0 ? T("main.damageOptionalOnly", damage.OptionalRepairSeconds!.Value) : T("main.damaged");
             detail = (damage.RepairSeconds ?? 0) > 0 && (damage.OptionalRepairSeconds ?? 0) > 0
                 ? T("main.damageOptional", damage.OptionalRepairSeconds!.Value) + " · " + T("main.damageWhereUnknown")
                 : T("main.damageWhereUnknown");

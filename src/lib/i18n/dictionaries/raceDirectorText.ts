@@ -287,7 +287,7 @@ export const raceDirectorEn = {
     avoidable: { perhaps: 'Perhaps', probablyNot: 'Probably not', cannotTell: 'The data can’t tell' },
   },
   graphics: {
-    lap: 'LAP {lap}', lapOf: 'LAP {lap}/{total}', lapsDown: '+{n} LAP', pit: 'PIT', checkered: 'FINISH', replay: 'REPLAY', slowMotion: 'SLOW MOTION', grid: 'STARTING GRID', classification: 'CLASSIFICATION', provisional: 'PROVISIONAL', summary: 'RACE SUMMARY', started: 'Started', finished: 'Finished', placesGained: 'Places gained', overtakes: 'Overtakes', fastestLap: 'Fastest lap', incidents: 'Incidents', laps: '{n} laps', cars: '{n} cars', gap: 'GAP', gear: 'GEAR', throttle: 'THROTTLE', brake: 'BRAKE', steering: 'STEERING', madeWith: 'Made with RacingCoach.app', seconds: '{n} s', review: 'INCIDENT REVIEW', reviewNote: 'Coaching review, not a stewarding decision',
+    lap: 'Lap {lap}', lapOf: 'Lap {lap} of {total}', lapsDown: '+{n} LAP', pit: 'PIT', checkered: 'FINISH', replay: 'REPLAY', slowMotion: 'SLOW MOTION', grid: 'STARTING GRID', classification: 'CLASSIFICATION', provisional: 'PROVISIONAL', summary: 'RACE SUMMARY', started: 'Started', finished: 'Finished', placesGained: 'Places gained', overtakes: 'Overtakes', fastestLap: 'Fastest lap', incidents: 'Incidents', laps: '{n} laps', cars: '{n} cars', gap: 'GAP', gear: 'GEAR', throttle: 'THROTTLE', brake: 'BRAKE', steering: 'STEERING', madeWith: 'Made with RacingCoach.app', seconds: '{n} s', review: 'INCIDENT REVIEW', reviewNote: 'Coaching review, not a stewarding decision',
   },
   videos: {
     tabsLabel: 'Sections',

@@ -269,7 +269,7 @@ export const raceDirectorPt: RaceDirectorText = {
     avoidable: { perhaps: 'Talvez', probablyNot: 'Provavelmente não', cannotTell: 'Os dados não dizem' },
   },
   graphics: {
-    lap: 'VOLTA {lap}', lapOf: 'VOLTA {lap}/{total}', lapsDown: '+{n} V', pit: 'BOX', checkered: 'CHEGADA', replay: 'REPLAY', slowMotion: 'CÂMERA LENTA', grid: 'GRID DE LARGADA', classification: 'CLASSIFICAÇÃO', provisional: 'PROVISÓRIA', summary: 'RESUMO DA CORRIDA', started: 'Largada', finished: 'Chegada', placesGained: 'Posições ganhas', overtakes: 'Ultrapassagens', fastestLap: 'Melhor volta', incidents: 'Incidentes', laps: '{n} voltas', cars: '{n} carros', gap: 'DIFERENÇA', gear: 'MARCHA', throttle: 'ACELERADOR', brake: 'FREIO', steering: 'VOLANTE', madeWith: 'Feito com RacingCoach.app', seconds: '{n} s', review: 'ANÁLISE DE INCIDENTE', reviewNote: 'Análise de coaching, não uma decisão dos comissários',
+    lap: 'Volta {lap}', lapOf: 'Volta {lap} de {total}', lapsDown: '+{n} V', pit: 'BOX', checkered: 'CHEGADA', replay: 'REPLAY', slowMotion: 'CÂMERA LENTA', grid: 'GRID DE LARGADA', classification: 'CLASSIFICAÇÃO', provisional: 'PROVISÓRIA', summary: 'RESUMO DA CORRIDA', started: 'Largada', finished: 'Chegada', placesGained: 'Posições ganhas', overtakes: 'Ultrapassagens', fastestLap: 'Melhor volta', incidents: 'Incidentes', laps: '{n} voltas', cars: '{n} carros', gap: 'DIFERENÇA', gear: 'MARCHA', throttle: 'ACELERADOR', brake: 'FREIO', steering: 'VOLANTE', madeWith: 'Feito com RacingCoach.app', seconds: '{n} s', review: 'ANÁLISE DE INCIDENTE', reviewNote: 'Análise de coaching, não uma decisão dos comissários',
   },
   videos: {
     tabsLabel: 'Seções',

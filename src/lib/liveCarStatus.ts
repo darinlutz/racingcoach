@@ -94,13 +94,15 @@ export type DamageInput = {
     zones: Partial<Record<DamageZone, number>>;
     lastHit?: { zone: DamageZone; severity: number; peakG: number } | null;
   } | null;
+  reported?: boolean | null;
 };
 
 // The car's damage: as the simulator reported it (the collector's live update, from 1.114.0): areas, the parts hit
 // (ACC; iRacing from collector 1.116.0, by its damage variables), or null when the simulator doesn't say where; and the
 // collector's own estimate from the lateral and longitudinal accelerations (from 1.117.0): zones, each zone hit with its
 // severity 1-10, worst first, kept until the car is reset to the pits, and severity, the worst (null when not measured);
-// damaged, whether there's anything to repair, any area hit or any impact
+// damaged, whether there's anything to repair, any area hit or any impact; confirmed, that iRacing itself says so (from
+// collector 1.153.0, which sends only the impacts iRacing agrees did damage)
 export type DamageStatus = {
   damaged: boolean;
   areas: DamageArea[] | null;
@@ -108,6 +110,7 @@ export type DamageStatus = {
   optionalRepairSeconds: number | null;
   zones: { zone: DamageZone; severity: number }[] | null;
   severity: number | null;
+  confirmed: boolean;
 };
 
 const seconds = (n: number | null | undefined): number | null => (n != null && Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null);
@@ -126,10 +129,11 @@ export function damageStatus(input: DamageInput | null | undefined): DamageStatu
   const optionalRepairSeconds = seconds(input.optionalRepairSeconds);
   const areas = input.areas ? DAMAGE_AREAS.filter((area) => input.areas![area]) : null;
   const zones = impactZones(input.impacts);
-  if (!areas && repairSeconds === null && optionalRepairSeconds === null && !zones) return null;
+  if (!areas && repairSeconds === null && optionalRepairSeconds === null && !zones && input.reported == null) return null;
   const severity = zones ? (zones[0]?.severity ?? 0) : null;
-  const damaged = (areas?.length ?? 0) > 0 || (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0 || (zones?.length ?? 0) > 0;
-  return { damaged, areas, repairSeconds, optionalRepairSeconds, zones, severity };
+  const confirmed = input.reported === true;
+  const damaged = confirmed || (areas?.length ?? 0) > 0 || (repairSeconds ?? 0) > 0 || (optionalRepairSeconds ?? 0) > 0 || (zones?.length ?? 0) > 0;
+  return { damaged, areas, repairSeconds, optionalRepairSeconds, zones, severity, confirmed };
 }
 
 // Rain falling at the start/finish line (as liveWeather's skyCondition counts drizzle), or wet or intermediate tires

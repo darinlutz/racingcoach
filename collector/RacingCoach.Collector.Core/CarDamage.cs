@@ -13,14 +13,15 @@ namespace RacingCoach.Collector.Simulators;
 /// counts as damaged when its value is above 0, never how badly. AC's live features aren't supported yet.
 /// </summary>
 /// Impacts is the collector's own estimate from the accelerations (ImpactDamageEstimator): the zones hit and how
-/// badly, 1-10, kept until the car is reset to the pits; null when it wasn't worked out.
-public sealed record CarDamageReading(double? RepairSeconds, double? OptionalRepairSeconds, CarDamageAreas? Areas, ImpactDamageState? Impacts = null)
+/// badly, 1-10, kept until the car is reset to the pits; null when it wasn't worked out. Reported is whether iRacing
+/// says the car is damaged (DamageCheck, which leaves only the impacts it agrees with); null when it can't be asked.
+public sealed record CarDamageReading(double? RepairSeconds, double? OptionalRepairSeconds, CarDamageAreas? Areas, ImpactDamageState? Impacts = null, bool? Reported = null)
 {
     /// <summary>Anything to repair, any area damaged or any impact; null when nothing was said or measured.</summary>
     public bool? Damaged =>
-        Areas is null && RepairSeconds is null && OptionalRepairSeconds is null && Impacts is null
+        Areas is null && RepairSeconds is null && OptionalRepairSeconds is null && Impacts is null && Reported is null
             ? null
-            : (Areas?.Any ?? false) || (RepairSeconds ?? 0) > 0 || (OptionalRepairSeconds ?? 0) > 0 || (Impacts?.Any ?? false);
+            : (Areas?.Any ?? false) || (RepairSeconds ?? 0) > 0 || (OptionalRepairSeconds ?? 0) > 0 || (Impacts?.Any ?? false) || Reported == true;
 }
 
 /// <summary>Which areas of the car are damaged.</summary>

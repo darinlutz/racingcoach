@@ -269,7 +269,7 @@ export const raceDirectorIt: RaceDirectorText = {
     avoidable: { perhaps: 'Forse', probablyNot: 'Probabilmente no', cannotTell: 'I dati non lo dicono' },
   },
   graphics: {
-    lap: 'GIRO {lap}', lapOf: 'GIRO {lap}/{total}', lapsDown: '+{n} G', pit: 'BOX', checkered: 'ARRIVO', replay: 'REPLAY', slowMotion: 'RALLENTATORE', grid: 'GRIGLIA DI PARTENZA', classification: 'CLASSIFICA', provisional: 'PROVVISORIA', summary: 'RIEPILOGO DELLA GARA', started: 'Partenza', finished: 'Arrivo', placesGained: 'Posizioni guadagnate', overtakes: 'Sorpassi', fastestLap: 'Giro veloce', incidents: 'Incidenti', laps: '{n} giri', cars: '{n} auto', gap: 'DISTACCO', gear: 'MARCIA', throttle: 'ACCELERATORE', brake: 'FRENO', steering: 'STERZO', madeWith: 'Realizzato con RacingCoach.app', seconds: '{n} s', review: 'ANALISI DELL’INCIDENTE', reviewNote: 'Analisi di coaching, non una decisione dei commissari',
+    lap: 'Giro {lap}', lapOf: 'Giro {lap} di {total}', lapsDown: '+{n} G', pit: 'BOX', checkered: 'ARRIVO', replay: 'REPLAY', slowMotion: 'RALLENTATORE', grid: 'GRIGLIA DI PARTENZA', classification: 'CLASSIFICA', provisional: 'PROVVISORIA', summary: 'RIEPILOGO DELLA GARA', started: 'Partenza', finished: 'Arrivo', placesGained: 'Posizioni guadagnate', overtakes: 'Sorpassi', fastestLap: 'Giro veloce', incidents: 'Incidenti', laps: '{n} giri', cars: '{n} auto', gap: 'DISTACCO', gear: 'MARCIA', throttle: 'ACCELERATORE', brake: 'FRENO', steering: 'STERZO', madeWith: 'Realizzato con RacingCoach.app', seconds: '{n} s', review: 'ANALISI DELL’INCIDENTE', reviewNote: 'Analisi di coaching, non una decisione dei commissari',
   },
   videos: {
     tabsLabel: 'Sezioni',

@@ -269,7 +269,7 @@ export const raceDirectorFr: RaceDirectorText = {
     avoidable: { perhaps: 'Peut-être', probablyNot: 'Probablement pas', cannotTell: 'Les données ne le disent pas' },
   },
   graphics: {
-    lap: 'TOUR {lap}', lapOf: 'TOUR {lap}/{total}', lapsDown: '+{n} T', pit: 'STAND', checkered: 'ARRIVÉE', replay: 'REVOIR', slowMotion: 'RALENTI', grid: 'GRILLE DE DÉPART', classification: 'CLASSEMENT', provisional: 'PROVISOIRE', summary: 'RÉSUMÉ DE LA COURSE', started: 'Départ', finished: 'Arrivée', placesGained: 'Places gagnées', overtakes: 'Dépassements', fastestLap: 'Meilleur tour', incidents: 'Incidents', laps: '{n} tours', cars: '{n} voitures', gap: 'ÉCART', gear: 'RAPPORT', throttle: 'ACCÉLÉRATEUR', brake: 'FREIN', steering: 'VOLANT', madeWith: 'Réalisé avec RacingCoach.app', seconds: '{n} s', review: 'ANALYSE D’INCIDENT', reviewNote: 'Analyse de coaching, pas une décision des commissaires',
+    lap: 'Tour {lap}', lapOf: 'Tour {lap} sur {total}', lapsDown: '+{n} T', pit: 'STAND', checkered: 'ARRIVÉE', replay: 'REVOIR', slowMotion: 'RALENTI', grid: 'GRILLE DE DÉPART', classification: 'CLASSEMENT', provisional: 'PROVISOIRE', summary: 'RÉSUMÉ DE LA COURSE', started: 'Départ', finished: 'Arrivée', placesGained: 'Places gagnées', overtakes: 'Dépassements', fastestLap: 'Meilleur tour', incidents: 'Incidents', laps: '{n} tours', cars: '{n} voitures', gap: 'ÉCART', gear: 'RAPPORT', throttle: 'ACCÉLÉRATEUR', brake: 'FREIN', steering: 'VOLANT', madeWith: 'Réalisé avec RacingCoach.app', seconds: '{n} s', review: 'ANALYSE D’INCIDENT', reviewNote: 'Analyse de coaching, pas une décision des commissaires',
   },
   videos: {
     tabsLabel: 'Sections',

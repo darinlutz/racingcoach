@@ -269,7 +269,7 @@ export const raceDirectorDe: RaceDirectorText = {
     avoidable: { perhaps: 'Vielleicht', probablyNot: 'Wahrscheinlich nicht', cannotTell: 'Die Daten sagen es nicht' },
   },
   graphics: {
-    lap: 'RUNDE {lap}', lapOf: 'RUNDE {lap}/{total}', lapsDown: '+{n} RD', pit: 'BOX', checkered: 'ZIEL', replay: 'WIEDERHOLUNG', slowMotion: 'ZEITLUPE', grid: 'STARTAUFSTELLUNG', classification: 'ERGEBNIS', provisional: 'VORLÄUFIG', summary: 'RENNEN IM ÜBERBLICK', started: 'Start', finished: 'Ziel', placesGained: 'Gewonnene Plätze', overtakes: 'Überholmanöver', fastestLap: 'Schnellste Runde', incidents: 'Zwischenfälle', laps: '{n} Runden', cars: '{n} Autos', gap: 'ABSTAND', gear: 'GANG', throttle: 'GAS', brake: 'BREMSE', steering: 'LENKUNG', madeWith: 'Erstellt mit RacingCoach.app', seconds: '{n} s', review: 'ZWISCHENFALL-ANALYSE', reviewNote: 'Coaching-Analyse, keine Entscheidung der Rennleitung',
+    lap: 'Runde {lap}', lapOf: 'Runde {lap} von {total}', lapsDown: '+{n} RD', pit: 'BOX', checkered: 'ZIEL', replay: 'WIEDERHOLUNG', slowMotion: 'ZEITLUPE', grid: 'STARTAUFSTELLUNG', classification: 'ERGEBNIS', provisional: 'VORLÄUFIG', summary: 'RENNEN IM ÜBERBLICK', started: 'Start', finished: 'Ziel', placesGained: 'Gewonnene Plätze', overtakes: 'Überholmanöver', fastestLap: 'Schnellste Runde', incidents: 'Zwischenfälle', laps: '{n} Runden', cars: '{n} Autos', gap: 'ABSTAND', gear: 'GANG', throttle: 'GAS', brake: 'BREMSE', steering: 'LENKUNG', madeWith: 'Erstellt mit RacingCoach.app', seconds: '{n} s', review: 'ZWISCHENFALL-ANALYSE', reviewNote: 'Coaching-Analyse, keine Entscheidung der Rennleitung',
   },
   videos: {
     tabsLabel: 'Bereiche',

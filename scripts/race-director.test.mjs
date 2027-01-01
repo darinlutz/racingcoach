@@ -662,8 +662,23 @@ test('graphics: the running order, the gaps and the lap are the ones on the road
       const seconds = row.gaps.filter((x) => /^\+\d+\.\d$/.test(x)).map(Number);
       assert.deepEqual(seconds, [...seconds].sort((a, b) => a - b));
     }
-  assert.match(g.scenes[0].order.at(-1).head, /^LAP 1\/10$/);
+  assert.match(g.scenes[0].order.at(-1).head, /^Lap 1 of 10$/);
   assert.ok(g.scenes.some((s) => s.moments.some((m) => m.kind === 'overtake' && m.car !== null && m.other !== null)));
+});
+
+test('graphics: a timed race shows how many laps it has', () => {
+  const timed = { scheduledLaps: null, scheduledSeconds: 2700, fastestQualifyingSeconds: 88.4, results: [] };
+  assert.equal(graphics.raceLaps(timed, false), 31); // 30.54
+  assert.equal(graphics.raceLaps({ ...timed, scheduledLaps: 25 }, true), 25);
+  const results = [{ lapsComplete: 29, bestLapSeconds: 90 }, { lapsComplete: 30, bestLapSeconds: null }];
+  assert.equal(graphics.raceLaps({ ...timed, results }, true), 30, 'what the winner did, once it is over');
+  assert.equal(graphics.raceLaps({ ...timed, results }, false), 31);
+  assert.equal(graphics.raceLaps({ ...timed, results, fastestQualifyingSeconds: null }, false), 30, 'no qualifying: the fastest lap of the race');
+  assert.equal(graphics.raceLaps({ ...timed, fastestQualifyingSeconds: null }, false), null);
+  assert.equal(graphics.raceLaps({ ...timed, scheduledSeconds: null }, false), null);
+  const { of, scenes } = drawn;
+  const race = { scheduledLaps: null, scheduledSeconds: 900, fastestQualifyingSeconds: 88.4 };
+  assert.match(of(scenes.slice(0, 1), [], race).scenes[0].order.at(-1).head, /^Lap 1 of 10$/);
 });
 
 test('graphics: a gap is the time since the car ahead was there', () => {
@@ -702,7 +717,7 @@ test('graphics: names, words and what is missing', () => {
   const { of, scenes } = drawn;
   const bare = of(scenes.slice(0, 1), [], { grid: [], results: [], scheduledLaps: null });
   assert.deepEqual([bare.grid, bare.results], [[], []]);
-  assert.match(bare.scenes[0].order.at(-1).head, /^LAP 1$/);
+  assert.match(bare.scenes[0].order.at(-1).head, /^Lap 1$/);
   assert.equal(graphics.flatOutline({ kind: 'latlon', points: [[1, 2]] }), null);
 });
 

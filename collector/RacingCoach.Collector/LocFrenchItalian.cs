@@ -621,6 +621,8 @@ internal static partial class Loc
             "posteriore sinistra"),
         ["main.damageRearRight"] = ("arrière droit",
             "posteriore destra"),
+        ["main.damageConfirmed"] = ("Dégâts confirmés par iRacing",
+            "Danni confermati da iRacing"),
         ["main.damageFromImpacts"] = ("Mesuré d'après les chocs ; effacé au retour au stand",
             "Misurato dagli urti; azzerato al ritorno ai box"),
         ["main.offTrack"] = ("hors piste",

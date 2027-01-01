@@ -1,14 +1,15 @@
 namespace RacingCoach.Collector.Simulators;
 
-/// <summary>Target Telemetry's five buttons: the Target Lap as it was driven (Target), or its braking and throttle
-/// moved sooner (Cold, Warm) or later (Push, Push+).</summary>
+/// <summary>The telemetry adjustment's five profiles: the Target Lap as it was driven (Target), or its braking and
+/// throttle moved sooner (Cold, Warm) or later (Push, Push+). In the order a rotary encoder steps through them, each with
+/// its index (0-4); <see cref="TelemetryAdjuster"/> has the one that's on.</summary>
 public enum TargetLapAdjustment
 {
-    Target,
-    Cold,
-    Warm,
-    Push,
-    PushPlus,
+    Cold = 0,
+    Warm = 1,
+    Target = 2,
+    Push = 3,
+    PushPlus = 4,
 }
 
 /// <summary>

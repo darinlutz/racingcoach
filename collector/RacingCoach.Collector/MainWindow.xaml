@@ -221,6 +221,28 @@
             </Setter>
         </Style>
 
+        <!-- One of the telemetry adjustment's five segments: a name over a bar -->
+        <Style x:Key="Segment" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Box" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="6,8">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource SecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource FgBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- A status tile in the row under the header -->
         <Style x:Key="Dot" TargetType="Ellipse">
             <Setter Property="Width" Value="10" />
@@ -950,6 +972,65 @@
                                              Foreground="{StaticResource FgBrush}" FontSize="13" VerticalContentAlignment="Center"
                                              Checked="OverlayScheme_Checked" />
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <!-- Telemetry Adjustment (MainWindow.TelemetryAdjuster.cs): the profile that's on, the same as Target
+                         Telemetry's buttons, its hotkeys, and a wheel's rotary encoder -->
+                    <Border x:Name="AdjustCard" Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="adjust.title" />
+                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,12" local:Loc.Key="adjust.desc" />
+                            <Border Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12,16,14">
+                                <StackPanel MaxWidth="640">
+                                    <TextBlock x:Name="AdjustName" HorizontalAlignment="Center" FontSize="30" FontWeight="Bold" AutomationProperties.LiveSetting="Polite" />
+                                    <UniformGrid x:Name="AdjustSegments" Rows="1" Margin="0,8,0,6" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button x:Name="AdjustDown" Style="{StaticResource Button}" Content="−" FontSize="18" Width="64" Padding="0,3"
+                                                local:Loc.ToolTip="adjust.decrease" Click="AdjustDown_Click" />
+                                        <TextBlock x:Name="AdjustPlace" FontSize="16" FontWeight="SemiBold" FontFamily="Consolas" Width="90" TextAlignment="Center" VerticalAlignment="Center" />
+                                        <Button x:Name="AdjustUp" Style="{StaticResource Button}" Content="+" FontSize="18" Width="64" Padding="0,3"
+                                                local:Loc.ToolTip="adjust.increase" Click="AdjustUp_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <TextBlock local:Loc.Key="adjust.startup" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <ComboBox x:Name="StartupCombo" Style="{StaticResource Combo}" MinWidth="220" SelectionChanged="StartupCombo_SelectionChanged" />
+                            </StackPanel>
+                            <TextBlock FontWeight="SemiBold" Margin="0,16,0,8" local:Loc.Key="adjust.direct" />
+                            <StackPanel x:Name="DirectKeyRows" />
+
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,14,0,0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,2,0,0">
+                                            <TextBlock FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" local:Loc.Key="overlays.enabled" />
+                                            <ToggleButton x:Name="RotarySwitch" Style="{StaticResource Switch}" Checked="RotarySwitch_Changed" Unchecked="RotarySwitch_Changed" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Value}" local:Loc.Key="adjust.rotary" />
+                                            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,10" local:Loc.Key="adjust.rotaryDesc" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel x:Name="RotaryKeyRows" />
+                                    <WrapPanel Margin="0,8,0,8">
+                                        <Button x:Name="TestClockwise" Style="{StaticResource Button}" local:Loc.Key="adjust.testClockwise" local:Loc.ToolTip="adjust.testTip"
+                                                Click="TestClockwise_Click" Margin="0,0,8,6" />
+                                        <Button x:Name="TestCounterClockwise" Style="{StaticResource Button}" local:Loc.Key="adjust.testCounterClockwise" local:Loc.ToolTip="adjust.testTip"
+                                                Click="TestCounterClockwise_Click" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button}" local:Loc.Key="adjust.reset" Click="AdjustReset_Click" Margin="0,0,8,6" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="RotaryTestNote" Foreground="{StaticResource AmberBrush}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed"
+                                               local:Loc.Key="adjust.testFailed" />
+                                    <WrapPanel>
+                                        <TextBlock x:Name="RotaryActive" FontSize="12" Margin="0,0,20,4" />
+                                        <TextBlock x:Name="RotaryIndex" FontSize="12" Margin="0,0,20,4" />
+                                        <TextBlock x:Name="RotaryLastInput" FontSize="12" Margin="0,0,0,4" TextWrapping="Wrap" />
+                                    </WrapPanel>
+                                    <Button x:Name="GuideToggle" Style="{StaticResource Button}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="GuideToggle_Click" />
+                                    <TextBlock x:Name="GuideText" TextWrapping="Wrap" LineHeight="21" Margin="4,10,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                     <StackPanel x:Name="OverlayCards" />

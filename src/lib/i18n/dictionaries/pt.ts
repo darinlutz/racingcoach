@@ -3257,6 +3257,16 @@ export const pt: Dictionary = {
     you: 'Você',
     onTrack: 'Na pista',
     pitRoad: 'Pit lane',
+    // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
+    adjustment: {
+      label: 'Volta Alvo',
+      tip: 'Como o piloto ajustou a Volta Alvo no coletor: Frio e Quente freiam antes, Ataque e Ataque+ depois',
+      cold: 'FRIO',
+      warm: 'QUENTE',
+      target: 'ALVO',
+      push: 'ATAQUE',
+      pushPlus: 'ATAQUE+',
+    },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {
       active: 'LIMITADOR DE BOX ATIVO',

@@ -10,6 +10,7 @@ import { flagEvents, type FlagEvent } from './raceFlags';
 import { canSeeAllLaps, ROLES } from './roles';
 import { findTrackByKey, readTracks, type FocusArea } from './tracks';
 import { OUTLINE_POINTS, type TrackOutline } from './trackOutlines';
+import { ADJUSTMENT_SOURCES } from './telemetryAdjustment';
 import { ensureUserSchema, getUserById, type User } from './users';
 import { nextWeatherAlert, type WeatherAlertKind, type WeatherAlertState } from './engineering/weatherAlerts';
 import { weatherContextFromLive, type WeatherContext } from './engineering/weatherContext';
@@ -180,6 +181,19 @@ export type FieldCarUpdate = z.infer<typeof fieldCarSchema>;
 // countryCode: the flag-icons code of the driver's flair (src/lib/countryFlags.ts), or null
 export type FieldDriverDetails = z.infer<typeof fieldDriverSchema> & { countryCode: string | null };
 
+const adjustmentProfile = z.enum(['Cold', 'Warm', 'Target', 'Push', 'Push Plus']);
+const telemetryAdjustmentSchema = z.object({
+  event: z.literal('telemetryAdjustmentChanged'),
+  previousProfile: adjustmentProfile.nullish(),
+  currentProfile: adjustmentProfile,
+  profileIndex: z.number().int().min(0).max(4),
+  source: z.enum(ADJUSTMENT_SOURCES),
+  direction: z.enum(['increase', 'decrease']).nullish(),
+  // One up with each change of a run of the collector
+  sequence: z.number().int().min(0),
+  timestamp: z.iso.datetime(),
+});
+
 // The collector's live update. Speeds in m/s, pedals 0-1, times in seconds, pct is LapDistPct (0-1)
 export const liveUpdateSchema = z.object({
   track: z.string().trim().min(1).max(200),
@@ -204,6 +218,9 @@ export const liveUpdateSchema = z.object({
   // 1.104.0): null when the simulator doesn't say. Not pit road: the limiter can be on anywhere. Live Racing's
   // indicator and the lighting agent's events (src/lib/lighting/) read it
   pitLimiterActive: z.boolean().nullish(),
+  // Which of Cold, Warm, Target, Push and Push Plus the driver's Target Lap is at, and its last change (from collectors
+  // from 1.154.0), only shown (src/lib/telemetryAdjustment.ts). Extra, so an odd value never costs the live update
+  telemetryAdjustment: telemetryAdjustmentSchema.nullish().catch(null),
   // The simulator read, iracing, acc or ac (from collectors from 1.104.0); none is iRacing
   simulator: z.enum(['iracing', 'acc', 'ac']).nullish(),
   lap: z.number().int().min(-1).max(100_000).nullish(),

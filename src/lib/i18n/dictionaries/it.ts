@@ -3226,6 +3226,16 @@ export const it: Dictionary = {
     you: 'Tu',
     onTrack: 'In pista',
     pitRoad: 'Corsia box',
+    // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
+    adjustment: {
+      label: 'Giro Obiettivo',
+      tip: 'Come il pilota ha regolato il Giro Obiettivo nel Collector: Freddo e Caldo frenano prima, Attacco e Attacco+ dopo',
+      cold: 'FREDDO',
+      warm: 'CALDO',
+      target: 'OBIETTIVO',
+      push: 'ATTACCO',
+      pushPlus: 'ATTACCO+',
+    },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {
       active: 'LIMITATORE PIT ATTIVO',

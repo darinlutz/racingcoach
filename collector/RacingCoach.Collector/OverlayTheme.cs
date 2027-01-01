@@ -230,11 +230,12 @@ internal sealed class OverlayPalette
         yield return ("Ov.Brake", Brake);
         yield return ("Ov.Throttle", Good);
         yield return ("Ov.Speed", Speed);
-        // Target Telemetry's notes: Cold in the scheme's blue, Warm orange, Target its green, Push purple
-        yield return ("Ov.NoteCold", SteerTarget);
-        yield return ("Ov.NoteWarm", S("#FF9A3C"));
-        yield return ("Ov.NoteTarget", Good);
-        yield return ("Ov.NotePush", S("#B57BFF"));
+        // Target Telemetry's note of the profile that's on, in both schemes the colors the main window shows it in
+        yield return ("Ov.NoteCold", S(AdjustmentColors.Cold));
+        yield return ("Ov.NoteWarm", S(AdjustmentColors.Warm));
+        yield return ("Ov.NoteTarget", S(AdjustmentColors.Target));
+        yield return ("Ov.NotePush", S(AdjustmentColors.Push));
+        yield return ("Ov.NotePushPlus", S(AdjustmentColors.PushPlus));
         yield return ("Ov.SteeringValue", SteeringValue);
         yield return ("Ov.SteerTarget", SteerTarget);
         yield return ("Ov.SteerDriver", SteerDriver);
@@ -402,4 +403,20 @@ internal static class FreezableExtensions
         brush.Freeze();
         return brush;
     }
+}
+
+/// <summary>The telemetry adjustment profiles' colors, in the overlay and in the main window (and the website's
+/// src/lib/telemetryAdjustment.ts).</summary>
+internal static class AdjustmentColors
+{
+    public const string Cold = "#3B8BFF", Warm = "#22D3EE", Target = "#2EB872", Push = "#FF8A1F", PushPlus = "#EF4444";
+
+    public static string Of(Simulators.TargetLapAdjustment profile) => profile switch
+    {
+        Simulators.TargetLapAdjustment.Cold => Cold,
+        Simulators.TargetLapAdjustment.Warm => Warm,
+        Simulators.TargetLapAdjustment.Push => Push,
+        Simulators.TargetLapAdjustment.PushPlus => PushPlus,
+        _ => Target,
+    };
 }

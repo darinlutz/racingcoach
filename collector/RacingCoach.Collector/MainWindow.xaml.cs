@@ -129,6 +129,7 @@ public partial class MainWindow : Window
         ListMicrophones();
         _overlays = CreateOverlayManager();
         BuildOverlayCards();
+        BuildAdjuster();
         foreach (var (id, name) in CollectorEngine.PickableSimulators)
             SimulatorCombo.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = name, Tag = id });
         SimulatorCombo.SelectedItem = SimulatorCombo.Items.Cast<System.Windows.Controls.ComboBoxItem>()
@@ -483,6 +484,7 @@ public partial class MainWindow : Window
         ShowSteeringRangeHint(null);
         RefreshLaps();
         RefreshOverlayCards();
+        RefreshAdjuster();
     }
 
     // The text for a Loc key in the window's language, with {0}, {1}... filled in
@@ -606,7 +608,7 @@ public partial class MainWindow : Window
             RadioState.Said when status.Reply is not null => $"{T("main.radioYouSaid", status.Text)}\n{T("main.radioEngineer", status.Reply)}",
             RadioState.Said => T("main.radioYouSaid", status.Text),
             RadioState.Problem => RadioWindow.ProblemText(status, _language ?? Loc.English),
-            _ when !_engine.Radio.Connected => T("main.radioDisconnected", EngineerHotKeyText),
+            _ when !_engine.Radio.Connected => T("main.radioDisconnected", EngineerGesture.ToString()),
             _ when _engine.Radio.OpenMic => T("main.radioOpenMic"),
             _ => T("main.radioIdle"),
         };
@@ -1338,6 +1340,8 @@ public partial class MainWindow : Window
         if (_closing)
             return;
         _closing = true;
+        if (_lastProfileSave.IsEnabled)
+            SaveLastProfile();
         _overlays.CloseAll();
         UnregisterHotKeys();
         _brakePracticeWindow?.Close();

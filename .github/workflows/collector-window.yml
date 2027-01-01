@@ -1,0 +1,63 @@
+# The collector on real Windows: its own tests, then its window with a rotary encoder's keys pressed for real
+# (TelemetryAdjusterWindowTests.cs, docs/telemetry-adjustment.md), which no Mac can run. Keeps the window's pictures and an
+# unsigned build for a week, to try before a release.
+name: Collector window
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'collector/RacingCoach.Collector/MainWindow*'
+      - 'collector/RacingCoach.Collector/Loc*.cs'
+      - 'collector/RacingCoach.Collector/CollectorSettings.cs'
+      - 'collector/RacingCoach.Collector.Core/TelemetryAdjuster.cs'
+      - 'collector/RacingCoach.Collector.Core/AdjusterHotKeys.cs'
+      - 'collector/RacingCoach.Collector.Tests/**'
+      - '.github/workflows/collector-window.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collector-window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    name: Collector on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: The window and its hotkeys
+        shell: pwsh
+        env:
+          COLLECTOR_WINDOW_TEST: ${{ runner.temp }}\window
+        run: dotnet test collector/RacingCoach.Collector.Tests --filter "FullyQualifiedName~TelemetryAdjusterWindow" --logger "console;verbosity=detailed"
+      # Video editing has its own workflow (collector-video.yml)
+      - name: The collector's other tests
+        if: always()
+        shell: pwsh
+        run: dotnet test collector/RacingCoach.Collector.Tests --filter "FullyQualifiedName!~WindowsVideoTools&FullyQualifiedName!~TelemetryAdjusterWindow"
+      - name: Build the collector
+        if: always()
+        shell: pwsh
+        run: >-
+          dotnet publish collector/RacingCoach.Collector -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -o ${{ runner.temp }}\publish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: window-pictures
+          path: ${{ runner.temp }}\window
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: collector-unsigned
+          path: ${{ runner.temp }}\publish\RacingCoach.Collector.exe
+          retention-days: 7

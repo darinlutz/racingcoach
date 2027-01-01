@@ -192,7 +192,7 @@ public sealed class AdapterContractTests
         var ac = SimulatorCatalog.Shared.Find("ac")!;
         Assert.Equal(SimulatorStatus.Supported, ac.Status);
         string[] proved = ["speed", "lapDistancePct", "longAccel", "latAccel", "vertAccel", "yaw", "yawRate", "velocityLocal",
-            "worldPosition", "throttle", "brake", "clutch", "steeringAngle", "steeringInput", "gear", "rpm", "tirePressure",
+            "worldPosition", "throttle", "brake", "brakeBias", "clutch", "steeringAngle", "steeringInput", "gear", "rpm", "tirePressure",
             "lapNumber", "lapTime", "pitLane", "weather", "trackLength", "fuelLevel"];
         Assert.Equal(proved.Order(), ac.Channels.Where(c => c.Value is ChannelSupport.Collected or ChannelSupport.CollectedAfterStint).Select(c => c.Key).Order());
     }

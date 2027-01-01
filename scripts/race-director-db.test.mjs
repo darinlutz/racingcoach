@@ -15,7 +15,7 @@ const url = process.env.RACE_DIRECTOR_TEST_DATABASE_URL;
 const local = url && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
 const skip = !url ? 'RACE_DIRECTOR_TEST_DATABASE_URL is not set' : !local ? 'refusing a database that is not local' : false;
 
-let videos, videoStorage, store, storage, erasure, cleanup, access, schemas, commentary, reviews, client;
+let videos, videoStorage, store, storage, erasure, cleanup, access, schemas, commentary, reviews, renders, metrics, client;
 const q = async (sql, params) => (await client.query(sql, params)).rows;
 async function makeUser(role = 'Admin', level = 'Bronze') {
   const [row] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role, membership_level) VALUES ('Test Driver', $1, 'x', $2, $3) RETURNING id`, [`${randomUUID()}@example.test`, role, level]);
@@ -93,6 +93,17 @@ async function spokenStoryboard(userId, raceId) {
   assert.equal(view.segments.length, 2, JSON.stringify(view));
   return { me, production, scenes, view, save: (change) => commentary.saveCommentary(me, raceId, production.id, 'en', { enabled: true, color: true, reporter: true, segments, revision: view.revision, ...change }) };
 }
+const render = (extra = {}) => schemas.renderSchema.parse({ jobId: randomUUID(), raceId: randomUUID(), state: 'filming', scenes: 3, filmed: 0, ...extra });
+// Changes some settings for one test
+async function withSettings(change, run) {
+  const was = await access.readRaceDirectorSettings();
+  await access.saveRaceDirectorSettings({ ...was, ...change }, null);
+  try {
+    await run();
+  } finally {
+    await access.saveRaceDirectorSettings(was, null);
+  }
+}
 const refused = (reason) => (error) => error.reason === reason;
 
 const drawing = { words: { lap: 'LAP {lap}', lapOf: '{lap}/{total}', lapsDown: '+{n} LAP', seconds: '{n} s', cars: '{n} cars', laps: '{n} laps' }, names: (type) => type, locale: 'en', units: 'metric' };
@@ -108,6 +119,7 @@ describe('AI Race Director store', { skip }, () => {
     await (await load('users.ts')).ensureUserSchema();
     [store, storage, erasure, cleanup, access, schemas, commentary, reviews] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts', 'raceDirector/commentaryStore.ts', 'raceDirector/reviewStore.ts'].map(load));
     [videos, videoStorage] = await Promise.all(['raceDirector/videoStore.ts', 'raceDirector/videoStorage.ts'].map(load));
+    [renders, metrics] = await Promise.all(['raceDirector/renderStore.ts', 'raceDirector/metrics.ts'].map(load));
     storage.setTelemetryStoreForTests(null);
   });
   after(async () => {
@@ -453,9 +465,10 @@ describe('AI Race Director store', { skip }, () => {
     });
     const { events: found } = await store.readRace(user, last);
     await q(`INSERT INTO racingcoach."RaceDirectorReviews" (event_id, race_id, user_id, language, basis, assessment) VALUES ($1, $2, $3, 'en', 'x', '{}')`, [found[0].id, last, user]);
-    for (const table of ['Scripts', 'Speech', 'Reviews']) assert.ok((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length > 0);
+    await renders.recordRender(user, render({ raceId: last }));
+    for (const table of ['Scripts', 'Speech', 'Reviews', 'Renders']) assert.ok((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length > 0);
     await q('DELETE FROM racingcoach."Users" WHERE id = $1', [user]);
-    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted', 'Scripts', 'Speech', 'Reviews'])
+    for (const table of ['Races', 'Chunks', 'Events', 'Productions', 'Deleted', 'Scripts', 'Speech', 'Reviews', 'Renders'])
       assert.equal((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length, 0, table);
   });
 
@@ -606,6 +619,127 @@ describe('AI Race Director store', { skip }, () => {
     assert.ok(![...part.searchParams.keys()].some((k) => /checksum/i.test(k)));
     const get = new URL(await real.signGet('race-videos/u1/x.mp4', 900, 'attachment; filename="a.mp4"'));
     assert.deepEqual([get.searchParams.get('X-Amz-Expires'), get.searchParams.get('response-content-disposition')], ['900', 'attachment; filename="a.mp4"']);
+  });
+
+  test('recording off: no new race, but one begun goes on and a replay can be analyzed; and the space for timelines', async () => {
+    const user = await makeUser();
+    const begun = metaOf();
+    const { raceId } = await store.beginRace(user, begun);
+    await withSettings({ recording: false }, async () => {
+      await assert.rejects(store.beginRace(user, metaOf()), refused('recordingOff'));
+      assert.equal((await store.beginRace(user, begun)).raceId, raceId);
+      assert.ok((await store.beginRace(user, metaOf({ source: 'replay' }))).raceId);
+    });
+    const [chunk] = chunksOf();
+    await store.saveChunk(user, raceId, 1, sha(chunk), chunk);
+    await withSettings({ timelineQuotaGb: 1 }, async () => {
+      await q('UPDATE racingcoach."RaceDirectorChunks" SET bytes = 1000000000 WHERE race_id = $1', [raceId]);
+      await assert.rejects(store.beginRace(user, metaOf()), refused('full'));
+    });
+    assert.ok((await store.beginRace(user, metaOf())).raceId); // two by default
+  });
+
+  test('a storyboard or video longer, or sharper, than an Admin allows is refused', () => withVideos(async () => {
+    const { optionsFor } = await import('../src/lib/raceDirector/highlights.ts');
+    const user = await makeUser();
+    const { raceId } = await upload(user, metaOf());
+    const options = { ...optionsFor('fullRace'), targetSeconds: 200 };
+    const { scenes } = await store.planHighlights(user, raceId, options);
+    await withSettings({ maxMinutes: 1, maxLines: 720 }, async () => {
+      assert.deepEqual(await store.planHighlights(user, raceId, options), { invalid: 'tooLong' });
+      const save = (list) => store.saveProduction(user, raceId, { id: null, name: 'Long', options, scenes: list, revision: null });
+      assert.deepEqual(await save([{ ...scenes[0], start: 10, end: 80, speed: 1 }]), { invalid: 'tooLong' });
+      assert.ok((await save([{ ...scenes[0], start: 10, end: 70, speed: 1 }])).id);
+      await assert.rejects(videos.beginVideo(user, told(film(1000), { seconds: 100 })), refused('videoTooLong'));
+      await assert.rejects(videos.beginVideo(user, told(film(1000))), refused('videoTooSharp'));
+      assert.ok((await videos.beginVideo(user, told(film(1000), { width: 720, height: 1280 }))).id);
+    });
+  }));
+
+  test('commentary, voices and assessments: an Admin can turn each off, and what was made is kept', () => withVoices(async (said) => {
+    const user = await makeUser();
+    const { raceId } = await upload(user, metaOf());
+    const { me, production } = await spokenStoryboard(user, raceId);
+    await commentary.makeClips(user, raceId, (await commentary.missingClips(me, raceId, production.id, 'en')).missing);
+    const read = () => commentary.readCommentary(me, raceId, production.id, 'en');
+    await withSettings({ voices: 'off' }, async () => {
+      const view = await read();
+      assert.deepEqual([view.voicesOff, view.unavailable, Object.keys(view.voices).length], [true, null, 2]);
+      assert.equal((await commentary.videoCommentary(user, raceId, 'en')).get(production.id).clips.length, 2);
+    });
+    await withSettings({ commentary: false }, async () => {
+      const view = await read();
+      assert.deepEqual([view.unavailable, view.segments.length], ['commentaryOff', 2]);
+      assert.equal((await commentary.videoCommentary(user, raceId, 'en')).size, 0);
+    });
+    await withSettings({ assessment: false }, async () => assert.equal(await reviews.reviewUnavailable(me), 'assessmentOff'));
+    assert.equal(await reviews.reviewUnavailable(me), null);
+    assert.equal(said.length, 2);
+  }));
+
+  test("ElevenLabs' voices are left out when an Admin says so", () => withVoices(async () => {
+    const user = await makeUser();
+    const { raceId } = await upload(user, metaOf());
+    const { me, production } = await spokenStoryboard(user, raceId);
+    const eleven = await import(new URL('../src/lib/elevenLabsVoices.ts', import.meta.url).href);
+    const key = process.env.ELEVENLABS_API_KEY;
+    process.env.ELEVENLABS_API_KEY = 'test';
+    await eleven.createElevenLabsVoice({ name: 'Lead', voiceId: 'abcdefghijklmnopqrst', role: 'leadAnnouncer', language: 'en', enabled: true, notes: '' }, null, user);
+    await eleven.loadElevenLabsVoices(true);
+    const providers = async () => (await commentary.missingClips(me, raceId, production.id, 'en')).missing.map((c) => c.provider);
+    assert.deepEqual(await providers(), ['elevenlabs', 'elevenlabs']);
+    await withSettings({ voices: 'standard' }, async () => assert.deepEqual(await providers(), ['chirp', 'chirp']));
+    await q('DELETE FROM racingcoach."ElevenLabsVoices"');
+    await eleven.loadElevenLabsVoices(true);
+    if (key === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = key;
+  }));
+
+  test('videos made on the PC: as last reported, counted against the limit once filming, and never another driver\'s', async () => {
+    const [user, other] = [await makeUser(), await makeUser()];
+    const { raceId } = await upload(user, metaOf());
+    const first = { jobId: randomUUID(), raceId };
+    await withSettings({ videosPerMonth: 2 }, async () => {
+      await renders.recordRender(user, render(first));
+      await renders.recordRender(user, render({ ...first, state: 'unfilmed', problem: 'captureOff' })); // nothing was filmed, so it doesn't count
+      const second = render({ raceId });
+      await renders.recordRender(user, second);
+      await renders.recordRender(user, render({ raceId }));
+      await assert.rejects(renders.recordRender(user, render({ raceId })), refused('productionLimit'));
+      // Ones already begun go on, and other drivers have their own
+      await renders.recordRender(user, second);
+      await renders.recordRender(user, render({ ...second, state: 'done', filmed: 3, seconds: 60, width: 1920, height: 1080, bytes: 5e7, filmMs: 90_000, editMs: 20_000, graphics: true, branded: false, version: '1.152.0' }));
+      await renders.recordRender(other, render({ raceId }));
+      const rows = await q('SELECT state, race_id, edit_ms FROM racingcoach."RaceDirectorRenders" WHERE user_id = $1 ORDER BY created_at', [user]);
+      assert.deepEqual(rows.map((r) => r.state), ['unfilmed', 'done', 'filming']);
+      assert.deepEqual([rows[1].race_id, rows[1].edit_ms], [raceId, 20_000]);
+      assert.equal((await q('SELECT race_id FROM racingcoach."RaceDirectorRenders" WHERE user_id = $1', [other]))[0].race_id, null);
+      await q(`UPDATE racingcoach."RaceDirectorRenders" SET created_at = now() - interval '31 days' WHERE user_id = $1 AND state = 'done'`, [user]);
+      await renders.recordRender(user, render({ raceId }));
+    });
+    for (const bad of [{ state: 'editing' }, { problem: 'it broke <b>' }, { scenes: 0 }, { jobId: '../x' }]) assert.throws(() => render(bad), undefined, JSON.stringify(bad));
+  });
+
+  test("the Admin page's figures: what was stored, refused, matched, written and made", async () => {
+    const before = await metrics.readMetrics();
+    const user = await makeUser();
+    const { raceId, counts } = await upload(user, metaOf());
+    for (const metric of ['refused:full', 'refused:full', 'refused:deleted', 'match:ok', 'match:failed']) metrics.count(metric);
+    await renders.recordRender(user, render({ raceId, state: 'failed', problem: 'edit', filmed: 3 }));
+    await renders.recordRender(user, render({ raceId, state: 'done', filmed: 3, seconds: 100, filmMs: 1000, editMs: 1000, branded: false }));
+    await q(`INSERT INTO racingcoach."AiUsage" (user_id, feature, tier, weight, allowed, input_tokens, output_tokens, model) VALUES ($1, 'raceDirectorCommentary', 'Admin', 1, true, 1000, 500, 'gpt-6-luna'), ($1, 'raceDirectorCommentary', 'Admin', 1, false, 0, 0, NULL), ($1, 'speech', 'Admin', 1, true, 9, 9, 'gpt-6-luna')`, [user]);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // counting doesn't hold anything up
+    const after = await metrics.readMetrics();
+    const up = (of) => of(after) - of(before);
+    assert.deepEqual([up((m) => m.races), up((m) => m.events), up((m) => m.matched), up((m) => m.unmatched)], [1, counts.events, 1, 1]);
+    const full = (m) => m.refusals.find((r) => r.name === 'full')?.n ?? 0;
+    assert.equal(up(full), 2);
+    assert.ok(!after.refusals.some((r) => r.name === 'deleted'));
+    assert.deepEqual([up((m) => m.videos.started), up((m) => m.videos.done), up((m) => m.videos.failed), up((m) => m.videos.seconds), up((m) => m.videos.unbranded)], [2, 1, 1, 100, 1]);
+    assert.ok(after.videos.problems.some((p) => p.name === 'edit'));
+    const written = (key) => (m) => m.ai.find((a) => a.feature === 'raceDirectorCommentary')[key];
+    assert.deepEqual([up(written('calls')), up(written('refused')), up(written('inputTokens')), up(written('outputTokens'))], [1, 1, 1000, 500]);
+    assert.ok(up(written('usd')) > 0);
   });
 
   test('who has it: Admins by default, Gold when an Admin says so, nobody when off', async () => {

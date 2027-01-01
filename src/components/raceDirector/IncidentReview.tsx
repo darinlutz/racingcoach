@@ -440,7 +440,7 @@ function Opinion({ url, view, review }: { url: string; view: ReviewView; review:
           {part('doubts', a.doubts)}
         </div>
       )}
-      {view.unavailable ? <p className="mt-3 text-sm">{view.unavailable === 'aiOff' ? words.aiOff : words.membership}</p> : <Button className="mt-3" variant={a ? 'outline' : 'default'} disabled={busy} onClick={() => void write()}>{busy ? words.writing : a ? words.again : words.write}</Button>}
+      {view.unavailable ? <p className="mt-3 text-sm">{view.unavailable === 'aiOff' ? words.aiOff : view.unavailable === 'assessmentOff' ? errorText('assessmentOff') : words.membership}</p> : <Button className="mt-3" variant={a ? 'outline' : 'default'} disabled={busy} onClick={() => void write()}>{busy ? words.writing : a ? words.again : words.write}</Button>}
       {error && <p role="alert" className="mt-2 text-sm text-bad-text">{errorText(error)}</p>}
     </section>
   );

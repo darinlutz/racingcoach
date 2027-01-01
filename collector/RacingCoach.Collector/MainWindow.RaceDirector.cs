@@ -64,10 +64,12 @@ public partial class MainWindow
             return;
         _directorStatusAt = DateTime.UtcNow;
         var status = timelines.Recorder.Status;
+        var allowed = timelines.Limits.Recording;
+        DirectorRecord.IsEnabled = allowed;
         DirectorRecord.IsChecked = status.State != RaceRecorderState.Off;
         DirectorStatus.Text = status.State switch
         {
-            RaceRecorderState.Off => T("director.off"),
+            RaceRecorderState.Off => T(allowed ? "director.off" : "director.offBySite"),
             RaceRecorderState.Waiting => T("director.waiting"),
             _ => $"{T("director.on")}, {T("director.samples", status.Frames)}",
         };

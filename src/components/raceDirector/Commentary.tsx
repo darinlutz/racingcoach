@@ -187,6 +187,7 @@ export default function Commentary({ url, scenes, drivers }: Props) {
       <h2 className="text-lg font-semibold">{words.title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{words.intro}</p>
       {view.unavailable && <p className="mt-2 rounded-md bg-secondary px-3 py-2 text-sm">{errorText(view.unavailable)}</p>}
+      {!view.unavailable && view.voicesOff && <p className="mt-2 rounded-md bg-secondary px-3 py-2 text-sm">{errorText('voicesOff')}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         {toggle(words.enabled, 'enabled')}
         {toggle(words.useColor, 'color')}
@@ -194,7 +195,7 @@ export default function Commentary({ url, scenes, drivers }: Props) {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
         <Button size="sm" variant={lines.length > 0 ? 'outline' : 'default'} disabled={!can} onClick={() => void writeAll()}>{lines.length > 0 ? words.writeAgain : words.write}</Button>
-        {lines.length > 0 && <Button size="sm" disabled={!can || silent === 0} onClick={() => void speak()}>{words.speak}</Button>}
+        {lines.length > 0 && <Button size="sm" disabled={!can || view.voicesOff || silent === 0} onClick={() => void speak()}>{words.speak}</Button>}
         <Button size="sm" variant="outline" disabled={!idle || !dirty} onClick={() => void work(words.saving, async () => true, words.saved)}>{words.save}</Button>
         <span className="text-xs text-muted-foreground">
           {busy ?? (lines.length > 0 ? `${plural(lines.length, words.lines)} · ${fmt(words.spokenShare, { pct: number(Math.round((spoken / Math.max(1, total)) * 100)) })}${silent > 0 ? ` · ${plural(silent, words.noVoice)}` : ''}${dirty ? ` · ${text.highlights.unsaved}` : ''}` : '')}

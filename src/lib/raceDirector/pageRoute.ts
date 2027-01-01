@@ -35,6 +35,7 @@ export async function pageRoute(
 export function answer(result: object | null | 'stale', name: string): NextResponse | null {
   if (result === null) return null;
   if (result === 'stale') return NextResponse.json({ error: 'stale' }, { status: 409 });
+  if ('invalid' in result && result.invalid === 'tooLong') return NextResponse.json({ error: 'tooLong' }, { status: 400 });
   if ('invalid' in result) return NextResponse.json({ error: 'invalid', field: result.invalid }, { status: 400 });
   return NextResponse.json({ [name]: result });
 }

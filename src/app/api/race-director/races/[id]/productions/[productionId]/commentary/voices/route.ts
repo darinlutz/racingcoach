@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getLanguage } from '@/lib/i18n/server';
+import { readRaceDirectorSettings } from '@/lib/raceDirector/access';
 import { CLIPS_A_CALL, commentaryUnavailable, makeClips, missingClips, readCommentary } from '@/lib/raceDirector/commentaryStore';
 import { pageRoute } from '@/lib/raceDirector/pageRoute';
 import { aiRateLimit } from '@/lib/rateLimits';
@@ -11,6 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return pageRoute({ ids: [id, productionId], changes: true }, async (user) => {
     const unavailable = await commentaryUnavailable(user);
     if (unavailable) return NextResponse.json({ error: unavailable }, { status: 403 });
+    if ((await readRaceDirectorSettings()).voices === 'off') return NextResponse.json({ error: 'voicesOff' }, { status: 403 });
     const language = await getLanguage(user);
     const needed = await missingClips(user, id, productionId, language);
     if (!needed) return null;

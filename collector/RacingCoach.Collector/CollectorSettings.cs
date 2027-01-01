@@ -27,6 +27,8 @@ internal sealed class CollectorSettings
     public bool RaceDirector { get; set; }
     /// <summary>The driver's own switch in the AI Race Director tab: race timelines are recorded.</summary>
     public bool RecordRaceTimelines { get; set; } = true;
+    /// <summary>What the site's Admins allowed when it was last asked.</summary>
+    public RaceDirector.DirectorLimits RaceDirectorLimits { get; set; } = new();
     /// <summary>How this iRacing counts slow motion, as the replay diagnostics measured it (ReplayHold.SlowMotionOffset).</summary>
     public int ReplaySlowMotionOffset { get; set; } = 1;
     /// <summary>AI Race Director's videos: where they're saved (null: RacingCoach in Windows' Videos folder), with the

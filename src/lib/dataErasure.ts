@@ -60,6 +60,7 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
      SELECT user_id, race_key FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)
      ON CONFLICT DO NOTHING`,
     `DELETE FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    `DELETE FROM racingcoach."RaceDirectorRenders" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
     // Uploaded videos outlive their race, so they're their own; their links cascade and their files are queued too
     `DELETE FROM racingcoach."RaceDirectorVideos" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
   ],

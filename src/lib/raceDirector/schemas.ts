@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { cleanText } from './edits.ts';
 import type { RaceContext } from './types.ts';
+import { VIDEO_TARGETS } from './videoRules.ts';
 
 // What the collector may send (server only: zod). The collector's RaceMeta (RaceMeta.cs) must match raceMetaSchema.
 // Names and other text come from iRacing's session info, so from strangers: cleaned, capped and never trusted.
@@ -83,6 +84,7 @@ export type RaceMeta = z.output<typeof raceMetaSchema>;
 export const finalizeSchema = z.object({ chunks: z.number().int().min(1).max(100_000), sawFinish: z.boolean() });
 
 // What the collector found when it lined an open replay up with the race (ReplaySync in ReplayMatching.cs)
+export const replayFailedSchema = z.object({ status: z.literal('failed') });
 export const replayMatchSchema = z.object({ status: z.enum(['matched', 'manual']), offsetSeconds: z.number().min(-1_000_000).max(1_000_000), errorSeconds: z.number().min(0).max(60).nullish().transform((n) => n ?? null) });
 
 export function contextFrom(meta: RaceMeta, areas: RaceContext['areas']): RaceContext {
@@ -91,6 +93,30 @@ export function contextFrom(meta: RaceMeta, areas: RaceContext['areas']): RaceCo
     resultsOfficial: meta.resultsOfficial, standingStart: meta.standingStart, trackLengthM: meta.trackLengthM, areas,
   };
 }
+
+// A video the collector is making or has made, as it stands (ProductionReport in ProductionReporter.cs)
+export const renderSchema = z.object({
+  jobId: z.uuid(),
+  raceId: z.uuid(),
+  storyboardId: z.uuid().nullish().transform((id) => id ?? null),
+  state: z.enum(['filming', 'unfilmed', 'done', 'failed']),
+  // One of the collector's codes, never a sentence
+  problem: z.string().regex(/^[a-zA-Z]{1,30}$/).nullish().transform((p) => p ?? null),
+  scenes: z.number().int().min(1).max(200),
+  filmed: z.number().int().min(0).max(200),
+  seconds: maybeNumber(0, 6 * 3600),
+  width: maybeInt(16, 8192),
+  height: maybeInt(16, 8192),
+  bytes: maybeInt(0, 1e12),
+  filmMs: maybeInt(0, 2_000_000_000),
+  editMs: maybeInt(0, 2_000_000_000),
+  graphics: z.boolean().default(false),
+  spoken: z.number().int().min(0).max(1000).default(0),
+  branded: z.boolean().nullish().transform((b) => b ?? null),
+  target: z.enum(VIDEO_TARGETS).catch('none'),
+  version: z.string().regex(/^[\d.]{1,20}$/).nullish().transform((v) => v ?? null),
+});
+export type RenderReport = z.output<typeof renderSchema>;
 
 // The scenes the collector filmed, which it wants graphics for
 export const graphicsRequestSchema = z.object({

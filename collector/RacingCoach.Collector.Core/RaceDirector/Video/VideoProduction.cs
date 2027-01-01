@@ -45,6 +45,8 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
 
     public async Task<VideoJob> RunAsync(VideoJob job, ShotPlayer player, int sessionNum, double offset, Action<FilmProgress>? progress, CancellationToken ct)
     {
+        var (began, before) = (hold.Clock.Seconds, job.FilmMs);
+        long Spent() => before + (long)((hold.Clock.Seconds - began) * 1000);
         string? stopped = job.Filmed == job.Scenes.Count ? null : HasSpace(job) ? await WarmUpAsync(ct) : "space";
         for (var i = 0; i < job.Scenes.Count && stopped is null; i++)
         {
@@ -73,7 +75,7 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
                 {
                     camera.Discard(); // moved already when it was good
                 }
-                job = store.Save(job with { Scenes = [.. job.Scenes.Select((s, k) => k == at ? taken with { Scene = scene, Cameras = result.Cameras } : s)] });
+                job = store.Save(job with { FilmMs = Spent(), Scenes = [.. job.Scenes.Select((s, k) => k == at ? taken with { Scene = scene, Cameras = result.Cameras } : s)] });
                 var last = attempt == Attempts || taken.Problem == "car" || Hopeless.Contains(taken.Problem);
                 var measured = result.Clip is { } c ? FormattableString.Invariant($", scene {c.In:0.00}-{c.Out:0.00} s of a {length ?? 0:0.00} s film that took {c.Active:0.00} s, started after {c.StartDelay:0.00} s") : "";
                 var slow = scene.Speed >= 1 ? "" : taken.File is null ? "" : taken.Silent ? FormattableString.Invariant($", slowed to {scene.Speed:0.##}x") : ", couldn't be slowed down so it's at normal speed";
@@ -88,7 +90,7 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
             }
         }
         var missing = job.Scenes.Count(s => s.File is null);
-        return store.Save(job with { State = missing == 0 ? VideoState.Waiting : VideoState.Unfilmed, Problem = missing == 0 ? null : stopped ?? job.Scenes.First(s => s.File is null).Problem });
+        return store.Save(job with { FilmMs = Spent(), State = missing == 0 ? VideoState.Waiting : VideoState.Unfilmed, Problem = missing == 0 ? null : stopped ?? job.Scenes.First(s => s.File is null).Problem });
     }
 
     /// <summary>Films a moment of wherever the replay is and throws it away. Why nothing can be filmed, or null.</summary>
@@ -255,6 +257,9 @@ public sealed class VideoEditing : IAsyncDisposable
     /// <summary>The language the graphics' dates and capitals are in.</summary>
     public Func<CultureInfo> Culture { get; init; } = () => CultureInfo.InvariantCulture;
 
+    /// <summary>What an Admin allows now: how big a video is, its mark.</summary>
+    public Func<DirectorLimits> Limits { get; init; } = () => new DirectorLimits();
+
     private async Task LoopAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -293,7 +298,8 @@ public sealed class VideoEditing : IAsyncDisposable
             if (opening.Silent)
                 first = first with { Fps = first.Fps / opening.Scene.Speed }; // the others' rate, not a slowed one's
             var started = DateTime.UtcNow;
-            var (plan, drawn) = await DrawAsync(job, first, current.Token);
+            var branding = Limits().Mark;
+            var (plan, drawn) = await DrawAsync(job, first, branding, current.Token);
             var (mix, spoken) = await MixAsync(job, plan, current.Token);
             plan = plan with { Mix = mix };
             var (most, smaller) = (job.Options.Target.Rules()?.Bytes, 0);
@@ -330,7 +336,10 @@ public sealed class VideoEditing : IAsyncDisposable
             if (made is null || Math.Abs(made.Seconds - plan.Seconds) > 1 + plan.Seconds * 0.02)
                 throw new VideoException(FormattableString.Invariant($"it came out {made?.Seconds ?? 0:0.0} s long instead of {plan.Seconds:0.0}"));
             var output = Place(part, job.OutputFolder, job.Options.Target.Rules() is { } rules ? $"{job.Name[..Math.Min(80, job.Name.Length)]} - {rules.Label}" : job.Name);
-            job = _store.Save(job with { State = VideoState.Done, Output = output, Bytes = new FileInfo(output).Length, Upload = null, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken, Drawn = drawn });
+            job = _store.Save(job with { State = VideoState.Done, Output = output, Bytes = new FileInfo(output).Length, Upload = null, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken, Drawn = drawn,
+                Seconds = made.Seconds, Width = made.Width, Height = made.Height, EditMs = (long)(DateTime.UtcNow - started).TotalMilliseconds, Branded = branding == Branding.None ? null : plan.Closing.Count > 0 });
+            if (job.Branded == false)
+                _log("AI Race Director: the video has no RacingCoach.app mark, as its pictures couldn't be made.", true);
             _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {(plan.Over.Count == 0 ? "no graphics" : $"{job.Options.Graphics} graphics ({plan.Over.Count} pictures)")}, {spoken} of {job.Lines} lines of commentary, {job.Bytes / 1e6:0} MB."), false);
         }
         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
@@ -368,15 +377,15 @@ public sealed class VideoEditing : IAsyncDisposable
     private string PicturesOf(string id) => Path.Combine(_store.FolderOf(id), "pictures");
 
     /// <summary>The cut with its graphics and its shape. Whatever can't be drawn is left out, never what stops a video.</summary>
-    private async Task<(EditPlan Plan, bool Drawn)> DrawAsync(VideoJob job, ClipInfo first, CancellationToken ct)
+    private async Task<(EditPlan Plan, bool Drawn)> DrawAsync(VideoJob job, ClipInfo first, Branding branding, CancellationToken ct)
     {
         string Film(string file) => _store.FilmOf(job.Id, file);
         var plain = Plain(job, first);
-        if (job.Options is { Graphics: GraphicsStyle.None, Shape: VideoShape.Film })
+        if (branding == Branding.None && job.Options is { Graphics: GraphicsStyle.None, Shape: VideoShape.Film })
             return (plain, false);
         try
         {
-            var frame = VideoFrame.For(first, job.Options.Shape, job.Options.Target.Rules()?.Lines);
+            var frame = VideoFrame.For(first, job.Options.Shape, Lines(job));
             var size = first with { Width = frame.Width, Height = frame.Height };
             var fps = VideoTargets.Encode(size, job.Options, plain.Seconds).Fps;
             var clips = new List<GraphicsClip>();
@@ -384,7 +393,7 @@ public sealed class VideoEditing : IAsyncDisposable
                 clips.Add(new GraphicsClip(scene, clips.Count == 0 ? 0 : clips[^1].End, clip.Out - clip.In));
             var file = _store.GraphicsOf(job.Id);
             var data = job.Options.Graphics != GraphicsStyle.None && File.Exists(file) ? RaceGraphics.Read(await File.ReadAllTextAsync(file, ct)) : null;
-            var graphics = await Task.Run(() => GraphicsDirector.Plan(data, clips, frame, fps, job.Options.Graphics, Culture(), job.Flags), ct);
+            var graphics = await Task.Run(() => GraphicsDirector.Plan(data, clips, frame, fps, job.Options.Graphics, Culture(), job.Flags, branding), ct);
             Directory.CreateDirectory(PicturesOf(job.Id));
             var pictures = new Dictionary<string, CardPicture>();
             string Picture(Card card, double width, double height)
@@ -409,10 +418,12 @@ public sealed class VideoEditing : IAsyncDisposable
         }
     }
 
-    /// <summary>The cut as it was filmed, no bigger than what it's for takes.</summary>
+    private int Lines(VideoJob job) => Math.Min(job.Options.Target.Rules()?.Lines ?? int.MaxValue, Limits().MaxLines);
+
+    /// <summary>The cut as it was filmed, no bigger than what it's for takes or an Admin allows.</summary>
     private EditPlan Plain(VideoJob job, ClipInfo first)
     {
-        var frame = VideoFrame.For(first, VideoShape.Film, job.Options.Target.Rules()?.Lines);
+        var frame = VideoFrame.For(first, VideoShape.Film, Lines(job));
         return EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first with { Width = frame.Width, Height = frame.Height });
     }
 

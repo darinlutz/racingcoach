@@ -61,6 +61,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
 {
     private readonly RaceDirectorTimelines _timelines;
     private readonly Func<RacingCoachApi?> _api;
+    private readonly Func<DirectorLimits> _limits;
     private readonly Action<string, bool> _log;
     private readonly ReplayController _controller;
     private readonly RaceTimelineRecorder _recorder;
@@ -75,13 +76,16 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     private string? _identity;
     private CancellationTokenSource? _cancel;
     private Task _job = Task.CompletedTask;
-    private readonly WindowsVideoTools _tools = new();
+    private readonly LoggedVideoTools _tools;
+    private readonly ProductionReporter _reporter;
     private static readonly string IRacingFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "iRacing");
 
-    public RaceDirectorReplay(RaceDirectorTimelines timelines, IReplayControl control, Func<RacingCoachApi?> api, Action<string, bool> log)
+    public RaceDirectorReplay(RaceDirectorTimelines timelines, IReplayControl control, Func<RacingCoachApi?> api, Func<DirectorLimits> limits, Action<string, bool> log)
     {
-        (_timelines, _api, _log) = (timelines, api, log);
-        _controller = new ReplayController(control, () => _state, new RealReplayClock());
+        (_timelines, _api, _limits, _log) = (timelines, api, limits, log);
+        bool Diagnostics() => limits().Diagnostics;
+        _tools = new LoggedVideoTools(new WindowsVideoTools(), Diagnostics, log);
+        _controller = new ReplayController(new LoggedReplayControl(control, Diagnostics, log), () => _state, new RealReplayClock());
         _recorder = new RaceTimelineRecorder(timelines.Store, log, _ => timelines.Uploader.Wake());
         // Temporary, and apart from anything of the driver's: the films until the video is made, and a few days after
         Videos = new VideoStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RacingCoach", "RaceDirectorVideo"));
@@ -94,8 +98,9 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         {
             log($"AI Race Director: couldn't delete old temporary films: {e.Message}", true);
         }
-        Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log) { Culture = () => Language() is { } language ? Loc.Culture(language) : CultureInfo.CurrentCulture };
+        Editing = new VideoEditing(Videos, _tools, () => _state?.Driving == true, log) { Culture = () => Language() is { } language ? Loc.Culture(language) : CultureInfo.CurrentCulture, Limits = limits };
         Uploads = new VideoUploader(Videos, _tools, () => _api(), () => _state?.Driving == true, log);
+        _reporter = new ProductionReporter(Videos, () => _api(), () => FilmingId, typeof(RaceDirectorReplay).Assembly.GetName().Version?.ToString(3));
     }
 
     /// <summary>The driver's Preferred Language, once the site has said it.</summary>
@@ -105,6 +110,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     public VideoUploader Uploads { get; }
     /// <summary>The job being filmed now.</summary>
     public string? FilmingId { get; private set; }
+    public DirectorLimits Limits => _limits();
     /// <summary>iRacing's own capture settings, read from its app.ini.</summary>
     public static CaptureSettings Capture => CaptureSettings.Read(Path.Combine(IRacingFolder, "app.ini"));
     public static string DefaultVideoFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "RacingCoach");
@@ -257,6 +263,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         {
             Show(v => v with { Sync = sync, Matched = null, Scenes = null });
             Notice($"director.sync{sync.Status}");
+            await api.ReportReplayUnmatchedAsync(candidate.Race.Id, ct);
             return;
         }
         Show(v => v with { Sync = sync, Matched = candidate });
@@ -374,7 +381,9 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
     /// <summary>Films a list of scenes and puts them in line to be edited into a video. Only from the driver's button.</summary>
     public void MakeVideo(string name, IReadOnlyList<StoryScene> scenes, Storyboard? board)
     {
-        if (_view.Matched is { } matched)
+        if (_limits() is var limits && limits.TooLong(scenes.Sum(s => (s.End - s.Start) / s.Speed)))
+            Notice("director.tooLong", limits.MaxSeconds / 60);
+        else if (_view.Matched is { } matched)
             Film(NewJob(name) with { RaceId = matched.Race.Id, StoryboardId = board?.Id, Scenes = [.. scenes.Select(s => new VideoScene(s))] });
     }
 
@@ -485,13 +494,18 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         {
             if (_view is not { Matched: { } matched, Sync: { Status: SyncStatus.Matched } sync } || matched.Race.Id != job.RaceId)
                 return;
+            if (!await _reporter.MayFilmAsync(job, ct))
+            {
+                Notice("director.productionLimit");
+                return;
+            }
             var map = ReplayCalibration.CarMap(_view.Races.First(r => r.SessionNum == matched.SessionNum).Drivers, matched.Race.Drivers);
             var player = new ShotPlayer(hold, _groups, car => map(car) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index) : null, new CameraRules());
             var flags = matched.Race.Drivers.Select(d => (d.CarIdx, Flag: map(d.CarIdx) is { } index ? _cars.FirstOrDefault(c => c.CarIdx == index)?.Flag : null)).Where(d => d.Flag is not null).ToDictionary(d => d.CarIdx, d => d.Flag!);
-            job = Videos.Save(flags.Count > 0 ? job with { Flags = flags } : job);
             FilmingId = job.Id;
             try
             {
+                job = Videos.Save(flags.Count > 0 ? job with { Flags = flags } : job);
                 job = await WithCommentaryAsync(job, ct);
                 await WithGraphicsAsync(job, ct);
                 var left = job.Scenes.Count(s => s.File is null);
@@ -519,7 +533,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         Start(ReplayJob.Filming, async (hold, ct) =>
         {
             Show(v => v with { Checks = [], Now = name });
-            var job = Videos.Save(NewJob(name));
+            var job = Videos.Save(NewJob(name)); // no race, so the site isn't told of it
             FilmingId = job.Id;
             try
             {
@@ -552,6 +566,7 @@ internal sealed class RaceDirectorReplay : IAsyncDisposable
         _cancel?.Cancel();
         await Task.WhenAny(_job, Task.Delay(TimeSpan.FromSeconds(8)));
         await _recorder.DisposeAsync();
+        await _reporter.DisposeAsync();
         await Uploads.DisposeAsync(); // goes on next time
         await Editing.DisposeAsync(); // one under way starts again next time
     }

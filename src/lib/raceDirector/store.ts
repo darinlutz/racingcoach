@@ -19,9 +19,11 @@ import { detectRace } from './detect';
 import { cleanText, customEvent, hasEdits, matchEvents, mergeEdits, viewEvent, type EventEdits, type StoredEvent, type ViewEvent } from './edits';
 import { lapNumbers, raceGraphics, type FilmedScene, type GraphicsWords, type RaceGraphics } from './graphics';
 import { buildRaceModel } from './raceModel';
-import { buildStoryboard, cleanOptions, cleanScenes, optionsProblem, sceneProblem, type HighlightOptions, type Scene, type Storyboard } from './highlights';
+import { buildStoryboard, cleanOptions, cleanScenes, optionsProblem, sceneProblem, totalSeconds, type HighlightOptions, type Scene, type Storyboard } from './highlights';
 import { reviewable, reviewGraphics, reviewIncident } from './incidentReview';
 import { contextFrom, type RaceMeta } from './schemas';
+import { readRaceDirectorSettings } from './access';
+import { tooLong } from './settings';
 import { emptyTimeline, readChunk, TimelineFormatError, type Timeline } from './timelineFormat';
 import { DETECTOR_VERSION, type EventType, type RaceContext, type RaceEvent, type RaceSummary } from './types';
 
@@ -30,7 +32,6 @@ export const RACE_LIMITS = {
   chunkRawBytes: 4 * 1024 * 1024,
   chunks: 1000, // a 24-hour race is about 480
   raceBytes: 200 * 1024 * 1024,
-  userBytes: 2 * 1024 * 1024 * 1024,
   races: 1000,
   customEvents: 200,
   // Car samples one analysis reads into memory (about 24 bytes each)
@@ -38,7 +39,7 @@ export const RACE_LIMITS = {
 } as const;
 
 export type RaceStatus = 'recording' | 'analyzing' | 'ready' | 'failed';
-export type RefusalReason = 'deleted' | 'notFound' | 'full' | 'tooLarge' | 'invalid' | 'chunksMissing' | 'videoTooLarge' | 'libraryFull' | 'unavailable';
+export type RefusalReason = 'deleted' | 'notFound' | 'full' | 'tooLarge' | 'invalid' | 'chunksMissing' | 'videoTooLarge' | 'libraryFull' | 'unavailable' | 'recordingOff' | 'productionLimit' | 'videoTooLong' | 'videoTooSharp';
 export class RaceRefusedError extends Error {
   readonly reason: RefusalReason;
   constructor(reason: RefusalReason, message: string) {
@@ -56,6 +57,7 @@ export const isUuid = (id: unknown): id is string => typeof id === 'string' && U
 // field, the results). Answers its ID and the chunks already here
 export async function beginRace(userId: number, meta: RaceMeta): Promise<{ raceId: string; have: { seq: number; sha256: string }[] }> {
   await ensureUserSchema();
+  const settings = await readRaceDirectorSettings();
   return transaction(async (client) => {
     // One request at a time per driver, so two can't both make the race
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('race_director'), $1)`, [userId]);
@@ -68,12 +70,14 @@ export async function beginRace(userId: number, meta: RaceMeta): Promise<{ raceI
     // The race as it was recorded has more in it than its replay
     if (raceId && meta.source === 'replay' && existing[0].meta.source !== 'replay') throw new RaceRefusedError('invalid', 'This race already has its own timeline');
     if (!raceId) {
+      // A race already begun goes on, and one the driver has analyzed from its replay isn't being recorded
+      if (!settings.recording && meta.source !== 'replay') throw new RaceRefusedError('recordingOff', 'Recording races is turned off on RacingCoach.app');
       const { rows } = await client.query<{ races: number; bytes: string }>(
         `SELECT (SELECT count(*) FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1)::int AS races,
                 (SELECT COALESCE(sum(bytes), 0) FROM racingcoach."RaceDirectorChunks" WHERE user_id = $1) AS bytes`,
         [userId]
       );
-      if (rows[0].races >= RACE_LIMITS.races || Number(rows[0].bytes) >= RACE_LIMITS.userBytes)
+      if (rows[0].races >= RACE_LIMITS.races || Number(rows[0].bytes) >= settings.timelineQuotaGb * 1e9)
         throw new RaceRefusedError('full', 'The race library is full: delete some races on RacingCoach.app');
       const { rows: made } = await client.query<{ id: string }>(
         `INSERT INTO racingcoach."RaceDirectorRaces" (user_id, race_key, simulator, subsession_id, session_num, started_at, meta)
@@ -126,7 +130,7 @@ export async function saveChunk(userId: number, raceId: string, seq: number, sha
   if (!race) throw new RaceRefusedError('notFound', 'No such race');
   if (race.same) return { stored: false };
   if (Number(race.bytes) + body.length > RACE_LIMITS.raceBytes) throw new RaceRefusedError('tooLarge', 'The race timeline is too large');
-  if (Number(race.user_bytes) + body.length > RACE_LIMITS.userBytes) throw new RaceRefusedError('full', 'The race library is full: delete some races on RacingCoach.app');
+  if (Number(race.user_bytes) + body.length > (await readRaceDirectorSettings()).timelineQuotaGb * 1e9) throw new RaceRefusedError('full', 'The race library is full: delete some races on RacingCoach.app');
 
   // The bucket first, with a cleanup entry in case the row never commits; when that fails, the row itself holds it
   let object: { bucket: string; key: string } | null = null;
@@ -599,6 +603,7 @@ export async function planHighlights(userId: number, raceId: string, options: un
   if (!race.summary) return { invalid: 'notReady' };
   const invalid = optionsProblem(options, { cars: new Set(race.meta.drivers.map((d) => d.carIdx)), classes: new Set(race.meta.drivers.map((d) => d.classId)) });
   if (invalid) return { invalid };
+  if (tooLong((options as HighlightOptions).targetSeconds, await readRaceDirectorSettings())) return { invalid: 'tooLong' };
   if ((options as HighlightOptions).preset === 'incidentReview') return { invalid: 'preset' }; // planned from its incident instead
   return buildStoryboard(race.events, { drivers: race.meta.drivers, playerCarIdx: race.meta.playerCarIdx >= 0 ? race.meta.playerCarIdx : null, summary: race.summary }, cleanOptions(options as HighlightOptions));
 }
@@ -615,6 +620,7 @@ export async function saveProduction(
   const invalid = optionsProblem(input.options, { cars, classes: new Set(race.meta.drivers.map((d) => d.classId)) })
     ?? sceneProblem(input.scenes, { cars, from: race.summary.from, to: race.summary.to, events: new Set(race.events.map((e) => e.id)) });
   if (invalid) return { invalid };
+  if (tooLong(totalSeconds(input.scenes as Scene[]), await readRaceDirectorSettings())) return { invalid: 'tooLong' };
   const options = cleanOptions(input.options as HighlightOptions);
   const values = [raceId, userId, name, options.preset, JSON.stringify(options), JSON.stringify(cleanScenes(input.scenes as Scene[]))];
   if (input.id === null) {

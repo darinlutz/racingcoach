@@ -1,6 +1,7 @@
 using RacingCoach.Collector.Setups;
 using RacingCoach.Collector.Simulators;
 using SVappsLAB.iRacingTelemetrySDK;
+using DirectorLimits = RacingCoach.Collector.RaceDirector.DirectorLimits;
 
 namespace RacingCoach.Collector;
 
@@ -204,13 +205,13 @@ internal sealed class CollectorEngine
         {
             void Say(string message, bool isError) => Log(message, isError);
             var folder = Path.Combine(documents, "RacingCoach", "RaceDirector");
-            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, Say) { Language = () => Language });
+            RaceDirector = new RaceDirectorTimelines(folder, Say, options.Playback ? null : t => new RaceDirectorReplay(t, _iRacing.ReplayControl, () => _raceDirectorApi, () => t.Limits, Say) { Language = () => Language });
         }
         _setups = options.Playback && !options.Upload ? null : new SetupCaptureTracker(message => Log(message));
         if (settings.RaceDirector && settings.EncryptedUploadKey is not null && RaceDirector is not null)
         {
             RaceDirectorEnabled = true; // as the account was last run; the site says again in a moment
-            RaceDirector.Recorder.Enabled = settings.RecordRaceTimelines;
+            RaceDirector.SetEnabled(true, settings.RecordRaceTimelines, settings.RaceDirectorLimits, null);
         }
         Rotation = new RotationMonitor(message => Log(message));
         Live = new LiveRacing(() => Api, message => Log(message), () => Simulator);
@@ -440,7 +441,7 @@ internal sealed class CollectorEngine
             PoliciesAccepted = null;
             CanCoach = false;
             IsAdmin = false;
-            SetRaceDirector(false, null);
+            SetRaceDirector(false, null, null);
             return;
         }
         _ = Task.Run(async () =>
@@ -466,7 +467,7 @@ internal sealed class CollectorEngine
                     PoliciesAccepted = preferences.PoliciesAccepted;
                     CanCoach = preferences.CanCoach;
                     IsAdmin = preferences.IsAdmin;
-                    SetRaceDirector(preferences.RaceDirector == true, api);
+                    SetRaceDirector(preferences.RaceDirector == true, preferences.RaceDirectorLimits, api);
                 }
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -479,16 +480,19 @@ internal sealed class CollectorEngine
     // Whether the account may use AI Race Director. Kept in the settings, so a race driven before the site can be reached
     // (or while it's down) is recorded all the same
     private RacingCoachApi? _raceDirectorApi;
-    private void SetRaceDirector(bool enabled, RacingCoachApi? api)
+    private void SetRaceDirector(bool enabled, DirectorLimits? allowed, RacingCoachApi? api)
     {
-        if (RaceDirector is null || enabled == RaceDirectorEnabled && api == _raceDirectorApi)
+        if (RaceDirector is null)
+            return;
+        var limits = allowed ?? (enabled ? new DirectorLimits() : RaceDirector.Limits); // a site from before it said has none
+        if (enabled == RaceDirectorEnabled && api == _raceDirectorApi && limits == RaceDirector.Limits)
             return;
         (RaceDirectorEnabled, _raceDirectorApi) = (enabled, api);
         var settings = CollectorSettings.Load();
-        RaceDirector.SetEnabled(enabled, settings.RecordRaceTimelines, api);
-        if (settings.RaceDirector == enabled)
+        RaceDirector.SetEnabled(enabled, settings.RecordRaceTimelines, limits, api);
+        if (settings.RaceDirector == enabled && settings.RaceDirectorLimits == limits)
             return;
-        settings.RaceDirector = enabled;
+        (settings.RaceDirector, settings.RaceDirectorLimits) = (enabled, limits);
         settings.Save();
     }
 
@@ -498,8 +502,7 @@ internal sealed class CollectorEngine
         var settings = CollectorSettings.Load();
         settings.RecordRaceTimelines = on;
         settings.Save();
-        if (RaceDirector is not null)
-            RaceDirector.Recorder.Enabled = on && RaceDirectorEnabled;
+        RaceDirector?.SetRecording(on && RaceDirectorEnabled);
     }
 
     /// <summary>The account may use AI Race Director: its tab shows and races are recorded.</summary>

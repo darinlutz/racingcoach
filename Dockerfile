@@ -22,6 +22,8 @@ ENV NEXT_PUBLIC_GA4_MEASUREMENT_ID=$NEXT_PUBLIC_GA4_MEASUREMENT_ID \
     NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL=$NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL
 # CI, required before a merge to main, has already checked the types (next.config.js)
 ENV SKIP_BUILD_TYPE_CHECK=1
+# One worker per processor (47 on Render's build machine) ran the build out of its 8 GB (next.config.js)
+ENV BUILD_WORKERS=4
 RUN npm run build
 
 # ---- Runtime ----

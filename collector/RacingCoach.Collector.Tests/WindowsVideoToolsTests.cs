@@ -125,7 +125,10 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
             output.WriteLine($"{name}: {made} {job.Bytes / 1e6:0.0} MB");
             Assert.True(Math.Min(made.Width, made.Height) <= (rules.Lines ?? int.MaxValue) && !job.TooBig);
         }
-        foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 })
+        // 36 s of film, then the closing cards: only the mark's 3 s when there are no graphics. The last picture is of the last card
+        if (style == GraphicsStyle.None)
+            Assert.InRange(job.Seconds, 38.8, 39.2);
+        foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 }.Where(t => t < job.Seconds - 1.5).Append(job.Seconds - 1))
             await Shot(job.Output!, at, $"{name}-{at:00}");
         store.Remove(job.Id);
     }

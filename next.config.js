@@ -11,9 +11,12 @@ const nextConfig = {
   turbopack: {
     root: __dirname,
   },
-  // Render's Docker build sets this (Dockerfile): type checking there ran it out of memory, and nothing reaches main
+  // Render's Docker build sets this (Dockerfile): type checking there takes memory the build is short of, and nothing reaches main
   // without CI's own tsc and type-checked build passing. Every other build still checks.
   typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPE_CHECK === '1' },
+  // Next.js starts a build worker per processor, and Render's build machine shows 47 with 8 GB for all of them, so its
+  // Docker build caps them (Dockerfile). Unset, Next.js picks the number.
+  ...(Number(process.env.BUILD_WORKERS) > 0 ? { experimental: { cpus: Number(process.env.BUILD_WORKERS) } } : {}),
   // Dev file watchers: Blender jobs and Python caches must not retrigger Fast Refresh.
   webpack: (config, { dev }) => {
     if (dev) {

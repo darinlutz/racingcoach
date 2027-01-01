@@ -98,8 +98,10 @@ public sealed partial class ReplayDirectorTests
         var told = site.Told.Count;
         Assert.True(await reporter.MayFilmAsync(job with { RaceId = "" }, None)); // a test clip
         Assert.Equal(told, site.Told.Count);
+        // Stopped while it waits: with patience to spare, or on a busy computer that could run out first
+        await using var patient = new ProductionReporter(studio.Store, () => site, () => null, null, TimeSpan.FromSeconds(60)) { Patience = TimeSpan.FromMinutes(5) };
         using var stop = new CancellationTokenSource(20);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reporter.MayFilmAsync(job, stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => patient.MayFilmAsync(job, stop.Token));
     }
 
     [Fact]

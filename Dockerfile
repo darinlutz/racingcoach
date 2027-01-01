@@ -55,6 +55,7 @@ COPY src/SampleDealGPT.py ./src/SampleDealGPT.py
 COPY src/prompts.py ./src/prompts.py
 COPY src/chatbot_logging.py ./src/chatbot_logging.py
 COPY src/racecar_analysis_rag.py ./src/racecar_analysis_rag.py
+COPY src/vector_search.py ./src/vector_search.py
 
 EXPOSE 10000
 ENV HOSTNAME="0.0.0.0"

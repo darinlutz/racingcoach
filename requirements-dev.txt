@@ -1,6 +1,6 @@
 # Local-only extras (not installed in the Docker image): scripts that no
 # deployed API route runs.
 -r requirements.txt
-transformers==5.16.1
+transformers==5.25.0
 torch==2.14.0
 streamlit==1.64.0

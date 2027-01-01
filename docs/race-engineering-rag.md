@@ -2,7 +2,7 @@
 
 The knowledge base the **Setup Engineer** (Driver Radio, `src/lib/setupEngineer.ts`) and the **Race Coach** (the Debrief Coach's `get_engineering_knowledge` tool, `src/lib/debriefCoach.ts`) retrieve from: vehicle dynamics, setup and handling diagnosis, combined with the car's setup capabilities and the measured laps. Code in `src/lib/engineering/`.
 
-It is separate from Racecar Analysis (`src/racecar_analysis_rag.py`, ChromaDB in memory, rebuilt per question from Car Data and Track Data), which is unchanged.
+It is separate from Racecar Analysis (`src/racecar_analysis_rag.py`, `src/vector_search.py` in memory, rebuilt per question from Car Data and Track Data), which is unchanged.
 
 Wet weather (the track conditions, the fitted tires, 37 wet-weather records, weather-aware retrieval and diagnosis, and in-car weather alerts) is in `docs/wet-weather.md`.
 

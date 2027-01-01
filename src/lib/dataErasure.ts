@@ -60,6 +60,8 @@ const STATEMENTS: Record<ErasableCategory, string[]> = {
      SELECT user_id, race_key FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)
      ON CONFLICT DO NOTHING`,
     `DELETE FROM racingcoach."RaceDirectorRaces" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
+    // Uploaded videos outlive their race, so they're their own; their links cascade and their files are queued too
+    `DELETE FROM racingcoach."RaceDirectorVideos" WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`,
   ],
   targetLap: [], // targetLapStatements, as its columns are added on first use
   // Every setup cascades to its revisions, values, inspections and proposals; inspections not tied to a setup go too

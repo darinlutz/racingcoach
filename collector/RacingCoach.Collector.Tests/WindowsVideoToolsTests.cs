@@ -58,13 +58,19 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         Assert.True(await tools.SlowAsync(Film(), slow, 0.5, default));
         var info = await tools.InspectAsync(slow, default);
         output.WriteLine($"slow {info}");
+        // And one Windows wrote in pieces, as iRacing's may be
+        var (pieces, slower) = (Path.Combine(AppContext.BaseDirectory, "film-in-pieces.mp4"), Path.Combine(Out, "slow-pieces.mp4"));
+        Assert.True(await tools.SlowAsync(pieces, slower, 0.5, default));
+        var (whole, half) = (await tools.InspectAsync(pieces, default), await tools.InspectAsync(slower, default));
+        output.WriteLine($"in pieces {whole}, slow {half}");
+        Assert.InRange(half!.Seconds, whole!.Seconds * 2 - 0.3, whole.Seconds * 2 + 0.3);
         var wav = Path.Combine(Out, "sound.wav");
         Assert.True(await tools.DecodeAsync(Film(), wav, default));
         var mix = Path.Combine(Out, "mix.wav");
         SoundMix.Write(mix, 9, [new SoundFilm(wav, 0.5, 3.5, 0)], [new SoundLine(wav, 4)]);
-        foreach (var (name, m) in new[] { ("plain", (string?)null), ("mixed", mix) })
+        foreach (var (name, again, m) in new[] { ("plain", slow, (string?)null), ("mixed", slower, mix) })
         {
-            var plan = new EditPlan([new EditClip(Film(), 0.5, 3.5), new EditClip(slow, 1, 7, true)], [new BlackStep(0, 0.3, 0.8)], true, new VideoEncoding(1280, 720, 60, 8_000_000), m);
+            var plan = new EditPlan([new EditClip(Film(), 0.5, 3.5), new EditClip(again, 1, 7, true)], [new BlackStep(0, 0.3, 0.8)], true, new VideoEncoding(1280, 720, 60, 8_000_000), m);
             var file = Path.Combine(Out, name + ".mp4");
             await tools.RenderAsync(plan, file, _ => { }, default);
             var made = await tools.InspectAsync(file, default);
@@ -82,9 +88,11 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
     [InlineData(GraphicsStyle.Telemetry, VideoShape.Vertical)]
     [InlineData(GraphicsStyle.Social, VideoShape.Vertical)]
     [InlineData(GraphicsStyle.Telemetry, VideoShape.Landscape)]
-    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape)
+    [InlineData(GraphicsStyle.Professional, VideoShape.Landscape, VideoTarget.Discord)]
+    [InlineData(GraphicsStyle.Social, VideoShape.Vertical, VideoTarget.Shorts)]
+    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape, VideoTarget target = VideoTarget.None)
     {
-        var name = $"{style}-{shape}".ToLowerInvariant();
+        var name = $"{style}-{shape}{(target == VideoTarget.None ? "" : $"-{target}")}".ToLowerInvariant();
         var store = new VideoStore(Path.Combine(Path.GetTempPath(), $"rc-jobs-{Guid.NewGuid():n}"));
         // The start, seven pieces of a battle, and one of them again in slow motion
         var scenes = new List<StoryScene> { new("s1", "raceStart", 15, 19, 0, "", 1, false) };
@@ -93,7 +101,7 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         scenes.Add(new StoryScene("s2", "battle", 110, 112, 0, "", 0.5, true));
         var job = new VideoJob
         {
-            Id = Guid.NewGuid().ToString(), Name = name, RaceId = "race", CreatedAt = DateTimeOffset.UtcNow, OutputFolder = Out, State = VideoState.Waiting, Options = new VideoOptions(Graphics: style, Shape: shape),
+            Id = Guid.NewGuid().ToString(), Name = name, RaceId = "race", CreatedAt = DateTimeOffset.UtcNow, OutputFolder = Out, State = VideoState.Waiting, Options = new VideoOptions(Graphics: style, Shape: shape).For(target),
             Flags = new Dictionary<int, string> { [0] = "us", [1] = "de" }, Scenes = [.. scenes.Select(s => new VideoScene(s, "film.mp4", 0, 4, Silent: s.Speed < 1))],
         };
         Directory.CreateDirectory(store.FolderOf(job.Id));
@@ -108,6 +116,12 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         output.WriteLine($"{name}: {string.Join(" | ", said)} {Environment.WorkingSet / 1e6:0} MB");
         job = store.Get(job.Id)!;
         Assert.Equal((VideoState.Done, true), (job.State, job.Drawn));
+        if (target.Rules() is { } rules)
+        {
+            var made = (await new WindowsVideoTools().InspectAsync(job.Output!, default))!;
+            output.WriteLine($"{name}: {made} {job.Bytes / 1e6:0.0} MB");
+            Assert.True(Math.Min(made.Width, made.Height) <= (rules.Lines ?? int.MaxValue) && !job.TooBig);
+        }
         foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 })
             await Shot(job.Output!, at, $"{name}-{at:00}");
         store.Remove(job.Id);

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using RacingCoach.Collector.RaceDirector.Graphics;
 using RacingCoach.Collector.RaceDirector.Replay;
 using RacingCoach.Collector.RaceDirector.Video;
 
@@ -17,6 +18,7 @@ public partial class MainWindow
     private bool _fillingVideo;
 
     private IReadOnlyList<StoryScene> ScenesPicked => BoardPicked?.Scenes ?? (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as IReadOnlyList<StoryScene> ?? [];
+    private VideoTarget TargetPicked => (DirectorTarget.SelectedItem as ComboBoxItem)?.Tag is string tag && Enum.TryParse<VideoTarget>(tag, ignoreCase: true, out var target) ? target : VideoTarget.None;
     private Storyboard? BoardPicked => (DirectorStoryCombo.SelectedItem as ComboBoxItem)?.Tag as Storyboard;
 
     private void ShowVideos(bool running)
@@ -42,11 +44,19 @@ public partial class MainWindow
         var missing = DirectorCommentary.IsChecked == true && BoardPicked?.Commentary is { Missing: > 0 } said ? said.Missing : 0;
         DirectorCommentaryNote.Text = missing > 0 ? T("director.commentaryMissing", missing) : "";
         DirectorCommentaryNote.Visibility = missing > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var target = TargetPicked;
+        var closing = (DirectorGraphics.SelectedItem as ComboBoxItem)?.Tag is "none" ? 0 : GraphicsDirector.LongestClosing;
+        var length = scenes.Sum(s => (s.End - s.Start) / s.Speed) + closing;
+        var tooLong = target.Rules()?.Seconds is { } most && length > most;
+        DirectorTargetNote.Text = target.Rules() is { } rules ? (tooLong ? T("director.targetTooLong", rules.Label, TimeSpan.FromSeconds(rules.Seconds!.Value).ToString(@"m\:ss"), TimeSpan.FromSeconds(length).ToString(@"h\:mm\:ss")) : T("director.targetNote", rules.Label)) : "";
+        DirectorTargetNote.Visibility = target == VideoTarget.None ? Visibility.Collapsed : Visibility.Visible;
+        (DirectorQuality.IsEnabled, DirectorShape.IsEnabled) = (target == VideoTarget.None, target == VideoTarget.None);
         DirectorTestVideo.IsEnabled = director.Refusal is null && !running;
 
         var jobs = director.Videos.Jobs;
         var now = director.Editing.Now;
-        var shown = $"{language}|{running}|{director.Refusal}|{now?.Id} {now?.Share:0.00}|{director.FilmingId}|{string.Join(',', jobs.Select(j => $"{j.Id} {j.State} {j.Filmed} {j.Problem}"))}";
+        var sending = director.Uploads.Now;
+        var shown = $"{language}|{running}|{director.Refusal}|{now?.Id} {now?.Share:0.00}|{director.FilmingId}|{string.Join(',', jobs.Select(j => $"{j.Id} {j.State} {j.Filmed} {j.Problem} {j.Upload?.State} {j.Upload?.Problem}"))}|{sending?.Id} {sending?.Share:0.00} {director.Uploads.Retrying} {director.State?.Driving}";
         if (shown == _videosShown)
             return;
         _videosShown = shown;
@@ -66,7 +76,8 @@ public partial class MainWindow
         Fill(DirectorQuality, [(T("director.qualityHigh"), "high"), (T("director.qualityStandard"), "standard"), (T("director.qualitySmall"), "small")]);
         Fill(DirectorGraphics, [.. new[] { "professional", "minimal", "telemetry", "cinematic", "social", "none" }.Select(s => (T($"director.graphics.{s}"), s))]);
         Fill(DirectorShape, [.. new[] { "film", "landscape", "vertical" }.Select(s => (T($"director.shape.{s}"), s))]);
-        foreach (var (combo, value) in new[] { (DirectorQuality, settings.VideoQuality), (DirectorGraphics, settings.VideoGraphics), (DirectorShape, settings.VideoShape) })
+        Fill(DirectorTarget, [.. Enum.GetValues<VideoTarget>().Select(v => (v.Rules()?.Label ?? T("director.target.none"), v.ToString().ToLowerInvariant()))]);
+        foreach (var (combo, value) in new[] { (DirectorTarget, settings.VideoTarget), (DirectorQuality, settings.VideoQuality), (DirectorGraphics, settings.VideoGraphics), (DirectorShape, settings.VideoShape) })
             combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == value) ?? combo.Items[0];
         _fillingVideo = false;
     }
@@ -79,7 +90,7 @@ public partial class MainWindow
             VideoState.Unfilmed => $"{T("director.stateUnfilmed", job.Filmed, job.Scenes.Count)} {(job.Problem is { } p ? T($"director.film.{p}") : "")}",
             VideoState.Waiting => T(director.State?.Driving == true ? "director.stateDriving" : "director.stateWaiting"),
             VideoState.Editing => T("director.stateEditing", (int)(share * 100)),
-            VideoState.Done => T("director.stateDone") + (job.Lines > 0 ? $" · {T("director.spoken", job.Spoken, job.Lines)}" : "") + (job.Undrawn ? $" · {T("director.undrawn")}" : ""),
+            VideoState.Done => T("director.stateDone") + (job.Lines > 0 ? $" · {T("director.spoken", job.Spoken, job.Lines)}" : "") + (job.Undrawn ? $" · {T("director.undrawn")}" : "") + (job.TooBig ? $" · {T("director.tooBig", job.Options.Target.Rules()!.Label)}" : "") + UploadStatus(director, job),
             _ => T(job.Problem == "cancelled" ? "director.stateCancelled" : "director.film.edit"),
         };
         var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -93,6 +104,12 @@ public partial class MainWindow
         {
             Button("director.videoOpen", () => Process.Start(new ProcessStartInfo(output) { UseShellExecute = true })?.Dispose());
             Button("director.videoShow", () => Process.Start("explorer.exe", $"/select,\"{output}\"").Dispose());
+            if (job.Uploading)
+                Button("director.uploadCancel", () => director.Uploads.Cancel(job.Id));
+            else if (job.Upload?.State != UploadState.Done)
+                Button(job.Upload is null ? "director.upload" : "director.uploadAgain", () => director.Uploads.Upload(job.Id));
+            else
+                Button("director.uploadOpen", () => Open($"{_siteUrl}/race-director/videos"));
         }
         if (job is { State: VideoState.Unfilmed, RaceId.Length: > 0 } && !filming)
             Button("director.videoFilmMissing", () => director.FilmMissing(job.Id), !running && director.Refusal is null);
@@ -103,7 +120,7 @@ public partial class MainWindow
         if (job.State is VideoState.Waiting or VideoState.Editing)
             Button("director.videoCancel", () => director.Editing.Cancel(job.Id));
         else if (!filming)
-            Button("director.videoRemove", () => director.Videos.Remove(job.Id), director.Editing.Now?.Id != job.Id);
+            Button("director.videoRemove", () => { director.Uploads.Cancel(job.Id); director.Videos.Remove(job.Id); }, director.Editing.Now?.Id != job.Id);
         return new Border
         {
             BorderBrush = (System.Windows.Media.Brush)FindResource("BorderBrush"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 6), Margin = new Thickness(0, 6, 0, 0),
@@ -118,6 +135,17 @@ public partial class MainWindow
             },
         };
     }
+
+    // Where the video is on its way to the driver's library
+    private string UploadStatus(RaceDirectorReplay director, VideoJob job) => job.Upload switch
+    {
+        null => "",
+        { State: UploadState.Done } => $" · {T("director.uploaded")}",
+        { State: UploadState.Failed, Problem: var problem } => $" · {T(problem is "videoTooLarge" or "libraryFull" or "unavailable" or "notAllowed" or "key" or "fileGone" ? $"director.upload.{problem}" : "director.upload.failed")}",
+        _ when director.State?.Driving == true => $" · {T("director.uploadDriving")}",
+        _ when director.Uploads.Retrying => $" · {T("director.uploadRetrying")}",
+        _ => director.Uploads.Now is { } now && now.Id == job.Id ? $" · {T("director.uploading", (int)(now.Share * 100))}" : $" · {T("director.uploadWaiting")}",
+    };
 
     // A file that has been moved, or one another program has open, is no reason to stop the collector
     private static void Try(Action act)
@@ -134,11 +162,11 @@ public partial class MainWindow
 
     private void DirectorVideoOption_Changed(object sender, RoutedEventArgs e)
     {
-        if (_fillingVideo || DirectorQuality.SelectedItem is not ComboBoxItem { Tag: string quality } || DirectorGraphics.SelectedItem is not ComboBoxItem { Tag: string graphics } || DirectorShape.SelectedItem is not ComboBoxItem { Tag: string shape })
+        if (_fillingVideo || DirectorQuality.SelectedItem is not ComboBoxItem { Tag: string quality } || DirectorGraphics.SelectedItem is not ComboBoxItem { Tag: string graphics } || DirectorShape.SelectedItem is not ComboBoxItem { Tag: string shape } || DirectorTarget.SelectedItem is not ComboBoxItem { Tag: string target })
             return;
         var settings = CollectorSettings.Load();
         (settings.VideoSound, settings.VideoFades, settings.VideoCommentary, settings.VideoQuality) = (DirectorSound.IsChecked == true, DirectorFades.IsChecked == true, DirectorCommentary.IsChecked == true, quality);
-        (settings.VideoGraphics, settings.VideoShape) = (graphics, shape);
+        (settings.VideoGraphics, settings.VideoShape, settings.VideoTarget) = (graphics, shape, target);
         settings.Save();
     }
 

@@ -217,3 +217,86 @@ test('an incident is reviewed: replayed, saved as a storyboard, and never ruled 
   await other.context.close();
   await context.close();
 });
+
+test('the driver\'s videos: named, shared by a link anyone can open, stopped, and deleted', async ({ browser }) => {
+  const { context, page } = await signUp(browser, 'Admin');
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/race-director');
+  await page.getByRole('link', { name: 'Videos', exact: true }).click();
+  await expect(page.getByText('No videos yet.')).toBeVisible();
+  await expect(page.getByText(/Video storage isn’t set up/)).toBeVisible(); // as this server's isn't
+  const { rows: [{ id }] } = await db.query(
+    `INSERT INTO racingcoach."RaceDirectorVideos" (user_id, name, target, bytes, sha256, seconds, width, height, fps, track, car, storage_bucket, storage_key, status, uploaded_at)
+     SELECT id, 'My race', 'shorts', 250000000, $1, 95, 1080, 1920, 60, 'E2E Test Track', 'Test GT3', 'none', 'race-videos/u' || id || '/' || $1, 'ready', now()
+     FROM racingcoach."Users" ORDER BY id DESC LIMIT 1 RETURNING id`, [createHash('sha256').update(randomUUID()).digest('hex')]);
+  await page.reload();
+  const card = page.getByRole('listitem', { name: 'My race' });
+  await expect(card.getByText(/1:35 · 1080 × 1920 · 250 MB · Made for YouTube Shorts/)).toBeVisible();
+  await expect(page.getByText('0.3 of 10 GB used')).toBeVisible();
+
+  await card.getByRole('button', { name: 'Rename' }).click();
+  await page.getByRole('textbox').fill('The last lap');
+  await page.getByRole('textbox').press('Enter');
+  const renamed = page.getByRole('listitem', { name: 'The last lap' });
+  await expect(renamed).toBeVisible();
+
+  await renamed.getByRole('button', { name: 'Share' }).click();
+  await renamed.getByRole('button', { name: 'Make a link' }).click();
+  const link = await renamed.getByLabel('Link', { exact: true }).inputValue();
+  expect(new URL(link).pathname).toMatch(/^\/watch\/[\w-]{43}$/);
+  await expect(renamed.getByText('Shared', { exact: true })).toBeVisible();
+  await shot(page, 'videos');
+
+  // Someone without an account: the video, not whose it is, and no download as its driver didn't allow it
+  const visitor = await browser.newContext();
+  const outside = await visitor.newPage();
+  const opened = await outside.goto(link);
+  expect(opened?.status()).toBe(200);
+  await expect(outside.getByRole('heading', { name: 'The last lap' })).toBeVisible();
+  await expect(outside.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await expect(outside.getByText('Test Driver')).toHaveCount(0);
+  await expect(outside.getByRole('link', { name: 'Download' })).toHaveCount(0);
+  await expect(outside).toHaveTitle(/^Shared video/);
+  await expect(outside.getByRole('alert').filter({ hasText: 'couldn’t be played' })).toBeVisible();
+  await outside.setViewportSize({ width: 390, height: 844 });
+  expect(await outside.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(outside, 'watch-phone');
+
+  await renamed.getByLabel('Let people download it').check();
+  await renamed.getByRole('button', { name: 'Save changes' }).click();
+  await expect(renamed.getByText(/Opened 1 time/)).toBeVisible();
+  expect(await renamed.getByLabel('Link', { exact: true }).inputValue()).toBe(link);
+  await outside.reload();
+  await expect(outside.getByRole('link', { name: 'Download' })).toBeVisible();
+  await renamed.getByRole('button', { name: 'Stop sharing' }).click();
+  await expect(renamed.getByRole('button', { name: 'Make a link' })).toBeVisible();
+  expect((await outside.goto(link))?.status()).toBe(404);
+  expect((await visitor.request.get(`${new URL(link).origin}/api${new URL(link).pathname}/file`)).status()).toBe(404);
+  expect((await visitor.request.get('/api/race-director/videos')).status()).toBe(404);
+  await visitor.close();
+
+  // Another Admin's page has none of it
+  const other = await signUp(browser, 'Admin');
+  for (const [method, path] of [['GET', '/file'], ['PUT', ''], ['PUT', '/share'], ['DELETE', '']]) {
+    const response = await other.page.request.fetch(`/api/race-director/videos/${id}${path}`, { method, data: method === 'PUT' ? { name: 'Mine', days: 7, download: true } : undefined });
+    expect(response.status(), `${method} ${path}`).toBe(404);
+  }
+  await other.context.close();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, 'videos-phone');
+  await renamed.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No videos yet.')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/admin/race-director');
+  await expect(page.getByLabel('Video space for each driver (GB)')).toHaveValue('10');
+  await page.getByLabel('Largest video (MB)').fill('5');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Largest video (MB): Enter a whole number from 50 to 10000.')).toBeVisible();
+  await shot(page, 'admin-videos');
+  expect(errors).toEqual([]);
+  await context.close();
+});

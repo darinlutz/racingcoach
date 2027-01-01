@@ -31,6 +31,7 @@ public sealed partial class ReplayDirectorTests
             Tone(wav, s, file.EndsWith(".mp4", StringComparison.Ordinal) ? 0.5 : 0.05);
             return Task.FromResult(true);
         }
+        public Func<EditPlan, long>? Size; // the file's, in bytes
         public bool NoPictures, NoPaint;
         public List<int> Painted = [];
         public Task PaintAsync(IReadOnlyList<CardPicture> cards, CancellationToken ct)
@@ -57,7 +58,8 @@ public sealed partial class ReplayDirectorTests
             Rendered.Add(plan);
             if (plan.Mix is not null)
                 Mixed.Add((Level(plan.Mix, 0.5), Level(plan.Mix, 5)));
-            File.WriteAllText(output, (Wrong ? 1 : plan.Seconds).ToString(CultureInfo.InvariantCulture));
+            var made = (Wrong ? 1 : plan.Seconds).ToString(CultureInfo.InvariantCulture);
+            File.WriteAllText(output, Size is null ? made : made.PadRight((int)Size(plan)));
         }
     }
 
@@ -115,6 +117,19 @@ public sealed partial class ReplayDirectorTests
     }
 
     [Fact]
+    public async Task AFilmThatLosesItsLastSecondStillHasTheWholeScene()
+    {
+        // The scene that failed on a real PC, and lengths all round the second
+        foreach (var length in new[] { 52.2, 12, 12.25, 12.5, 12.75 })
+        {
+            using var studio = new Studio();
+            var job = await studio.FilmAsync(studio.Job(Pass with { End = Pass.Start + length }));
+            Assert.Equal((VideoState.Waiting, 2), (job.State, studio.Sim.Films.Count)); // the first time, after the one thrown away
+            Assert.InRange(job.Scenes[0].Out - job.Scenes[0].In, length - 0.15, length + 0.15);
+        }
+    }
+
+    [Fact]
     public async Task AFilmThatCannotBeSlowedDownIsUsedAtNormalSpeed()
     {
         using var studio = new Studio();
@@ -135,7 +150,7 @@ public sealed partial class ReplayDirectorTests
         {
             foreach (var speed in new[] { 0.5, 0.25 })
             {
-                Assert.True(SlowFilm.Write(film, slowed, speed));
+                Assert.Null(SlowFilm.Write(film, slowed, speed));
                 var (before, after) = (File.ReadAllBytes(film), File.ReadAllBytes(slowed));
                 Assert.Equal(before.Length, after.Length);
                 Assert.InRange(before.Zip(after).Count(p => p.First != p.Second), 1, 60);
@@ -143,8 +158,17 @@ public sealed partial class ReplayDirectorTests
                 Assert.Equal((2, 1), (Count(before, "trak"), Count(after, "trak"))); // no sound
             }
             File.WriteAllText(slowed + ".txt", "not a film at all, only words");
-            Assert.False(SlowFilm.Write(slowed + ".txt", slowed, 0.5));
-            Assert.False(SlowFilm.Write(film, slowed, 1));
+            Assert.Contains("unreadable", SlowFilm.Write(slowed + ".txt", slowed, 0.5));
+            Assert.NotNull(SlowFilm.Write(film, slowed, 1));
+            // The same film written in pieces by Windows: each piece has an index of its own, and only the whole has a length
+            var pieces = Path.Combine(Path.GetDirectoryName(film)!, "film-in-pieces.mp4");
+            Assert.Null(SlowFilm.Write(pieces, slowed, 0.5));
+            var (whole, slower) = (File.ReadAllBytes(pieces), File.ReadAllBytes(slowed));
+            Assert.Equal(whole.Length, slower.Length);
+            Assert.Equal((Count(whole, "moof"), Count(whole, "traf") / 2, 1), (Count(slower, "moof"), Count(slower, "traf"), Count(slower, "trak")));
+            Assert.Equal(Ticks(whole) / 2, Ticks(slower));
+            Assert.InRange(Long(whole), 3.9, 4.1);
+            Assert.Equal(Long(whole) * 2, Long(slower), 2);
         }
         finally
         {
@@ -153,6 +177,9 @@ public sealed partial class ReplayDirectorTests
         }
         static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
         static int At(byte[] b, string kind) => b.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(kind));
+        static uint Ticks(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mdhd") + 16));
+        // As Windows writes it, with 64 bits for its times
+        static double Long(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(At(b, "mvhd") + 28)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 24));
         static int Count(byte[] b, string kind) => System.Text.Encoding.Latin1.GetString(b).Split(kind).Length - 1;
         static double Seconds(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 20)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 16));
     }

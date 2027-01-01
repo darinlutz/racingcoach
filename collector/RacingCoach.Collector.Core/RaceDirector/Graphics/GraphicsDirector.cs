@@ -19,6 +19,8 @@ public sealed record GraphicsClip(VideoScene Filmed, double At, double Seconds)
 /// what draws the cards is the collector's GraphicsPainter.</summary>
 public static class GraphicsDirector
 {
+    /// <summary>The closing pictures' length when a style has all of them: results, summary and the mark.</summary>
+    public const double LongestClosing = 14;
     private const string Panel = "#e60d0f13", Darker = "#f2090a0d", Row = "#26ffffff", White = "#f4f5f7", Muted = "#a9adb4", Red = "#e4202f", Green = "#2eb872", Amber = "#f2a93b", Blue = "#3b8bff";
     private const double RowHeight = 38, Rail = 6;
     private const double IntroSeconds = 5, TitleSeconds = 5, StoryLeast = 2.5, BattleSeconds = 12;

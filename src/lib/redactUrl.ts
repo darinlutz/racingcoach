@@ -7,6 +7,12 @@ export function redactUrl(url: string): string {
   try {
     const parsed = new URL(url, 'http://localhost');
     let changed = false;
+    // A shared video's address is all it takes to watch it (src/app/watch)
+    const path = parsed.pathname.replace(/^(\/(?:api\/)?watch\/)[^/]+/, '$1REDACTED');
+    if (path !== parsed.pathname) {
+      parsed.pathname = path;
+      changed = true;
+    }
     for (const name of [...parsed.searchParams.keys()]) {
       if (SECRET_PARAMS.test(name)) {
         parsed.searchParams.set(name, 'REDACTED');

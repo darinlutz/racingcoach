@@ -38,7 +38,7 @@ export const RACE_LIMITS = {
 } as const;
 
 export type RaceStatus = 'recording' | 'analyzing' | 'ready' | 'failed';
-export type RefusalReason = 'deleted' | 'notFound' | 'full' | 'tooLarge' | 'invalid' | 'chunksMissing';
+export type RefusalReason = 'deleted' | 'notFound' | 'full' | 'tooLarge' | 'invalid' | 'chunksMissing' | 'videoTooLarge' | 'libraryFull' | 'unavailable';
 export class RaceRefusedError extends Error {
   readonly reason: RefusalReason;
   constructor(reason: RefusalReason, message: string) {

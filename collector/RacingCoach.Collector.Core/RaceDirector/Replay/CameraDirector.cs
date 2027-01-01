@@ -97,8 +97,9 @@ public sealed class ShotPlayer(ReplayHold hold, IReadOnlyList<CameraGroup> group
 {
     // Groups that didn't answer, so a fallback isn't waited for each time
     private readonly HashSet<int> _dead = [];
-    /// <summary>Filmed on after a scene's end, so the cut never runs out of picture.</summary>
-    private const double FilmTail = 0.6;
+    /// <summary>Filmed on after a scene's end, so the cut never runs out of picture: on a real PC iRacing's films were whole
+    /// seconds long, up to 1.13 s less than it filmed for (54.13 s gave 53.00, 23.48 gave 23.00, 6.32 gave 6.00).</summary>
+    private const double FilmTail = 1.8;
 
     public async Task<PreviewResult> PlayAsync(StoryScene scene, int sessionNum, double offset, Action<PreviewProgress>? progress, CancellationToken ct, ClipCamera? film = null)
     {

@@ -12,14 +12,23 @@ public sealed record VideoFrame(int Width, int Height, double X, double Y, doubl
     private const double Wide = 1.6, Tall = 1.35;
     public bool Whole => X == 0 && Y == 0 && W == Width && H == Height;
 
-    public static VideoFrame For(ClipInfo film, VideoShape shape)
+    /// <summary>Most: the shorter side at most, for a site that takes no bigger.</summary>
+    public static VideoFrame For(ClipInfo film, VideoShape shape, int? most = null)
     {
         var (fw, fh) = (Math.Max(2, film.Width / 2 * 2), Math.Max(2, film.Height / 2 * 2));
         var (across, down) = shape == VideoShape.Vertical ? (9, 16) : (16, 9);
         if (shape == VideoShape.Film || Math.Abs((double)fw * down / (fh * across) - 1) < 0.02)
+        {
+            if (most < Math.Min(fw, fh))
+            {
+                var smaller = (double)most.Value / Math.Min(fw, fh);
+                (fw, fh) = ((int)Math.Round(fw * smaller / 2) * 2, (int)Math.Round(fh * smaller / 2) * 2);
+            }
             return new VideoFrame(fw, fh, 0, 0, fw, fh);
+        }
         // About as many pixels as were filmed, in a size every player and site takes
         var lines = Math.Max(fh, fw * 9 / 16) switch { >= 2000 => 2160, >= 1300 => 1440, >= 900 => 1080, _ => 720 };
+        lines = Math.Min(lines, most ?? lines);
         var (w, h) = (lines * Math.Max(across, down) / 9, lines);
         if (shape == VideoShape.Vertical)
             (w, h) = (h, w);

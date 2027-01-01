@@ -9,7 +9,7 @@ import { RaceRefusedError, type RefusalReason } from './store';
 // What every /api/collector/race-director/* route starts and ends with (upload key auth). The collector gives up on a race
 // answered 400, 404, 410, 413 or 422 until its next start, stops all of them on 401 and 403, and tries anything else
 // again later. Its log is in English, so these are too
-const STATUS: Record<RefusalReason, number> = { deleted: 410, notFound: 404, full: 422, tooLarge: 413, invalid: 422, chunksMissing: 409 };
+const STATUS: Record<RefusalReason, number> = { deleted: 410, notFound: 404, full: 422, tooLarge: 413, invalid: 422, chunksMissing: 409, videoTooLarge: 422, libraryFull: 422, unavailable: 422 };
 
 export async function collectorRoute(request: Request, work: (userId: number, language: Language, units: Units) => Promise<NextResponse>): Promise<NextResponse> {
   try {

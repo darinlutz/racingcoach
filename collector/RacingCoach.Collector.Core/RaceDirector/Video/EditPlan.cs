@@ -46,7 +46,7 @@ public sealed record EditPlan(IReadOnlyList<EditClip> Clips, IReadOnlyList<Black
             foreach (var still in closing ?? [])
                 Part(still.Seconds, true, true);
         }
-        return new EditPlan(clips, black, job.Options.Sound, Encode(first, job.Options.Quality)) { Closing = closing ?? [] };
+        return new EditPlan(clips, black, job.Options.Sound, VideoTargets.Encode(first, job.Options, clips.Sum(c => c.Out - c.In) + (closing ?? []).Sum(c => c.Seconds))) { Closing = closing ?? [] };
 
         void Part(double length, bool fadeIn, bool fadeOut)
         {

@@ -19,6 +19,7 @@ import { purgeOldMapUsage } from './track3d/mapServicesStore';
 import { purgeVisualCoachingProgress } from './visualCoaching/progressStore';
 import { readRaceDirectorSettings } from './raceDirector/access';
 import { purgeOldRaces } from './raceDirector/store';
+import { sweepVideos } from './raceDirector/videoStore';
 import { ensureUserSchema } from './users';
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
@@ -241,6 +242,7 @@ export async function sweep(): Promise<void> {
     ['3D map usage records past 400 days deleted', purgeOldMapUsage],
     ['Visual Coaching progress and practice past their year deleted', purgeVisualCoachingProgress],
     ['AI Race Director races past the period an Admin set deleted', async () => purgeOldRaces((await readRaceDirectorSettings()).retentionDays)],
+    ['AI Race Director unfinished uploads, ended links and videos past the period an Admin set deleted', async () => sweepVideos((await readRaceDirectorSettings()).videoDays)],
     ['collector log lines cleared of radio and message text', redactStoredRadioText],
     ['expired sign-in sessions, reset and confirmation links deleted', purgeExpiredAuthRows],
   ];

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readRaceDirectorSettings, saveRaceDirectorSettings } from '@/lib/raceDirector/access';
 import { settingsProblem } from '@/lib/raceDirector/settings';
 import { readUsage } from '@/lib/raceDirector/store';
+import { readVideoUsage } from '@/lib/raceDirector/videoStore';
 import { readJsonLimited } from '@/lib/requestBody';
 import { isAdmin } from '@/lib/roles';
 import { getCurrentUser } from '@/lib/session';
@@ -13,8 +14,8 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user || !isAdmin(user.role)) return notFound();
   try {
-    const [settings, usage] = await Promise.all([readRaceDirectorSettings(), readUsage()]);
-    return NextResponse.json({ settings, usage });
+    const [settings, usage, videos] = await Promise.all([readRaceDirectorSettings(), readUsage(), readVideoUsage()]);
+    return NextResponse.json({ settings, usage, videos });
   } catch (error) {
     console.error('AI Race Director admin error:', error);
     return NextResponse.json({ error: 'failed' }, { status: 500 });

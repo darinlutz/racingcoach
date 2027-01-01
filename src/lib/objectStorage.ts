@@ -5,7 +5,8 @@ import { createS3Client } from './s3Client';
 
 // The site's general object store (Cloudflare R2; any S3-compatible store works): Engine Sounds, 3D car models, Download
 // My Data's exports and the erasure ledger's copies, never Postgres or Render's filesystem. Everything goes through the
-// web server after its own access check; no browser gets a presigned URL. Configured by BROADCAST_VIDEO_S3_ENDPOINT,
+// web server after its own access check, and no browser gets a presigned URL, except AI Race Director's videos, which are too
+// big for that (src/lib/raceDirector/videoStorage.ts). Configured by BROADCAST_VIDEO_S3_ENDPOINT,
 // _BUCKET, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY and optionally _REGION (default auto, as R2 wants): the names are from the
 // Broadcast Video Library it was first made for, which is gone (src/lib/broadcastVideoPurge.ts).
 
@@ -29,6 +30,8 @@ function storage(): { client: S3Client; bucket: string } {
   cached = { bucket: config.bucket, client: createS3Client(config) };
   return cached;
 }
+
+export const generalStore = () => (videoStorageConfigured() ? storage() : null);
 
 export async function deleteVideoObject(key: string): Promise<void> {
   const { client, bucket } = storage();

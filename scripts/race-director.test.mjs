@@ -388,6 +388,33 @@ test('settings: unreadable ones are the narrow defaults', () => {
   for (const raw of [null, 'x', { access: 'everyone' }, { retentionDays: 1 }]) assert.deepEqual(parseRaceDirectorSettings(raw), DEFAULT_RACE_DIRECTOR_SETTINGS);
 });
 
+test('settings: saving needs every field, each in its range', async () => {
+  const { settingsProblem } = await import('../src/lib/raceDirector/settings.ts');
+  const good = { ...DEFAULT_RACE_DIRECTOR_SETTINGS, videoDays: 90 };
+  assert.equal(settingsProblem(good), null);
+  for (const [field, value] of Object.entries({ access: 'all', retentionDays: 5, videoQuotaGb: 0, videoMaxMb: 10_001, videoDays: undefined })) assert.equal(settingsProblem({ ...good, [field]: value }), field);
+});
+
+test('videos: what the collector says of one, its parts, its file name and its link', async () => {
+  const v = await import('../src/lib/raceDirector/videoRules.ts');
+  const told = { name: ' My\u202e race\n', bytes: 40_000_000, sha256: 'a'.repeat(64), seconds: 95.5, width: 1920, height: 1080, fps: 60, target: 'myspace' };
+  const details = v.videoDetails(told);
+  assert.deepEqual([details.name, details.target, details.raceId], ['My race', 'none', null]);
+  for (const wrong of [{ name: ' ' }, { bytes: 1.5 }, { bytes: -1 }, { sha256: 'A'.repeat(64) }, { seconds: 1e9 }, { width: '1920' }, { raceId: "x' OR 1=1" }]) assert.ok('invalid' in v.videoDetails({ ...told, ...wrong }), JSON.stringify(wrong));
+  assert.ok('invalid' in v.videoDetails(null));
+  const n = v.partCount(told.bytes);
+  assert.equal(Array.from({ length: n }, (_, i) => v.partSize(told.bytes, i + 1)).reduce((a, b) => a + b), told.bytes);
+  assert.equal(v.partSize(v.PART_BYTES * 2, 2), v.PART_BYTES); // an exact number of parts
+  assert.deepEqual(v.wantedParts({ parts: [1, 3, 1] }, told.bytes), [1, 3]);
+  for (const parts of [[], [0], [n + 1], ['1'], Array(v.PARTS_A_CALL + 1).fill(1), null]) assert.equal(v.wantedParts({ parts }, told.bytes), null);
+  const header = v.downloadHeader('Größe "1": a/b\r\nSet-Cookie: x');
+  assert.match(header, /^attachment; filename="[\x20-\x7e]+\.mp4"; filename\*=UTF-8''[\w.%~!-]+$/);
+  assert.equal(header.split('"').length, 3);
+  assert.ok(v.watchSeconds(10) === 900 && v.watchSeconds(20 * 60) === 3600 && v.watchSeconds(5 * 3600) === 7200);
+  assert.deepEqual(v.shareChoice({ days: null, download: true, user: 9 }), { days: null, download: true });
+  for (const wrong of [{ days: 8, download: true }, { days: 7 }, null]) assert.equal(v.shareChoice(wrong), null);
+});
+
 test('the words: every language has every key and placeholder', async () => {
   const load = async (suffix, name) => (await import(`../src/lib/i18n/dictionaries/raceDirectorText${suffix}.ts`))[`raceDirector${name}`];
   const flat = (o, path = '') => (typeof o === 'string' ? [[path, o]] : Object.entries(o).flatMap(([k, v]) => flat(v, `${path}.${k}`)));

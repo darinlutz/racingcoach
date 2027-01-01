@@ -15,7 +15,7 @@ const url = process.env.RACE_DIRECTOR_TEST_DATABASE_URL;
 const local = url && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(url).hostname);
 const skip = !url ? 'RACE_DIRECTOR_TEST_DATABASE_URL is not set' : !local ? 'refusing a database that is not local' : false;
 
-let store, storage, erasure, cleanup, access, schemas, commentary, reviews, client;
+let videos, videoStorage, store, storage, erasure, cleanup, access, schemas, commentary, reviews, client;
 const q = async (sql, params) => (await client.query(sql, params)).rows;
 async function makeUser(role = 'Admin', level = 'Bronze') {
   const [row] = await q(`INSERT INTO racingcoach."Users" (user_name, email_address, password, role, membership_level) VALUES ('Test Driver', $1, 'x', $2, $3) RETURNING id`, [`${randomUUID()}@example.test`, role, level]);
@@ -107,6 +107,7 @@ describe('AI Race Director store', { skip }, () => {
     const load = (path) => import(new URL(`../src/lib/${path}`, import.meta.url).href);
     await (await load('users.ts')).ensureUserSchema();
     [store, storage, erasure, cleanup, access, schemas, commentary, reviews] = await Promise.all(['raceDirector/store.ts', 'telemetryStorage.ts', 'dataErasure.ts', 'telemetryCleanup.ts', 'raceDirector/access.ts', 'raceDirector/schemas.ts', 'raceDirector/commentaryStore.ts', 'raceDirector/reviewStore.ts'].map(load));
+    [videos, videoStorage] = await Promise.all(['raceDirector/videoStore.ts', 'raceDirector/videoStorage.ts'].map(load));
     storage.setTelemetryStoreForTests(null);
   });
   after(async () => {
@@ -458,14 +459,164 @@ describe('AI Race Director store', { skip }, () => {
       assert.equal((await q(`SELECT 1 FROM racingcoach."RaceDirector${table}" WHERE user_id = $1`, [user])).length, 0, table);
   });
 
+  // An MP4 of this many bytes, as far as the site looks, never the same twice
+  let made = 0;
+  const film = (bytes) => { const b = Buffer.alloc(bytes, ++made % 251); b.write('\0\0\0\x18ftypmp42', 0, 'latin1'); b.writeUInt32BE(made, 20); return b; };
+  const told = (body, extra = {}) => ({ name: 'My race', bytes: body.length, sha256: sha(body), seconds: 60, width: 1920, height: 1080, fps: 60, raceId: null, productionId: null, target: 'youtube', ...extra });
+  const parts = (all) => (bytes) => (all.every((p) => p <= Math.ceil(bytes / (16 * 1024 * 1024))) ? all : null);
+  async function send(memory, user, body, extra, only) {
+    const begun = await videos.beginVideo(user, told(body, extra));
+    const wanted = Array.from({ length: begun.parts }, (_, i) => i + 1).filter((p) => !begun.have.includes(p) && (!only || only.includes(p)));
+    for (const { part, url } of await videos.videoPartUrls(user, begun.id, parts(wanted))) memory.put(url, body.subarray((part - 1) * begun.partBytes, part * begun.partBytes));
+    return begun;
+  }
+  async function withVideos(run) {
+    const memory = videoStorage.memoryVideoStorage();
+    videoStorage.setVideoStorageForTests(memory);
+    storage.setTelemetryStoreForTests(storage.memoryTelemetryStore());
+    try {
+      await run(memory);
+    } finally {
+      videoStorage.setVideoStorageForTests(undefined);
+      storage.setTelemetryStoreForTests(null);
+      await q(`DELETE FROM racingcoach."SiteSettings" WHERE key = 'race_director'`);
+    }
+  }
+
+  test('videos: sent in parts, carried on after a stop, taken only whole, and private to their driver', () => withVideos(async (memory) => {
+    const [user, other] = [await makeUser(), await makeUser()];
+    const { raceId } = await upload(user, metaOf());
+    const body = film(20 * 1024 * 1024);
+    const begun = await send(memory, user, body, { raceId }, [1]);
+    assert.deepEqual([begun.parts, begun.ready, begun.have], [2, false, []]);
+    assert.equal(await videos.finishVideo(user, begun.id), 'missing');
+    assert.equal((await videos.readLibrary(user)).videos.length, 0);
+    assert.equal(await videos.videoUrl(user, begun.id, false), null);
+    // The collector started again: the same upload, with what's there already
+    const again = await send(memory, user, body, { raceId });
+    assert.deepEqual([again.id, again.have], [begun.id, [1]]);
+    for (const nobody of [videos.videoPartUrls(other, begun.id, parts([1])), videos.finishVideo(other, begun.id)]) assert.equal(await nobody, null);
+    assert.equal(await videos.cancelUpload(other, begun.id), false);
+    assert.deepEqual(await videos.finishVideo(user, begun.id), { id: begun.id });
+    assert.deepEqual(await videos.finishVideo(user, begun.id), { id: begun.id }); // its answer got lost
+    assert.equal((await videos.beginVideo(user, told(body))).ready, true); // the same file isn't sent twice
+    const { videos: [video], usedBytes } = await videos.readLibrary(user);
+    assert.deepEqual([video.track, video.raceId, video.share, usedBytes], ['Road Atlanta', raceId, null, body.length]);
+    assert.ok(memory.objects.has(`race-videos/u${user}/${video.id}.mp4`));
+    assert.match(await videos.videoUrl(user, video.id, true), /expires=900&as=attachment/);
+    // Another Admin can do nothing with it
+    assert.equal((await videos.readLibrary(other)).videos.length, 0);
+    const choice = { days: 7, download: true };
+    for (const nothing of [videos.videoUrl(other, video.id, false), videos.renameVideo(other, video.id, 'Mine'), videos.shareVideo(other, video.id, choice, false), videos.unshareVideo(other, video.id)]) assert.equal(await nothing, null);
+    assert.equal(await videos.deleteVideo(other, video.id), false);
+    // Someone else's race isn't tied to a video
+    const theirs = await send(memory, other, film(5000), { raceId });
+    await videos.finishVideo(other, theirs.id);
+    assert.deepEqual((await videos.readLibrary(other)).videos.map((v) => [v.raceId, v.track]), [[null, null]]);
+    assert.equal((await videos.renameVideo(user, video.id, 'Road Atlanta, the win')).name, 'Road Atlanta, the win');
+    assert.deepEqual(await videos.renameVideo(user, video.id, ' \n'), { invalid: 'name' });
+    // It outlives its race
+    await store.deleteRace(user, raceId);
+    assert.deepEqual((await videos.readLibrary(user)).videos.map((v) => [v.raceId, v.track]), [[null, 'Road Atlanta']]);
+    assert.equal(await videos.deleteVideo(user, video.id), true);
+    await cleanup.runTelemetryCleanup();
+    assert.ok(!memory.objects.has(`race-videos/u${user}/${video.id}.mp4`));
+    assert.equal(memory.objects.size, 1); // the other driver's
+    // Not an MP4: refused, and its file goes
+    const fake = Buffer.alloc(3000, 7);
+    const bad = await send(memory, user, fake);
+    await assert.rejects(videos.finishVideo(user, bad.id), refused('invalid'));
+    await cleanup.runTelemetryCleanup();
+    assert.equal(memory.objects.size, 1);
+  }));
+
+  test('videos: the size and space an Admin set, uploads nobody finished, and the period', () => withVideos(async (memory) => {
+    const user = await makeUser();
+    const settings = await access.readRaceDirectorSettings();
+    await access.saveRaceDirectorSettings({ ...settings, videoQuotaGb: 1, videoMaxMb: 600 }, user);
+    const claim = (mb, n) => videos.beginVideo(user, told(film(1000), { bytes: mb * 1e6, sha256: String(n).repeat(64) }));
+    await assert.rejects(claim(601, 1), refused('videoTooLarge'));
+    // Two at once can't both take the last of the space
+    const both = await Promise.allSettled([claim(600, 2), claim(600, 3)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    const { id } = both.find((r) => r.status === 'fulfilled').value;
+    assert.equal(await videos.sweepVideos(null), 0);
+    await q(`UPDATE racingcoach."RaceDirectorVideos" SET created_at = now() - interval '3 days' WHERE id = $1`, [id]);
+    assert.equal(await videos.sweepVideos(null), 1);
+    assert.deepEqual([memory.uploads.size, (await videos.readLibrary(user)).usedBytes], [0, 0]);
+    const { id: kept } = await send(memory, user, film(5000));
+    await videos.finishVideo(user, kept);
+    await q(`UPDATE racingcoach."RaceDirectorVideos" SET created_at = now() - interval '400 days', uploaded_at = now() - interval '400 days' WHERE id = $1`, [kept]);
+    assert.equal(await videos.sweepVideos(null), 0); // kept until its driver deletes it, unless an Admin says otherwise
+    assert.equal(await videos.sweepVideos(365), 1);
+    videoStorage.setVideoStorageForTests(null);
+    await assert.rejects(videos.beginVideo(user, told(film(5000))), refused('unavailable'));
+    assert.equal((await videos.readLibrary(user)).available, false);
+  }));
+
+  test('links: only while on, never whose it is, and gone with the video, the account or the owner\'s access', () => withVideos(async (memory) => {
+    const user = await makeUser();
+    const make = async () => { const { id } = await send(memory, user, film(5000)); await videos.finishVideo(user, id); return id; };
+    const id = await make();
+    const { share } = await videos.shareVideo(user, id, { days: 7, download: false }, false);
+    assert.match(share.token, /^[\w-]{43}$/);
+    assert.deepEqual(await videos.readShared(share.token, true), { name: 'My race', seconds: 60, width: 1920, height: 1080, download: false });
+    assert.match(await videos.sharedVideoUrl(share.token, false), /expires=900$/);
+    assert.equal(await videos.sharedVideoUrl(share.token, true), null); // its driver didn't allow it
+    for (const wrong of ['', 'x'.repeat(43), share.token.slice(1), id]) assert.equal(await videos.readShared(wrong), null);
+    // Changed: the same address, still counted. Fresh: another
+    const changed = (await videos.shareVideo(user, id, { days: null, download: true }, false)).share;
+    assert.deepEqual(changed, { token: share.token, download: true, expiresAt: null, opened: 1 });
+    assert.match(await videos.sharedVideoUrl(share.token, true), /as=attachment/);
+    const fresh = (await videos.shareVideo(user, id, { days: 30, download: true }, true)).share;
+    assert.ok(fresh.token !== share.token && fresh.opened === 0);
+    assert.equal(await videos.readShared(share.token), null);
+    // Run out, before the sweep and after
+    await q(`UPDATE racingcoach."RaceDirectorShares" SET expires_at = now() - interval '1 minute' WHERE video_id = $1`, [id]);
+    assert.equal(await videos.readShared(fresh.token), null);
+    assert.equal((await videos.readLibrary(user)).videos[0].share, null);
+    const renewed = (await videos.shareVideo(user, id, { days: 7, download: true }, false)).share;
+    assert.notEqual(renewed.token, fresh.token); // one that ran out never works again
+    // Its driver no longer has AI Race Director
+    await q(`UPDATE racingcoach."Users" SET role = 'User' WHERE id = $1`, [user]);
+    assert.equal(await videos.readShared(renewed.token), null);
+    await q(`UPDATE racingcoach."Users" SET role = 'Admin' WHERE id = $1`, [user]);
+    assert.ok(await videos.readShared(renewed.token));
+    assert.equal((await videos.unshareVideo(user, id)).share, null);
+    assert.equal(await videos.sharedVideoUrl(renewed.token, false), null);
+    const last = (await videos.shareVideo(user, id, { days: 7, download: true }, false)).share.token;
+    const mine = () => [...memory.objects.keys()].filter((key) => key.startsWith(`race-videos/u${user}/`)).length;
+    await videos.deleteVideo(user, id);
+    assert.equal(await videos.readShared(last), null);
+    await make();
+    assert.ok((await erasure.eraseCategory(client, user, 'raceResults')) > 0);
+    assert.equal((await videos.readLibrary(user)).videos.length, 0);
+    await make();
+    await q('DELETE FROM racingcoach."Users" WHERE id = $1', [user]);
+    await cleanup.runTelemetryCleanup();
+    assert.equal(mine(), 0);
+  }));
+
+  test('videos: a part\'s signed address takes that many bytes and no more', async () => {
+    const { createS3Client } = await import(new URL('../src/lib/s3Client.ts', import.meta.url).href);
+    const real = videoStorage.s3VideoStorage({ client: createS3Client({ endpoint: 'https://store.example', region: 'auto', accessKeyId: 'a', secretAccessKey: 'b' }), bucket: 'videos' });
+    const part = new URL(await real.signPart('race-videos/u1/x.mp4', 'up', 2, 1234));
+    assert.deepEqual([part.pathname, part.searchParams.get('partNumber'), part.searchParams.get('uploadId')], ['/videos/race-videos/u1/x.mp4', '2', 'up']);
+    assert.equal(part.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host');
+    assert.ok(![...part.searchParams.keys()].some((k) => /checksum/i.test(k)));
+    const get = new URL(await real.signGet('race-videos/u1/x.mp4', 900, 'attachment; filename="a.mp4"'));
+    assert.deepEqual([get.searchParams.get('X-Amz-Expires'), get.searchParams.get('response-content-disposition')], ['900', 'attachment; filename="a.mp4"']);
+  });
+
   test('who has it: Admins by default, Gold when an Admin says so, nobody when off', async () => {
     const [admin, gold, silver] = [{ role: 'Admin', membershipLevel: 'Bronze' }, { role: 'User', membershipLevel: 'Gold' }, { role: 'User', membershipLevel: 'Silver' }];
     const who = async () => Promise.all([admin, gold, silver, null].map((u) => access.canUseRaceDirector(u)));
     assert.deepEqual(await who(), [true, false, false, false]);
     const actor = await makeUser();
-    await access.saveRaceDirectorSettings({ access: 'gold', retentionDays: null }, actor);
+    const settings = await access.readRaceDirectorSettings();
+    await access.saveRaceDirectorSettings({ ...settings, access: 'gold' }, actor);
     assert.deepEqual(await who(), [true, true, false, false]);
-    await access.saveRaceDirectorSettings({ access: 'off', retentionDays: 90 }, actor);
+    await access.saveRaceDirectorSettings({ ...settings, access: 'off', retentionDays: 90 }, actor);
     assert.deepEqual(await who(), [false, false, false, false]);
     assert.equal((await access.readRaceDirectorSettings()).retentionDays, 90);
   });

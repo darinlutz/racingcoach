@@ -11,7 +11,7 @@ public enum VideoState { Unfilmed, Waiting, Editing, Done, Failed }
 public enum VideoQuality { High, Standard, Small }
 
 public sealed record VideoOptions(bool Sound = true, bool Fades = true, VideoQuality Quality = VideoQuality.High, bool Commentary = true,
-    GraphicsStyle Graphics = GraphicsStyle.None, VideoShape Shape = VideoShape.Film);
+    GraphicsStyle Graphics = GraphicsStyle.None, VideoShape Shape = VideoShape.Film, VideoTarget Target = VideoTarget.None);
 
 /// <summary>A spoken line, from the site: the scene it's in, how far into it and how long it is. File is its MP3 in the job's
 /// folder, once fetched.</summary>
@@ -48,14 +48,21 @@ public sealed record VideoJob
     public string OutputFolder { get; init; } = "";
     /// <summary>The finished video, the driver's own from then on: never touched again.</summary>
     public string? Output { get; init; }
+    /// <summary>The finished video's size.</summary>
+    public long Bytes { get; init; }
+    /// <summary>The finished video's way to the driver's library; null until they press its button.</summary>
+    public VideoUpload? Upload { get; init; }
 
     [JsonIgnore] public int Filmed => Scenes.Count(s => s.File is not null);
     /// <summary>The lines it should have had.</summary>
     [JsonIgnore] public int Lines => Options.Commentary ? Speech.Count + SpeechMissing : 0;
     /// <summary>It should have the race's graphics and doesn't.</summary>
     [JsonIgnore] public bool Undrawn => Options.Graphics != GraphicsStyle.None && RaceId.Length > 0 && !Drawn;
+    [JsonIgnore] public bool Uploading => Upload is { State: UploadState.Waiting or UploadState.Sending };
+    /// <summary>Bigger than what it was made for takes.</summary>
+    [JsonIgnore] public bool TooBig => State == VideoState.Done && Options.Target.Rules()?.Bytes is { } most && Bytes > most;
     /// <summary>It can be edited again from its films, with other choices and the commentary as it is now.</summary>
-    [JsonIgnore] public bool CanRedo => State is VideoState.Done or VideoState.Failed && RaceId.Length > 0 && Scenes.Count > 0 && Filmed == Scenes.Count;
+    [JsonIgnore] public bool CanRedo => State is VideoState.Done or VideoState.Failed && !Uploading && RaceId.Length > 0 && Scenes.Count > 0 && Filmed == Scenes.Count;
 }
 
 /// <summary>The videos being made, a folder each with its films and production.json, so one survives the collector closing.
@@ -112,6 +119,14 @@ public sealed class VideoStore
         return job;
     }
 
+    /// <summary>Changes a job as it is at this moment; nothing for one that's gone.</summary>
+    public void Update(string id, Func<VideoJob, VideoJob> change)
+    {
+        lock (_gate)
+            if (_jobs.GetValueOrDefault(id) is { } job && change(job) is var changed && changed != job)
+                Save(changed);
+    }
+
     /// <summary>Forgets a job and deletes its films. The finished video stays.</summary>
     public void Remove(string id)
     {
@@ -127,7 +142,7 @@ public sealed class VideoStore
 
     public int Sweep(DateTimeOffset now)
     {
-        var old = Jobs.Where(j => j.State == VideoState.Done ? now - (j.FinishedAt ?? j.CreatedAt) > TimeSpan.FromDays(DoneDays) : j.State != VideoState.Editing && now - j.CreatedAt > TimeSpan.FromDays(UnfinishedDays)).ToList();
+        var old = Jobs.Where(j => !j.Uploading && (j.State == VideoState.Done ? now - (j.FinishedAt ?? j.CreatedAt) > TimeSpan.FromDays(DoneDays) : j.State != VideoState.Editing && now - j.CreatedAt > TimeSpan.FromDays(UnfinishedDays))).ToList();
         foreach (var job in old)
             Remove(job.Id);
         return old.Count;

@@ -189,11 +189,15 @@ public sealed class VideoFilming(VideoStore store, IVideoTools tools, ReplayHold
         if (speed < 1)
         {
             var slow = store.FilmOf(jobId, "slow-" + name);
-            if (await tools.SlowAsync(clip.File, slow, speed, ct) && await tools.InspectAsync(slow, ct) is { } slowed && Slowed(slowed, info, speed))
+            var made = await tools.SlowAsync(clip.File, slow, speed, ct);
+            var slowed = made ? await tools.InspectAsync(slow, ct) : null;
+            if (slowed is not null && Slowed(slowed, info, speed))
             {
                 File.Move(slow, file, overwrite: true); // the film itself is discarded with the camera
                 return (taken with { In = taken.In / speed, Out = Math.Min(taken.Out / speed, slowed.Seconds), Silent = true }, info.Seconds);
             }
+            if (made)
+                log(FormattableString.Invariant($"AI Race Director: a {info.Seconds:0.00} s film slowed to {speed:0.##}x came out {slowed?.Seconds ?? 0:0.00} s long, so it isn't used."), true);
             File.Delete(slow);
         }
         File.Move(clip.File, file, overwrite: true);
@@ -292,17 +296,22 @@ public sealed class VideoEditing : IAsyncDisposable
             var (plan, drawn) = await DrawAsync(job, first, current.Token);
             var (mix, spoken) = await MixAsync(job, plan, current.Token);
             plan = plan with { Mix = mix };
+            var (most, smaller) = (job.Options.Target.Rules()?.Bytes, 0);
             while (true)
             {
                 try
                 {
                     await _tools.RenderAsync(plan, part, share => Now = (job.Id, share), current.Token);
-                    break;
+                    if (most is not { } limit || new FileInfo(part).Length is var bytes && bytes <= limit || smaller == 2)
+                        break;
+                    smaller++;
+                    _log(FormattableString.Invariant($"AI Race Director: the video came out at {bytes / 1e6:0.0} MB, over {job.Options.Target.Rules()!.Label}'s {limit / 1e6:0} MB, so it's made again smaller."), false);
+                    plan = plan with { Encoding = plan.Encoding.Smaller(bytes, limit) };
                 }
                 catch (VideoException e) when (plan.Over.Count > 0 || plan.Closing.Count > 0 || plan.Frame is not null)
                 {
                     _log($"AI Race Director: the video couldn't be made with graphics ({e.Message}), so it's made without them, as filmed.", true);
-                    (plan, drawn) = (EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first), false);
+                    (plan, drawn) = (Plain(job, first), false);
                     (mix, spoken) = await MixAsync(job, plan, current.Token);
                     plan = plan with { Mix = mix };
                 }
@@ -320,9 +329,9 @@ public sealed class VideoEditing : IAsyncDisposable
             var made = await _tools.InspectAsync(part, current.Token);
             if (made is null || Math.Abs(made.Seconds - plan.Seconds) > 1 + plan.Seconds * 0.02)
                 throw new VideoException(FormattableString.Invariant($"it came out {made?.Seconds ?? 0:0.0} s long instead of {plan.Seconds:0.0}"));
-            var output = Place(part, job.OutputFolder, job.Name);
-            _store.Save(job with { State = VideoState.Done, Output = output, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken, Drawn = drawn });
-            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {(plan.Over.Count == 0 ? "no graphics" : $"{job.Options.Graphics} graphics ({plan.Over.Count} pictures)")}, {spoken} of {job.Lines} lines of commentary, {new FileInfo(output).Length / 1e6:0} MB."), false);
+            var output = Place(part, job.OutputFolder, job.Options.Target.Rules() is { } rules ? $"{job.Name[..Math.Min(80, job.Name.Length)]} - {rules.Label}" : job.Name);
+            job = _store.Save(job with { State = VideoState.Done, Output = output, Bytes = new FileInfo(output).Length, Upload = null, FinishedAt = DateTimeOffset.UtcNow, Spoken = spoken, Drawn = drawn });
+            _log(FormattableString.Invariant($"AI Race Director: video made in {(DateTime.UtcNow - started).TotalSeconds:0} s: {made.Seconds:0.0} s, {made.Width}x{made.Height} at {made.Fps:0.##}, {plan.Clips.Count} clips, {(plan.Over.Count == 0 ? "no graphics" : $"{job.Options.Graphics} graphics ({plan.Over.Count} pictures)")}, {spoken} of {job.Lines} lines of commentary, {job.Bytes / 1e6:0} MB."), false);
         }
         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
         {
@@ -362,19 +371,20 @@ public sealed class VideoEditing : IAsyncDisposable
     private async Task<(EditPlan Plan, bool Drawn)> DrawAsync(VideoJob job, ClipInfo first, CancellationToken ct)
     {
         string Film(string file) => _store.FilmOf(job.Id, file);
-        var plain = EditPlan.Build(job, Film, first);
+        var plain = Plain(job, first);
         if (job.Options is { Graphics: GraphicsStyle.None, Shape: VideoShape.Film })
             return (plain, false);
         try
         {
-            var frame = VideoFrame.For(first, job.Options.Shape);
-            var encoding = EditPlan.Encode(first with { Width = frame.Width, Height = frame.Height }, job.Options.Quality);
+            var frame = VideoFrame.For(first, job.Options.Shape, job.Options.Target.Rules()?.Lines);
+            var size = first with { Width = frame.Width, Height = frame.Height };
+            var fps = VideoTargets.Encode(size, job.Options, plain.Seconds).Fps;
             var clips = new List<GraphicsClip>();
             foreach (var (scene, clip) in EditPlan.Filmed(job).Zip(plain.Clips))
                 clips.Add(new GraphicsClip(scene, clips.Count == 0 ? 0 : clips[^1].End, clip.Out - clip.In));
             var file = _store.GraphicsOf(job.Id);
             var data = job.Options.Graphics != GraphicsStyle.None && File.Exists(file) ? RaceGraphics.Read(await File.ReadAllTextAsync(file, ct)) : null;
-            var graphics = await Task.Run(() => GraphicsDirector.Plan(data, clips, frame, encoding.Fps, job.Options.Graphics, Culture(), job.Flags), ct);
+            var graphics = await Task.Run(() => GraphicsDirector.Plan(data, clips, frame, fps, job.Options.Graphics, Culture(), job.Flags), ct);
             Directory.CreateDirectory(PicturesOf(job.Id));
             var pictures = new Dictionary<string, CardPicture>();
             string Picture(Card card, double width, double height)
@@ -389,13 +399,21 @@ public sealed class VideoEditing : IAsyncDisposable
             var closing = (graphics?.Closing ?? []).Select(s => new EditStill(Picture(s.Card, frame.Width, frame.Height), s.Seconds)).ToList();
             var back = frame.Whole ? null : Picture(graphics?.Back ?? GraphicsDirector.Behind(frame.Width, frame.Height), frame.Width, frame.Height);
             await _tools.PaintAsync([.. pictures.Values], ct);
-            return (EditPlan.Build(job, Film, first, closing) with { Encoding = encoding, Over = over, Back = back, Frame = frame.Whole ? null : frame }, data is not null);
+            var plan = EditPlan.Build(job, Film, size, closing);
+            return (plan with { Encoding = plan.Encoding with { Fps = fps }, Over = over, Back = back, Frame = frame.Whole ? null : frame }, data is not null);
         }
         catch (Exception e) when (e is VideoException or IOException or UnauthorizedAccessException)
         {
             _log($"AI Race Director: the video's graphics couldn't be drawn ({e.Message}), so it's made without them, as filmed.", true);
             return (plain, false);
         }
+    }
+
+    /// <summary>The cut as it was filmed, no bigger than what it's for takes.</summary>
+    private EditPlan Plain(VideoJob job, ClipInfo first)
+    {
+        var frame = VideoFrame.For(first, VideoShape.Film, job.Options.Target.Rules()?.Lines);
+        return EditPlan.Build(job, file => _store.FilmOf(job.Id, file), first with { Width = frame.Width, Height = frame.Height });
     }
 
     private void DeleteWavs(string id)

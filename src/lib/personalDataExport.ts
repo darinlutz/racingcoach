@@ -367,6 +367,14 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         );
         if (race) await add(`racing/race_director/${id}.json`, 'raceResults', json(race));
       }
+      // Its videos are gigabytes, so the export lists them; each is downloaded from the video library
+      const videos = await query(
+        `SELECT v.name, v.track, v.track_config, v.car, v.raced_at, v.target, v.bytes, v.seconds, v.width, v.height, v.uploaded_at,
+                s.created_at AS link_made_at, s.expires_at AS link_ends_at, s.allow_download AS link_allows_download, s.opened AS link_opened
+         FROM racingcoach."RaceDirectorVideos" v LEFT JOIN racingcoach."RaceDirectorShares" s ON s.video_id = v.id WHERE v.user_id = $1 AND v.status = 'ready' ORDER BY v.uploaded_at`,
+        [userId]
+      );
+      if (videos.length > 0) await addCsv('racing/race_director/videos.csv', 'raceResults', videos);
     }
 
     if (want('connections')) {

@@ -3542,6 +3542,7 @@ export const en = {
     damageWhereUnknown: "iRacing doesn’t say where",
     damageBands: { minor: "Minor damage ({n}/10)", moderate: "Moderate damage ({n}/10)", severe: "Severe damage ({n}/10)" },
     damageZones: { front: "Front", frontRight: "Front right", right: "Right side", rearRight: "Rear right", rear: "Rear", rearLeft: "Rear left", left: "Left side", frontLeft: "Front left" },
+    damageConfirmed: "Damage confirmed by iRacing",
     damageFromImpacts: "Measured from impacts; clears when reset to the pits",
     radar: "Weather Radar",
     radarRain: "Rain {n}%",

@@ -54,6 +54,8 @@ public sealed record RaceMeta
     public int PlayerCarIdx { get; init; } = -1;
     public int? ScheduledLaps { get; init; }
     public double? ScheduledSeconds { get; init; }
+    /// <summary>The fastest lap of qualifying, whoever's: what a timed race's laps are estimated from.</summary>
+    public double? FastestQualifyingSeconds { get; init; }
     public int? IncidentLimit { get; init; }
     public int? NumClasses { get; init; }
     public bool? StandingStart { get; init; }

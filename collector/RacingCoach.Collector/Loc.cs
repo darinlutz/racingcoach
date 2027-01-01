@@ -640,6 +640,7 @@ internal static partial class Loc
         ["main.damageFrontRight"] = ("front right", "dianteira direita", "delantera derecha", "vorne rechts"),
         ["main.damageRearLeft"] = ("rear left", "traseira esquerda", "trasera izquierda", "hinten links"),
         ["main.damageRearRight"] = ("rear right", "traseira direita", "trasera derecha", "hinten rechts"),
+        ["main.damageConfirmed"] = ("Damage confirmed by iRacing", "Danos confirmados pelo iRacing", "Daños confirmados por iRacing", "Schäden von iRacing bestätigt"),
         ["main.damageFromImpacts"] = ("Measured from impacts; clears when reset to the pits", "Medido pelos impactos; zera ao voltar aos boxes", "Medido por los impactos; se borra al volver a boxes", "Aus Einschlägen gemessen; gelöscht beim Zurücksetzen in die Box"),
         ["main.offTrack"] = ("off track", "fora da pista", "fuera de pista", "neben der Strecke"),
         ["main.inGarage"] = ("In the garage", "Na garagem", "En el garaje", "In der Garage"),

@@ -174,6 +174,7 @@ describe('tires, fuel and the weather radar', () => {
       optionalRepairSeconds: 8,
       zones: null,
       severity: null,
+      confirmed: false,
     });
     assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 0 }).damaged, false);
     assert.equal(damageStatus({ repairSeconds: 0, optionalRepairSeconds: 5 }).damaged, true);
@@ -206,7 +207,11 @@ describe('tires, fuel and the weather radar', () => {
     ]);
     // measured, nothing hit: no damage rather than not reported
     const clean = damageStatus({ impacts: { severity: 0, zones: {}, lastHit: null } });
-    assert.deepEqual(clean, { damaged: false, areas: null, repairSeconds: null, optionalRepairSeconds: null, zones: [], severity: 0 });
+    assert.deepEqual(clean, { damaged: false, areas: null, repairSeconds: null, optionalRepairSeconds: null, zones: [], severity: 0, confirmed: false });
+    // iRacing (collector 1.153.0) says no damage, or damage without saying where
+    assert.equal(damageStatus({ reported: false, impacts: { severity: 0, zones: {} } }).damaged, false);
+    const said = damageStatus({ reported: true, repairSeconds: 0, impacts: { severity: 0, zones: {} } });
+    assert.deepEqual([said.damaged, said.confirmed], [true, true]);
     assert.equal(damageBand(1), 'minor');
     assert.equal(damageBand(3), 'minor');
     assert.equal(damageBand(4), 'moderate');

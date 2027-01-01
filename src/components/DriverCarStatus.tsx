@@ -58,7 +58,9 @@ export default function DriverCarStatus({
         ? w.damaged
         : (damage.repairSeconds ?? 0) > 0
           ? fmt(w.damageRepair, { s: seconds(damage.repairSeconds!) })
-          : fmt(w.damageOptionalOnly, { s: seconds(damage.optionalRepairSeconds ?? 0) });
+          : (damage.optionalRepairSeconds ?? 0) > 0
+            ? fmt(w.damageOptionalOnly, { s: seconds(damage.optionalRepairSeconds!) })
+            : w.damaged;
   const damageDetail = !damage?.damaged
     ? null
     : zones
@@ -73,7 +75,8 @@ export default function DriverCarStatus({
       : [(damage.repairSeconds ?? 0) > 0 && (damage.optionalRepairSeconds ?? 0) > 0 ? fmt(w.damageOptional, { s: seconds(damage.optionalRepairSeconds!) }) : null, w.damageWhereUnknown]
           .filter(Boolean)
           .join(' · ');
-  const damageLabel = [w.damage, damageText, damageDetail, zones ? w.damageFromImpacts : null].filter(Boolean).join(': ');
+  const damageSource = damage?.confirmed ? w.damageConfirmed : w.damageFromImpacts;
+  const damageLabel = [w.damage, damageText, damageDetail, zones ? damageSource : null].filter(Boolean).join(': ');
   // The worst zone's color (yellow, orange, red), else red for damage the simulator reports
   const damageColor = band ? DAMAGE_BAND_COLORS[band] : damage?.damaged ? DAMAGE_BAND_COLORS.severe : null;
 
@@ -159,7 +162,7 @@ export default function DriverCarStatus({
             {damageText}
           </p>
           {damageDetail && <p className="truncate text-xs text-muted-foreground">{damageDetail}</p>}
-          {zones && <p className="truncate text-[11px] text-muted-foreground">{w.damageFromImpacts}</p>}
+          {zones && <p className="truncate text-[11px] text-muted-foreground">{damageSource}</p>}
         </div>
       </div>
     </div>

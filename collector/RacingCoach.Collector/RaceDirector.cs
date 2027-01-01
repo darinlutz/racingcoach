@@ -215,6 +215,7 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
                 PlayerCarIdx = me?.CarIdx ?? -1,
                 ScheduledLaps = int.TryParse(race.SessionLaps, NumberStyles.Integer, CultureInfo.InvariantCulture, out var laps) && laps > 0 ? laps : null,
                 ScheduledSeconds = Seconds(race.SessionTime),
+                FastestQualifyingSeconds = FastestQualifying(session),
                 IncidentLimit = int.TryParse(weekend.WeekendOptions?.IncidentLimit, NumberStyles.Integer, CultureInfo.InvariantCulture, out var limit) && limit > 0 ? limit : null,
                 NumClasses = weekend.NumCarClasses > 0 ? weekend.NumCarClasses : null,
                 StandingStart = weekend.WeekendOptions is { } options ? options.StandingStart == 1 : null,
@@ -233,6 +234,16 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
         race.QualifyPositions is { Count: > 0 } own
             ? own.Select(g => new RaceGridSlot(g.CarIdx, g.Position >= 0 ? g.Position + 1 : null, g.ClassPosition >= 0 ? g.ClassPosition + 1 : null))
             : (session.QualifyResultsInfo?.Results ?? []).Select(g => new RaceGridSlot(g.CarIdx, g.Position >= 0 ? g.Position + 1 : null, g.ClassPosition >= 0 ? g.ClassPosition + 1 : null));
+
+    // The qualifying results', else the qualifying session's own; null without a timed lap (iRacing says -1)
+    private static double? FastestQualifying(TelemetrySessionInfo session)
+    {
+        var times = (session.QualifyResultsInfo?.Results ?? []).Select(r => (double)r.FastestTime).Where(t => t > 0).ToList();
+        if (times.Count == 0)
+            times = [.. (session.SessionInfo?.Sessions ?? []).Where(s => s.SessionType?.Contains("Qualify", StringComparison.OrdinalIgnoreCase) == true)
+                .SelectMany(s => s.ResultsPositions ?? []).Select(r => (double)r.FastestTime).Where(t => t > 0)];
+        return times.Count > 0 ? Math.Round(times.Min(), 3) : null;
+    }
 
     // "3600.0000 sec"; "unlimited" is null
     private static double? Seconds(string? text) =>

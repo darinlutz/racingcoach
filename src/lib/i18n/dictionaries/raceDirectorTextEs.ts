@@ -269,7 +269,7 @@ export const raceDirectorEs: RaceDirectorText = {
     avoidable: { perhaps: 'Quizá', probablyNot: 'Probablemente no', cannotTell: 'Los datos no lo dicen' },
   },
   graphics: {
-    lap: 'VUELTA {lap}', lapOf: 'VUELTA {lap}/{total}', lapsDown: '+{n} V', pit: 'BOXES', checkered: 'META', replay: 'REPETICIÓN', slowMotion: 'CÁMARA LENTA', grid: 'PARRILLA DE SALIDA', classification: 'CLASIFICACIÓN', provisional: 'PROVISIONAL', summary: 'RESUMEN DE LA CARRERA', started: 'Salida', finished: 'Llegada', placesGained: 'Posiciones ganadas', overtakes: 'Adelantamientos', fastestLap: 'Vuelta rápida', incidents: 'Incidentes', laps: '{n} vueltas', cars: '{n} autos', gap: 'DIFERENCIA', gear: 'MARCHA', throttle: 'ACELERADOR', brake: 'FRENO', steering: 'VOLANTE', madeWith: 'Hecho con RacingCoach.app', seconds: '{n} s', review: 'REVISIÓN DE INCIDENTE', reviewNote: 'Revisión de coaching, no una decisión de los comisarios',
+    lap: 'Vuelta {lap}', lapOf: 'Vuelta {lap} de {total}', lapsDown: '+{n} V', pit: 'BOXES', checkered: 'META', replay: 'REPETICIÓN', slowMotion: 'CÁMARA LENTA', grid: 'PARRILLA DE SALIDA', classification: 'CLASIFICACIÓN', provisional: 'PROVISIONAL', summary: 'RESUMEN DE LA CARRERA', started: 'Salida', finished: 'Llegada', placesGained: 'Posiciones ganadas', overtakes: 'Adelantamientos', fastestLap: 'Vuelta rápida', incidents: 'Incidentes', laps: '{n} vueltas', cars: '{n} autos', gap: 'DIFERENCIA', gear: 'MARCHA', throttle: 'ACELERADOR', brake: 'FRENO', steering: 'VOLANTE', madeWith: 'Hecho con RacingCoach.app', seconds: '{n} s', review: 'REVISIÓN DE INCIDENTE', reviewNote: 'Revisión de coaching, no una decisión de los comisarios',
   },
   videos: {
     tabsLabel: 'Secciones',

@@ -244,6 +244,10 @@ export const liveUpdateSchema = z.object({
       areas: z
         .object({ front: z.boolean(), rear: z.boolean(), left: z.boolean(), right: z.boolean(), centre: z.boolean() })
         .nullish(),
+      // Whether iRacing says the car is damaged (from 1.153.0; DamageCheck in the collector's Core: EngineWarnings'
+      // repair bits, the repair flag and its damage variables); the areas and impacts are then only what it agrees with.
+      // null when it can't be asked (ACC)
+      reported: z.boolean().nullish(),
       // The collector's own estimate from the lateral and longitudinal accelerations (from 1.117.0;
       // ImpactDamageEstimator in its Core): each zone hit with its severity, 1-10, kept until the car is reset to the
       // pits; the worst zone's severity; and the latest hit with its jolt in g

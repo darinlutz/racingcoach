@@ -161,7 +161,7 @@ export const RADIO_TOOLS: RadioTool[] = [
     name: 'get_vehicle_status',
     category: 'carEngineering',
     description:
-      'Damage and repairs: iRacing’s repair times (measured) and the collector’s impact estimate per zone, 1-10 (estimated from accelerations), plus incidents and pit limiter. No tire wear, tire temperatures on track or brake temperatures are available live: say so if asked.',
+      'Damage and repairs: iRacing’s repair times (measured) and the collector’s impact estimate per zone, 1-10 (estimated from accelerations; when damageReportedByIRacing isn’t null, only the impacts iRacing agrees did damage, and false means no damage), plus incidents and pit limiter. No tire wear, tire temperatures on track or brake temperatures are available live: say so if asked.',
     source: 'Collector live update (PitRepairLeft, impact estimator)',
     run: ({ snapshot: s, engineer }) => {
       const damage = engineer?.update.damage ?? null;
@@ -170,6 +170,7 @@ export const RADIO_TOOLS: RadioTool[] = [
           repairSeconds: damage?.repairSeconds ?? null,
           optionalRepairSeconds: damage?.optionalRepairSeconds ?? null,
           impacts: damage?.impacts ?? null,
+          damageReportedByIRacing: damage?.reported ?? null,
           incidents: s.incidents,
           pitLimiter: s.pitLimiter,
         },

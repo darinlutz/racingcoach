@@ -46,6 +46,8 @@ export const raceMetaSchema = z.object({
   playerCarIdx: z.number().int().min(-1).max(255).default(-1),
   scheduledLaps: maybeInt(0, 100_000),
   scheduledSeconds: maybeNumber(0, 1_000_000),
+  // The fastest lap of qualifying, whoever's (from collector 1.153.0)
+  fastestQualifyingSeconds: maybeNumber(0, 100_000),
   incidentLimit: maybeInt(0, 100_000),
   numClasses: maybeInt(0, 50),
   standingStart: maybeBool,

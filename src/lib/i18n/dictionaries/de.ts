@@ -3530,6 +3530,7 @@ export const de: Dictionary = {
     damageWhereUnknown: "iRacing sagt nicht, wo",
     damageBands: { minor: "Leichte Schäden ({n}/10)", moderate: "Mittlere Schäden ({n}/10)", severe: "Schwere Schäden ({n}/10)" },
     damageZones: { front: "Front", frontRight: "Vorne rechts", right: "Rechte Seite", rearRight: "Hinten rechts", rear: "Heck", rearLeft: "Hinten links", left: "Linke Seite", frontLeft: "Vorne links" },
+    damageConfirmed: "Schäden von iRacing bestätigt",
     damageFromImpacts: "Aus Einschlägen gemessen; gelöscht beim Zurücksetzen in die Box",
     radar: "Wetterradar",
     radarRain: "Regen {n}%",

@@ -209,7 +209,7 @@ collector: → GraphicsDirector (which card, where, when) → GraphicsPainter (P
 | Style | Has |
 | --- | --- |
 | Minimal | Title, driver's name and place, events, replay and slow-motion marks |
-| Professional broadcast (default) | Also the running order (12 cars) with gaps, the track map with the cars and corner names, classification and race summary |
+| Professional broadcast (default) | Also the running order (12 cars) with gaps, headed Lap n of x (a timed race's x is what its winner did, else its time over the fastest qualifying lap), the track map with the cars and corner names, classification and race summary |
 | Telemetry analysis | Also the driver's speed, gear, rpm, throttle, brake and steering |
 | Cinematic | Title, driver's name, replay and slow-motion marks |
 | Social media | As Professional without the map, bigger, 5 cars |

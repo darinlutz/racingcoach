@@ -1,12 +1,11 @@
 import streamlit as st
 import csv
 import pandas as pd
-import chromadb
-from chromadb.utils import embedding_functions
 from openai import OpenAI
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from vector_search import Collection, openai_embedder
 
 
 # Suppress tokenizer warnings
@@ -24,18 +23,9 @@ class EmbeddingModel:
     def __init__(self, model_type="openai"):
         self.model_type = model_type
         if model_type == "openai":
-            self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-            self.embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
-                api_key=os.getenv("OPENAI_API_KEY"), model_name="text-embedding-ada-002"
-            )
-        elif model_type == "chroma":
-            self.embedding_fn = embedding_functions.DefaultEmbeddingFunction()
+            self.embed = openai_embedder(OpenAI(api_key=os.getenv("OPENAI_API_KEY")), "text-embedding-ada-002")
         elif model_type == "nomic":
-            self.embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
-                api_key="ollama",
-                api_base="http://localhost:11434/v1",
-                model_name="nomic-embed-text",
-            )
+            self.embed = openai_embedder(OpenAI(base_url="http://localhost:11434/v1", api_key="ollama"), "nomic-embed-text")
 
 
 class LLMModel:
@@ -106,44 +96,13 @@ def generate_csv():
     return facts
 
 
-def setup_chromadb(documents, embedding_model):
-    client = chromadb.Client()
-
-    try:
-        client.delete_collection("space_facts")
-    except:
-        pass
-
-    collection = client.create_collection(
-        name="space_facts", embedding_function=embedding_model.embedding_fn
-    )
-
-    collection.add(documents=documents, ids=[str(i) for i in range(len(documents))])
-
-    return collection
-
-
-def find_related_chunks(query, collection, top_k=2):
-    results = collection.query(query_texts=[query], n_results=top_k)
-    return list(
-        zip(
-            results["documents"][0],
-            (
-                results["metadatas"][0]
-                if results["metadatas"][0]
-                else [{}] * len(results["documents"][0])
-            ),
-        )
-    )
-
-
 def augment_prompt(query, related_chunks):
     context = "\n".join([chunk[0] for chunk in related_chunks])
     return f"Context:\n{context}\n\nQuestion: {query}\nAnswer:"
 
 
 def rag_pipeline(query, collection, llm_model, top_k=2):
-    related_chunks = find_related_chunks(query, collection, top_k)
+    related_chunks = collection.closest(query, top_k)
     augmented_prompt = augment_prompt(query, related_chunks)
 
     response = llm_model.generate_completion(
@@ -175,10 +134,9 @@ def streamlit_app():
 
     embedding_type = st.sidebar.radio(
         "Select Embedding Model:",
-        ["openai", "chroma", "nomic"],
+        ["openai", "nomic"],
         format_func=lambda x: {
             "openai": "OpenAI Embeddings",
-            "chroma": "Chroma Default",
             "nomic": "Nomic Embed Text (Ollama)",
         }[x],
     )
@@ -192,10 +150,9 @@ def streamlit_app():
         st.session_state.llm_model = LLMModel(llm_type)
         st.session_state.embedding_model = EmbeddingModel(embedding_type)
 
-        # Setup ChromaDB
         documents = [fact["fact"] for fact in st.session_state.facts]
-        st.session_state.collection = setup_chromadb(
-            documents, st.session_state.embedding_model
+        st.session_state.collection = Collection(
+            documents, st.session_state.embedding_model.embed
         )
         st.session_state.initialized = True
 
@@ -207,8 +164,8 @@ def streamlit_app():
         st.session_state.llm_model = LLMModel(llm_type)
         st.session_state.embedding_model = EmbeddingModel(embedding_type)
         documents = [fact["fact"] for fact in st.session_state.facts]
-        st.session_state.collection = setup_chromadb(
-            documents, st.session_state.embedding_model
+        st.session_state.collection = Collection(
+            documents, st.session_state.embedding_model.embed
         )
 
     # Display available facts

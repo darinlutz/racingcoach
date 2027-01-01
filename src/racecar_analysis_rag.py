@@ -2,12 +2,11 @@ import contextlib
 import io
 import json
 import sys
-import chromadb
-from chromadb.utils import embedding_functions
 from openai import OpenAI
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from vector_search import Collection, openai_embedder
 
 # load_dotenv() with no arguments only looks for a file literally named
 # ".env", but this project keeps its keys (OPENAI_API_KEY, etc.) in
@@ -25,20 +24,10 @@ class EmbeddingModel:
     def __init__(self, model_type="openai", model_name="text-embedding-3-small"):
         self.model_type = model_type
         if model_type == "openai":
-            self.client = OpenAI(api_key=api_key)
-            self.embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
-                api_key=api_key,
-                model_name=model_name,
-            )
-        elif model_type == "chroma":
-            self.embedding_fn = embedding_functions.DefaultEmbeddingFunction()
+            self.embed = openai_embedder(OpenAI(api_key=api_key), model_name)
         elif model_type == "nomic":
             # using Ollama nomic-embed-text model
-            self.embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
-                api_key="ollama",
-                api_base="http://localhost:11434/v1",
-                model_name="nomic-embed-text",
-            )
+            self.embed = openai_embedder(OpenAI(base_url="http://localhost:11434/v1", api_key="ollama"), "nomic-embed-text")
 
 class LLMModel:
     def __init__(self, model_type="openai"):
@@ -78,14 +67,13 @@ def select_models():
     # Select Embedding Model
     print("\nSelect Embedding Model:")
     print("1. OpenAI Embeddings")
-    print("2. Chroma Default")
-    print("3. Nomic Embed Text (Ollama)")
+    print("2. Nomic Embed Text (Ollama)")
     while True:
-        choice = input("Enter choice (1, 2, or 3): ").strip()
-        if choice in ["1", "2", "3"]:
-            embedding_type = {"1": "openai", "2": "chroma", "3": "nomic"}[choice]
+        choice = input("Enter choice (1 or 2): ").strip()
+        if choice in ["1", "2"]:
+            embedding_type = {"1": "openai", "2": "nomic"}[choice]
             break
-        print("Please enter 1, 2, or 3")
+        print("Please enter either 1 or 2")
 
     return llm_type, embedding_type
 
@@ -191,47 +179,14 @@ def load_documents(cars, tracks, units="standard"):
     return documents, metadatas
 
 
-def setup_chromadb(documents, metadatas, embedding_model):
-    client = chromadb.Client()
-
-    try:
-        client.delete_collection("racecar_data")
-    except:
-        pass
-
-    collection = client.create_collection(
-        name="racecar_data", embedding_function=embedding_model.embedding_fn
-    )
-
-    # ChromaDB refuses an empty add, e.g. the terminal demo's
-    if documents:
-        collection.add(
-            documents=documents,
-            metadatas=metadatas,
-            ids=[str(i) for i in range(len(documents))],
-        )
-
-    print("\nDocuments added to ChromaDB collection successfully!")
-    return collection
-
-
 def find_related_chunks(query, collection, top_k=2):
-    results = collection.query(query_texts=[query], n_results=top_k)
+    chunks = collection.closest(query, top_k)
 
     print("\nRelated chunks found:")
-    for doc in results["documents"][0]:
+    for doc, _ in chunks:
         print(f"- {doc}")
 
-    return list(
-        zip(
-            results["documents"][0],
-            (
-                results["metadatas"][0]
-                if results["metadatas"][0]
-                else [{}] * len(results["documents"][0])
-            ),
-        )
-    )
+    return chunks
 
 
 def augment_prompt(query, related_chunks):
@@ -321,7 +276,7 @@ def rag_pipeline(query, collection, llm_model, top_k=None, language_rule=""):
 
 def run_query(payload: dict) -> dict:
     """Handle a single question for the web UI (one process per call, so the
-    car, track and ChromaDB setup is redone each time rather than kept in memory)."""
+    car and track setup is redone each time rather than kept in memory)."""
     query = payload.get("query", "")
     llm_type = payload.get("llmType", "openai")
     embedding_type = payload.get("embeddingType", "openai")
@@ -336,14 +291,14 @@ def run_query(payload: dict) -> dict:
     # The website's instruction to answer in the user's Preferred Language (empty for English)
     language_rule = payload.get("languageRule", "") or ""
 
-    # load_documents/setup_chromadb/rag_pipeline print a lot of
+    # load_documents/rag_pipeline print a lot of
     # human-readable progress info for the interactive CLI mode below;
     # swallow it here so stdout carries nothing but the JSON result.
     with contextlib.redirect_stdout(io.StringIO()):
         embedding_model = EmbeddingModel(embedding_type, embedding_model_name)
 
         documents, metadatas = load_documents(payload.get("cars", []), payload.get("tracks", []), units)
-        collection = setup_chromadb(documents, metadatas, embedding_model)
+        collection = Collection(documents, embedding_model.embed, metadatas)
 
         if prompt_only:
             messages, references = build_messages(query, collection, language_rule=language_rule)
@@ -375,8 +330,7 @@ def main():
     # each question; this terminal demo has neither, so it answers from general knowledge only.
     documents, metadatas = load_documents([], [])
 
-    # Setup ChromaDB
-    collection = setup_chromadb(documents, metadatas, embedding_model)
+    collection = Collection(documents, embedding_model.embed, metadatas)
 
     # Run queries
     queries = [

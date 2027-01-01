@@ -11,6 +11,9 @@ const nextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // Render's Docker build sets this (Dockerfile): type checking there ran it out of memory, and nothing reaches main
+  // without CI's own tsc and type-checked build passing. Every other build still checks.
+  typescript: { ignoreBuildErrors: process.env.SKIP_BUILD_TYPE_CHECK === '1' },
   // Dev file watchers: Blender jobs and Python caches must not retrigger Fast Refresh.
   webpack: (config, { dev }) => {
     if (dev) {

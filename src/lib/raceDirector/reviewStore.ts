@@ -11,6 +11,7 @@ import { canUseInCarCoach } from '../roles';
 import { getEnableAiFeatures } from '../siteSettings';
 import type { Units } from '../units';
 import type { User } from '../users';
+import { readRaceDirectorSettings } from './access';
 import type { ViewEvent } from './edits';
 import type { Assessment } from './incidentAssessment';
 import { reviewable, reviewIncident, type IncidentReview } from './incidentReview';
@@ -25,11 +26,11 @@ export type ReviewView = {
   event: ViewEvent; meta: Pick<RaceMeta, 'track' | 'trackConfig' | 'trackKey' | 'startedAt' | 'drivers' | 'playerCarIdx'>; zero: number;
   review: IncidentReview | null; // null when its positions weren't recorded
   saved: SavedAssessment | null;
-  unavailable: 'aiOff' | 'membership' | null;
+  unavailable: 'aiOff' | 'membership' | 'assessmentOff' | null;
 };
 
 export async function reviewUnavailable(user: User): Promise<ReviewView['unavailable']> {
-  return !(await getEnableAiFeatures()) ? 'aiOff' : canUseInCarCoach(user) ? null : 'membership';
+  return !(await getEnableAiFeatures()) ? 'aiOff' : !(await readRaceDirectorSettings()).assessment ? 'assessmentOff' : canUseInCarCoach(user) ? null : 'membership';
 }
 
 type Loaded = { event: ViewEvent; meta: RaceMeta; zero: number; review: IncidentReview | null };

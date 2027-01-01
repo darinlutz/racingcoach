@@ -19,6 +19,7 @@ import { ensureUserSchema, type User } from '../users';
 import { mp3DurationMs } from '../visualCoaching/narration';
 import { MAX_SEGMENTS, mergeSegments, placeScript, sceneKey, SCENES_A_CALL, type Segment } from './commentary';
 import { writeCommentary } from './commentaryWriter';
+import { readRaceDirectorSettings } from './access';
 import { listProductions, readRace, type Production } from './store';
 
 const MAX_CLIP_BYTES = 2 * 1024 * 1024;
@@ -33,13 +34,15 @@ const COLUMNS = 'enabled, color, reporter, language, segments, revision';
 export type CommentaryView = Script & {
   written: boolean;
   // Why no line can be written or spoken now, if so. What's there can still be read, edited and turned off
-  unavailable: 'aiOff' | 'membership' | null;
+  unavailable: 'aiOff' | 'membership' | 'commentaryOff' | null;
+  // An Admin has turned the voices off: lines can still be written, and voices already made are used
+  voicesOff: boolean;
   reporterName: string | null;
   voices: Record<string, { id: string; seconds: number }>; // the made clips, by line
 };
 
 export async function commentaryUnavailable(user: User): Promise<CommentaryView['unavailable']> {
-  return !(await getEnableAiFeatures()) ? 'aiOff' : canUseVoiceAi(user) ? null : 'membership';
+  return !(await getEnableAiFeatures()) ? 'aiOff' : !(await readRaceDirectorSettings()).commentary ? 'commentaryOff' : canUseVoiceAi(user) ? null : 'membership';
 }
 
 async function readScript(userId: number, productionId: string, language: Language): Promise<Script & { written: boolean }> {
@@ -56,7 +59,7 @@ export async function readCommentary(user: User, raceId: string, productionId: s
   const script = await readScript(user.id, productionId, language);
   const clips = script.segments.length ? await planClips(user.id, raceId, script) : [];
   return {
-    ...script, unavailable: await commentaryUnavailable(user), reporterName: await reporterNameFor(user),
+    ...script, unavailable: await commentaryUnavailable(user), voicesOff: (await readRaceDirectorSettings()).voices === 'off', reporterName: await reporterNameFor(user),
     voices: Object.fromEntries(clips.flatMap((c) => (c.made ? [[c.segment.id, { id: c.made.id, seconds: c.made.ms / 1000 }]] : []))),
   };
 }
@@ -157,8 +160,8 @@ type Clip = { segment: Segment; hash: string; spoken: string; voice: CoachVoice;
 const voiceFor = (settings: RaceAnnouncerSettings, speaker: Segment['speaker']) => ({ lead: settings.leadVoice, color: settings.colorVoice, reporter: settings.reporterVoice })[speaker];
 
 async function planClips(userId: number, raceId: string, script: Script): Promise<Clip[]> {
-  const [settings, { spanishAccent }, pronunciation, [race]] = await Promise.all([
-    getRaceAnnouncerSettings(userId), getCoachVoice(userId), getNamePronunciation(userId),
+  const [{ voices }, settings, { spanishAccent }, pronunciation, [race]] = await Promise.all([
+    readRaceDirectorSettings(), getRaceAnnouncerSettings(userId), getCoachVoice(userId), getNamePronunciation(userId),
     query<{ driver: string | null; name: string }>(
       `SELECT r.meta->>'driverName' AS driver, u.user_name AS name
        FROM racingcoach."RaceDirectorRaces" r JOIN racingcoach."Users" u ON u.id = r.user_id WHERE r.id = $1 AND r.user_id = $2`,
@@ -168,7 +171,8 @@ async function planClips(userId: number, raceId: string, script: Script): Promis
   const names = namePronunciations([baseName(race?.driver ?? ''), race?.name ?? ''], pronunciation);
   const clips = script.segments.map((segment): Clip => {
     const role = ANNOUNCER_ROLES[segment.speaker];
-    const picked = voiceFor(settings, segment.speaker);
+    const chosen = voiceFor(settings, segment.speaker);
+    const picked = voices === 'standard' && chosen === 'ElevenLabs' ? 'Charon' : chosen;
     const eleven = speaksElevenLabs(picked, role, script.language, spanishAccent);
     const provider = eleven ? 'elevenlabs' : process.env.GOOGLE_TTS_API_KEY ? 'chirp' : 'openai';
     // synthesizeSpeech speaks an ElevenLabs choice that isn't set up as Charon (its default)
@@ -271,7 +275,7 @@ export type VideoCommentary = { clips: { id: string; scene: string; at: number; 
 // or that don't fit. null without commentary, or with it turned off
 export async function videoCommentary(userId: number, raceId: string, language: Language): Promise<Map<string, VideoCommentary>> {
   const out = new Map<string, VideoCommentary>();
-  if (!(await getEnableAiFeatures())) return out;
+  if (!(await getEnableAiFeatures()) || !(await readRaceDirectorSettings()).commentary) return out;
   for (const production of await listProductions(userId, raceId)) {
     const script = await readScript(userId, production.id, language);
     if (!script.enabled || script.segments.length === 0) continue;

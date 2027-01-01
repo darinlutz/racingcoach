@@ -4,6 +4,9 @@ using RacingCoach.Collector.RaceDirector.Video;
 namespace RacingCoach.Collector.RaceDirector.Graphics;
 
 public enum GraphicsStyle { None, Minimal, Professional, Telemetry, Cinematic, Social }
+/// <summary>RacingCoach.app's mark, when an Admin requires it, whatever the style: a card after the last scene, and with Always a
+/// small one in the picture throughout.</summary>
+public enum Branding { None, Closing, Always }
 
 /// <summary>A filmed scene in the finished video: from At for Seconds, showing the race from its scene's start to its end.</summary>
 public sealed record GraphicsClip(VideoScene Filmed, double At, double Seconds)
@@ -20,7 +23,7 @@ public sealed record GraphicsClip(VideoScene Filmed, double At, double Seconds)
 public static class GraphicsDirector
 {
     /// <summary>The closing pictures' length when a style has all of them: results, summary and the mark.</summary>
-    public const double LongestClosing = 14;
+    public const double LongestClosing = 14, MarkSeconds = 3;
     private const string Panel = "#e60d0f13", Darker = "#f2090a0d", Row = "#26ffffff", White = "#f4f5f7", Muted = "#a9adb4", Red = "#e4202f", Green = "#2eb872", Amber = "#f2a93b", Blue = "#3b8bff";
     private const double RowHeight = 38, Rail = 6;
     private const double IntroSeconds = 5, TitleSeconds = 5, StoryLeast = 2.5, BattleSeconds = 12;
@@ -31,6 +34,7 @@ public static class GraphicsDirector
     private sealed record Style(bool Tower, bool Map, bool Inputs, bool Intro, bool Events, bool Results, double Size, int Rows);
     private static Style Of(GraphicsStyle style) => style switch
     {
+        GraphicsStyle.None => new(false, false, false, false, false, false, 1, 0),
         GraphicsStyle.Minimal => new(false, false, false, true, true, false, 1, 0),
         GraphicsStyle.Professional => new(true, true, false, true, true, true, 1, 12),
         GraphicsStyle.Telemetry => new(true, true, true, true, true, true, 1, 6),
@@ -43,9 +47,9 @@ public static class GraphicsDirector
     private sealed record Places(double W, double H, bool Tall, double Left, double Top, double Right, double Bottom, double StoryY);
 
     /// <param name="flags">Each car's country, by the race's car index.</param>
-    public static GraphicsPlan? Plan(RaceGraphics? data, IReadOnlyList<GraphicsClip> clips, VideoFrame frame, int fps, GraphicsStyle style, CultureInfo culture, IReadOnlyDictionary<int, string>? flags = null)
+    public static GraphicsPlan? Plan(RaceGraphics? data, IReadOnlyList<GraphicsClip> clips, VideoFrame frame, int fps, GraphicsStyle style, CultureInfo culture, IReadOnlyDictionary<int, string>? flags = null, Branding branding = Branding.None)
     {
-        if (style == GraphicsStyle.None || clips.Count == 0)
+        if (style == GraphicsStyle.None && branding == Branding.None || clips.Count == 0)
             return null;
         var look = Of(style);
         // Never so small that it can't be read: a very wide film then has less room for them, not smaller ones
@@ -53,13 +57,13 @@ public static class GraphicsDirector
         var (w, h) = (frame.Width / scale, frame.Height / scale);
         var tall = h > w;
         var at = tall ? new Places(w, h, true, w * 0.055, h * 0.12, w * 0.875, h * 0.835, h * 0.12 + 96) : new Places(w, h, false, 56, 44, w - 56, h - 72, h - 72 - 112);
-        return new Drawing(data, clips, frame, fps, look, scale, at, culture, flags ?? new Dictionary<int, string>()).Make();
+        return new Drawing(data, clips, frame, fps, look, scale, at, culture, flags ?? new Dictionary<int, string>(), branding).Make(style != GraphicsStyle.None);
     }
 
     /// <summary>What's behind a film that doesn't fill the video, and behind the closing pictures.</summary>
     public static Card Behind(double width, double height) => new(width, height, [new Box(0, 0, width, height, "#0c0d0f"), new Box(0, 0, width, 8, Red)]);
 
-    private sealed class Drawing(RaceGraphics? data, IReadOnlyList<GraphicsClip> clips, VideoFrame frame, int fps, Style look, double scale, Places at, CultureInfo culture, IReadOnlyDictionary<int, string> flags)
+    private sealed class Drawing(RaceGraphics? data, IReadOnlyList<GraphicsClip> clips, VideoFrame frame, int fps, Style look, double scale, Places at, CultureInfo culture, IReadOnlyDictionary<int, string> flags, Branding branding)
     {
         private readonly List<Shown> _shown = [];
         private readonly double MapStep = Math.Max(LeastMapStep, clips[^1].End / MostMaps), InputStep = Math.Max(LeastInputStep, clips[^1].End / MostInputs);
@@ -67,8 +71,12 @@ public static class GraphicsDirector
         // Under the film in a vertical video, where there's nothing to hide
         private double Under => at.Tall ? Math.Clamp((frame.Y + frame.H) / scale + 24, at.H * 0.5, at.Bottom - 200) : at.Top;
 
-        public GraphicsPlan Make()
+        public GraphicsPlan Make(bool graphics)
         {
+            if (branding == Branding.Always)
+                Corner();
+            if (!graphics)
+                return new GraphicsPlan(_shown, Closing(), Back(), scale);
             var titled = Title();
             var introduced = new HashSet<int>();
             for (var i = 0; i < clips.Count; i++)
@@ -175,6 +183,15 @@ public static class GraphicsDirector
             // RACINGCOACH.APP, as the site writes it: one label a color, spaced by the font's own widths
             marks.Add(new Box(x, y - size * 0.42, size * 0.16, size * 0.84, Red));
             marks.Add(new Label(x + size * 0.42, y, size, "RACINGCOACH.APP", White, size * 9, Bold: true));
+        }
+
+        /// <summary>RacingCoach.app's small mark: under everything else, or over it in a vertical video.</summary>
+        private void Corner()
+        {
+            const double Width = 192, Height = 34;
+            var marks = new List<Mark> { new Box(0, 0, Width, Height, "#990d0f13") };
+            Wordmark(marks, 12, Height / 2, 22);
+            Show("mark", 0, clips[^1].End, at.Tall ? at.Left : at.Right - Width, at.Tall ? at.Top - Height - 10 : at.H - Height - 18, new Card(Width, Height, marks), 0.85);
         }
 
         /// <summary>REPLAY and SLOW MOTION, so a second look isn't taken for the race going on.</summary>
@@ -581,19 +598,20 @@ public static class GraphicsDirector
         private List<Still> Closing()
         {
             var stills = new List<Still>();
-            if (data is null)
+            if (data is null && branding == Branding.None)
                 return stills;
-            var words = data.Words;
-            var ending = look.Results && data.Review is null; // a review is about one moment, not how the race ended
-            if (ending && data.Results.Count >= 2 && ResultsCard(data.Results, words) is { } results)
+            var words = data?.Words;
+            var ending = look.Results && data is { Review: null }; // a review is about one moment, not how the race ended
+            if (ending && data!.Results.Count >= 2 && ResultsCard(data.Results, words!) is { } results)
                 stills.Add(new Still(results, 6));
-            if (ending && data.Summary.Count >= 2)
-                stills.Add(new Still(SummaryCard(words), 5));
+            if (ending && data!.Summary.Count >= 2)
+                stills.Add(new Still(SummaryCard(words!), 5));
             var size = Math.Min(92, at.W / 10);
             var marks = Back().Marks.ToList();
             Wordmark(marks, at.W / 2 - size * 3.45, at.H / 2 - 20, size);
-            marks.Add(new Label(at.W / 2, at.H / 2 + size * 0.8, 30, words.MadeWith, Muted, at.W - 120, Side.Middle));
-            stills.Add(new Still(new Card(at.W, at.H, marks), 3));
+            if (words is not null)
+                marks.Add(new Label(at.W / 2, at.H / 2 + size * 0.8, 30, words.MadeWith, Muted, at.W - 120, Side.Middle));
+            stills.Add(new Still(new Card(at.W, at.H, marks), MarkSeconds));
             return stills;
         }
 

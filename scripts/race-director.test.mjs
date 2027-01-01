@@ -392,7 +392,23 @@ test('settings: saving needs every field, each in its range', async () => {
   const { settingsProblem } = await import('../src/lib/raceDirector/settings.ts');
   const good = { ...DEFAULT_RACE_DIRECTOR_SETTINGS, videoDays: 90 };
   assert.equal(settingsProblem(good), null);
-  for (const [field, value] of Object.entries({ access: 'all', retentionDays: 5, videoQuotaGb: 0, videoMaxMb: 10_001, videoDays: undefined })) assert.equal(settingsProblem({ ...good, [field]: value }), field);
+  for (const [field, value] of Object.entries({
+    access: 'bronze', retentionDays: 5, videoQuotaGb: 0, videoMaxMb: 10_001, videoDays: undefined, recording: 'yes', commentary: null, voices: 'loud', maxLines: 2160, maxMinutes: 31, timelineQuotaGb: 51, assessment: 0, videosPerMonth: 0, branding: true, diagnostics: 1,
+  })) assert.equal(settingsProblem({ ...good, [field]: value }), field);
+});
+
+test('settings saved before there were more keep what they said, and the rest is as it was', async () => {
+  const { collectorLimits, hasRaceDirector, RACE_DIRECTOR_ACCESS, tooLong, tooManyLines, videoTooLong } = await import('../src/lib/raceDirector/settings.ts');
+  const old = parseRaceDirectorSettings({ access: 'gold', retentionDays: 90, videoQuotaGb: 20, videoMaxMb: 500, videoDays: null });
+  assert.deepEqual(old, { ...DEFAULT_RACE_DIRECTOR_SETTINGS, access: 'gold', retentionDays: 90, videoQuotaGb: 20, videoMaxMb: 500 });
+  assert.deepEqual(collectorLimits(old), { recording: true, maxSeconds: 1800, maxLines: 1080, branding: 'off', diagnostics: false });
+  // Each level has it once a lower one does
+  const who = [['Admin', 'Bronze'], ['User', 'Gold'], ['User', 'Silver'], ['User', 'Bronze'], ['Coach', 'Bronze']].map(([role, membershipLevel]) => ({ role, membershipLevel }));
+  assert.deepEqual(RACE_DIRECTOR_ACCESS.map((access) => who.map((user) => Number(hasRaceDirector(user, { access }))).join('')), ['00000', '10000', '11000', '11100', '11111']);
+  assert.equal(hasRaceDirector(null, { access: 'all' }), false);
+  const five = { maxMinutes: 5, maxLines: 720 };
+  assert.deepEqual([tooLong(330, five), tooLong(331, five), videoTooLong(359, five), videoTooLong(361, five)], [false, true, false, true]);
+  assert.deepEqual([tooManyLines(1280, 720, five), tooManyLines(720, 1280, five), tooManyLines(1920, 1080, five)], [false, false, true]);
 });
 
 test('videos: what the collector says of one, its parts, its file name and its link', async () => {

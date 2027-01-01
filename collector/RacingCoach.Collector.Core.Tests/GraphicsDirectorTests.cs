@@ -68,7 +68,8 @@ public sealed class GraphicsDirectorTests
             foreach (var style in Styles)
             {
                 var frame = VideoFrame.For(video.Film, video.Shape);
-                var plan = GraphicsDirector.Plan(data, clips, frame, 60, style, En)!;
+                var plan = GraphicsDirector.Plan(data, clips, frame, 60, style, En, branding: Branding.Always)!;
+                Assert.Equal(end, Assert.Single(plan.Over, s => s.Layer == "mark").Seconds, 0.02); // as it is in every video when an Admin asks
                 Assert.NotEmpty(plan.Over);
                 Assert.True(plan.Over.Count < 4000, $"{plan.Over.Count}");
                 foreach (var s in plan.Over)

@@ -200,4 +200,41 @@ export const RACE_DIRECTOR_SCHEMA = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS race_director_shares_user ON racingcoach."RaceDirectorShares" (user_id)`,
+  // Each video the collector set out to make on the driver's PC, as it last reported it (renderStore.ts): what the limit on
+  // videos counts, and the Admin page's figures. The video itself stays on the PC unless its driver uploads it.
+  // problem: the collector's code. branded: null when it wasn't asked for
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorRenders" (
+    user_id INTEGER NOT NULL REFERENCES racingcoach."Users"(id) ON DELETE CASCADE,
+    job_id UUID NOT NULL,
+    race_id UUID REFERENCES racingcoach."RaceDirectorRaces"(id) ON DELETE SET NULL,
+    production_id UUID REFERENCES racingcoach."RaceDirectorProductions"(id) ON DELETE SET NULL,
+    state TEXT NOT NULL CHECK (state IN ('filming', 'unfilmed', 'done', 'failed')),
+    problem TEXT,
+    scenes INTEGER NOT NULL DEFAULT 0,
+    filmed INTEGER NOT NULL DEFAULT 0,
+    seconds DOUBLE PRECISION,
+    width INTEGER,
+    height INTEGER,
+    bytes BIGINT,
+    film_ms INTEGER,
+    edit_ms INTEGER,
+    graphics BOOLEAN NOT NULL DEFAULT false,
+    spoken INTEGER NOT NULL DEFAULT 0,
+    branded BOOLEAN,
+    target TEXT NOT NULL DEFAULT 'none',
+    collector_version TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, job_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS race_director_renders_created ON racingcoach."RaceDirectorRenders" (created_at)`,
+  `CREATE INDEX IF NOT EXISTS race_director_renders_race ON racingcoach."RaceDirectorRenders" (race_id)`,
+  `CREATE INDEX IF NOT EXISTS race_director_renders_production ON racingcoach."RaceDirectorRenders" (production_id)`,
+  // How often something happened, by day (metrics.ts): refused uploads by reason, and replays matched or not. No user
+  `CREATE TABLE IF NOT EXISTS racingcoach."RaceDirectorDaily" (
+    day DATE NOT NULL DEFAULT (now() AT TIME ZONE 'UTC')::date,
+    metric TEXT NOT NULL,
+    n BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, metric)
+  )`,
 ];

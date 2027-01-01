@@ -375,6 +375,12 @@ export async function writeExportZip(userId: number, kind: ExportKind, path: str
         [userId]
       );
       if (videos.length > 0) await addCsv('racing/race_director/videos.csv', 'raceResults', videos);
+      const made = await query(
+        `SELECT race_id, state, problem, scenes, filmed, seconds, width, height, bytes, target, collector_version, created_at, updated_at
+         FROM racingcoach."RaceDirectorRenders" WHERE user_id = $1 ORDER BY created_at`,
+        [userId]
+      );
+      if (made.length > 0) await addCsv('racing/race_director/videos_made.csv', 'raceResults', made);
     }
 
     if (want('connections')) {

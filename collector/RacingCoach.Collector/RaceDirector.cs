@@ -45,12 +45,19 @@ internal sealed class RaceDirectorTimelines : IAsyncDisposable
         });
     }
 
+    /// <summary>What the site's Admins allow.</summary>
+    public DirectorLimits Limits { get; private set; } = new();
+
     /// <summary>Whether the account may (GET /api/collector/me), and whether the driver wants races recorded.</summary>
-    public void SetEnabled(bool enabled, bool record, RacingCoachApi? api)
+    public void SetEnabled(bool enabled, bool record, DirectorLimits limits, RacingCoachApi? api)
     {
-        Recorder.Enabled = enabled && record;
+        Limits = limits;
+        SetRecording(enabled && record);
         Uploader.UseApi(enabled ? api : null);
     }
+
+    /// <summary>Turned off mid-race, what's recorded stays.</summary>
+    public void SetRecording(bool on) => Recorder.Enabled = on && Limits.Recording;
 
     public void OnSessionInfo(TelemetrySessionInfo session)
     {

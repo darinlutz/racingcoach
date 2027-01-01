@@ -114,7 +114,7 @@ internal static class TrackKeys
 /// Talks to RacingCoach.app's collector API (src/app/api/collector in the website), authenticated with
 /// the user's upload key from the Account page.
 /// </summary>
-internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable, RaceDirector.IRaceTimelineApi, RaceDirector.Video.IVideoLibraryApi
+internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDisposable, RaceDirector.IRaceTimelineApi, RaceDirector.Video.IVideoLibraryApi, RaceDirector.Video.IProductionApi
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     /// <summary>Bump when a lap's details or CSV change meaning, with a way for the site to read the old one
@@ -166,7 +166,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<MeResponse>(JsonOptions, ct);
         return new AccountPreferences(body?.Units == "metric", Loc.Normalize(body?.Language), body?.BrakeBeeps, body?.BrakeBeepsVolume,
-            body?.PoliciesAccepted, body?.Role, body?.RaceDirector);
+            body?.PoliciesAccepted, body?.Role, body?.RaceDirector, body?.RaceDirectorLimits);
     }
 
     /// <summary>The Track Data track another simulator's track is mapped to (the Coach page's Simulator Mapping), or
@@ -703,6 +703,13 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> SaveReplayMatchAsync(string raceId, RaceDirector.Replay.SavedReplayMatch match, CancellationToken ct) =>
         RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(match, options: JsonOptions), ct);
 
+    /// <summary>The replay and the race couldn't be lined up, which the site only counts.</summary>
+    public Task<(RaceDirector.RaceApiOutcome Outcome, object? Value, string Message)> ReportReplayUnmatchedAsync(string raceId, CancellationToken ct) =>
+        RaceRequestAsync<object>(HttpMethod.Post, $"api/collector/race-director/races/{Uri.EscapeDataString(raceId)}/replay", () => JsonContent.Create(new { status = "failed" }, options: JsonOptions), ct);
+
+    public Task<RaceDirector.Video.VideoAnswer<object>> ReportProductionAsync(RaceDirector.Video.ProductionReport report, CancellationToken ct) =>
+        RaceAnswerAsync<object>(HttpMethod.Post, "api/collector/race-director/productions", () => JsonContent.Create(report, options: JsonOptions), ct);
+
     public Task<RaceDirector.Video.VideoAnswer<RaceDirector.Video.VideoUploadBegun>> BeginVideoAsync(RaceDirector.Video.VideoToUpload video, CancellationToken ct) =>
         RaceAnswerAsync<RaceDirector.Video.VideoUploadBegun>(HttpMethod.Post, "api/collector/race-director/videos", () => JsonContent.Create(video, options: JsonOptions), ct);
 
@@ -897,7 +904,7 @@ internal sealed class RacingCoachApi(string siteUrl, string uploadKey) : IDispos
     }
 
     private sealed record MeResponse(string? UserName, string? Units, string? Language, bool? BrakeBeeps, int? BrakeBeepsVolume,
-        bool? PoliciesAccepted, string? Role = null, bool? RaceDirector = null);
+        bool? PoliciesAccepted, string? Role = null, bool? RaceDirector = null, RaceDirector.DirectorLimits? RaceDirectorLimits = null);
 
     private sealed record SimulatorTrackResponse(SimulatorTrackInfo? Track);
 
@@ -955,7 +962,7 @@ internal sealed record MapSettings(bool Available, string? Attribution);
 /// <summary>The account's preferences from GET /api/collector/me, and whether it has accepted the current Terms of
 /// Service and Privacy Policy (null from a site from before it was sent).</summary>
 internal sealed record AccountPreferences(bool Metric, string Language, bool? BrakeBeeps, int? BrakeBeepsVolume, bool? PoliciesAccepted,
-    string? Role = null, bool? RaceDirector = null)
+    string? Role = null, bool? RaceDirector = null, RaceDirector.DirectorLimits? RaceDirectorLimits = null)
 {
     /// <summary>Coaches and Admins (canCoach in src/lib/roles.ts), who get the Rotation Overlay button.</summary>
     public bool CanCoach => Role is "Admin" or "Coach";

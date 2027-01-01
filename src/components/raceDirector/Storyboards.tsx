@@ -26,6 +26,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
   const errorText = useErrorText();
   const ask = useConfirm();
   const url = `/api/race-director/races/${raceId}`;
+  const [longest, setLongest] = useState<number>(TARGET_SECONDS.max);
   const [options, setOptions] = useState<HighlightOptions>(() => ({ ...optionsFor(me == null ? 'fullRace' : 'myRace') }));
   const [scenes, setScenes] = useState<Scene[] | null>(null);
   const [left, setLeft] = useState(0);
@@ -40,8 +41,12 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
 
   useEffect(() => {
     let stale = false;
-    void send<{ productions: Production[] }>(`${url}/productions`).then(({ data }) => {
-      if (!stale && data) setSaved(data.productions);
+    void send<{ productions: Production[]; maxSeconds: number }>(`${url}/productions`).then(({ data }) => {
+      if (stale || !data) return;
+      setSaved(data.productions);
+      setLongest(data.maxSeconds);
+      // A longer choice than an Admin allows would only be refused
+      setOptions((now) => (now.targetSeconds > data.maxSeconds ? { ...now, targetSeconds: data.maxSeconds } : now));
     });
     return () => {
       stale = true;
@@ -50,7 +55,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
 
   const failed = (code: string | null, wrong: string | null) => setMessage({ text: wrong === 'limit' ? words.limit : errorText(code)!, bad: true });
   const set = (change: Partial<HighlightOptions>) => setOptions({ ...options, ...change });
-  const pick = (preset: (typeof PRESETS)[number]) => setOptions({ ...optionsFor(preset), driver: options.driver, classId: options.classId });
+  const pick = (preset: (typeof PRESETS)[number]) => setOptions({ ...optionsFor(preset), targetSeconds: Math.min(optionsFor(preset).targetSeconds, longest), driver: options.driver, classId: options.classId });
   const edit = (next: Scene[]) => {
     setScenes(next);
     setDirty(true);
@@ -129,7 +134,7 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
             <span className="text-xs text-muted-foreground">{text.presets[options.preset].about}</span>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label>{words.length}<input type="number" min={TARGET_SECONDS.min} max={TARGET_SECONDS.max} step={5} className={`${field} mt-1`} value={options.targetSeconds || ''} onChange={(e) => set({ targetSeconds: Number(e.target.value) })} /></label>
+            <label>{words.length}<input type="number" min={TARGET_SECONDS.min} max={longest} step={5} className={`${field} mt-1`} value={options.targetSeconds || ''} onChange={(e) => set({ targetSeconds: Number(e.target.value) })} />{longest < TARGET_SECONDS.max && <span className="text-xs text-muted-foreground">{fmt(words.most, { n: clock(longest) })}</span>}</label>
             <label>{words.scope}
               <select className={`${field} mt-1`} value={options.scope} onChange={(e) => set({ scope: e.target.value as HighlightOptions['scope'] })}><option value="mine">{words.mine}</option><option value="field">{words.field}</option></select>
             </label>
@@ -239,7 +244,13 @@ export default function Storyboards({ raceId, events, drivers, me, zero, onShow 
             </label>
           </>
         )}
-        {open && !dirty && open.scenes.length > 0 && <Commentary key={open.id} url={`${url}/productions/${open.id}/commentary`} scenes={open.scenes} drivers={drivers} />}
+        {open && !dirty && open.scenes.length > 0 ? <Commentary key={open.id} url={`${url}/productions/${open.id}/commentary`} scenes={open.scenes} drivers={drivers} /> : (
+          // Said rather than left out: nobody looks for what they can't see
+          <section className={`${card} mt-4`} aria-label={text.commentary.title}>
+            <h2 className="text-lg font-semibold">{text.commentary.title}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{text.commentary.saveFirst}</p>
+          </section>
+        )}
       </section>
     </div>
   );

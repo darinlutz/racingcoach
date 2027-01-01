@@ -100,6 +100,9 @@ test('a race recorded by the collector is listed, explored, edited and planned',
   await expect(page.getByText(/press Make video in the collector/)).toBeVisible();
   await shot(page, 'highlights');
 
+  // Until it's saved, the page says what commentary needs
+  await expect(page.getByRole('region', { name: 'Commentary' }).getByText(/Save this storyboard, or open a saved one/)).toBeVisible();
+
   // Its commentary, written by hand: this server has no AI, and says so rather than losing anything
   await page.getByLabel('Name', { exact: true }).fill('My race');
   await page.getByRole('button', { name: 'Save storyboard' }).click();
@@ -296,7 +299,27 @@ test('the driver\'s videos: named, shared by a link anyone can open, stopped, an
   await page.getByLabel('Largest video (MB)').fill('5');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Largest video (MB): Enter a whole number from 50 to 10000.')).toBeVisible();
+  await page.getByLabel('Largest video (MB)').fill('2000');
+  // Everything else an Admin controls, and what it did lately. Saved with a change no other test minds
+  await expect(page.getByLabel('Record races as they’re driven')).toBeChecked();
+  for (const name of ['Write commentary', 'Assess incidents']) await expect(page.getByLabel(name)).toBeChecked();
+  await expect(page.getByLabel('Longest video (minutes)')).toHaveValue('30');
+  await expect(page.getByLabel('Largest picture')).toHaveValue('1080');
+  await expect(page.getByLabel('None')).toBeChecked();
+  await page.getByLabel('Detailed collector logs').check();
+  await page.getByLabel('Videos each driver can make in 30 days').fill('1000');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Detailed collector logs')).toBeChecked();
+  await expect(page.getByLabel('Videos each driver can make in 30 days')).toHaveValue('1000');
+  const lately = page.getByRole('region', { name: 'The last 30 days' });
+  await expect(lately.getByText('Videos uploaded')).toBeVisible();
+  await expect(lately.getByRole('row', { name: /^Commentary/ })).toBeVisible();
   await shot(page, 'admin-videos');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, 'admin-phone');
   expect(errors).toEqual([]);
   await context.close();
 });

@@ -90,9 +90,11 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
     [InlineData(GraphicsStyle.Telemetry, VideoShape.Landscape)]
     [InlineData(GraphicsStyle.Professional, VideoShape.Landscape, VideoTarget.Discord)]
     [InlineData(GraphicsStyle.Social, VideoShape.Vertical, VideoTarget.Shorts)]
-    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape, VideoTarget target = VideoTarget.None)
+    [InlineData(GraphicsStyle.None, VideoShape.Film, VideoTarget.None, "always")]
+    [InlineData(GraphicsStyle.Professional, VideoShape.Film, VideoTarget.None, "always")]
+    public async Task GraphicsOverAWholeVideo(GraphicsStyle style, VideoShape shape, VideoTarget target = VideoTarget.None, string? branding = null)
     {
-        var name = $"{style}-{shape}{(target == VideoTarget.None ? "" : $"-{target}")}".ToLowerInvariant();
+        var name = $"{style}-{shape}{(target == VideoTarget.None ? "" : $"-{target}")}{(branding is null ? "" : "-mark")}".ToLowerInvariant();
         var store = new VideoStore(Path.Combine(Path.GetTempPath(), $"rc-jobs-{Guid.NewGuid():n}"));
         // The start, seven pieces of a battle, and one of them again in slow motion
         var scenes = new List<StoryScene> { new("s1", "raceStart", 15, 19, 0, "", 1, false) };
@@ -110,19 +112,23 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
             File.WriteAllText(store.GraphicsOf(job.Id), race.RootElement.GetProperty("graphics").GetRawText());
         store.Save(job);
         var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        await using (new VideoEditing(store, new WindowsVideoTools(), () => false, (m, _) => said.Enqueue(m)) { Culture = () => System.Globalization.CultureInfo.GetCultureInfo("en-US") })
+        await using (new VideoEditing(store, new WindowsVideoTools(), () => false, (m, _) => said.Enqueue(m)) { Culture = () => System.Globalization.CultureInfo.GetCultureInfo("en-US"), Limits = () => new RacingCoach.Collector.RaceDirector.DirectorLimits(Branding: branding, MaxLines: branding is null ? 1080 : 720) })
             for (var i = 0; i < 3000 && store.Get(job.Id)!.State is VideoState.Waiting or VideoState.Editing; i++)
                 await Task.Delay(100);
         output.WriteLine($"{name}: {string.Join(" | ", said)} {Environment.WorkingSet / 1e6:0} MB");
         job = store.Get(job.Id)!;
-        Assert.Equal((VideoState.Done, true), (job.State, job.Drawn));
+        Assert.Equal((VideoState.Done, style != GraphicsStyle.None, branding is null ? (bool?)null : true), (job.State, job.Drawn, job.Branded));
+        Assert.True(branding is null || Math.Min(job.Width, job.Height) <= 720);
         if (target.Rules() is { } rules)
         {
             var made = (await new WindowsVideoTools().InspectAsync(job.Output!, default))!;
             output.WriteLine($"{name}: {made} {job.Bytes / 1e6:0.0} MB");
             Assert.True(Math.Min(made.Width, made.Height) <= (rules.Lines ?? int.MaxValue) && !job.TooBig);
         }
-        foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 })
+        // 36 s of film, then the closing cards: only the mark's 3 s when there are no graphics. The last picture is of the last card
+        if (style == GraphicsStyle.None)
+            Assert.InRange(job.Seconds, 38.8, 39.2);
+        foreach (var at in new[] { 2.0, 6, 11, 33, 39, 45, 49 }.Where(t => t < job.Seconds - 1.5).Append(job.Seconds - 1))
             await Shot(job.Output!, at, $"{name}-{at:00}");
         store.Remove(job.Id);
     }

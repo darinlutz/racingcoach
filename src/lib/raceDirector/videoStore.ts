@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../db';
 import { ensureUserSchema, getUserById } from '../users';
 import { canUseRaceDirector, readRaceDirectorSettings } from './access';
+import { tooManyLines, videoTooLong } from './settings';
 import { RaceRefusedError } from './store';
 import {
   cleanName, DOWNLOAD_SECONDS, downloadHeader, isShareToken, looksLikeMp4, PART_BYTES, partCount, partSize, UPLOAD_HOURS, VIDEOS_A_DRIVER, watchSeconds, type ShareChoice, type VideoDetails, type VideoTarget,
@@ -41,6 +42,8 @@ export async function beginVideo(userId: number, details: VideoDetails): Promise
   const storage = needStorage();
   const settings = await readRaceDirectorSettings();
   if (details.bytes > settings.videoMaxMb * 1e6) throw new RaceRefusedError('videoTooLarge', `Videos can be up to ${settings.videoMaxMb} MB`);
+  if (videoTooLong(details.seconds, settings)) throw new RaceRefusedError('videoTooLong', `Videos can be up to ${settings.maxMinutes} minutes long`);
+  if (tooManyLines(details.width, details.height, settings)) throw new RaceRefusedError('videoTooSharp', `Videos can be up to ${settings.maxLines}p`);
   const row = await transaction(async (client) => {
     // One at a time per driver, so two uploads at once can't both take the last of the space
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('racingcoach_race_videos'), $1)`, [userId]);

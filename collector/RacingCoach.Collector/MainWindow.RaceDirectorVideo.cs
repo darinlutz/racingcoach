@@ -39,17 +39,29 @@ public partial class MainWindow
         }
         var scenes = ScenesPicked;
         DirectorMakeVideo.Content = T("director.videoMake", scenes.Count, Math.Max(1, (int)Math.Ceiling(scenes.Sum(s => (s.End - s.Start) / s.Speed + 8) / 60)));
-        DirectorMakeVideo.IsEnabled = director.Refusal is null && !running && director.View.Matched is not null && scenes.Count > 0;
+        var limits = director.Limits;
+        var overLimit = limits.TooLong(scenes.Sum(s => (s.End - s.Start) / s.Speed));
+        DirectorMakeVideo.IsEnabled = director.Refusal is null && !running && director.View.Matched is not null && scenes.Count > 0 && !overLimit;
         // What the video will be missing is said before it's filmed, not after
-        var missing = DirectorCommentary.IsChecked == true && BoardPicked?.Commentary is { Missing: > 0 } said ? said.Missing : 0;
-        DirectorCommentaryNote.Text = missing > 0 ? T("director.commentaryMissing", missing) : "";
-        DirectorCommentaryNote.Visibility = missing > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DirectorCommentaryNote.Text = DirectorCommentary.IsChecked != true || scenes.Count == 0 ? ""
+            : BoardPicked?.Commentary is not { } said ? T("director.commentaryNone")
+            : said.Missing > 0 ? T("director.commentaryMissing", said.Missing) : "";
+        DirectorCommentaryNote.Visibility = DirectorCommentaryNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var target = TargetPicked;
-        var closing = (DirectorGraphics.SelectedItem as ComboBoxItem)?.Tag is "none" ? 0 : GraphicsDirector.LongestClosing;
+        var closing = (DirectorGraphics.SelectedItem as ComboBoxItem)?.Tag is "none" ? limits.Mark == Branding.None ? 0 : GraphicsDirector.MarkSeconds : GraphicsDirector.LongestClosing;
         var length = scenes.Sum(s => (s.End - s.Start) / s.Speed) + closing;
         var tooLong = target.Rules()?.Seconds is { } most && length > most;
-        DirectorTargetNote.Text = target.Rules() is { } rules ? (tooLong ? T("director.targetTooLong", rules.Label, TimeSpan.FromSeconds(rules.Seconds!.Value).ToString(@"m\:ss"), TimeSpan.FromSeconds(length).ToString(@"h\:mm\:ss")) : T("director.targetNote", rules.Label)) : "";
-        DirectorTargetNote.Visibility = target == VideoTarget.None ? Visibility.Collapsed : Visibility.Visible;
+        var notes = new List<string>();
+        if (overLimit)
+            notes.Add(T("director.tooLong", limits.MaxSeconds / 60));
+        if (limits.Mark != Branding.None)
+            notes.Add(T(limits.Mark == Branding.Always ? "director.markAlways" : "director.markClosing"));
+        if (limits.MaxLines < 1080)
+            notes.Add(T("director.mostLines", limits.MaxLines));
+        if (target.Rules() is { } rules)
+            notes.Add(tooLong ? T("director.targetTooLong", rules.Label, TimeSpan.FromSeconds(rules.Seconds!.Value).ToString(@"m\:ss"), TimeSpan.FromSeconds(length).ToString(@"h\:mm\:ss")) : T("director.targetNote", rules.Label));
+        DirectorTargetNote.Text = string.Join("\n", notes);
+        DirectorTargetNote.Visibility = notes.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         (DirectorQuality.IsEnabled, DirectorShape.IsEnabled) = (target == VideoTarget.None, target == VideoTarget.None);
         DirectorTestVideo.IsEnabled = director.Refusal is null && !running;
 
@@ -141,7 +153,7 @@ public partial class MainWindow
     {
         null => "",
         { State: UploadState.Done } => $" · {T("director.uploaded")}",
-        { State: UploadState.Failed, Problem: var problem } => $" · {T(problem is "videoTooLarge" or "libraryFull" or "unavailable" or "notAllowed" or "key" or "fileGone" ? $"director.upload.{problem}" : "director.upload.failed")}",
+        { State: UploadState.Failed, Problem: var problem } => $" · {T(problem is "videoTooLarge" or "videoTooLong" or "videoTooSharp" or "libraryFull" or "unavailable" or "notAllowed" or "key" or "fileGone" ? $"director.upload.{problem}" : "director.upload.failed")}",
         _ when director.State?.Driving == true => $" · {T("director.uploadDriving")}",
         _ when director.Uploads.Retrying => $" · {T("director.uploadRetrying")}",
         _ => director.Uploads.Now is { } now && now.Id == job.Id ? $" · {T("director.uploading", (int)(now.Share * 100))}" : $" · {T("director.uploadWaiting")}",

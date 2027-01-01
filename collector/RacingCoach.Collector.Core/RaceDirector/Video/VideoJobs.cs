@@ -50,6 +50,16 @@ public sealed record VideoJob
     public string? Output { get; init; }
     /// <summary>The finished video's size.</summary>
     public long Bytes { get; init; }
+    public double Seconds { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    /// <summary>How long filming it and making the finished video took.</summary>
+    public long FilmMs { get; init; }
+    public long EditMs { get; init; }
+    /// <summary>The finished video has RacingCoach.app's mark; null when it wasn't asked for.</summary>
+    public bool? Branded { get; init; }
+    /// <summary>What the site has last been told of it (ProductionReporter).</summary>
+    public string? Reported { get; init; }
     /// <summary>The finished video's way to the driver's library; null until they press its button.</summary>
     public VideoUpload? Upload { get; init; }
 

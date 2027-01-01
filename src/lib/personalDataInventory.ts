@@ -208,8 +208,8 @@ export const PERSONAL_DATA_INVENTORY: InventoryCategory[] = [
     key: 'raceResults',
     title: 'Race results',
     description:
-      'Races synced from iRacePlan with your API key, or seen by the collector: series, track, car, positions, laps, incidents, iRating and safety rating. And AI Race Director’s races: a race’s timeline (every car’s place on the lap, positions and pit stops, twice to ten times a second, and your car’s speed, incident count and accelerations), the drivers iRacing listed in it, the events worked out from it, and your changes, notes and storyboards, with their commentary and its spoken clips, the AI’s assessments of incidents you asked for, and the videos you uploaded with the links you made to them.',
-    tables: ['RaceResults', 'IRacePlanConnections', 'RaceDirectorRaces', 'RaceDirectorDeleted', 'RaceDirectorChunks', 'RaceDirectorEvents', 'RaceDirectorProductions', 'RaceDirectorScripts', 'RaceDirectorSpeech', 'RaceDirectorReviews', 'RaceDirectorVideos', 'RaceDirectorShares'],
+      'Races synced from iRacePlan with your API key, or seen by the collector: series, track, car, positions, laps, incidents, iRating and safety rating. And AI Race Director’s races: a race’s timeline (every car’s place on the lap, positions and pit stops, twice to ten times a second, and your car’s speed, incident count and accelerations), the drivers iRacing listed in it, the events worked out from it, and your changes, notes and storyboards, with their commentary and its spoken clips, the AI’s assessments of incidents you asked for, the videos you uploaded with the links you made to them, and when each video was made on your computer, with its length, size and whether it worked.',
+    tables: ['RaceResults', 'IRacePlanConnections', 'RaceDirectorRaces', 'RaceDirectorDeleted', 'RaceDirectorChunks', 'RaceDirectorEvents', 'RaceDirectorProductions', 'RaceDirectorScripts', 'RaceDirectorSpeech', 'RaceDirectorReviews', 'RaceDirectorVideos', 'RaceDirectorShares', 'RaceDirectorRenders'],
     purpose: 'Race Trends, the Discord bot’s /coach results, and AI Race Director’s race timelines, highlights and commentary.',
     legalBasis: ['contract'],
     source: 'iRacePlan (with the API key on your account) and the RacingCoach collector.',
@@ -460,6 +460,8 @@ export const NON_PERSONAL_TABLES = [
   'AgentStudioBenchmarkRuns',
   // The Trackside & Pit Lane Reporter's vocabulary library (src/lib/reporter/store.ts): phrases only, no user
   'ReporterVocabulary',
+  // AI Race Director's counts by day, e.g. refused uploads by reason (src/lib/raceDirector/metrics.ts): no user
+  'RaceDirectorDaily',
   'BroadcastQualityRuns',
   // The iRacing setup folder names collectors report (setupFolders.ts): iRacing's car paths, with no user or IP address
   'IRacingSetupFolders',

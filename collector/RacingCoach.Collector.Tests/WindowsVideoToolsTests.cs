@@ -58,7 +58,7 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         Assert.True(await tools.SlowAsync(Film(), slow, 0.5, default));
         var info = await tools.InspectAsync(slow, default);
         output.WriteLine($"slow {info}");
-        // And one written in pieces, which iRacing's may be
+        // And one Windows wrote in pieces, as iRacing's may be
         var (pieces, slower) = (Path.Combine(AppContext.BaseDirectory, "film-in-pieces.mp4"), Path.Combine(Out, "slow-pieces.mp4"));
         Assert.True(await tools.SlowAsync(pieces, slower, 0.5, default));
         var (whole, half) = (await tools.InspectAsync(pieces, default), await tools.InspectAsync(slower, default));
@@ -68,9 +68,9 @@ public sealed class WindowsVideoToolsTests(ITestOutputHelper output)
         Assert.True(await tools.DecodeAsync(Film(), wav, default));
         var mix = Path.Combine(Out, "mix.wav");
         SoundMix.Write(mix, 9, [new SoundFilm(wav, 0.5, 3.5, 0)], [new SoundLine(wav, 4)]);
-        foreach (var (name, m) in new[] { ("plain", (string?)null), ("mixed", mix) })
+        foreach (var (name, again, m) in new[] { ("plain", slow, (string?)null), ("mixed", slower, mix) })
         {
-            var plan = new EditPlan([new EditClip(Film(), 0.5, 3.5), new EditClip(slow, 1, 7, true)], [new BlackStep(0, 0.3, 0.8)], true, new VideoEncoding(1280, 720, 60, 8_000_000), m);
+            var plan = new EditPlan([new EditClip(Film(), 0.5, 3.5), new EditClip(again, 1, 7, true)], [new BlackStep(0, 0.3, 0.8)], true, new VideoEncoding(1280, 720, 60, 8_000_000), m);
             var file = Path.Combine(Out, name + ".mp4");
             await tools.RenderAsync(plan, file, _ => { }, default);
             var made = await tools.InspectAsync(file, default);

@@ -160,13 +160,15 @@ public sealed partial class ReplayDirectorTests
             File.WriteAllText(slowed + ".txt", "not a film at all, only words");
             Assert.Contains("unreadable", SlowFilm.Write(slowed + ".txt", slowed, 0.5));
             Assert.NotNull(SlowFilm.Write(film, slowed, 1));
-            // Three seconds written in one-second pieces, also by macOS: each piece has an index of its own
+            // The same film written in pieces by Windows: each piece has an index of its own, and only the whole has a length
             var pieces = Path.Combine(Path.GetDirectoryName(film)!, "film-in-pieces.mp4");
             Assert.Null(SlowFilm.Write(pieces, slowed, 0.5));
             var (whole, slower) = (File.ReadAllBytes(pieces), File.ReadAllBytes(slowed));
             Assert.Equal(whole.Length, slower.Length);
             Assert.Equal((Count(whole, "moof"), Count(whole, "traf") / 2, 1), (Count(slower, "moof"), Count(slower, "traf"), Count(slower, "trak")));
             Assert.Equal(Ticks(whole) / 2, Ticks(slower));
+            Assert.InRange(Long(whole), 3.9, 4.1);
+            Assert.Equal(Long(whole) * 2, Long(slower), 2);
         }
         finally
         {
@@ -176,6 +178,8 @@ public sealed partial class ReplayDirectorTests
         static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
         static int At(byte[] b, string kind) => b.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(kind));
         static uint Ticks(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mdhd") + 16));
+        // As Windows writes it, with 64 bits for its times
+        static double Long(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(At(b, "mvhd") + 28)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 24));
         static int Count(byte[] b, string kind) => System.Text.Encoding.Latin1.GetString(b).Split(kind).Length - 1;
         static double Seconds(byte[] b) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 20)) / (double)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(At(b, "mvhd") + 16));
     }

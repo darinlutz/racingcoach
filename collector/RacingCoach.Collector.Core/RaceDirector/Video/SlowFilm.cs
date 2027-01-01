@@ -117,7 +117,10 @@ public static class SlowFilm
         }
         if (picture == 0)
             return "no picture";
-        // Written in pieces: the lengths above may be 0, and the whole's is in here
+        // Windows leaves each track's length 0 in a film written in pieces, and won't read one that gives no length at all
+        var head = moov[movie];
+        if (length == 0)
+            length = (ulong)Math.Round((head[0] == 1 ? BinaryPrimitives.ReadUInt64BigEndian(head[24..]) : BinaryPrimitives.ReadUInt32BigEndian(head[16..])) / speed);
         if (Find(moov, "mvex") is { } pieces)
         {
             var more = moov[pieces];
@@ -127,7 +130,6 @@ public static class SlowFilm
         }
         else if (length == 0)
             return "no length";
-        var head = moov[movie];
         if (head[0] == 1)
             BinaryPrimitives.WriteUInt64BigEndian(head[24..], length);
         else

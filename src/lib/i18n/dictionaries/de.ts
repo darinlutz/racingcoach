@@ -3300,12 +3300,13 @@ export const de: Dictionary = {
     // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
     adjustment: {
       label: 'Zielrunde',
-      tip: 'Wie die Zielrunde im Collector angepasst ist: Kalt und Warm bremsen früher, Push und Push+ später',
-      cold: 'KALT',
-      warm: 'WARM',
-      target: 'ZIEL',
-      push: 'PUSH',
-      pushPlus: 'PUSH+',
+      tip: 'Wie die Zielrunde im Collector angepasst ist: Nass, Kalt und Warm bremsen früher, Push und Push + später. Die Zahl sind die Fuß von Ziel',
+      wet: 'Nass',
+      cold: 'Kalt',
+      warm: 'Warm',
+      target: 'Ziel',
+      push: 'Push',
+      pushPlus: 'Push +',
     },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {

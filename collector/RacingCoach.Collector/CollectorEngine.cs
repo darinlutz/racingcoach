@@ -561,22 +561,17 @@ internal sealed class CollectorEngine
         }
     }
 
-    /// <summary>The telemetry adjustment: which of Cold, Warm, Target, Push and Push+ is on, and the only way to change it.
+    /// <summary>The telemetry adjustment: which profile, Wet to Push + 2, is on, and the only way to change it.
     /// The overlay and the brake beeps have the Target Lap's braking and throttle that much sooner or later
     /// (TargetLapShift).</summary>
     public TelemetryAdjuster Adjuster { get; }
     public TargetLapAdjustment TargetAdjustment => Adjuster.Current;
 
-    /// <summary>The keys of an adjustment hotkey, as people read them, for the overlay's tooltips; set by the window, which
-    /// registers them.</summary>
-    public Func<AdjusterAction, string> HotKeyText { get; set; } = action => AdjusterHotKeys.DefaultFor(action).ToString();
-
     /// <summary>Raised when Target is picked, for the overlay to load the Target Lap again. On the caller's (the UI's)
     /// thread.</summary>
     public event Action? TargetReloadRequested;
 
-    /// <summary>Picks a profile: the overlay's and the window's buttons, and the five direct hotkeys. They work with the
-    /// overlay closed too. Picking Target, on already or not, also loads the Target Lap again from the site, in case it was
+    /// <summary>Picks a profile, on the window's card; it works with the overlay closed too. Picking Target, on already or not, also loads the Target Lap again from the site, in case it was
     /// changed there; turning the encoder through it, or Reset, doesn't.</summary>
     public AdjustmentOutcome AdjustTarget(TargetLapAdjustment adjustment, AdjustmentSource source = AdjustmentSource.CollectorUI)
     {
@@ -594,8 +589,7 @@ internal sealed class CollectorEngine
     {
         AdjusterAction.Increase => Adjuster.Increase(AdjustmentSource.RotaryEncoder),
         AdjusterAction.Decrease => Adjuster.Decrease(AdjustmentSource.RotaryEncoder),
-        AdjusterAction.Reset => Adjuster.Reset(),
-        _ => AdjustTarget((TargetLapAdjustment)(int)action, AdjustmentSource.DirectHotkey),
+        _ => Adjuster.Reset(),
     };
 
     /// <summary>The window's "Beeps before braking" checkbox (on) or volume slider (volume, 10-100): saved to the

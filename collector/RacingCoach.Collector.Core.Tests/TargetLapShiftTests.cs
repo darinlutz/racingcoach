@@ -5,11 +5,16 @@ namespace RacingCoach.Collector.Core.Tests;
 public class TargetLapShiftTests
 {
     [Theory]
-    [InlineData(TargetLapAdjustment.Cold, 20)]
-    [InlineData(TargetLapAdjustment.Warm, 10)]
+    [InlineData(TargetLapAdjustment.Wet, 25)]
+    [InlineData(TargetLapAdjustment.Cold1, 20)]
+    [InlineData(TargetLapAdjustment.Cold2, 15)]
+    [InlineData(TargetLapAdjustment.Warm1, 10)]
+    [InlineData(TargetLapAdjustment.Warm2, 5)]
     [InlineData(TargetLapAdjustment.Target, 0)]
-    [InlineData(TargetLapAdjustment.Push, -10)]
+    [InlineData(TargetLapAdjustment.Push1, -5)]
+    [InlineData(TargetLapAdjustment.Push2, -10)]
     [InlineData(TargetLapAdjustment.PushPlus, -15)]
+    [InlineData(TargetLapAdjustment.PushPlus2, -20)]
     public void Each_adjustment_moves_the_lap_its_own_distance(TargetLapAdjustment adjustment, int sooner) =>
         Assert.Equal(sooner, TargetLapShift.SoonerFeet(adjustment));
 

@@ -3312,12 +3312,13 @@ export const en = {
     // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
     adjustment: {
       label: 'Target Lap',
-      tip: 'How the driver has their Target Lap adjusted in the collector: Cold and Warm brake sooner, Push and Push+ later',
-      cold: 'COLD',
-      warm: 'WARM',
-      target: 'TARGET',
-      push: 'PUSH',
-      pushPlus: 'PUSH+',
+      tip: 'How the driver has their Target Lap adjusted in the collector: Wet, Cold and Warm brake sooner, Push and Push + later. The number is the feet from Target',
+      wet: 'Wet',
+      cold: 'Cold',
+      warm: 'Warm',
+      target: 'Target',
+      push: 'Push',
+      pushPlus: 'Push +',
     },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {

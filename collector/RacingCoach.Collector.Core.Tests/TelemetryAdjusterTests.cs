@@ -32,27 +32,35 @@ public class TelemetryAdjusterTests
             _ = detents > 0 ? adjuster.Increase(AdjustmentSource.RotaryEncoder) : adjuster.Decrease(AdjustmentSource.RotaryEncoder);
     }
 
+    /// <summary>The driver's list: the names, their order and how far each is from Target.</summary>
     [Fact]
-    public void The_profiles_keep_their_places()
+    public void The_ten_profiles_in_order()
     {
-        Assert.Equal([Cold, Warm, Target, Push, PushPlus], Enum.GetValues<TargetLapAdjustment>());
-        Assert.Equal([0, 1, 2, 3, 4], Enum.GetValues<TargetLapAdjustment>().Select(p => (int)p));
+        Assert.Equal(
+            ["Wet -25", "Cold 1 -20", "Cold 2 -15", "Warm 1 -10", "Warm 2 -5", "Target ", "Push 1 +5", "Push 2 +10", "Push + +15", "Push + 2 +20"],
+            Enum.GetValues<TargetLapAdjustment>().Select(p => $"{TelemetryAdjuster.Name(p)} {TargetLapShift.DistanceText(p)}"));
+        Assert.Equal(Enumerable.Range(0, TelemetryAdjuster.Count), Enum.GetValues<TargetLapAdjustment>().Select(p => (int)p));
         Assert.Equal(Target, new TelemetryAdjuster(_ => { }, (_, _) => { }).Current);
     }
 
     [Theory]
-    [InlineData(Cold, 1, Warm)]
-    [InlineData(Warm, 1, Target)]
-    [InlineData(Target, 1, Push)]
-    [InlineData(Push, 1, PushPlus)]
-    [InlineData(PushPlus, 1, PushPlus)]
-    [InlineData(PushPlus, -1, Push)]
-    [InlineData(Push, -1, Target)]
-    [InlineData(Target, -1, Warm)]
-    [InlineData(Warm, -1, Cold)]
-    [InlineData(Cold, -1, Cold)]
-    [InlineData(Target, 20, PushPlus)]
-    [InlineData(Target, -20, Cold)]
+    [InlineData(Wet, 1, Cold1)]
+    [InlineData(Cold1, 1, Cold2)]
+    [InlineData(Cold2, 1, Warm1)]
+    [InlineData(Warm1, 1, Warm2)]
+    [InlineData(Warm2, 1, Target)]
+    [InlineData(Target, 1, Push1)]
+    [InlineData(Push1, 1, Push2)]
+    [InlineData(Push2, 1, PushPlus)]
+    [InlineData(PushPlus, 1, PushPlus2)]
+    [InlineData(PushPlus2, 1, PushPlus2)]
+    [InlineData(PushPlus2, -1, PushPlus)]
+    [InlineData(Target, -1, Warm2)]
+    [InlineData(Cold1, -1, Wet)]
+    [InlineData(Wet, -1, Wet)]
+    [InlineData(Wet, 9, PushPlus2)]
+    [InlineData(Target, 20, PushPlus2)]
+    [InlineData(Target, -20, Wet)]
     public void Turns_one_profile_per_detent_and_stops_at_the_ends(TargetLapAdjustment from, int detents, TargetLapAdjustment to)
     {
         var adjuster = At(from);
@@ -79,14 +87,14 @@ public class TelemetryAdjusterTests
     [Fact]
     public void The_encoder_carries_on_from_a_profile_picked_directly()
     {
-        var adjuster = At(Cold);
-        adjuster.Select(Push, AdjustmentSource.DirectHotkey);
-        Assert.Equal(Push, adjuster.Current);
+        var adjuster = At(Cold1);
+        adjuster.Select(Push2, AdjustmentSource.CollectorUI);
+        Assert.Equal(Push2, adjuster.Current);
         Turn(adjuster, 1);
         Assert.Equal(PushPlus, adjuster.Current);
-        adjuster.Select(Warm, AdjustmentSource.CollectorUI);
+        adjuster.Select(Warm1, AdjustmentSource.CollectorUI);
         Turn(adjuster, -1);
-        Assert.Equal(Cold, adjuster.Current);
+        Assert.Equal(Cold2, adjuster.Current);
     }
 
     [Fact]
@@ -100,7 +108,7 @@ public class TelemetryAdjusterTests
         }
         Assert.Equal(Target, adjuster.Current);
         Assert.Equal(1000, _changes.Count);
-        Assert.Equal(Enumerable.Range(0, 1000).Select(i => i % 2 == 0 ? Push : Target), _applied);
+        Assert.Equal(Enumerable.Range(0, 1000).Select(i => i % 2 == 0 ? Push1 : Target), _applied);
     }
 
     [Fact]
@@ -111,11 +119,11 @@ public class TelemetryAdjusterTests
         adjuster.Changed += _changes.Add;
         Turn(adjuster, 1);
         Turn(adjuster, -1);
-        Assert.Equal(new AdjustmentChange(1, Target, Push, AdjustmentSource.RotaryEncoder, at), _changes[0]);
-        Assert.Equal((3, "increase"), (_changes[0].Index, _changes[0].Direction));
-        Assert.Equal((2, "decrease"), (_changes[1].Index, _changes[1].Direction));
-        Assert.Equal(("[TelemetryAdjuster] Target (2) -> Push (3), rotaryEncoder", false), _log[0]);
-        Assert.Equal(["rotaryEncoder", "directHotkey", "collectorUI", "webUI", "reset", "startup"],
+        Assert.Equal(new AdjustmentChange(1, Target, Push1, AdjustmentSource.RotaryEncoder, at), _changes[0]);
+        Assert.Equal((6, "increase"), (_changes[0].Index, _changes[0].Direction));
+        Assert.Equal((5, "decrease"), (_changes[1].Index, _changes[1].Direction));
+        Assert.Equal(("[TelemetryAdjuster] Target (5) -> Push 1 (6), rotaryEncoder", false), _log[0]);
+        Assert.Equal(["rotaryEncoder", "collectorUI", "webUI", "reset", "startup"],
             Enum.GetValues<AdjustmentSource>().Select(TelemetryAdjuster.WireName));
     }
 
@@ -123,7 +131,7 @@ public class TelemetryAdjusterTests
     public void A_profile_that_cant_be_applied_isnt_on()
     {
         var adjuster = At(Target);
-        _failing = Push;
+        _failing = Push1;
         Assert.Equal(AdjustmentOutcome.Failed, adjuster.Increase(AdjustmentSource.RotaryEncoder));
         Assert.Equal(Target, adjuster.Current);
         Assert.Empty(_changes);
@@ -131,12 +139,12 @@ public class TelemetryAdjusterTests
         Assert.True(Assert.Single(_log).Error);
         _failing = null;
         Assert.Equal(AdjustmentOutcome.Changed, adjuster.Increase(AdjustmentSource.RotaryEncoder));
-        Assert.Equal(Push, adjuster.Current);
+        Assert.Equal(Push1, adjuster.Current);
     }
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(5)]
+    [InlineData(10)]
     public void A_profile_that_doesnt_exist_is_refused(int profile)
     {
         var adjuster = At(Target);
@@ -173,7 +181,7 @@ public class TelemetryAdjusterTests
         await Task.WhenAll(
             Task.Run(() => { for (var i = 0; i < 5000; i++) adjuster.Increase(AdjustmentSource.RotaryEncoder); }),
             Task.Run(() => { for (var i = 0; i < 5000; i++) adjuster.Decrease(AdjustmentSource.CollectorUI); }),
-            Task.Run(() => { for (var i = 0; i < 5000; i++) adjuster.Select(Target, AdjustmentSource.DirectHotkey); }));
+            Task.Run(() => { for (var i = 0; i < 5000; i++) adjuster.Select(Target, AdjustmentSource.Reset); }));
         Assert.False(overlapped);
         Assert.Equal(applied, _changes.Select(c => c.Current));
         Assert.Equal(Enumerable.Range(1, _changes.Count).Select(i => (long)i), _changes.Select(c => c.Sequence));
@@ -190,9 +198,14 @@ public class TelemetryAdjusterTests
     [InlineData("""{"startup":"target","lastProfile":"Push"}""", Target, false)]
     [InlineData("""{"startup":"last","lastProfile":"PushPlus"}""", PushPlus, false)]
     [InlineData("""{"startup":"last"}""", Target, false)]
-    [InlineData("""{"startup":"cold","lastProfile":"Push"}""", Cold, false)]
+    [InlineData("""{"startup":"last","lastProfile":"PushPlus2"}""", PushPlus2, false)]
+    // Saved by 1.154.0, by the same distance
+    [InlineData("""{"startup":"last","lastProfile":"Cold"}""", Cold1, false)]
+    [InlineData("""{"startup":"last","lastProfile":"Warm"}""", Warm1, false)]
+    [InlineData("""{"startup":"last","lastProfile":"Push"}""", Push2, false)]
+    [InlineData("""{"startup":"cold","lastProfile":"Push2"}""", Cold1, false)]
     [InlineData("""{"startup":"last","lastProfile":"Turbo"}""", Target, true)]
-    [InlineData("""{"startup":"last","lastProfile":"9"}""", Target, true)]
+    [InlineData("""{"startup":"last","lastProfile":"12"}""", Target, true)]
     [InlineData("""{"startup":"whenever"}""", Target, true)]
     public void Starts_in_the_saved_profile(string saved, TargetLapAdjustment expected, bool error)
     {
@@ -205,7 +218,7 @@ public class TelemetryAdjusterTests
     public void A_restart_carries_on_from_the_last_profile_without_calling_it_a_change_by_the_driver()
     {
         var first = At(Target);
-        Turn(first, 2);
+        Turn(first, 3);
         var saved = JsonSerializer.Serialize(new TelemetryAdjusterSettings { Startup = TelemetryAdjusterSettings.StartLast, LastProfile = first.Current.ToString() }, Json);
 
         var second = new TelemetryAdjuster(_ => { }, (_, _) => { });
@@ -213,7 +226,7 @@ public class TelemetryAdjusterTests
         Assert.Equal(PushPlus, second.Current);
         Assert.Equal((AdjustmentSource.Startup, null, null), (second.State.Source, second.State.Previous, second.State.Direction));
         Turn(second, -1);
-        Assert.Equal(Push, second.Current);
+        Assert.Equal(Push2, second.Current);
     }
 
     private sealed class FixedTime(DateTimeOffset at) : TimeProvider

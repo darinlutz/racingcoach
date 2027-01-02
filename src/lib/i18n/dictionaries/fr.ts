@@ -3229,12 +3229,13 @@ export const fr: Dictionary = {
     // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
     adjustment: {
       label: 'Tour Cible',
-      tip: 'Le réglage du Tour Cible dans le Collector : Froid et Chaud freinent plus tôt, Attaque et Attaque+ plus tard',
-      cold: 'FROID',
-      warm: 'CHAUD',
-      target: 'CIBLE',
-      push: 'ATTAQUE',
-      pushPlus: 'ATTAQUE+',
+      tip: 'Le réglage du Tour Cible dans le Collector : Mouillé, Froid et Chaud freinent plus tôt, Attaque et Attaque + plus tard. Le nombre indique les pieds depuis Cible',
+      wet: 'Mouillé',
+      cold: 'Froid',
+      warm: 'Chaud',
+      target: 'Cible',
+      push: 'Attaque',
+      pushPlus: 'Attaque +',
     },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {

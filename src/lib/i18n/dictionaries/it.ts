@@ -3229,12 +3229,13 @@ export const it: Dictionary = {
     // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
     adjustment: {
       label: 'Giro Obiettivo',
-      tip: 'Come il pilota ha regolato il Giro Obiettivo nel Collector: Freddo e Caldo frenano prima, Attacco e Attacco+ dopo',
-      cold: 'FREDDO',
-      warm: 'CALDO',
-      target: 'OBIETTIVO',
-      push: 'ATTACCO',
-      pushPlus: 'ATTACCO+',
+      tip: 'Come il pilota ha regolato il Giro Obiettivo nel Collector: Bagnato, Freddo e Caldo frenano prima, Attacco e Attacco + dopo. Il numero indica i piedi da Obiettivo',
+      wet: 'Bagnato',
+      cold: 'Freddo',
+      warm: 'Caldo',
+      target: 'Obiettivo',
+      push: 'Attacco',
+      pushPlus: 'Attacco +',
     },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {

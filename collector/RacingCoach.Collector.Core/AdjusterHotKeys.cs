@@ -2,14 +2,9 @@ using System.Globalization;
 
 namespace RacingCoach.Collector.Simulators;
 
-/// <summary>What a telemetry adjustment hotkey does. The first five are in the profiles' order.</summary>
+/// <summary>What a telemetry adjustment hotkey does, all three for a rotary encoder.</summary>
 public enum AdjusterAction
 {
-    SelectCold,
-    SelectWarm,
-    SelectTarget,
-    SelectPush,
-    SelectPushPlus,
     Increase,
     Decrease,
     Reset,
@@ -127,14 +122,13 @@ public interface IHotKeyPlatform
 }
 
 /// <summary>
-/// The telemetry adjustment's eight hotkeys: which keys each has, and whether Windows has registered them. Hotkeys the
+/// The telemetry adjustment's three hotkeys: which keys each has, and whether Windows has registered them. Hotkeys the
 /// driver didn't change keep their defaults; one that can't be registered says why and the others still work. Only used
 /// on the window's thread, as Windows ties a hotkey to it.
 /// </summary>
 public sealed class AdjusterHotKeys
 {
     public static readonly IReadOnlyList<AdjusterAction> Actions = Enum.GetValues<AdjusterAction>();
-    private const HotKeyModifiers All = HotKeyModifiers.Ctrl | HotKeyModifiers.Alt | HotKeyModifiers.Shift;
 
     private readonly IHotKeyPlatform _platform;
     private readonly Action<string, bool> _log;
@@ -146,7 +140,7 @@ public sealed class AdjusterHotKeys
     private readonly Dictionary<AdjusterAction, (HotKeyStatus, HotKeyGesture?)> _logged = [];
     private bool _active;
 
-    /// <param name="firstId">The actions' hotkey IDs are this and the seven after it.</param>
+    /// <param name="firstId">The actions' hotkey IDs are this and the two after it.</param>
     /// <param name="reserved">The collector's other hotkeys.</param>
     public AdjusterHotKeys(IHotKeyPlatform platform, Action<string, bool> log, int firstId, TelemetryAdjusterSettings settings, IReadOnlyList<HotKeyGesture> reserved)
     {
@@ -163,27 +157,17 @@ public sealed class AdjusterHotKeys
 
     public static HotKeyGesture DefaultFor(AdjusterAction action) => action switch
     {
-        AdjusterAction.SelectCold => new(All, 'C'),
-        AdjusterAction.SelectWarm => new(All, 'W'),
-        AdjusterAction.SelectTarget => new(All, 'T'),
-        AdjusterAction.SelectPush => new(All, 'P'),
-        AdjusterAction.SelectPushPlus => new(All, 'F'),
         AdjusterAction.Increase => new(HotKeyModifiers.None, 0x7C), // F13
         AdjusterAction.Decrease => new(HotKeyModifiers.None, 0x7D), // F14
         _ => new(HotKeyModifiers.None, 0x7E), // F15
     };
 
-    public static bool IsRotary(AdjusterAction action) => action >= AdjusterAction.Increase;
-
-    /// <summary>The action in collector.json: selectCold ... reset.</summary>
+    /// <summary>The action in collector.json: increase, decrease or reset.</summary>
     public static string KeyOf(AdjusterAction action)
     {
         var name = action.ToString();
         return char.ToLowerInvariant(name[0]) + name[1..];
     }
-
-    private static string LogName(AdjusterAction action) =>
-        IsRotary(action) ? action.ToString() : TelemetryAdjuster.Name((TargetLapAdjustment)(int)action);
 
     private HotKeyGesture? Saved(TelemetryAdjusterSettings settings, AdjusterAction action)
     {
@@ -193,7 +177,7 @@ public sealed class AdjusterHotKeys
             return null;
         if (HotKeyGesture.TryParse(text, out var gesture) && Check(gesture) == HotKeyAssignment.Assigned)
             return gesture;
-        _log($"{TelemetryAdjuster.LogTag} The saved {LogName(action)} hotkey ({text}) can't be used; using {DefaultFor(action)}.", true);
+        _log($"{TelemetryAdjuster.LogTag} The saved {action} hotkey ({text}) can't be used; using {DefaultFor(action)}.", true);
         return DefaultFor(action);
     }
 
@@ -227,7 +211,7 @@ public sealed class AdjusterHotKeys
         {
             if (_status[action] == HotKeyStatus.Registered)
                 continue;
-            _status[action] = IsRotary(action) && !RotaryEnabled ? HotKeyStatus.Off
+            _status[action] = !RotaryEnabled ? HotKeyStatus.Off
                 : _gestures[action] is not { } gesture ? HotKeyStatus.Unassigned
                 : HeldBy(gesture, action) ? HotKeyStatus.Duplicate
                 : _platform.Register(_firstId + (int)action, gesture);
@@ -262,13 +246,13 @@ public sealed class AdjusterHotKeys
         RotaryEnabled = on;
         _log($"{TelemetryAdjuster.LogTag} Rotary controls {(on ? "enabled" : "disabled")}", false);
         if (!on)
-            foreach (var action in Actions.Where(IsRotary))
+            foreach (var action in Actions)
             {
                 Release(action);
                 _logged.Remove(action);
             }
         if (_active)
-            Register(); // a direct hotkey with the same keys as an encoder's can have them now
+            Register();
     }
 
     private HotKeyAssignment Check(HotKeyGesture gesture) =>
@@ -296,11 +280,11 @@ public sealed class AdjusterHotKeys
                 {
                     if (_active)
                         Register();
-                    _log($"{TelemetryAdjuster.LogTag} {LogName(action)} hotkey not changed to {wanted}: {Reason(result)}", false);
+                    _log($"{TelemetryAdjuster.LogTag} {action} hotkey not changed to {wanted}: {Reason(result)}", false);
                     return result == HotKeyStatus.InUse ? HotKeyAssignment.InUse : HotKeyAssignment.Failed;
                 }
                 _status[action] = HotKeyStatus.Registered;
-                if (!_active || (IsRotary(action) && !RotaryEnabled))
+                if (!_active || !RotaryEnabled)
                     Release(action);
             }
         }
@@ -332,7 +316,7 @@ public sealed class AdjusterHotKeys
         if (_status[action] == HotKeyStatus.Off || (_logged.TryGetValue(action, out var before) && before == now))
             return;
         _logged[action] = now;
-        var (name, keys) = (LogName(action), _gestures[action]);
+        var (name, keys) = (action, _gestures[action]);
         switch (_status[action])
         {
             case HotKeyStatus.Registered:
@@ -342,7 +326,7 @@ public sealed class AdjusterHotKeys
                 _log($"{TelemetryAdjuster.LogTag} {name} has no hotkey", false);
                 break;
             case HotKeyStatus.Duplicate:
-                _log($"{TelemetryAdjuster.LogTag} {name} hotkey not registered: {keys} is {LogName(DuplicateOf(action) ?? action)}'s too", true);
+                _log($"{TelemetryAdjuster.LogTag} {name} hotkey not registered: {keys} is {(DuplicateOf(action) ?? action)}'s too", true);
                 break;
             default:
                 _log($"{TelemetryAdjuster.LogTag} {name} hotkey not registered: {keys}, {Reason(_status[action])}", true);

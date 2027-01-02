@@ -22,8 +22,8 @@ namespace RacingCoach.Collector;
 /// as showThrottle in collector.json), the driver's throttle behind the car is drawn too, brighter and thicker than
 /// the Target Lap's, which is always shown. Positions come from live LapDistPct and the track's length (Track
 /// Data's, or iRacing's when Track Data has none). The Target Lap loads when the window opens, when the track or
-/// the upload key changes, and with Target. Cold, Warm, Target, Push and Push+ (or their hotkeys, or a rotary encoder: TelemetryAdjuster)
-/// move the Target Lap's brake, throttle and gear changes 20 ft sooner, 10 ft sooner, not at all, 10 ft and 15 ft later
+/// the upload key changes, and when Target is picked. The telemetry adjustment (TelemetryAdjuster) moves the Target Lap's brake,
+/// throttle and gear changes, from 25 ft sooner (Wet) to 20 ft later (Push + 2)
 /// (TargetLapShift), and the one that's on shows in its color where the In-Car Coach's words go while it says nothing.
 /// Above the chart are copies of the overlay's Max Brake, Min Speed and
 /// handling boxes (OverlayStats), and under it its Upcoming Focus Area row (OverlayAreaRow), from the same
@@ -62,6 +62,9 @@ public partial class TargetTelemetryWindow : Window
     private readonly CollectorEngine _engine;
     // The overlay boxes and the In-Car Coach's message, 10 times a second
     private readonly DispatcherTimer _overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    // Running while a new adjustment's note shows over the coach's words; ahead of the drawing, which would hold a timer of
+    // the usual (background) priority up on a busy PC
+    private readonly DispatcherTimer _adjustedNote = new(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Polyline _trace = new() { Stroke = TraceBrush, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
     private readonly Polygon _fill = new() { Fill = FillBrush };
     // The Target Lap's throttle, under its brake trace
@@ -72,8 +75,8 @@ public partial class TargetTelemetryWindow : Window
     // Incident Flash, and the incident count last seen (null until one is, and after the count went down: a new session)
     private bool _incidentFlash;
     private int? _lastIncidents;
-    // Both cover the window this much, and the flash comes first: no brake shade until it's over (TickCount64)
-    private const double ShadeOpacity = 0.55;
+    // How much each covers the window. The flash is stronger, and comes first: no brake shade until it's over (TickCount64)
+    private const double ShadeOpacity = 0.55, FlashOpacity = 0.65;
     private long _flashUntil;
     // The Target Lap's brake at the car (0-100) as last drawn, and the brake shade
     private double? _targetBrakeAtCar;
@@ -136,6 +139,11 @@ public partial class TargetTelemetryWindow : Window
         }
         _overlayTimer.Tick += (_, _) => RefreshOverlay(feed);
         _overlayTimer.Start();
+        _adjustedNote.Tick += (_, _) =>
+        {
+            _adjustedNote.Stop();
+            ShowNote();
+        };
         RefreshOverlay(feed);
         _target = new TargetLapSource(engine);
         _target.Loaded += () =>
@@ -233,27 +241,33 @@ public partial class TargetTelemetryWindow : Window
         OverlayStatusText.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    // Another profile is on: its note at once, not at the timer's next tick (the trace follows with the next frame)
-    private void OnAdjusted(AdjustmentChange change) => Dispatcher.BeginInvoke(ShowNote);
+    // Another profile is on: its note at once, not at the timer's next tick (the trace follows with the next frame), over
+    // the coach's words for half a second from the last change
+    private void OnAdjusted(AdjustmentChange change) => Dispatcher.BeginInvoke(() =>
+    {
+        _adjustedNote.Stop();
+        _adjustedNote.Start();
+        ShowNote();
+    });
 
     // The coach's words, or which adjustment is on
     private void ShowNote()
     {
         var statusLanguage = Loc.Normalize(_language);
         var coach = _engine.Coach.LatestMessage;
-        var showCoach = coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
+        var showCoach = !_adjustedNote.IsEnabled && coach is not null && DateTime.UtcNow - coach.At < InCarCoach.MessageShownFor;
         // The coach's words come first; the note of which adjustment is on is back once they're gone
-        var (note, color) = _engine.TargetAdjustment switch
+        var color = _engine.TargetAdjustment switch
         {
-            TargetLapAdjustment.Cold => ("target.cold", "Ov.NoteCold"),
-            TargetLapAdjustment.Warm => ("target.warm", "Ov.NoteWarm"),
-            TargetLapAdjustment.Push => ("target.push", "Ov.NotePush"),
-            TargetLapAdjustment.PushPlus => ("target.pushPlusNote", "Ov.NotePushPlus"),
-            _ => ("target.target", "Ov.NoteTarget"),
+            TargetLapAdjustment.Wet or TargetLapAdjustment.Cold1 or TargetLapAdjustment.Cold2 => "Ov.NoteCold",
+            TargetLapAdjustment.Warm1 or TargetLapAdjustment.Warm2 => "Ov.NoteWarm",
+            TargetLapAdjustment.Push1 or TargetLapAdjustment.Push2 => "Ov.NotePush",
+            TargetLapAdjustment.PushPlus or TargetLapAdjustment.PushPlus2 => "Ov.NotePushPlus",
+            _ => "Ov.NoteTarget",
         };
-        CoachText.Text = showCoach ? coach!.Text : Loc.T(statusLanguage, note);
+        CoachText.Text = showCoach ? coach!.Text : AdjustmentText.Note(statusLanguage, _engine.TargetAdjustment);
         CoachText.SetResourceReference(TextBlock.ForegroundProperty, showCoach ? "Ov.Throttle" : color);
-        CoachText.FontWeight = !showCoach && _engine.TargetAdjustment == TargetLapAdjustment.PushPlus ? FontWeights.Bold : FontWeights.SemiBold;
+        CoachText.FontWeight = !showCoach && color == "Ov.NotePushPlus" ? FontWeights.Bold : FontWeights.SemiBold;
         CoachText.Visibility = Visibility.Visible;
     }
 
@@ -462,7 +476,7 @@ public partial class TargetTelemetryWindow : Window
         return ahead * lengthFeet;
     }
 
-    // The same for a point of the Target Lap, moved by Cold, Warm, Push or Push+
+    // The same for a point of the Target Lap, moved by the telemetry adjustment
     private double TargetFeetFromCar(double pct, float position, double lengthFeet) =>
         FeetFromCar(TargetLapShift.MovePct(pct, TargetLapShift.SoonerFeet(_engine.TargetAdjustment), lengthFeet), position, lengthFeet);
 
@@ -546,25 +560,7 @@ public partial class TargetTelemetryWindow : Window
             DragMove();
     }
 
-    // The adjustment buttons' tooltips name their hotkeys as they are now
-    private void Adjust_ToolTipOpening(object sender, ToolTipEventArgs e)
-    {
-        var button = (Button)sender;
-        var action = Enum.Parse<AdjusterAction>((string)button.Tag);
-        button.ToolTip = Loc.T(Loc.Normalize(_language), Loc.GetToolTip(button)!, _engine.HotKeyText(action));
-    }
-
-    private void Cold_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Cold);
-
-    private void Warm_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Warm);
-
-    private void Target_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Target);
-
-    private void Push_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.Push);
-
-    private void PushPlus_Click(object sender, RoutedEventArgs e) => _engine.AdjustTarget(TargetLapAdjustment.PushPlus);
-
-    // Target, by its button or shortcut: loads the Target Lap again on the next frame, e.g. after changing it in Debrief
+    // Target picked on the main window's card: loads the Target Lap again on the next frame, e.g. after changing it in Debrief
     // Coach, and with it the focus areas' targets, which come from it (the engine reloads the brake beeps)
     private void OnTargetReload()
     {
@@ -610,14 +606,14 @@ public partial class TargetTelemetryWindow : Window
         _lastIncidents = count;
     }
 
-    // Light red over the whole window, on and off twice, quickly (about 0.6 s)
-    private void FlashIncident()
+    // Red over the whole window, on and off twice, quickly (about 0.6 s)
+    internal void FlashIncident()
     {
         var step = TimeSpan.FromMilliseconds(150);
         var flash = new DoubleAnimationUsingKeyFrames { Duration = step * 4 };
-        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(ShadeOpacity, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(FlashOpacity, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step)));
-        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(ShadeOpacity, KeyTime.FromTimeSpan(step * 2)));
+        flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(FlashOpacity, KeyTime.FromTimeSpan(step * 2)));
         flash.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(step * 3)));
         _flashUntil = Environment.TickCount64 + (long)flash.Duration.TimeSpan.TotalMilliseconds;
         IncidentFlashLayer.BeginAnimation(OpacityProperty, flash);
@@ -629,6 +625,7 @@ public partial class TargetTelemetryWindow : Window
     {
         CompositionTarget.Rendering -= OnRendering;
         _overlayTimer.Stop();
+        _adjustedNote.Stop();
         _engine.TargetReloadRequested -= OnTargetReload;
         _engine.Adjuster.Changed -= OnAdjusted;
         base.OnClosed(e);

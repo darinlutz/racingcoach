@@ -62,13 +62,11 @@ public class AdjusterHotKeysTests
     public void What_isnt_keys_isnt_read(string? text) => Assert.False(HotKeyGesture.TryParse(text, out _));
 
     [Fact]
-    public void The_direct_hotkeys_are_the_ones_from_before_and_the_encoders_wait_for_the_switch()
+    public void The_encoders_hotkeys_wait_for_the_switch_and_there_are_no_others()
     {
         var hotKeys = Make();
         hotKeys.Register();
-        Assert.Equal(["Ctrl+Alt+Shift+C", "Ctrl+Alt+Shift+W", "Ctrl+Alt+Shift+T", "Ctrl+Alt+Shift+P", "Ctrl+Alt+Shift+F"],
-            _windows.Held.OrderBy(h => h.Key).Select(h => h.Value.ToString()));
-        Assert.Equal(AdjusterAction.SelectPushPlus, Pressed(hotKeys, "Ctrl+Alt+Shift+F"));
+        Assert.Empty(_windows.Held);
         Assert.Null(Pressed(hotKeys, "F13"));
         Assert.Equal(HotKeyStatus.Off, hotKeys.StatusOf(AdjusterAction.Increase));
 
@@ -78,13 +76,14 @@ public class AdjusterHotKeysTests
         Assert.Equal(AdjusterAction.Reset, Pressed(hotKeys, "F15"));
         Assert.Contains(_log, l => l.Text == "[TelemetryAdjuster] Increase hotkey registered: F13");
         Assert.Contains(_log, l => l.Text == "[TelemetryAdjuster] Rotary controls enabled");
+        Assert.Equal(3, _windows.Held.Count);
 
         hotKeys.SetRotaryEnabled(false);
-        Assert.Equal(5, _windows.Held.Count);
+        Assert.Empty(_windows.Held);
         // One pressed just before the switch went off still arrives, and does nothing
         Assert.Null(hotKeys.ActionFor(FirstId + (int)AdjusterAction.Increase));
         Assert.Null(hotKeys.ActionFor(FirstId - 1));
-        Assert.Null(hotKeys.ActionFor(FirstId + 8));
+        Assert.Null(hotKeys.ActionFor(FirstId + 3));
     }
 
     [Fact]
@@ -95,11 +94,11 @@ public class AdjusterHotKeysTests
         Assert.Equal(HotKeyAssignment.Assigned, hotKeys.Assign(AdjusterAction.Increase, Keys("F16")));
         Assert.Null(Pressed(hotKeys, "F13"));
         Assert.Equal(AdjusterAction.Increase, Pressed(hotKeys, "F16"));
-        Assert.Equal(8, _windows.Held.Count);
+        Assert.Equal(3, _windows.Held.Count);
 
         Assert.Equal(HotKeyAssignment.Assigned, hotKeys.Assign(AdjusterAction.Increase, null));
         Assert.Equal(HotKeyStatus.Unassigned, hotKeys.StatusOf(AdjusterAction.Increase));
-        Assert.Equal(7, _windows.Held.Count);
+        Assert.Equal(2, _windows.Held.Count);
         // And F16 is free for another
         Assert.Equal(HotKeyAssignment.Assigned, hotKeys.Assign(AdjusterAction.Reset, Keys("F16")));
     }
@@ -124,11 +123,11 @@ public class AdjusterHotKeysTests
     public void Keys_that_cant_be_had_leave_the_ones_before(string keys, HotKeyAssignment expected)
     {
         _windows.OtherApps.Add("F20");
-        var hotKeys = Make();
+        var hotKeys = Make(new() { RotaryEnabled = true });
         hotKeys.Register();
-        Assert.Equal(expected, hotKeys.Assign(AdjusterAction.SelectCold, Keys(keys)));
-        Assert.Equal(AdjusterAction.SelectCold, Pressed(hotKeys, "Ctrl+Alt+Shift+C"));
-        Assert.Equal(HotKeyAssignment.NotSupported, hotKeys.Assign(AdjusterAction.SelectCold, new(HotKeyModifiers.Ctrl, 0x5B)));
+        Assert.Equal(expected, hotKeys.Assign(AdjusterAction.Increase, Keys(keys)));
+        Assert.Equal(AdjusterAction.Increase, Pressed(hotKeys, "F13"));
+        Assert.Equal(HotKeyAssignment.NotSupported, hotKeys.Assign(AdjusterAction.Increase, new(HotKeyModifiers.Ctrl, 0x5B)));
     }
 
     [Fact]
@@ -157,7 +156,7 @@ public class AdjusterHotKeysTests
         hotKeys.Register();
         Assert.Equal(HotKeyAssignment.InUse, hotKeys.Assign(AdjusterAction.Increase, Keys("F20")));
         Assert.Equal(HotKeyAssignment.Assigned, hotKeys.Assign(AdjusterAction.Increase, Keys("F21")));
-        Assert.Equal(5, _windows.Held.Count);
+        Assert.Empty(_windows.Held);
         Assert.Equal(HotKeyStatus.Off, hotKeys.StatusOf(AdjusterAction.Increase));
     }
 
@@ -193,6 +192,20 @@ public class AdjusterHotKeysTests
         Assert.Equal(AdjusterAction.Decrease, Pressed(hotKeys, "F14"));
         Assert.Equal(AdjusterAction.Reset, Pressed(hotKeys, "F15"));
         Assert.Equal(2, _log.Count(l => l.Error));
+    }
+
+    /// <summary>1.154.0's direct hotkeys, in a file of the driver's: no longer read, and gone with the next save.</summary>
+    [Fact]
+    public void The_hotkeys_there_used_to_be_are_ignored()
+    {
+        var settings = new TelemetryAdjusterSettings { RotaryEnabled = true, HotKeys = new() { ["selectCold"] = "F13", ["increase"] = "F16" } };
+        var hotKeys = Make(settings);
+        hotKeys.Register();
+        Assert.Equal(AdjusterAction.Increase, Pressed(hotKeys, "F16"));
+        Assert.Null(_windows.Press("F13"));
+        Assert.DoesNotContain(_log, l => l.Error);
+        hotKeys.Save(settings);
+        Assert.Equal(["increase"], settings.HotKeys!.Keys);
     }
 
     [Fact]

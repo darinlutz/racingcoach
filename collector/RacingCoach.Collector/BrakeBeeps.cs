@@ -11,7 +11,7 @@ namespace RacingCoach.Collector;
 /// brakepoint, at the volume of the slider under it (10-100%, in decibels: see Gain). The overlay used to show this as row colors (GetBrakepointAlertColor in
 /// TelemetryEngine.js, now always Transparent); this runs whether the overlay is open or not. The brakepoints load
 /// when the track or the upload key changes, and again every couple of minutes so a new Target Lap (or the
-/// setting, changed on another PC) takes effect during a session. With Cold, Warm or Push on, they move with the Target Lap. OnSample is called
+/// setting, changed on another PC) takes effect during a session. With a telemetry adjustment on, they move with the Target Lap. OnSample is called
 /// on the telemetry thread for every sample, so it only compares numbers; the beeps play on their own thread.
 /// </summary>
 internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
@@ -48,8 +48,8 @@ internal sealed class BrakeBeeps(Func<RacingCoachApi?> api, Action<string> log)
     private bool _reloadWhenLoaded;
     private string? _lastStatus;
 
-    /// <summary>How much sooner every brakepoint is, in feet (negative is later): Target Telemetry's Cold, Warm, Push
-    /// and Push+ (TargetLapShift).</summary>
+    /// <summary>How much sooner every brakepoint is, in feet (negative is later): the telemetry adjustment
+    /// (TargetLapShift).</summary>
     public int SoonerFeet { get => _soonerFeet; set => _soonerFeet = value; }
     private volatile int _soonerFeet;
 

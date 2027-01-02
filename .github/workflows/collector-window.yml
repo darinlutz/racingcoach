@@ -9,9 +9,11 @@ on:
     paths:
       - 'collector/RacingCoach.Collector/MainWindow*'
       - 'collector/RacingCoach.Collector/Loc*.cs'
+      - 'collector/RacingCoach.Collector/TargetTelemetryWindow*'
       - 'collector/RacingCoach.Collector/CollectorSettings.cs'
       - 'collector/RacingCoach.Collector.Core/TelemetryAdjuster.cs'
       - 'collector/RacingCoach.Collector.Core/AdjusterHotKeys.cs'
+      - 'collector/RacingCoach.Collector.Core/TargetLapShift.cs'
       - 'collector/RacingCoach.Collector.Tests/**'
       - '.github/workflows/collector-window.yml'
 

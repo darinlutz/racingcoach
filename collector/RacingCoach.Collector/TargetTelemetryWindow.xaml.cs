@@ -62,8 +62,9 @@ public partial class TargetTelemetryWindow : Window
     private readonly CollectorEngine _engine;
     // The overlay boxes and the In-Car Coach's message, 10 times a second
     private readonly DispatcherTimer _overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    // Running while a new adjustment's note shows over the coach's words
-    private readonly DispatcherTimer _adjustedNote = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    // Running while a new adjustment's note shows over the coach's words; ahead of the drawing, which would hold a timer of
+    // the usual (background) priority up on a busy PC
+    private readonly DispatcherTimer _adjustedNote = new(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Polyline _trace = new() { Stroke = TraceBrush, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
     private readonly Polygon _fill = new() { Fill = FillBrush };
     // The Target Lap's throttle, under its brake trace

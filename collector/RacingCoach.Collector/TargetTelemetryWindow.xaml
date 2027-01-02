@@ -35,7 +35,7 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
-                <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
+                <!-- and under it Incident Flash: the whole window flashes red twice at each new incident (also saved) -->
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0">
                     <CheckBox x:Name="ShowThrottleCheck" Foreground="{DynamicResource Ov.Text}" FontSize="12" local:Loc.Key="target.showThrottle"
                               local:Loc.ToolTip="target.showThrottleTip" Click="ShowThrottle_Click" />

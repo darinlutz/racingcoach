@@ -3260,12 +3260,13 @@ export const pt: Dictionary = {
     // The telemetry adjustment (TelemetryAdjustmentBadge.tsx), named as in the collector
     adjustment: {
       label: 'Volta Alvo',
-      tip: 'Como o piloto ajustou a Volta Alvo no coletor: Frio e Quente freiam antes, Ataque e Ataque+ depois',
-      cold: 'FRIO',
-      warm: 'QUENTE',
-      target: 'ALVO',
-      push: 'ATAQUE',
-      pushPlus: 'ATAQUE+',
+      tip: 'Como o piloto ajustou a Volta Alvo no coletor: Molhado, Frio e Quente freiam antes, Ataque e Ataque + depois. O número são os pés de Alvo',
+      wet: 'Molhado',
+      cold: 'Frio',
+      warm: 'Quente',
+      target: 'Alvo',
+      push: 'Ataque',
+      pushPlus: 'Ataque +',
     },
     // The pit limiter indicator (PitLimiterIndicator.tsx), from the collector's pitLimiterActive
     pitLimiter: {

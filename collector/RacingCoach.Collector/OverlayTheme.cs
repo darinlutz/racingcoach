@@ -123,7 +123,7 @@ internal sealed class OverlayPalette
     public required Brush TitleName { get; init; }
     public required FontWeight TitleWeight { get; init; }
     public required FontWeight TitleNameWeight { get; init; }
-    // Header buttons (close, Cold, Reload) and chips
+    // Header buttons (close, Reload) and chips
     public required Brush ButtonBackground { get; init; }
     public required Brush ButtonBorder { get; init; }
     public required Brush ButtonText { get; init; }
@@ -413,10 +413,34 @@ internal static class AdjustmentColors
 
     public static string Of(Simulators.TargetLapAdjustment profile) => profile switch
     {
-        Simulators.TargetLapAdjustment.Cold => Cold,
-        Simulators.TargetLapAdjustment.Warm => Warm,
-        Simulators.TargetLapAdjustment.Push => Push,
-        Simulators.TargetLapAdjustment.PushPlus => PushPlus,
+        Simulators.TargetLapAdjustment.Wet or Simulators.TargetLapAdjustment.Cold1 or Simulators.TargetLapAdjustment.Cold2 => Cold,
+        Simulators.TargetLapAdjustment.Warm1 or Simulators.TargetLapAdjustment.Warm2 => Warm,
+        Simulators.TargetLapAdjustment.Push1 or Simulators.TargetLapAdjustment.Push2 => Push,
+        Simulators.TargetLapAdjustment.PushPlus or Simulators.TargetLapAdjustment.PushPlus2 => PushPlus,
         _ => Target,
     };
+}
+
+/// <summary>The telemetry adjustment profiles' words, the same in the overlay and the main window.</summary>
+internal static class AdjustmentText
+{
+    /// <summary>"Cold 1", "Push + 2".</summary>
+    public static string Name(string language, Simulators.TargetLapAdjustment profile)
+    {
+        var (word, number) = Simulators.TelemetryAdjuster.NameParts(profile);
+        var translated = Loc.T(language, word switch
+        {
+            "Wet" => "target.wet",
+            "Cold" => "target.cold",
+            "Warm" => "target.warm",
+            "Push" => "target.push",
+            "Push +" => "target.pushPlus",
+            _ => "target.target",
+        });
+        return number is null ? translated : $"{translated} {number}";
+    }
+
+    /// <summary>The name with how many feet from Target it is: "Cold 1 (-20)", "Push + (+15)", "Target".</summary>
+    public static string Note(string language, Simulators.TargetLapAdjustment profile) =>
+        Simulators.TargetLapShift.DistanceText(profile) is { } distance ? $"{Name(language, profile)} ({distance})" : Name(language, profile);
 }

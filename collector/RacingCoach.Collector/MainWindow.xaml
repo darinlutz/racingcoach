@@ -974,14 +974,14 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <!-- Telemetry Adjustment (MainWindow.TelemetryAdjuster.cs): the profile that's on, the same as Target
-                         Telemetry's buttons, its hotkeys, and a wheel's rotary encoder -->
+                    <!-- Telemetry Adjustment (MainWindow.TelemetryAdjuster.cs): the profile that's on, the one to start in,
+                         and a wheel's rotary encoder -->
                     <Border x:Name="AdjustCard" Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Value}" FontSize="16" local:Loc.Key="adjust.title" />
                             <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,12" local:Loc.Key="adjust.desc" />
                             <Border Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12,16,14">
-                                <StackPanel MaxWidth="640">
+                                <StackPanel MaxWidth="980">
                                     <TextBlock x:Name="AdjustName" HorizontalAlignment="Center" FontSize="30" FontWeight="Bold" AutomationProperties.LiveSetting="Polite" />
                                     <UniformGrid x:Name="AdjustSegments" Rows="1" Margin="0,8,0,6" />
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -997,10 +997,8 @@
                                 <TextBlock local:Loc.Key="adjust.startup" VerticalAlignment="Center" Margin="0,0,10,0" />
                                 <ComboBox x:Name="StartupCombo" Style="{StaticResource Combo}" MinWidth="220" SelectionChanged="StartupCombo_SelectionChanged" />
                             </StackPanel>
-                            <TextBlock FontWeight="SemiBold" Margin="0,16,0,8" local:Loc.Key="adjust.direct" />
-                            <StackPanel x:Name="DirectKeyRows" />
 
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,14,0,0">
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
                                 <StackPanel>
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,2,0,0">

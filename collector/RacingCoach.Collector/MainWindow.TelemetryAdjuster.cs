@@ -11,19 +11,18 @@ using RacingCoach.Collector.Simulators;
 
 namespace RacingCoach.Collector;
 
-// Manage Overlays' Telemetry Adjustment card: which of Cold, Warm, Target, Push and Push+ is on (the engine's
-// TelemetryAdjuster, the same one the overlay's buttons and every hotkey change), its - and + buttons, the profile to
-// start in, the five direct hotkeys, and Rotary Encoder Controls: the Increase, Decrease and Reset hotkeys a wheel's
+// Manage Overlays' Telemetry Adjustment card: which profile, Wet to Push + 2, is on (the engine's TelemetryAdjuster, the
+// same one every hotkey changes), its - and + buttons, the profile to start in, and Rotary Encoder Controls: the Increase, Decrease and Reset hotkeys a wheel's
 // encoder sends through SimHub's Keyboard Emulator. The hotkeys are global (RegisterHotKey), so they arrive while the sim
 // is in front, in the order they were pressed and once per press, held or not (MOD_NOREPEAT).
 public partial class MainWindow
 {
-    private const int AdjusterHotKeyId = 0x5244; // and the seven after it
+    private const int AdjusterHotKeyId = 0x5244; // and the two after it
     private static readonly HotKeyGesture EngineerGesture = new(HotKeyModifiers.Ctrl | HotKeyModifiers.Alt | HotKeyModifiers.Shift, VkE);
 
     private AdjusterHotKeys? _adjusterKeys;
     private readonly DispatcherTimer _lastProfileSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly List<(TargetLapAdjustment Profile, Button Button, TextBlock Name, Border Bar)> _segments = [];
+    private readonly List<(TargetLapAdjustment Profile, Button Button, TextBlock Name, TextBlock Distance, Border Bar)> _segments = [];
     private readonly List<(AdjusterAction Action, TextBlock Name, Button Keys, TextBlock Status)> _hotKeyRows = [];
     // The hotkey whose new keys the window is waiting for
     private AdjusterAction? _capturing;
@@ -37,21 +36,13 @@ public partial class MainWindow
     private static readonly string[] StartupChoices =
         [TelemetryAdjusterSettings.StartLast, TelemetryAdjusterSettings.StartTarget, TelemetryAdjusterSettings.StartCold];
 
-    private static string ProfileKey(TargetLapAdjustment profile) => profile switch
-    {
-        TargetLapAdjustment.Cold => "target.cold",
-        TargetLapAdjustment.Warm => "target.warm",
-        TargetLapAdjustment.Push => "target.push",
-        TargetLapAdjustment.PushPlus => "target.pushPlus",
-        _ => "target.target",
-    };
+    private string ProfileName(TargetLapAdjustment profile) => AdjustmentText.Name(_language ?? Loc.English, profile);
 
     private string ActionName(AdjusterAction action) => action switch
     {
         AdjusterAction.Increase => T("adjust.increase"),
         AdjusterAction.Decrease => T("adjust.decrease"),
-        AdjusterAction.Reset => T("adjust.reset"),
-        _ => T("adjust.select", T(ProfileKey((TargetLapAdjustment)(int)action))),
+        _ => T("adjust.reset"),
     };
 
     private string KeysText(AdjusterAction action) => _adjusterKeys?.GestureOf(action)?.ToString() ?? "—";
@@ -61,22 +52,23 @@ public partial class MainWindow
         var settings = CollectorSettings.Load().TelemetryAdjuster ?? new();
         _adjusterKeys = new AdjusterHotKeys(new WindowsHotKeys(this), (message, isError) => ActivityLog.Shared.Write(message, isError),
             AdjusterHotKeyId, settings, [EngineerGesture]);
-        _engine.HotKeyText = KeysText;
 
         foreach (var profile in Profiles)
         {
-            var name = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) };
+            var name = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12, FontWeight = FontWeights.SemiBold };
+            var distance = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 1, 0, 6) };
             var bar = new Border { Height = 12, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center };
             var content = new StackPanel();
             content.Children.Add(name);
+            content.Children.Add(distance);
             content.Children.Add(new Grid { Height = 14, Children = { bar } });
-            var button = new Button { Style = (Style)FindResource("Segment"), Content = content, Margin = new Thickness(4, 0, 4, 0) };
+            var button = new Button { Style = (Style)FindResource("Segment"), Content = content, Margin = new Thickness(1, 0, 1, 0) };
             button.Click += (_, _) => _engine.AdjustTarget(profile);
-            _segments.Add((profile, button, name, bar));
+            _segments.Add((profile, button, name, distance, bar));
             AdjustSegments.Children.Add(button);
         }
         foreach (var action in AdjusterHotKeys.Actions)
-            (AdjusterHotKeys.IsRotary(action) ? RotaryKeyRows : DirectKeyRows).Children.Add(MakeHotKeyRow(action));
+            RotaryKeyRows.Children.Add(MakeHotKeyRow(action));
 
         _fillingAdjuster = true;
         RotarySwitch.IsChecked = settings.RotaryEnabled;
@@ -129,23 +121,24 @@ public partial class MainWindow
     {
         var current = _engine.Adjuster.Current;
         var color = Brush(AdjustmentColors.Of(current));
-        AdjustName.Text = T(current == TargetLapAdjustment.PushPlus ? "target.pushPlusNote" : ProfileKey(current)).ToUpper(Loc.Culture(_language ?? Loc.English));
+        AdjustName.Text = AdjustmentText.Note(_language ?? Loc.English, current);
         AdjustName.Foreground = color;
         AdjustPlace.Text = $"{(int)current + 1} / {TelemetryAdjuster.Count}";
-        foreach (var (profile, button, name, bar) in _segments)
+        foreach (var (profile, button, name, distance, bar) in _segments)
         {
             var on = profile == current;
-            name.Text = T(ProfileKey(profile)).ToUpper(Loc.Culture(_language ?? Loc.English));
-            name.Foreground = on ? color : Muted;
+            name.Text = ProfileName(profile);
+            distance.Text = TargetLapShift.DistanceText(profile) ?? "0";
+            name.Foreground = distance.Foreground = on ? color : Muted;
             bar.Background = on ? color : Brush(AdjustmentColors.Of(profile));
             bar.Opacity = on ? 1 : 0.28;
             bar.Height = on ? 14 : 5;
-            AutomationProperties.SetName(button, name.Text);
+            AutomationProperties.SetName(button, AdjustmentText.Note(_language ?? Loc.English, profile));
             AutomationProperties.SetItemStatus(button, on ? AdjustPlace.Text : "");
         }
         AdjustDown.IsEnabled = current != TelemetryAdjuster.First;
         AdjustUp.IsEnabled = current != TelemetryAdjuster.Last;
-        RotaryActive.Text = T("adjust.active", T(ProfileKey(current)));
+        RotaryActive.Text = T("adjust.active", ProfileName(current));
         RotaryIndex.Text = T("adjust.index", (int)current);
     }
 

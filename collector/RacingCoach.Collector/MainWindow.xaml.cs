@@ -61,6 +61,7 @@ public partial class MainWindow : Window
 
     private readonly CollectorOptions _options;
     private readonly CollectorEngine _engine;
+    internal CollectorEngine Engine => _engine;
     private readonly CancellationTokenSource _stop = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     // Beeps before braking: the engine's BrakeBeepsLoaded the controls show, and the volume slider has to rest this

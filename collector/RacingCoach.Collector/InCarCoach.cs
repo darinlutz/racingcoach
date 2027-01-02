@@ -382,7 +382,7 @@ internal sealed class InCarCoach(Func<RacingCoachApi?> api, Action<string> log)
             : $"{minutes}:{rest.ToString("00.000", culture)}";
     }
 
-    private void Show(string text)
+    internal void Show(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;

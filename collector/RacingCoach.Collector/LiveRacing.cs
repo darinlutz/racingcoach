@@ -785,7 +785,7 @@ internal sealed class LiveRacing(Func<RacingCoachApi?> api, Action<string> log, 
                 onPitRoad = d.OnPitRoad,
                 // The pit speed limiter (from 1.104.0): true, false, or null when the simulator doesn't say
                 pitLimiterActive = PitLimiterActive,
-                // Which of Cold, Warm, Target, Push and Push+ is on, and its last change (from 1.154.0)
+                // Which telemetry adjustment profile is on, and its last change (from 1.154.0; ten profiles from 1.155.0)
                 telemetryAdjustment = AdjustmentPayload(adjustment),
                 // The car's damage (from 1.114.0): iRacing's repair times, or ACC's damaged areas; null when not reported
                 damage = DamagePayload(d),

@@ -10,7 +10,7 @@ import { flagEvents, type FlagEvent } from './raceFlags';
 import { canSeeAllLaps, ROLES } from './roles';
 import { findTrackByKey, readTracks, type FocusArea } from './tracks';
 import { OUTLINE_POINTS, type TrackOutline } from './trackOutlines';
-import { ADJUSTMENT_SOURCES } from './telemetryAdjustment';
+import { ADJUSTMENT_NAMES, ADJUSTMENT_PROFILES, ADJUSTMENT_SOURCES } from './telemetryAdjustment';
 import { ensureUserSchema, getUserById, type User } from './users';
 import { nextWeatherAlert, type WeatherAlertKind, type WeatherAlertState } from './engineering/weatherAlerts';
 import { weatherContextFromLive, type WeatherContext } from './engineering/weatherContext';
@@ -181,12 +181,12 @@ export type FieldCarUpdate = z.infer<typeof fieldCarSchema>;
 // countryCode: the flag-icons code of the driver's flair (src/lib/countryFlags.ts), or null
 export type FieldDriverDetails = z.infer<typeof fieldDriverSchema> & { countryCode: string | null };
 
-const adjustmentProfile = z.enum(['Cold', 'Warm', 'Target', 'Push', 'Push Plus']);
+const adjustmentProfile = z.enum(ADJUSTMENT_NAMES);
 const telemetryAdjustmentSchema = z.object({
   event: z.literal('telemetryAdjustmentChanged'),
   previousProfile: adjustmentProfile.nullish(),
   currentProfile: adjustmentProfile,
-  profileIndex: z.number().int().min(0).max(4),
+  profileIndex: z.number().int().min(0).max(ADJUSTMENT_PROFILES.length - 1),
   source: z.enum(ADJUSTMENT_SOURCES),
   direction: z.enum(['increase', 'decrease']).nullish(),
   // One up with each change of a run of the collector

@@ -29,23 +29,11 @@
     <Border Background="{DynamicResource Ov.Frame}" BorderBrush="{DynamicResource Ov.FrameBorder}"
             BorderThickness="{DynamicResource Ov.FrameBorderThickness}" CornerRadius="{DynamicResource Ov.FrameCorner}">
         <DockPanel>
-            <!-- Header, the Target Lap's brake at the car, Cold, Warm, Target, Push and Push+ and a close button, on the scheme's header band -->
+            <!-- Header, the Target Lap's brake at the car and a close button, on the scheme's header band -->
             <Border DockPanel.Dock="Top" Background="{DynamicResource Ov.HeaderBand}" CornerRadius="12,12,0,0" Padding="10,9,10,9" Margin="0,0,0,6">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderButton}" Content="✕" Click="Close_Click" local:Loc.ToolTip="close"
                         Width="26" Padding="0" />
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,0,8,0">
-                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.cold" Click="Cold_Click"
-                            local:Loc.ToolTip="target.coldTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectCold" Padding="8,0" />
-                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.warm" Click="Warm_Click"
-                            local:Loc.ToolTip="target.warmTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectWarm" Padding="8,0" Margin="5,0,0,0" />
-                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.target" Click="Target_Click"
-                            local:Loc.ToolTip="target.targetTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectTarget" Padding="8,0" Margin="5,0,0,0" />
-                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.push" Click="Push_Click"
-                            local:Loc.ToolTip="target.pushTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectPush" Padding="8,0" Margin="5,0,0,0" />
-                    <Button Style="{StaticResource HeaderButton}" local:Loc.Key="target.pushPlus" Click="PushPlus_Click"
-                            local:Loc.ToolTip="target.pushPlusTip" ToolTipOpening="Adjust_ToolTipOpening" Tag="SelectPushPlus" Padding="8,0" Margin="5,0,0,0" />
-                </StackPanel>
                 <!-- The driver's own throttle over the track behind the car, brighter than the Target Lap's (saved in collector.json) -->
                 <!-- and under it Incident Flash: the whole window flashes light red twice at each new incident (also saved) -->
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -85,7 +73,8 @@
             <local:OverlayStats x:Name="Stats" DockPanel.Dock="Top" Margin="0,0,0,8" />
 
             <!-- The In-Car Coach's latest message, for a while after it's shown, and otherwise which
-                 of Cold (blue), Warm (cyan), Target (green), Push (orange) and Push+ (Push Plus, bold red) is on; two lines' space is always kept for
+                 telemetry adjustment is on, with its distance from Target: Wet and Cold (blue), Warm (cyan), Target
+                 (green), Push (orange) and Push + (bold red); changed while a message shows, it shows for half a second; two lines' space is always kept for
                  it (hidden, not collapsed) so the chart doesn't change size when one shows -->
             <TextBlock x:Name="CoachText" DockPanel.Dock="Top" Foreground="{DynamicResource Ov.Throttle}" FontSize="16" FontWeight="SemiBold"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="44" Margin="0,0,0,6" Visibility="Hidden" />
@@ -120,8 +109,8 @@
     </Border>
     <!-- The driver's brake against the Target Lap's while braking (BrakeMatch), under Incident Flash, which hides it -->
     <Border x:Name="BrakeMatchLayer" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0" IsHitTestVisible="False" />
-    <!-- Incident Flash: light red over the whole window, shown only while it flashes (IncidentFlash in the code) -->
-    <Border x:Name="IncidentFlashLayer" Background="#FFFF8A8A" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0"
+    <!-- Incident Flash: red over the whole window, 10 points darker and covering 10 points more than the brake shade, shown only while it flashes (IncidentFlash in the code) -->
+    <Border x:Name="IncidentFlashLayer" Background="#FFFF5757" CornerRadius="{DynamicResource Ov.FrameCorner}" Opacity="0"
             IsHitTestVisible="False" />
     </Grid>
 </Window>

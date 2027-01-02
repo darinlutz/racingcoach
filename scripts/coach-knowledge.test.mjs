@@ -94,14 +94,14 @@ describe('the event', () => {
 
   test('a live update carries the collector’s telemetry adjustment, shown only while it’s live and makes sense', async () => {
     const { liveUpdateSchema } = await load('liveRacing.ts');
-    const { adjustmentView } = await load('telemetryAdjustment.ts');
+    const { ADJUSTMENT_PROFILES, adjustmentLabel, adjustmentView } = await load('telemetryAdjustment.ts');
     const base = { track: 'T', car: 'C', onTrack: true };
     // As LiveRacing.cs's AdjustmentPayload sends it
     const sent = {
       event: 'telemetryAdjustmentChanged',
-      previousProfile: 'Push',
-      currentProfile: 'Push Plus',
-      profileIndex: 4,
+      previousProfile: 'Push +',
+      currentProfile: 'Push + 2',
+      profileIndex: 9,
       source: 'rotaryEncoder',
       direction: 'increase',
       sequence: 4,
@@ -110,12 +110,19 @@ describe('the event', () => {
     const parse = (telemetryAdjustment) => liveUpdateSchema.parse({ ...base, telemetryAdjustment }).telemetryAdjustment;
     assert.deepEqual(parse(sent), sent);
     assert.deepEqual(parse({ ...sent, previousProfile: null, direction: null, source: 'startup' }).previousProfile, null);
-    for (const odd of [{ ...sent, profileIndex: 5 }, { ...sent, currentProfile: 'Turbo' }, { ...sent, source: 'keyboard' }, 'Push'])
+    for (const odd of [{ ...sent, profileIndex: 10 }, { ...sent, currentProfile: 'Turbo' }, { ...sent, source: 'keyboard' }, 'Push'])
       assert.equal(parse(odd), null);
-    assert.equal(adjustmentView({ offline: false, telemetryAdjustment: sent }).key, 'pushPlus');
+    assert.equal(adjustmentView({ offline: false, telemetryAdjustment: sent }).name, 'Push + 2');
     assert.equal(adjustmentView({ offline: true, telemetryAdjustment: sent }), null);
     assert.equal(adjustmentView({ offline: false }), null);
-    assert.equal(adjustmentView({ offline: false, telemetryAdjustment: { ...sent, profileIndex: 1 } }), null);
+    // Collector 1.154.0's names, by the same distance from Target
+    for (const [before, now, index] of [['Cold', 'Cold 1', 0], ['Warm', 'Warm 1', 1], ['Target', 'Target', 2], ['Push', 'Push 2', 3], ['Push Plus', 'Push +', 4]]) {
+      const old = parse({ ...sent, previousProfile: null, currentProfile: before, profileIndex: index });
+      assert.equal(adjustmentView({ offline: false, telemetryAdjustment: old }).name, now);
+    }
+    const words = { wet: 'Wet', cold: 'Cold', warm: 'Warm', target: 'Target', push: 'Push', pushPlus: 'Push +' };
+    assert.deepEqual(ADJUSTMENT_PROFILES.map((p) => adjustmentLabel(p, words[p.word])), ['Wet (-25)', 'Cold 1 (-20)', 'Cold 2 (-15)',
+      'Warm 1 (-10)', 'Warm 2 (-5)', 'Target', 'Push 1 (+5)', 'Push 2 (+10)', 'Push + (+15)', 'Push + 2 (+20)']);
   });
 
   test('get_field’s schema is one OpenAI takes: every property required', async () => {
